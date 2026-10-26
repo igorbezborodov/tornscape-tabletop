@@ -115,7 +115,12 @@ export type WhirlwindMoveResult = {
 
 export const moveWhirlwind = (
   whirlwind: Whirlwind,
-  options: { rotateTo?: number; inBounds?: (h: HexCoord) => boolean } = {},
+  options: {
+    rotateTo?: number;
+    inBounds?: (h: HexCoord) => boolean;
+    /** Гексоны, на которые Вихрь не может встать (Узлы/Маркеры сценария). */
+    forbidden?: Set<string>;
+  } = {},
 ): WhirlwindMoveResult => {
   const dice = rollPool({ attack: 2, agility: 0, mastery: 0 });
 
@@ -135,6 +140,7 @@ export const moveWhirlwind = (
   for (let step = 0; step < distance; step++) {
     const candidate = { q: position.q + direction.q, r: position.r + direction.r };
     if (options.inBounds && !options.inBounds(candidate)) break;
+    if (options.forbidden?.has(hexKey(candidate))) break;
     position = candidate;
   }
 

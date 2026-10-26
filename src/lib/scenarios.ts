@@ -35,6 +35,8 @@ export type PlayerScenarioStats = {
   capturedPrisoners: number;
   /** Пленники, потерянные игроком. */
   prisonersLost: number;
+  /** Пленники, убитые этим игроком (штраф сценариев «Спасение»/«Исход»). */
+  prisonersKilled: number;
   /** Союзные пленники, дожившие до конца партии. */
   alliedPrisonersAlive: number;
   /** Пленники в своей зоне развёртывания (сценарий «Исход»). */
@@ -60,6 +62,8 @@ export type PlayerScenarioStats = {
   etherUndeadKills: number;
   /** Уничтоженные Цели Охоты (сценарий «Дикая Охота»). */
   targetKills: number;
+  /** У игрока была назначена Цель Охоты (иначе условие выживания не даёт ПО). */
+  huntTargetAssigned: boolean;
   /** Уничтоженные маркеры противника (сценарий «Саботаж»). */
   enemyMarkersDestroyed: number;
   /** Точки контроля в конце ходов 2, 4, 6 (сценарий «Доминация»). */
@@ -76,6 +80,7 @@ export const emptyStats = (): PlayerScenarioStats => ({
   controlledMarkers: 0,
   capturedPrisoners: 0,
   prisonersLost: 0,
+  prisonersKilled: 0,
   alliedPrisonersAlive: 0,
   prisonersInDeployment: 0,
   godCardsPlayed: 0,
@@ -89,6 +94,7 @@ export const emptyStats = (): PlayerScenarioStats => ({
   sergeantKills: 0,
   etherUndeadKills: 0,
   targetKills: 0,
+  huntTargetAssigned: false,
   enemyMarkersDestroyed: 0,
   dominationPoints: 0,
   hasSurvivors: true,
@@ -180,6 +186,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     conditions: [
       '+2 за каждого пленника под вашим контролем',
       '+2 за большее число пленников',
+      '-2 за каждого убитого вами Пленника',
       '+1 за каждые 3 Кристалла Эфира (максимум 3)',
     ],
     vp: (own, opp) => {
@@ -190,7 +197,12 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
           : own.capturedPrisoners > opp.capturedPrisoners
             ? 2
             : 0;
-      return captured + race + crystalsVp(own.crystals, 3, 3);
+      return (
+        captured +
+        race -
+        own.prisonersKilled * 2 +
+        crystalsVp(own.crystals, 3, 3)
+      );
     },
   },
 
@@ -267,7 +279,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     ],
     vp: (own, opp) =>
       own.targetKills * 3 +
-      (opp.targetKills === 0 ? 2 : 0) +
+      (own.huntTargetAssigned && opp.targetKills === 0 ? 2 : 0) +
       moreLossesVp(own, opp, 2) +
       crystalsVp(own.crystals, 3, 3),
   },
@@ -300,10 +312,14 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     conditions: [
       '+3 за каждого пленника в вашей зоне развёртывания',
       '+2 если Лидер противника уничтожен',
+      '-2 за каждого убитого вами Пленника',
       '+1 за каждые 3 Кристалла Эфира (максимум 3)',
     ],
     vp: (own, opp) =>
-      own.prisonersInDeployment * 3 + (!opp.leaderAlive ? 2 : 0) + crystalsVp(own.crystals, 3, 3),
+      own.prisonersInDeployment * 3 +
+      (!opp.leaderAlive ? 2 : 0) -
+      own.prisonersKilled * 2 +
+      crystalsVp(own.crystals, 3, 3),
   },
 
   godsHearUs: {
@@ -325,7 +341,12 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
             ? 3
             : 0;
       const removed = Math.min(3, own.whirlwindsRemoved);
-      const race = own.whirlwindsRemoved > opp.whirlwindsRemoved ? 1 : 0;
+      const race =
+        own.whirlwindsRemoved > opp.whirlwindsRemoved ||
+        (own.whirlwindsRemoved === opp.whirlwindsRemoved &&
+          own.whirlwindsRemoved > 0)
+          ? 1
+          : 0;
       return markers + removed + race + moreLossesVp(own, opp, 3);
     },
   },

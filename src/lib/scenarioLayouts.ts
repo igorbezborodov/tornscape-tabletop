@@ -1,3 +1,4 @@
+import type { PlayerId, ScenarioMarkerKind } from '../types/game';
 import type { ScenarioId } from './scenarios';
 
 /** Ориентация двух Зон Расстановки на схеме сценария. */
@@ -8,6 +9,11 @@ export type ScenarioLayoutPoint = { x: number; y: number };
 export type ScenarioWhirlwindPoint = ScenarioLayoutPoint & {
   /** Запас Эфира, указанный на схеме. */
   ether: number;
+};
+
+export type ScenarioMarkerPoint = ScenarioLayoutPoint & {
+  kind: ScenarioMarkerKind;
+  owner?: PlayerId | null;
 };
 
 /**
@@ -256,4 +262,55 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
     ],
     whirlwinds: [{ x: 0.5, y: 0.495, ether: 20 }],
   },
+};
+
+/**
+ * Стартовые Маркеры Сценария. Позиции считаны с картинок схем; маркеры,
+ * которые появляются по ходу сценария (например, Реликвия после Вихря),
+ * здесь не указываются.
+ */
+export const SCENARIO_MARKERS: Partial<Record<ScenarioId, ScenarioMarkerPoint[]>> = {
+  rescue: [
+    { x: 0.504, y: 0.249, kind: 'prisoner', owner: null },
+    { x: 0.504, y: 0.498, kind: 'prisoner', owner: null },
+    { x: 0.504, y: 0.748, kind: 'prisoner', owner: null },
+  ],
+  cursedArtifact: [
+    { x: 0.501, y: 0.501, kind: 'portable', owner: null },
+  ],
+  otraaksHarvest: [
+    { x: 0.412, y: 0.269, kind: 'bound', owner: 'player1' },
+    { x: 0.729, y: 0.285, kind: 'bound', owner: 'player1' },
+    { x: 0.268, y: 0.711, kind: 'bound', owner: 'player2' },
+    { x: 0.584, y: 0.729, kind: 'bound', owner: 'player2' },
+  ],
+  ancientStones: [
+    { x: 0.088, y: 0.502, kind: 'portable', owner: null },
+    { x: 0.361, y: 0.502, kind: 'portable', owner: null },
+    { x: 0.637, y: 0.498, kind: 'portable', owner: null },
+    { x: 0.91, y: 0.496, kind: 'portable', owner: null },
+  ],
+  exodus: [
+    { x: 0.373, y: 0.504, kind: 'prisoner', owner: null },
+    { x: 0.501, y: 0.504, kind: 'prisoner', owner: null },
+    { x: 0.626, y: 0.504, kind: 'prisoner', owner: null },
+  ],
+  embraceOfDeath: [{ x: 0.492, y: 0.505, kind: 'undead', owner: null }],
+  source: [
+    { x: 0.376, y: 0.257, kind: 'common', owner: null },
+    { x: 0.626, y: 0.257, kind: 'common', owner: null },
+    { x: 0.373, y: 0.757, kind: 'common', owner: null },
+    { x: 0.628, y: 0.755, kind: 'common', owner: null },
+  ],
+  domination: [
+    { x: 0.241, y: 0.499, kind: 'common', owner: null },
+    { x: 0.5, y: 0.498, kind: 'common', owner: null },
+    { x: 0.756, y: 0.499, kind: 'common', owner: null },
+  ],
+  sabotage: [
+    { x: 0.298, y: 0.379, kind: 'common', owner: 'player1' },
+    { x: 0.764, y: 0.26, kind: 'common', owner: 'player1' },
+    { x: 0.233, y: 0.743, kind: 'common', owner: 'player2' },
+    { x: 0.701, y: 0.622, kind: 'common', owner: 'player2' },
+  ],
 };

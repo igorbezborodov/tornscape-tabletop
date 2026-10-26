@@ -132,7 +132,11 @@ const HexGrid = () => {
       phase === 'activation' && setupStage === 'complete' && !activeUnitId
         ? units.filter(
             item =>
-              item.reserve && !item.dead && item.hp > 0 && item.player === currentPlayer,
+              item.reserve &&
+              !item.dead &&
+              item.hp > 0 &&
+              !item.activated &&
+              item.player === currentPlayer,
           )
         : [],
     [phase, setupStage, activeUnitId, currentPlayer, units],
@@ -357,6 +361,15 @@ const HexGrid = () => {
         confirmAttack(unitAt.id, { evasion: defenseChoice === 'evasion' });
         return;
       }
+      const markerAt = scenarioMarkers.find(
+        marker =>
+          hexKey(marker.position) === key &&
+          !(marker.kind === 'portable' && marker.carrierUnitId),
+      );
+      if (markerAt && targetSet.has(markerAt.id)) {
+        confirmAttack(markerAt.id);
+        return;
+      }
       // Одиночная Реакция «Защита» заявляется до атаки, поэтому клик по себе
       // трактуется как подготовка к защите.
       if (unitAt && activation && unitAt.id === activation.unitId) {
@@ -491,10 +504,15 @@ const HexGrid = () => {
             const cell = terrain.get(key);
             const terrainIcon = cell && cell.type !== 'plain' ? TERRAIN_ICON[cell.type] : '';
             const markerHere = scenarioMarkers.find(
-              marker => hexKey(marker.position) === key && !marker.carrierUnitId,
+              marker =>
+                hexKey(marker.position) === key &&
+                !(marker.kind === 'portable' && marker.carrierUnitId),
             );
             const markerOnUnit = scenarioMarkers.find(
-              marker => marker.carrierUnitId && marker.carrierUnitId === unit?.id,
+              marker =>
+                marker.kind === 'portable' &&
+                marker.carrierUnitId &&
+                marker.carrierUnitId === unit?.id,
             );
 
             const isUnitAnchor = Boolean(unit && hexKey(unit.position) === key);
@@ -516,6 +534,16 @@ const HexGrid = () => {
                 {markerHere && (
                   <g>
                     {/* Маркер Сценария: цвет — сторона, иконка — вид маркера. */}
+                    {targetSet.has(markerHere.id) && (
+                      <circle
+                        cx={x}
+                        cy={y - UNIT_RADIUS * 0.85}
+                        r={HEX_SIZE * 0.4}
+                        fill="none"
+                        stroke="#ffd166"
+                        strokeWidth={HEX_SIZE * 0.05}
+                      />
+                    )}
                     <circle
                       cx={x}
                       cy={y - UNIT_RADIUS * 0.85}
@@ -537,8 +565,29 @@ const HexGrid = () => {
                       fontSize={HEX_SIZE * 0.3}
                       transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.11})`}
                     >
-                      {SCENARIO_MARKER_ICON[markerHere.kind]}
+                      {markerHere.isCharge
+                        ? '💣'
+                        : markerHere.revealed === false
+                          ? '❔'
+                          : markerHere.artifactId
+                            ? '◆'
+                            : SCENARIO_MARKER_ICON[markerHere.kind]}
                     </text>
+                    {markerHere.hp !== undefined && (
+                      <text
+                        x={x}
+                        y={y - UNIT_RADIUS * 1.3}
+                        textAnchor="middle"
+                        fontSize={HEX_SIZE * 0.2}
+                        fontWeight="bold"
+                        fill="#fff"
+                        stroke="#0a1220"
+                        strokeWidth={HEX_SIZE * 0.02}
+                        transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - UNIT_RADIUS * 1.3})`}
+                      >
+                        {markerHere.hp}/{markerHere.maxHp ?? markerHere.hp}
+                      </text>
+                    )}
                   </g>
                 )}
                 {unit && isUnitAnchor && (() => {
@@ -658,7 +707,39 @@ const HexGrid = () => {
                             textAnchor="middle"
                             fontSize={HEX_SIZE * 0.26}
                           >
-                            {SCENARIO_MARKER_ICON[markerOnUnit.kind]}
+                            {markerOnUnit.isCharge
+                              ? '💣'
+                              : markerOnUnit.revealed === false
+                                ? '❔'
+                                : markerOnUnit.artifactId
+                                  ? '◆'
+                                  : SCENARIO_MARKER_ICON[markerOnUnit.kind]}
+                          </text>
+                        </g>
+                      )}
+                      {unit.scenarioRole && (
+                        <g>
+                          <circle
+                            cx={centerX + iconRadius * 0.75}
+                            cy={centerY - iconRadius * 0.75}
+                            r={HEX_SIZE * 0.23}
+                            fill="#c9a227"
+                            stroke="#0a1220"
+                            strokeWidth={HEX_SIZE * 0.025}
+                          />
+                          <text
+                            x={centerX + iconRadius * 0.75}
+                            y={centerY - iconRadius * 0.75 + HEX_SIZE * 0.09}
+                            textAnchor="middle"
+                            fontSize={HEX_SIZE * 0.24}
+                            fontWeight="bold"
+                            fill="#1a1208"
+                          >
+                            {unit.scenarioRole === 'lieutenant'
+                              ? 'Л'
+                              : unit.scenarioRole === 'sergeant'
+                                ? 'С'
+                                : 'Ц'}
                           </text>
                         </g>
                       )}

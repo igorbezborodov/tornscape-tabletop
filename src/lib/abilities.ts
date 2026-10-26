@@ -33,6 +33,12 @@ export const isPanicImmune = (unit: Unit): boolean =>
 export const flightLevel = (unit: Unit): number => {
   if (hasAbility(unit, 'ПОЛЁТ - УРОВЕНЬ 2')) return 2;
   if (hasAbility(unit, 'ПОЛЁТ - УРОВЕНЬ 1')) return 1;
+  if (
+    unit.scenarioArtifact === 'skyWings' ||
+    unit.scenarioArtifact === 'stoneRouna'
+  ) {
+    return 2;
+  }
   return 0;
 };
 
@@ -40,6 +46,7 @@ export const flightLevel = (unit: Unit): number => {
 export const regenerationLevel = (unit: Unit): number => {
   if (hasAbility(unit, 'РЕГЕНЕРАЦИЯ - УРОВЕНЬ 2')) return 2;
   if (hasAbility(unit, 'РЕГЕНЕРАЦИЯ - УРОВЕНЬ 1')) return 1;
+  if (unit.scenarioArtifact === 'stoneRouna') return 1;
   return 0;
 };
 

@@ -29,7 +29,7 @@ export const standardActionsFor = (unit: Unit, terrain?: TerrainData): ActionTil
   const runRange = effectiveRunMovement(unit, terrain);
   const hexLabel = unit.size === 'big' || unit.size === 'huge' ? 'гексон(ов)' : 'гекс(а)';
   const canStep = unit.canStep ?? true;
-  const canRun = unit.canRun ?? true;
+  const canRun = (unit.canRun ?? true) && unit.scenarioArtifact !== 'cursedHorn';
 
   return [
     ...(canStep
@@ -111,7 +111,18 @@ export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
     if (cardKinds.has(tile.kind)) return false;
     return unit.cardActions ? universalKinds.has(tile.kind) : true;
   });
-  return [...unit.attackTiles, ...generated];
+  const all = [...unit.attackTiles, ...generated];
+  // «Проклятый Рог Бехиора»: носитель не может совершать Бег.
+  const withArtifactRestrictions =
+    unit.scenarioArtifact === 'cursedHorn'
+      ? all.filter(tile => tile.kind !== 'run')
+      : all;
+  // «Камень Отраакса»: только Шаг, Бег, Атака Ближнего Боя и Концентрация.
+  if (unit.scenarioArtifact === 'stoneOtraaks') {
+    const allowed = new Set<ActionKind>(['step', 'run', 'meleeAttack', 'concentrate']);
+    return withArtifactRestrictions.filter(tile => allowed.has(tile.kind));
+  }
+  return withArtifactRestrictions;
 };
 
 /** Поиск Плитки по id. */

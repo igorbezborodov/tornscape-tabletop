@@ -109,19 +109,29 @@ const movementWithModifiers = (
     total -= 1;
   }
 
-  if (unit.statuses.includes('hunger') && isInfantryLike(unit)) {
+  if ((unit.statuses ?? []).includes('hunger') && isInfantryLike(unit)) {
     total += 1;
   }
 
   return Math.max(MIN_MOVEMENT, total);
 };
 
+/** «Крылья Небесных Путей»: +3 Гекса (+1 Гексон для Больших/Огромных). */
+const artifactMovementBonus = (unit: Unit): number => {
+  if (unit.scenarioArtifact !== 'skyWings') return 0;
+  return unit.size === 'big' || unit.size === 'huge' ? 1 : 3;
+};
+
 export const effectiveMovement = (unit: Unit, terrain?: TerrainData): number =>
-  movementWithModifiers(unit.movement, unit, terrain);
+  movementWithModifiers(unit.movement + artifactMovementBonus(unit), unit, terrain);
 
 /** Дистанция «Бега»: карточное значение, иначе удвоенный Шаг. */
 export const effectiveRunMovement = (unit: Unit, terrain?: TerrainData): number =>
-  movementWithModifiers(unit.runMovement ?? unit.movement * 2, unit, terrain);
+  movementWithModifiers(
+    (unit.runMovement ?? unit.movement * 2) + artifactMovementBonus(unit),
+    unit,
+    terrain,
+  );
 
 /** Разрешены ли Кубики Ловкости на Зыбучих Песках (для Пехотной/Крупной — нет). */
 export const agilityDiceAllowed = (unit: Unit, terrain?: TerrainData): boolean =>

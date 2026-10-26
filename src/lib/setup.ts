@@ -23,17 +23,18 @@ import type {
   HexCoord,
   MiniSize,
   PlayerId,
+  ScenarioArtifactId,
   ScenarioMarker,
   ScenarioMarkerKind,
   TerrainData,
   TerrainType,
   Whirlwind,
 } from '../types/game';
-import { HEXSON_DIRS, hexKey, hexToPixel, hexesOfHexson } from './hex';
+import { hexKey, hexToPixel, hexesOfHexson } from './hex';
 import { footprintFor } from './footprint';
 import { createWhirlwind } from './whirlwinds';
 import type { ScenarioId } from './scenarios';
-import { SCENARIO_LAYOUTS, type ScenarioZoneAxis } from './scenarioLayouts';
+import { SCENARIO_LAYOUTS, SCENARIO_MARKERS, type ScenarioZoneAxis } from './scenarioLayouts';
 
 /** Где именно схема сценария размещает группу маркеров. */
 export type MarkerPlacement =
@@ -352,35 +353,6 @@ export const SCENARIO_SCHEMES: Record<ScenarioId, ScenarioScheme> = {
 export const scenarioScheme = (id: ScenarioId): ScenarioScheme =>
   SCENARIO_SCHEMES[id] ?? SCENARIO_SCHEMES.meetingEngagement;
 
-/** Детерминированный генератор случайных чисел (mulberry32). */
-const mulberry32 = (seed: number): (() => number) => {
-  let value = seed >>> 0;
-  return () => {
-    value = (value + 0x6d2b79f5) >>> 0;
-    let t = value;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-};
-
-const hashSeed = (text: string): number => {
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-};
-
-const shuffle = <T>(items: T[], random: () => number): T[] => {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-};
 
 /**
  * Делит поле на две Зоны Расстановки по горизонтали.
@@ -657,7 +629,6 @@ export const prepareScenarioField = (
 ): PreparedField => {
   const scheme = scenarioScheme(scenarioId);
   const layout = SCENARIO_LAYOUTS[scenarioId];
-  const random = mulberry32(hashSeed(`tornscape:${scenarioId}`));
 
   const center = centralHexsonOf(centers);
   const zones = buildScenarioZones(centers, layout.zones);
@@ -667,7 +638,6 @@ export const prepareScenarioField = (
   ]);
 
   const gridKeys = new Set(hexes.map(hexKey));
-  const centerKeys = new Set(centers.map(hexKey));
   const inGrid = (hex: HexCoord) => gridKeys.has(hexKey(hex));
 
   const terrain = new Map<string, TerrainData>();
@@ -685,92 +655,71 @@ export const prepareScenarioField = (
 
   // Эфирные Вихри: фиксированные позиции и запас Эфира со схемы.
   const whirlwinds: Whirlwind[] = [];
-  for (const point of layout.whirlwinds) {
+  for (const [index, point] of layout.whirlwinds.entries()) {
     const position = nearestFreeCenter(point, zones, occupied, zoneCenterKeys);
     if (!position) continue;
     const whirlwind = createWhirlwind(position, {
       etherCrystals: point.ether,
-      isMaelstrom: Boolean(
-        scheme.whirlwinds.maelstrom && hexKey(position) === hexKey(center),
-      ),
+      isMaelstrom: scenarioId === 'etherealMaelstrom' && index === 0,
     });
-    whirlwinds.push(scheme.whirlwinds.special ? { ...whirlwind, special: true } : whirlwind);
+    whirlwinds.push({
+      ...whirlwind,
+      initial: true,
+      ...(scenarioId === 'whirlwindHunter' || scenarioId === 'etherealMaelstrom'
+        ? { special: true }
+        : {}),
+    });
   }
 
-  // Маркеры Сценария по схеме.
-  const ring = HEXSON_DIRS.map(dir => ({ q: center.q + dir.q, r: center.r + dir.r })).filter(item =>
-    centerKeys.has(hexKey(item)),
-  );
-
+  // Маркеры Сценария: фиксированные позиции со схемы.
+  const ancientStones: ScenarioArtifactId[] = [
+    'stoneTorgvar',
+    'stoneOtraaks',
+    'stoneRouna',
+    'stoneNoktiis',
+  ];
+  const cursedArtifacts: ScenarioArtifactId[] = [
+    'cursedHorn',
+    'blackStone',
+    'eternalHungerDagger',
+    'weaknessRing',
+  ];
   const markers: ScenarioMarker[] = [];
-
-  const medianX = (() => {
-    const xs = centers.map(item => hexToPixel(item).x).sort((a, b) => a - b);
-    return xs[Math.floor(xs.length / 2)] ?? 0;
-  })();
-
-  const sidePool = (side: 'west' | 'east'): HexCoord[] =>
-    shuffle(
-      centers.filter(item => {
-        const x = hexToPixel(item).x;
-        const key = hexKey(item);
-        if (occupied.has(key) || zoneCenterKeys.has(key)) return false;
-        return side === 'west' ? x < medianX : x >= medianX;
-      }),
-      random,
-    );
-
-  const zonePool = (side: DeploymentZoneId): HexCoord[] =>
-    shuffle(zones[side].filter(item => !occupied.has(hexKey(item))), random);
-
-  const takeNext = (pool: HexCoord[]): HexCoord | null => {
-    for (const candidate of pool) {
-      const key = hexKey(candidate);
-      if (occupied.has(key)) continue;
-      occupied.add(key);
-      return candidate;
+  for (const point of SCENARIO_MARKERS[scenarioId] ?? []) {
+    const position = nearestFreeCenter(point, zones, occupied, zoneCenterKeys);
+    if (!position) continue;
+    const index = markers.length;
+    const marker: ScenarioMarker = {
+      id: `marker-${scenarioId}-${index + 1}`,
+      kind: point.kind,
+      position,
+      owner: point.owner ?? null,
+      carrierUnitId: null,
+      homeOwner: point.owner ?? null,
+      revealed: scenarioId !== 'cursedArtifact',
+    };
+    if (point.kind === 'bound' || point.kind === 'prisoner') {
+      // Пленники: Защита 1, Жизни 5 (карточка «Защита и количество Жизней
+      // Пленников» в scenario.txt).
+      marker.hp = 5;
+      marker.maxHp = 5;
+      marker.defense = 1;
     }
-    return null;
-  };
-
-  let splitIndex = 0;
-
-  for (const spec of scheme.markers) {
-    for (let i = 0; i < spec.count; i++) {
-      let position: HexCoord | null = null;
-
-      switch (spec.placement) {
-        case 'center':
-          position = takeNext([center]);
-          break;
-        case 'innerRing':
-          position = takeNext(ring);
-          break;
-        case 'splitSides': {
-          const side: 'west' | 'east' = splitIndex % 2 === 0 ? 'west' : 'east';
-          splitIndex += 1;
-          position = takeNext(sidePool(side)) ?? takeNext(sidePool(side === 'west' ? 'east' : 'west'));
-          break;
-        }
-        case 'zones': {
-          const side: DeploymentZoneId = i % 2 === 0 ? 'west' : 'east';
-          position = takeNext(zonePool(side));
-          break;
-        }
-      }
-
-      if (!position) continue;
-      if (!inGrid(position)) continue;
-
-      markers.push({
-        id: `marker-${scenarioId}-${markers.length + 1}`,
-        kind: spec.kind,
-        position,
-        owner: spec.owner ?? null,
-        carrierUnitId: null,
-        homeOwner: spec.owner ?? null,
-      });
+    if (point.kind === 'undead') {
+      marker.hp = 20;
+      marker.maxHp = 20;
+      marker.defense = 2;
+      marker.damageBy = { player1: 0, player2: 0 };
     }
+    if (scenarioId === 'ancientStones') {
+      marker.artifactId = ancientStones[index % ancientStones.length];
+    }
+    if (scenarioId === 'cursedArtifact') {
+      marker.artifactId =
+        cursedArtifacts[Math.floor(Math.random() * cursedArtifacts.length)] ??
+        cursedArtifacts[0];
+    }
+    markers.push(marker);
   }
 
   return {
@@ -791,4 +740,5 @@ export const MARKER_KIND_LABEL: Record<ScenarioMarkerKind, string> = {
   bound: 'Связанный',
   prisoner: 'Пленник',
   common: 'Общий',
+  undead: 'Эфирная Нежить',
 };

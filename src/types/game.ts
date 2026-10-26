@@ -277,6 +277,12 @@ export type Unit = {
   cardActions?: boolean;
   /** Лидер Экспедиции: его гибель triggers Тест на Панику у всего отряда. */
   isLeader: boolean;
+  /** Роль в сценарии: Лейтенант/Сержант («Кровь и Пламя») или Цель Охоты. */
+  scenarioRole?: 'lieutenant' | 'sergeant' | 'huntTarget';
+  /** Артефакт сценария, который несёт миниатюра (пока действует его свойство). */
+  scenarioArtifact?: ScenarioArtifactId;
+  /** Ход, в котором сработал «Камень Ноктиис» (не более раза в ход). */
+  artifactTriggerTurn?: number;
   /** Стоимость в очках — нужна для подсчёта потерь и сценариев. */
   points: number;
   /** Домен фракции: определяет цвет Маркеров Веры. */
@@ -416,6 +422,8 @@ export type Whirlwind = {
   isMaelstrom?: boolean;
   /** Вихрь из схемы сценария: двигается только по правилам сценария. */
   special?: boolean;
+  /** Вихрь стоял на поле с начала партии (сценарии 2, 10, 15, 16). */
+  initial?: boolean;
 };
 
 /**
@@ -460,8 +468,25 @@ export const SETUP_STAGE_LABEL: Record<SetupStage, string> = {
   complete: 'Подготовка завершена',
 };
 
-/** Маркер Сценария: Переносимый, Связанный, Пленник или общий. */
-export type ScenarioMarkerKind = 'portable' | 'bound' | 'prisoner' | 'common';
+/** Маркер Сценария: Переносимый, Связанный, Пленник, общий или Эфирная Нежить. */
+export type ScenarioMarkerKind = 'portable' | 'bound' | 'prisoner' | 'common' | 'undead';
+
+/** Лицевая сторона сценарного артефакта/реликвии. */
+export type ScenarioArtifactId =
+  | 'livingMetalShield'
+  | 'bloodStone'
+  | 'skyWings'
+  | 'obfuscationSphere'
+  | 'ringOfFour'
+  | 'doomBlade'
+  | 'cursedHorn'
+  | 'blackStone'
+  | 'eternalHungerDagger'
+  | 'weaknessRing'
+  | 'stoneTorgvar'
+  | 'stoneOtraaks'
+  | 'stoneRouna'
+  | 'stoneNoktiis';
 
 /**
  * Иконки Маркеров Сценария (scenario.txt, раздел «Маркеры Сценария»):
@@ -475,6 +500,7 @@ export const SCENARIO_MARKER_ICON: Record<ScenarioMarkerKind, string> = {
   bound: '⛓️',
   prisoner: '🧍',
   common: '❔',
+  undead: '💀',
 };
 
 export const SCENARIO_MARKER_LABEL: Record<ScenarioMarkerKind, string> = {
@@ -482,6 +508,7 @@ export const SCENARIO_MARKER_LABEL: Record<ScenarioMarkerKind, string> = {
   bound: 'Связанный Маркер',
   prisoner: 'Пленник (Общий Маркер)',
   common: 'Общий Маркер',
+  undead: 'Эфирная Нежить',
 };
 
 export type ScenarioMarker = {
@@ -490,10 +517,22 @@ export type ScenarioMarker = {
   position: HexCoord;
   /** Союзный/вражеский статус маркера. */
   owner: PlayerId | null;
-  /** id миниатюры-носителя (для Переносимых и Связанных). */
+  /** id миниатюры-носителя (для Переносимых, Связанных и Пленников). */
   carrierUnitId: string | null;
-  /** Исходная принадлежность по схеме сценария (для «Саботажа»). */
+  /** Исходная принадлежность по схеме сценария (для «Саботажа» и «Жатвы»). */
   homeOwner?: PlayerId | null;
+  /** Артефакт/реликвия на лицевой стороне (сценарии 2, 5, 8). */
+  artifactId?: ScenarioArtifactId;
+  /** Маркер ещё не перевёрнут действием «Взять Предмет». */
+  revealed?: boolean;
+  /** Эфирный Заряд «Саботажа»: маркер переносится и взрывается в конце хода. */
+  isCharge?: boolean;
+  /** Защита и Жизни маркеров-пленников и Эфирной Нежити. */
+  defense?: number;
+  hp?: number;
+  maxHp?: number;
+  /** Накопленный урон по Эфирной Нежити (для распределения ПО). */
+  damageBy?: Partial<Record<PlayerId, number>>;
 };
 
 /** Фазы Хода (Фазы I–VI). */

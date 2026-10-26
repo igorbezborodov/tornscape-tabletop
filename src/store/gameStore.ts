@@ -16,11 +16,13 @@ import type {
   BattleLog,
   DeploymentZone,
   DeploymentZoneId,
+  DomainSlug,
   HexCoord,
   InitiativeRoll,
   MiniStatus,
   PlayerId,
   RosterUnitInput,
+  ScenarioArtifactId,
   ScenarioMarker,
   SetupStage,
   StateMarker,
@@ -30,14 +32,22 @@ import type {
   Unit,
   Whirlwind,
 } from '../types/game';
-import { HOSTILE_DOMAINS, isHazardTerrain } from '../types/game';
 import {
+  HOSTILE_DOMAINS,
+  STATE_MARKER_LABEL,
+  STATE_MARKER_ORDER,
+  isHazardTerrain,
+} from '../types/game';
+import {
+  HEX_SIZE,
   generateBattleTerrain,
   generateHexsonGrid,
   hexDistance,
   hexKey,
   hexNeighbors,
+  hexToPixel,
   hexsonNeighbors,
+  hexsonOf,
 } from '../lib/hex';
 import { fitsInZone, prepareScenarioField } from '../lib/setup';
 import {
@@ -45,6 +55,7 @@ import {
   footprintAt,
   footprintsOverlap,
   isHexsonMover,
+  minHexsonDistanceBetween,
   occupiedHexKeys,
   orientationCount,
   reachableAnchors,
@@ -192,6 +203,143 @@ const unitFromRoster = (
 const deployedUnits = (units: Unit[]): Unit[] =>
   units.filter(unit => unit.deployed && !unit.dead && unit.hp > 0);
 
+/**
+ * Варианты выставления миниатюры из Резерва: только своя Зона Расстановки,
+ * без чужих следов и Объёмного Ландшафта. Опасный ландшафт допустим —
+ * игрок сам решает, выставляться ли в него.
+ */
+const reservePlacementAnchors = (state: GameState, unit: Unit): HexCoord[] => {
+  const zone = state.deploymentZones.find(item => item.player === unit.player);
+  if (!zone) return [];
+  const hexsonMover = isHexsonMover(unit.size);
+  const candidates = hexsonMover
+    ? zone.hexsons
+    : state.grid.filter(hex => fitsInZone(zone, hex, unit.size, unit.orientation));
+  const occupied = occupiedHexKeys(deployedUnits(state.units), state.hexsonCenters);
+  return candidates.filter(anchor => {
+    const footprint = footprintAt(unit, anchor, state.hexsonCenters);
+    if (!footprint.hexes.every(inBounds)) return false;
+    if (!fitsInZone(zone, footprint.anchor, unit.size, unit.orientation)) return false;
+    if (footprint.hexes.some(hex => occupied.has(hexKey(hex)))) return false;
+    if (footprint.hexes.some(hex => isCoverCell(state.terrain, hex))) return false;
+    if (
+      footprint.hexes.some(hex =>
+        state.scenarioMarkers.some(
+          marker =>
+            marker.kind !== 'common' &&
+            markerOnField(marker) &&
+            hexKey(marker.position) === hexKey(hex),
+        ),
+      )
+    ) {
+      return false;
+    }
+    return true;
+  });
+};
+
+/** Назначает Лейтенанта, Сержанта и Цели Охоты после расстановки. */
+const assignScenarioRoles = (
+  units: Unit[],
+  scenario: ScenarioId,
+): { units: Unit[]; logs: string[] } => {
+  if (scenario !== 'bloodAndFlame' && scenario !== 'wildHunt') {
+    return { units, logs: [] };
+  }
+  let next = units;
+  const logs: string[] = [];
+  const assign = (
+    player: PlayerId,
+    role: NonNullable<Unit['scenarioRole']>,
+    candidates: Unit[],
+    label: string,
+  ): void => {
+    const chosen = [...candidates].sort((a, b) => b.points - a.points)[0];
+    if (!chosen) {
+      logs.push(
+        `${playerTitle(player)}: нет подходящей Миниатюры на роль «${label}» (нужна выставленная Миниатюра нужной стоимости).`,
+      );
+      return;
+    }
+    next = next.map(unit => (unit.id === chosen.id ? { ...unit, scenarioRole: role } : unit));
+    logs.push(`${playerTitle(player)}: «${chosen.name}» назначена целью «${label}».`);
+  };
+
+  if (scenario === 'bloodAndFlame') {
+    for (const player of ['player1', 'player2'] as PlayerId[]) {
+      const onField = next.filter(
+        unit =>
+          unit.player === player &&
+          unit.deployed &&
+          !unit.reserve &&
+          unit.hp > 0 &&
+          !unit.dead &&
+          !unit.isLeader,
+      );
+      const lieutenant = onField.filter(unit => unit.points >= 20);
+      assign(player, 'lieutenant', lieutenant, 'Лейтенант');
+      const lieutenantId = next.find(
+        unit => unit.player === player && unit.scenarioRole === 'lieutenant',
+      )?.id;
+      const sergeant = onField.filter(
+        unit => unit.points >= 10 && unit.id !== lieutenantId,
+      );
+      assign(player, 'sergeant', sergeant, 'Сержант');
+    }
+  }
+
+  if (scenario === 'wildHunt') {
+    for (const player of ['player1', 'player2'] as PlayerId[]) {
+      const candidates = next.filter(
+        unit =>
+          unit.player === player &&
+          unit.deployed &&
+          !unit.reserve &&
+          unit.hp > 0 &&
+          !unit.dead &&
+          !unit.isLeader &&
+          unit.points >= 15,
+      );
+      assign(player, 'huntTarget', candidates, 'Цель Охоты');
+    }
+  }
+
+  return { units: next, logs };
+};
+
+/** Четыре маркера Утерянной Реликвии: по одному на Домен, один — Торгвар. */
+const createRelicDeck = (): DomainSlug[] => {
+  const domains: DomainSlug[] = ['torgvar', 'otraaks', 'rouna', 'noktiis'];
+  return [...domains].sort(() => Math.random() - 0.5);
+};
+
+/** Названия артефактов сценариев — для журнала и подсказок. */
+const ARTIFACT_NAME: Record<ScenarioArtifactId, string> = {
+  livingMetalShield: 'Щит Живого Металла',
+  bloodStone: 'Кровавый Камень',
+  skyWings: 'Крылья Небесных Путей',
+  obfuscationSphere: 'Сфера Морока',
+  ringOfFour: 'Кольцо Четырех',
+  doomBlade: 'Клинок Злого Рока',
+  cursedHorn: 'Проклятый Рог Бехиора',
+  blackStone: 'Черный Камень Башни Ад’х',
+  eternalHungerDagger: 'Кинжал Вечного Голода',
+  weaknessRing: 'Кольцо Слабости',
+  stoneTorgvar: 'Камень Торгвара',
+  stoneOtraaks: 'Камень Отраакса',
+  stoneRouna: 'Камень Роуны',
+  stoneNoktiis: 'Камень Ноктиис',
+};
+
+const RELICS: ScenarioArtifactId[] = [
+  'livingMetalShield',
+  'bloodStone',
+  'skyWings',
+  'obfuscationSphere',
+  'ringOfFour',
+  'doomBlade',
+];
+
 // --- Свободные Атаки, Толчок и вспомогательные проверки движения ---
 
 const adjacentEnemies = (state: GameState, unit: Unit): Unit[] =>
@@ -280,7 +428,7 @@ const resolveFreeAttack = (
       defender: {
         name: target.name,
         size: target.size,
-        defensePool: target.defensePool,
+        defensePool: scenarioDefensePool(target),
         meleeAction: meleeTile,
         maxHp: target.maxHp,
         properties: unitProperties(target),
@@ -491,6 +639,20 @@ const movementProfile = (
       return false;
     }
 
+    // Эфирная Нежить — не маркер-предмет, а враждебная миниатюра: её нельзя
+    // вытолкнуть или разделить с ней Гекс.
+    if (
+      footprint.hexes.some(hex =>
+        state.scenarioMarkers.some(
+          marker =>
+            marker.kind === 'undead' &&
+            hexKey(marker.position) === hexKey(hex),
+        ),
+      )
+    ) {
+      return false;
+    }
+
     for (const other of overlapsAt(footprint)) {
       const pushable =
         unit.size === 'largeInfantry'
@@ -613,6 +775,8 @@ const pushMarkersFromFootprint = (
   const onFootprint = state.scenarioMarkers.filter(
     marker =>
       marker.carrierUnitId === null &&
+      marker.kind !== 'common' &&
+      marker.kind !== 'undead' &&
       footprintKeys.has(hexKey(marker.position)),
   );
   if (onFootprint.length === 0) {
@@ -953,6 +1117,8 @@ type GameState = {
   units: Unit[];
   whirlwinds: Whirlwind[];
   scenarioMarkers: ScenarioMarker[];
+  /** Колода «Утерянной Реликвии»: четыре домена, один из них — Торгвар. */
+  relicDeck: DomainSlug[];
 
   activeUnitId: string | null;
   reachable: HexCoord[];
@@ -1069,6 +1235,44 @@ const isCoverCell = (terrain: Map<string, TerrainData>, hex: HexCoord): boolean 
   return cell ? cell.type === 'ruins' || cell.type === 'etherCrystals' : false;
 };
 
+/** Пул Защиты с учётом артефактов сценария. */
+const scenarioDefensePool = (unit: Unit): { defense: number; agility: number } => {
+  let defense = unit.defensePool.defense;
+  let agility = unit.defensePool.agility;
+  if (unit.scenarioArtifact === 'blackStone') defense = 0;
+  if (unit.scenarioArtifact === 'livingMetalShield') {
+    defense += 1;
+    agility += 1;
+  }
+  if (unit.scenarioArtifact === 'stoneTorgvar') defense += 1;
+  return { defense, agility };
+};
+
+/** Плитка атаки с учётом артефактов сценария. */
+const scenarioActionTile = (unit: Unit, tile: ActionTile): ActionTile => {
+  if (unit.scenarioArtifact === 'weaknessRing') {
+    return {
+      ...tile,
+      pool: {
+        attack: tile.pool?.attack ?? 1,
+        agility: 0,
+        mastery: 0,
+      },
+    };
+  }
+  if (unit.scenarioArtifact === 'doomBlade' && tile.kind === 'meleeAttack') {
+    return {
+      ...tile,
+      pool: {
+        attack: (tile.pool?.attack ?? 1) + 1,
+        agility: tile.pool?.agility ?? 0,
+        mastery: tile.pool?.mastery ?? 0,
+      },
+    };
+  }
+  return tile;
+};
+
 /** Свободный смежный якорь для выхода из Глубокой Воды (сдвиг на 1 Гекс/Гексон). */
 const deepWaterShiftHex = (state: GameState, unit: Unit): HexCoord | null => {
   const hexsonMover = isHexsonMover(unit.size);
@@ -1131,6 +1335,15 @@ const onUnitDeath = (
     [opponent]: {
       ...state.stats[opponent],
       lossesPoints: state.stats[opponent].lossesPoints + unit.points,
+      lieutenantKills:
+        state.stats[opponent].lieutenantKills +
+        (unit.scenarioRole === 'lieutenant' ? 1 : 0),
+      sergeantKills:
+        state.stats[opponent].sergeantKills +
+        (unit.scenarioRole === 'sergeant' ? 1 : 0),
+      targetKills:
+        state.stats[opponent].targetKills +
+        (unit.scenarioRole === 'huntTarget' ? 1 : 0),
     },
     [unit.player]: {
       ...state.stats[unit.player],
@@ -1151,6 +1364,33 @@ const onUnitDeath = (
       if (item.player !== unit.player || item.dead || item.hp <= 0) return item;
       if (isPanicImmune(item)) {
         logs.push(`«${item.name}»: Тест на Панику автоматически пройден (иммунитет к Панике).`);
+        return item;
+      }
+      // «Кровь и Пламя»: Лейтенант, Сержант и союзники в 1 Гексоне
+      // от них проходят Тест на Панику автоматически при потере Лидера.
+      const commandAura =
+        state.scenario === 'bloodAndFlame' &&
+        units.some(other => {
+          if (
+            other.id === item.id ||
+            other.player !== item.player ||
+            other.hp <= 0 ||
+            other.dead ||
+            (other.scenarioRole !== 'lieutenant' && other.scenarioRole !== 'sergeant')
+          ) {
+            return false;
+          }
+          return (
+            minHexsonDistanceBetween(
+              unitFootprint(item, state.hexsonCenters),
+              unitFootprint(other, state.hexsonCenters),
+            ) <= 1
+          );
+        });
+      if (commandAura) {
+        logs.push(
+          `«${item.name}»: Тест на Панику автоматически пройден (в 1 Гексоне от Лейтенанта/Сержанта).`,
+        );
         return item;
       }
       const dice = rollPool({
@@ -1183,10 +1423,37 @@ const damageUnit = (
     return { units: state.units, stats: state.stats, logs: [] };
   }
 
-  const hp = Math.max(0, target.hp - damage);
-  const damaged: Unit = { ...target, hp };
+  let hp = Math.max(0, target.hp - damage);
   const logs = [`«${target.name}» получает ${damage} урона (Жизни ${hp}/${target.maxHp}).`];
 
+  // «Камень Ноктиис»: если носитель должен умереть, один раз в ход
+  // бросается Кубик Защиты; успех оставляет миниатюру с 1 Жизнью.
+  if (
+    hp <= 0 &&
+    target.scenarioArtifact === 'stoneNoktiis' &&
+    target.artifactTriggerTurn !== state.turn
+  ) {
+    const roll = rollPool({ attack: 0, agility: 0, mastery: 0, defense: 1 });
+    if (countAnySuccess(roll) > 0) {
+      hp = 1;
+      const saved: Unit = {
+        ...target,
+        hp,
+        artifactTriggerTurn: state.turn,
+      };
+      return {
+        units: state.units.map(unit => (unit.id === unitId ? saved : unit)),
+        stats: state.stats,
+        logs: [
+          ...logs,
+          `Камень Ноктиис: ${describeDice(roll)} — «${target.name}» остаётся с 1 Жизнью.`,
+        ],
+      };
+    }
+    logs.push(`Камень Ноктиис: ${describeDice(roll)} — успеха нет.`);
+  }
+
+  const damaged: Unit = { ...target, hp };
   if (hp > 0) {
     return {
       units: state.units.map(unit => (unit.id === unitId ? damaged : unit)),
@@ -1203,6 +1470,223 @@ const damageUnit = (
   };
 };
 
+type EndTurnScenarioResult = {
+  units: Unit[];
+  stats: Record<PlayerId, PlayerScenarioStats>;
+  scenarioMarkers: ScenarioMarker[];
+  logs: Array<{ text: string; step?: string }>;
+};
+
+/**
+ * Сценарные правила Фазы VI: Доминация, Саботаж, Смертоносный Туман
+ * и ход Эфирной Нежити. Возвращает изменения до перехода к следующему ходу.
+ */
+const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
+  let units = state.units;
+  let stats = state.stats;
+  let markers = state.scenarioMarkers;
+  const logs: Array<{ text: string; step?: string }> = [];
+
+  const applyDamage = (unitId: string, amount: number, label: string): void => {
+    const target = units.find(unit => unit.id === unitId);
+    if (!target || target.hp <= 0 || target.dead) return;
+    const result = damageUnit({ ...state, units, stats }, unitId, amount);
+    units = result.units;
+    stats = result.stats;
+    logs.push(...result.logs.map(text => ({ text: `${label}: ${text}`, step: 'Фаза VI' })));
+  };
+
+  if (state.scenario === 'domination') {
+    const before = markers.map(marker => `${marker.id}:${marker.owner ?? 'neutral'}`).join('|');
+    markers = updateDominationMarkers(markers, units, state.hexsonCenters);
+    const after = markers.map(marker => `${marker.id}:${marker.owner ?? 'neutral'}`).join('|');
+    if (before !== after) {
+      logs.push({ text: 'Доминация: маркеры перешли под контроль игроков, чьи миниатюры остались в их Гексонах.', step: 'Фаза VI' });
+    }
+    if ([2, 4, 6].includes(state.turn)) {
+      const player1Points = markers.filter(
+        marker => marker.kind === 'common' && marker.owner === 'player1',
+      ).length;
+      const player2Points = markers.filter(
+        marker => marker.kind === 'common' && marker.owner === 'player2',
+      ).length;
+      stats = {
+        ...stats,
+        player1: {
+          ...stats.player1,
+          dominationPoints: stats.player1.dominationPoints + player1Points,
+        },
+        player2: {
+          ...stats.player2,
+          dominationPoints: stats.player2.dominationPoints + player2Points,
+        },
+      };
+      logs.push({
+        text: `Доминация, конец хода ${state.turn}: Игрок 1 +${player1Points} ПО, Игрок 2 +${player2Points} ПО.`,
+        step: 'Фаза VI',
+      });
+    }
+  }
+
+  if (state.scenario === 'sabotage') {
+    for (const marker of [...markers]) {
+      if (marker.kind !== 'common' || !marker.homeOwner) continue;
+      const markerCenter = hexsonOf(marker.position, state.hexsonCenters);
+      const markerHexson = hexKey(markerCenter);
+      const charges = markers.filter(
+        item =>
+          item.isCharge &&
+          hexKey(hexsonOf(item.position, state.hexsonCenters)) === markerHexson,
+      );
+      if (charges.length === 0) continue;
+
+      const destroyers = new Set(
+        charges
+          .map(charge => charge.owner)
+          .filter((owner): owner is PlayerId => owner !== null),
+      );
+      for (const destroyer of destroyers) {
+        const beneficiary =
+          destroyer === marker.homeOwner ? otherPlayer(marker.homeOwner) : destroyer;
+        stats = {
+          ...stats,
+          [beneficiary]: {
+            ...stats[beneficiary],
+            enemyMarkersDestroyed: stats[beneficiary].enemyMarkersDestroyed + 1,
+          },
+        };
+      }
+      markers = markers.filter(
+        item =>
+          item.id !== marker.id &&
+          !(
+            item.isCharge &&
+            hexKey(hexsonOf(item.position, state.hexsonCenters)) === markerHexson
+          ),
+      );
+
+      const stateMarker =
+        STATE_MARKER_ORDER[Math.floor(Math.random() * STATE_MARKER_ORDER.length)] ??
+        'burning';
+      const damageType: Record<StateMarker, string> = {
+        burning: 'Огненный',
+        slowed: 'Холод',
+        poisoned: 'Ядовитый',
+        stunned: 'Электрический',
+        bleeding: 'Физический',
+        panic: 'Ментальный',
+      };
+      const affected = deployedUnits(units).filter(
+        unit =>
+          hexDistance(
+            hexsonOf(unit.position, state.hexsonCenters),
+            markerCenter,
+          ) <= 1,
+      );
+      for (const unit of affected) {
+        const inCenter =
+          hexKey(hexsonOf(unit.position, state.hexsonCenters)) === markerHexson;
+        if (inCenter) {
+          const marked = addStateMarker(unit, stateMarker);
+          units = units.map(item => (item.id === unit.id ? marked.unit : item));
+          if (marked.applied) {
+            logs.push({
+              text: `Саботаж: «${unit.name}» получает Маркер «${STATE_MARKER_LABEL[stateMarker]}».`,
+              step: 'Фаза VI',
+            });
+          }
+        }
+        applyDamage(unit.id, 2, `Саботаж (${damageType[stateMarker]} урон)`);
+      }
+      logs.push({
+        text: `Саботаж: заряд уничтожил маркер Игрока ${marker.homeOwner === 'player1' ? '1' : '2'} в Гексоне ${markerHexson}; задето миниатюр: ${affected.length}.`,
+        step: 'Фаза VI',
+      });
+    }
+  }
+
+  if (state.scenario === 'embraceOfDeath' && state.turn >= 2) {
+    const threshold = state.turn <= 3 ? 1 : state.turn <= 5 ? 2 : 3;
+    const ys = state.grid.map(hex => hexToPixel(hex).y);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    let affected = 0;
+    for (const unit of deployedUnits(units)) {
+      const y = hexToPixel(unit.position).y;
+      const edgeDistance = Math.min(y - minY, maxY - y) / (HEX_SIZE * 1.5);
+      if (edgeDistance > threshold) continue;
+      const marked = addStateMarker(unit, 'poisoned');
+      units = units.map(item => (item.id === unit.id ? marked.unit : item));
+      affected += 1;
+      applyDamage(unit.id, 2, 'Смертоносный Туман (Ядовитый урон)');
+    }
+    logs.push({
+      text: `Смертоносный Туман: конец хода ${state.turn}, зона ${threshold} Гекс. от длинных краёв, задето миниатюр: ${affected}.`,
+      step: 'Фаза VI',
+    });
+  }
+
+  if (state.scenario === 'embraceOfDeath') {
+    const undead = markers.find(marker => marker.kind === 'undead' && (marker.hp ?? 0) > 0);
+    const targets = deployedUnits(units);
+    if (undead && targets.length > 0) {
+      const nearest = [...targets].sort(
+        (a, b) => hexDistance(undead.position, a.position) - hexDistance(undead.position, b.position),
+      )[0];
+      let position = undead.position;
+      for (let stepIndex = 0; stepIndex < 4; stepIndex++) {
+        const options = hexNeighbors(position).filter(inBounds);
+        if (options.length === 0) break;
+        const bestDistance = Math.min(
+          ...options.map(option => hexDistance(option, nearest.position)),
+        );
+        const best = options.filter(
+          option => hexDistance(option, nearest.position) === bestDistance,
+        );
+        const next = best[Math.floor(Math.random() * best.length)];
+        if (hexDistance(next, nearest.position) >= hexDistance(position, nearest.position)) {
+          break;
+        }
+        position = next;
+      }
+      markers = markers.map(marker =>
+        marker.id === undead.id ? { ...marker, position } : marker,
+      );
+      if (hexDistance(position, undead.position) > 0) {
+        logs.push({
+          text: `Эфирная Нежить перемещается к «${nearest.name}»: ${hexKey(undead.position)} → ${hexKey(position)}.`,
+          step: 'Фаза VI',
+        });
+      }
+      const targetFootprint = unitFootprint(nearest, state.hexsonCenters);
+      if (targetFootprint.hexes.some(hex => hexDistance(hex, position) <= 1)) {
+        const attackDice = rollPool({ attack: 3, agility: 2, mastery: 1 });
+        const nearestDefense = scenarioDefensePool(nearest);
+        const defenseDice = rollPool({
+          attack: 0,
+          agility: nearestDefense.agility,
+          mastery: 0,
+          defense: nearestDefense.defense,
+        });
+        const attackSuccesses = attackDice.filter(
+          die => (die.type === 'attack' || die.type === 'mastery') && die.face !== 'blank',
+        ).length;
+        const defenseSuccesses = defenseDice.filter(
+          die => (die.type === 'defense' || die.type === 'agility') && die.face !== 'blank',
+        ).length;
+        const damage = Math.max(0, attackSuccesses - defenseSuccesses) * 2;
+        logs.push({
+          text: `Эфирная Нежить атакует «${nearest.name}»: 3 Кубика Атаки → ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} урона.`,
+          step: 'Фаза VI',
+        });
+        if (damage > 0) applyDamage(nearest.id, damage, 'Удар Когтями');
+      }
+    }
+  }
+
+  return { units, stats, scenarioMarkers: markers, logs };
+};
+
 /** Применяет Маркеры и Статусы, полученные из эффектов атаки. */
 const applyCombatEffectConditions = (
   units: Unit[],
@@ -1217,6 +1701,10 @@ const applyCombatEffectConditions = (
   for (const marker of markers) {
     const target = current.find(unit => unit.id === targetId);
     if (!target || target.hp <= 0 || target.dead) break;
+    if (marker === 'bleeding' && target.scenarioArtifact === 'stoneTorgvar') {
+      logs.push(`«${target.name}» не получает Маркер «Кровотечение» (Камень Торгвара).`);
+      continue;
+    }
     const applied = addStateMarker(target, marker);
     if (applied.applied) {
       current = current.map(unit => (unit.id === targetId ? applied.unit : unit));
@@ -1309,6 +1797,263 @@ const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
         .map(tile => ({ id: tile.id, name: tile.name })),
     }));
 
+/** Маркер виден на поле: переносимый у носителя убирается с поля. */
+const markerOnField = (marker: ScenarioMarker): boolean =>
+  !(marker.kind === 'portable' && marker.carrierUnitId);
+
+/** Одна миниатюра не может держать больше одного маркера. */
+const markerCarrierBusy = (marker: ScenarioMarker, unitId: string): boolean =>
+  marker.carrierUnitId !== null && marker.carrierUnitId === unitId;
+
+/** Можно ли взять маркер действием «Взять предмет». */
+const canCarryMarker = (marker: ScenarioMarker, unit: Unit, markers: ScenarioMarker[]): boolean => {
+  if (marker.carrierUnitId) return false;
+  if (marker.kind === 'common' || marker.kind === 'undead') return false;
+  if (marker.kind === 'bound' && marker.homeOwner !== unit.player) return false;
+  return !markers.some(item => markerCarrierBusy(item, unit.id));
+};
+
+/**
+ * Маркеры, которые можно выбрать целью Атаки:
+ *  - «Жатва Отраакса»: вражеские Связанные Маркеры-Пленники;
+ *  - «В Объятия Смерти»: Эфирная Нежить (враждебна обоим игрокам).
+ * Остальные Пленники не могут быть изначальной целью атак.
+ */
+const isAttackableMarker = (
+  marker: ScenarioMarker,
+  unit: Unit,
+  tile: ActionTile,
+  state: GameState,
+): boolean => {
+  if (!tile.damage || tile.damage <= 0) return false;
+  if (!markerOnField(marker) || (marker.hp ?? 0) <= 0) return false;
+  const valid =
+    (marker.kind === 'bound' && marker.homeOwner && marker.homeOwner !== unit.player) ||
+    marker.kind === 'undead';
+  if (!valid) return false;
+  const distance = Math.min(
+    ...unitFootprint(unit, state.hexsonCenters).hexes.map(hex =>
+      hexDistance(hex, marker.position),
+    ),
+  );
+  return distance <= tile.range;
+};
+
+const markerBlockedKeys = (
+  markers: ScenarioMarker[],
+  units: Unit[],
+  hexsonCenters: Set<string>,
+  ignoreMarkerId: string,
+  ignoreUnitId: string,
+): Set<string> => {
+  const blocked = occupiedHexKeys(
+    deployedUnits(units).filter(unit => unit.id !== ignoreUnitId),
+    hexsonCenters,
+  );
+  for (const marker of markers) {
+    if (marker.id === ignoreMarkerId || !markerOnField(marker)) continue;
+    // Общие маркеры не занимают гекс: миниатюры могут стоять на них.
+    if (marker.kind === 'common') continue;
+    blocked.add(hexKey(marker.position));
+  }
+  return blocked;
+};
+
+/** Свободный смежный гекс для Связанного Маркера или Пленника. */
+const findMarkerAdjacentHex = (
+  carrier: Unit,
+  marker: ScenarioMarker,
+  markers: ScenarioMarker[],
+  units: Unit[],
+  hexsonCenters: Set<string>,
+  terrain: Map<string, TerrainData>,
+): HexCoord | null => {
+  const blocked = markerBlockedKeys(markers, units, hexsonCenters, marker.id, carrier.id);
+  const candidates = hexNeighbors(carrier.position)
+    .filter(inBounds)
+    .filter(hex => !blocked.has(hexKey(hex)))
+    .filter(hex => !isCoverCell(terrain, hex));
+  if (candidates.length === 0) return null;
+  // Предпочитаем гекс, ближайший к текущему положению маркера.
+  return candidates.sort((a, b) => {
+    const distance = hexDistance(a, marker.position) - hexDistance(b, marker.position);
+    return distance !== 0 ? distance : hexKey(a).localeCompare(hexKey(b));
+  })[0];
+};
+
+/** Ставит Связанный Маркер/Пленника в смежный гекс; если места нет — оставляет. */
+const placeAdjacentMarker = (
+  marker: ScenarioMarker,
+  carrier: Unit,
+  markers: ScenarioMarker[],
+  units: Unit[],
+  hexsonCenters: Set<string>,
+  terrain: Map<string, TerrainData>,
+): ScenarioMarker => {
+  const footprintKeys = new Set(
+    unitFootprint(carrier, hexsonCenters).hexes.map(hexKey),
+  );
+  const blocked = markerBlockedKeys(markers, units, hexsonCenters, marker.id, carrier.id);
+  const currentFree =
+    hexNeighbors(carrier.position).some(
+      hex => hexKey(hex) === hexKey(marker.position),
+    ) &&
+    !footprintKeys.has(hexKey(marker.position)) &&
+    !blocked.has(hexKey(marker.position));
+  if (currentFree) return { ...marker, position: marker.position };
+  const adjacent = findMarkerAdjacentHex(
+    carrier,
+    marker,
+    markers,
+    units,
+    hexsonCenters,
+    terrain,
+  );
+  return adjacent ? { ...marker, position: adjacent } : marker;
+};
+
+/**
+ * Переносимые Маркеры следуют за носителем. Связанные Маркеры и Пленники
+ * остаются на поле и занимают любой смежный со связанной миниатюрой гекс.
+ * При гибели носителя Переносимый Маркер остаётся на его гексе.
+ */
+const syncScenarioMarkers = (
+  markers: ScenarioMarker[],
+  units: Unit[],
+  hexsonCenters: Set<string>,
+  terrain: Map<string, TerrainData>,
+): ScenarioMarker[] => {
+  let current = markers;
+  for (const marker of markers) {
+    if (!marker.carrierUnitId) continue;
+    const carrier = units.find(unit => unit.id === marker.carrierUnitId);
+    const alive = Boolean(carrier && carrier.hp > 0 && !carrier.dead);
+    if (!alive) {
+      current = current.map(item =>
+        item.id !== marker.id
+          ? item
+          : {
+              ...item,
+              carrierUnitId: null,
+              owner: item.kind === 'bound' ? item.homeOwner ?? null : null,
+              ...(item.kind === 'portable'
+                ? { position: carrier?.position ?? item.position }
+                : {}),
+            },
+      );
+      continue;
+    }
+    if (marker.kind === 'portable') {
+      current = current.map(item =>
+        item.id === marker.id
+          ? { ...item, position: carrier!.position, owner: carrier!.player }
+          : item,
+      );
+    } else {
+      const placed = placeAdjacentMarker(
+        marker,
+        carrier!,
+        current,
+        units,
+        hexsonCenters,
+        terrain,
+      );
+      current = current.map(item =>
+        item.id === marker.id ? { ...placed, owner: carrier!.player } : item,
+      );
+    }
+  }
+  return current;
+};
+
+const occupantsOfMarkerHexson = (
+  marker: ScenarioMarker,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): Unit[] => {
+  const markerHexson = hexKey(hexsonOf(marker.position, hexsonCenters));
+  return deployedUnits(units).filter(unit =>
+    unitFootprint(unit, hexsonCenters).hexsons.some(
+      center => hexKey(center) === markerHexson,
+    ),
+  );
+};
+
+/** Владелец общего маркера по занимаемым гексонам (сценарий «Источник»). */
+const occupancyMarkerOwner = (
+  marker: ScenarioMarker,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): PlayerId | null => {
+  const occupants = occupantsOfMarkerHexson(marker, units, hexsonCenters);
+  if (occupants.length === 0) return null;
+  const players = new Set(occupants.map(unit => unit.player));
+  if (players.size === 1) return occupants[0].player;
+  const points = (player: PlayerId): number =>
+    occupants
+      .filter(unit => unit.player === player)
+      .reduce((sum, unit) => sum + unit.points, 0);
+  const player1Points = points('player1');
+  const player2Points = points('player2');
+  return player1Points === player2Points
+    ? null
+    : player1Points > player2Points
+      ? 'player1'
+      : 'player2';
+};
+
+/**
+ * Итоговое владение маркерами. Для «Доминации» статус меняется только
+ * в конце хода, поэтому здесь он не пересчитывается.
+ */
+const refreshMarkerOwnership = (
+  markers: ScenarioMarker[],
+  units: Unit[],
+  hexsonCenters: Set<string>,
+  scenario: ScenarioId,
+): ScenarioMarker[] =>
+  markers.map(marker => {
+    if (marker.carrierUnitId) {
+      const carrier = units.find(unit => unit.id === marker.carrierUnitId);
+      return carrier && carrier.hp > 0 && !carrier.dead
+        ? { ...marker, owner: carrier.player }
+        : { ...marker, carrierUnitId: null, owner: null };
+    }
+    if (marker.kind === 'bound') {
+      return { ...marker, owner: marker.homeOwner ?? null };
+    }
+    if (marker.kind === 'portable' || marker.kind === 'prisoner') {
+      return { ...marker, owner: null };
+    }
+    if (marker.kind === 'undead') return { ...marker, owner: null };
+    if (marker.kind !== 'common') return marker;
+    if (scenario === 'domination') return marker;
+    if (scenario === 'sabotage') {
+      return { ...marker, owner: marker.homeOwner ?? marker.owner };
+    }
+    return { ...marker, owner: occupancyMarkerOwner(marker, units, hexsonCenters) };
+  });
+
+/**
+ * «Доминация»: в конце хода маркер становится союзным игроку, если в его
+ * Гексоне есть только миниатюры этого игрока. Смешанный/пустой Гексон
+ * оставляет статус без изменений.
+ */
+const updateDominationMarkers = (
+  markers: ScenarioMarker[],
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): ScenarioMarker[] =>
+  markers.map(marker => {
+    if (marker.kind !== 'common') return marker;
+    const occupants = occupantsOfMarkerHexson(marker, units, hexsonCenters);
+    if (occupants.length === 0) return marker;
+    const players = new Set(occupants.map(unit => unit.player));
+    if (players.size !== 1) return marker;
+    return { ...marker, owner: occupants[0].player };
+  });
+
+
 /** Начисляет Маркеры Веры игроку за критические успехи его миниатюры. */
 const creditFaithMarkers = (
   faithMarkers: Record<PlayerId, number>,
@@ -1342,6 +2087,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   units: [],
   whirlwinds: [],
   scenarioMarkers: [],
+  relicDeck: [],
 
   activeUnitId: null,
   reachable: [],
@@ -1395,6 +2141,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       units: [...army1, ...army2],
       whirlwinds: field.whirlwinds,
       scenarioMarkers: field.markers,
+      relicDeck: scenario === 'lostRelic' ? createRelicDeck() : [],
       deploymentZones: field.zones,
       scenario,
       turn: 1,
@@ -1440,6 +2187,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       units: [],
       whirlwinds: [],
       scenarioMarkers: [],
+      relicDeck: [],
       activeUnitId: null,
       activation: null,
       reachable: [],
@@ -1494,12 +2242,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       terrain: field.terrain,
       whirlwinds: field.whirlwinds,
       scenarioMarkers: field.markers,
+      relicDeck: scenario === 'lostRelic' ? createRelicDeck() : [],
       deploymentZones: field.zones,
       units: state.units.map(unit => ({
         ...unit,
         deployed: false,
         reserve: false,
         position: field.center,
+        scenarioRole: undefined,
+        scenarioArtifact: undefined,
       })),
       setupStage: 'initiative',
       attacker: null,
@@ -1748,8 +2499,47 @@ export const useGameStore = create<GameState>((set, get) => ({
     const deployed1 = deployedUnits(state.units).filter(item => item.player === 'player1').length;
     const deployed2 = deployedUnits(state.units).filter(item => item.player === 'player2').length;
     const reserveCount = state.units.filter(item => item.reserve).length;
+    const roles = assignScenarioRoles(state.units, state.scenario);
+    let scenarioMarkers = state.scenarioMarkers;
+    const sabotageLogs: string[] = [];
+    if (state.scenario === 'sabotage') {
+      const charges: ScenarioMarker[] = [];
+      for (const player of ['player1', 'player2'] as PlayerId[]) {
+        const eligible = roles.units
+          .filter(
+            unit =>
+              unit.player === player &&
+              unit.deployed &&
+              !unit.reserve &&
+              actionsFor(unit).some(tile => tile.kind === 'takeItem'),
+          )
+          .slice(0, 2);
+        if (eligible.length < 2) {
+          sabotageLogs.push(
+            `${playerTitle(player)}: найдено Миниатюр с действием «Взять предмет» только ${eligible.length} из 2 — зарядов выдано столько же.`,
+          );
+        }
+        for (const unit of eligible) {
+          charges.push({
+            id: `charge-${player}-${unit.id}`,
+            kind: 'portable',
+            position: unit.position,
+            owner: player,
+            carrierUnitId: unit.id,
+            revealed: true,
+            isCharge: true,
+          });
+          sabotageLogs.push(
+            `${playerTitle(player)}: «${unit.name}» получает Переносимый Маркер «Эфирный Заряд».`,
+          );
+        }
+      }
+      scenarioMarkers = [...scenarioMarkers, ...charges];
+    }
 
     set({
+      units: roles.units,
+      scenarioMarkers,
       setupStage: 'complete',
       phase: 'startOfTurn',
       turn: 1,
@@ -1764,6 +2554,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         text: `Расстановка завершена: Игрок 1 — ${deployed1} мин. на поле, Игрок 2 — ${deployed2} мин. В Резерве: ${reserveCount}.`,
         step: 'Шаг 3',
       },
+      ...roles.logs.map(text => ({ text, step: 'Шаг 3' })),
+      ...sabotageLogs.map(text => ({ text, step: 'Шаг 3' })),
       {
         text: 'Оба игрока берут по две карты Богов.',
         step: 'Шаг 3',
@@ -1806,12 +2598,34 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const zone = state.deploymentZones.find(item => item.player === unit.player);
     const footprint = footprintAt(unit, hex, state.hexsonCenters);
+    const options = reservePlacementAnchors(state, unit);
+    if (options.length === 0) {
+      set({
+        units: state.units.map(item =>
+          item.id === unit.id ? { ...item, activated: true } : item,
+        ),
+      });
+      addLogs([
+        {
+          text: `«${unit.name}» в Резерве: в Зоне Расстановки нет ни одного свободного Гекса/Гексона — Активация заканчивается.`,
+          step: 'Резерв',
+        },
+      ]);
+      return true;
+    }
     if (!footprint.hexes.every(inBounds)) {
       log('След Миниатюры выходит за пределы поля.', 'Шаг 3');
       return false;
     }
     if (!zone || !fitsInZone(zone, footprint.anchor, unit.size, unit.orientation)) {
       log('Миниатюра из Резерва выставляется только в своей Зоне Расстановки.', 'Резерв');
+      return false;
+    }
+    if (!options.some(anchor => hexKey(anchor) === hexKey(footprint.anchor))) {
+      log(
+        'Этот Гекс/Гексон занят, находится под Объёмным Ландшафтом или вне Зоны Расстановки.',
+        'Резерв',
+      );
       return false;
     }
 
@@ -1833,7 +2647,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             orientation: footprint.orientation,
             deployed: true,
             reserve: false,
-            timeMarkers: Math.max(0, ACTIVATION_TIME_MARKERS - 1),
+            timeMarkers: Math.max(
+              0,
+              (unit.scenarioArtifact === 'stoneOtraaks' ? 3 : ACTIVATION_TIME_MARKERS) - 1,
+            ),
             freeAttacksUsed: [],
           }
         : item,
@@ -2005,7 +2822,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       case 'endOfTurn': {
         log('Фаза VI: Конец хода.', 'Фаза VI');
 
+        const scenarioResult = applyEndTurnScenarioRules(state);
+        addLogs(scenarioResult.logs);
+
         if (state.turn >= MAX_TURNS) {
+          set({
+            units: scenarioResult.units,
+            stats: scenarioResult.stats,
+            scenarioMarkers: scenarioResult.scenarioMarkers,
+          });
           get().finishMatch();
           return;
         }
@@ -2020,7 +2845,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           activation: null,
           reachable: [],
           pendingAttack: null,
-          units: state.units.map(unit => ({
+          stats: scenarioResult.stats,
+          scenarioMarkers: scenarioResult.scenarioMarkers,
+          units: scenarioResult.units.map(unit => ({
             ...unit,
             activated: false,
             reactivations: 0,
@@ -2224,17 +3051,61 @@ export const useGameStore = create<GameState>((set, get) => ({
     working = activationStart.unit;
     logs.push(...activationStart.logs.map(text => ({ text, step: 'Шаг 3' })));
 
+    // Свойства артефактов сценария в начале Активации.
+    if (working.scenarioArtifact === 'bloodStone' && working.hp < working.maxHp) {
+      const healed = Math.min(2, working.maxHp - working.hp);
+      working = { ...working, hp: working.hp + healed };
+      logs.push({
+        text: `Кровавый Камень: «${working.name}» исцеляет ${healed} Жизни (${working.hp}/${working.maxHp}).`,
+        step: 'Шаг 3',
+      });
+    }
+    if (working.scenarioArtifact === 'ringOfFour') {
+      const credit = creditFaithMarkers(
+        state.faithMarkers,
+        state.stats,
+        unit.player,
+        1,
+      );
+      set({ faithMarkers: credit.faithMarkers, stats: credit.stats });
+      logs.push({
+        text: `Кольцо Четырех: «${working.name}» в начале Активации приносит 1 Маркер Веры.`,
+        step: 'Шаг 3',
+      });
+    }
+    if (working.scenarioArtifact === 'eternalHungerDagger') {
+      const result = damageUnit(
+        { ...state, units: state.units.map(item => (item.id === unit.id ? working : item)) },
+        unit.id,
+        1,
+      );
+      const damaged = result.units.find(item => item.id === unit.id);
+      if (damaged) working = damaged;
+      logs.push({
+        text: `Кинжал Вечного Голода: «${working.name}» теряет 1 Жизнь в начале Активации.`,
+        step: 'Шаг 3',
+      });
+      if (!damaged || damaged.hp <= 0 || damaged.dead) {
+        set({ units: result.units, stats: result.stats, activation: null, activeUnitId: null });
+        addLogs([...logs, ...result.logs.map(text => ({ text, step: 'Шаг 3' }))]);
+        if (isSideWiped(result.units)) get().finishMatch();
+        return;
+      }
+    }
+
     // Шаг 3: начало Активации — выдача Маркеров Времени.
+    const timeGain =
+      working.scenarioArtifact === 'stoneOtraaks' ? 3 : ACTIVATION_TIME_MARKERS;
     working = {
       ...working,
-      timeMarkers: Math.min(MAX_TIME_MARKERS, working.timeMarkers + ACTIVATION_TIME_MARKERS),
+      timeMarkers: Math.min(MAX_TIME_MARKERS, working.timeMarkers + timeGain),
       activated: false,
       reactivations: unit.activated ? unit.reactivations + 1 : unit.reactivations,
       freeAttacksUsed: [],
       slowPenalty: 0,
     };
     logs.push({
-      text: `Шаг 3: выдано ${ACTIVATION_TIME_MARKERS} Маркера Времени (всего ${working.timeMarkers}, максимум ${MAX_TIME_MARKERS}).`,
+      text: `Шаг 3: выдано ${timeGain} Маркера Времени (всего ${working.timeMarkers}, максимум ${MAX_TIME_MARKERS}).`,
       step: 'Шаг 3',
     });
 
@@ -2436,21 +3307,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     if (tile.kind === 'investigate' || tile.kind === 'takeItem') {
-      const whirlwind = state.whirlwinds.find(item => isInWhirlwind(item, unit.position));
-      const marker = state.scenarioMarkers.find(
-        item =>
-          item.position.q === unit.position.q &&
-          item.position.r === unit.position.r &&
-          item.carrierUnitId === null,
-      );
-
       let crystals = state.crystals;
       let whirlwinds = state.whirlwinds;
       let scenarioMarkers = state.scenarioMarkers;
+      let relicDeck = state.relicDeck;
       let stats = state.stats;
       const entries: string[] = [];
 
-      if (whirlwind && tile.kind === 'investigate') {
+      if (tile.kind === 'investigate') {
+        const whirlwind = state.whirlwinds.find(item => isInWhirlwind(item, unit.position));
+        if (!whirlwind) {
+          log(`«Исследовать»: «${unit.name}» не находится в Эфирном Вихре.`, 'Шаг 6');
+          return;
+        }
         const pool = tile.pool ?? { attack: 1, agility: 0, mastery: 0 };
         const dice = rollPool(pool);
         const attackSuccesses = dice.filter(
@@ -2463,7 +3332,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         const requested = attackSuccesses + doubled;
 
         let currentWhirlwind = whirlwind;
-        if (!whirlwind.domain && unit.domain) {
+        if (
+          !whirlwind.domain &&
+          unit.domain &&
+          state.scenario !== 'whirlwindHunter' &&
+          state.scenario !== 'etherealMaelstrom'
+        ) {
           const stab = rollPool({ attack: 1, agility: 0, mastery: 0 });
           const face = stab[0]?.face ?? 'blank';
           const domain =
@@ -2479,9 +3353,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
 
         const taken = takeEtherCrystals(currentWhirlwind, requested);
+        const depleted = taken.whirlwind.etherCrystals <= 0;
+        // В сценарии 15 стартовые Вихри не убираются с поля: они остаются
+        // с нулевым запасом и позже считаются захваченными.
+        const keepEmpty = state.scenario === 'whirlwindHunter' && Boolean(whirlwind.initial);
         whirlwinds = state.whirlwinds
           .map(item => (item.id === whirlwind.id ? taken.whirlwind : item))
-          .filter(item => item.etherCrystals > 0);
+          .filter(item => item.etherCrystals > 0 || (keepEmpty && item.id === whirlwind.id));
         if (taken.taken > 0) {
           crystals = {
             ...state.crystals,
@@ -2500,46 +3378,170 @@ export const useGameStore = create<GameState>((set, get) => ({
         } else {
           entries.push(`«${unit.name}» исследует Вихрь, но успехов нет — Кристаллы не получены.`);
         }
-        if (taken.whirlwind.etherCrystals <= 0) {
-          entries.push('Запас Эфира Вихря исчерпан — плитка Вихря убрана с поля.');
+        if (depleted) {
+          if (keepEmpty) {
+            entries.push('Запас Эфира Вихря исчерпан — Вихрь остался на поле без Кристаллов.');
+          } else {
+            entries.push('Запас Эфира Вихря исчерпан — плитка Вихря убрана с поля.');
+            const removedByInvestigation = whirlwind.initial !== false;
+            if (removedByInvestigation) {
+              stats = {
+                ...stats,
+                [unit.player]: {
+                  ...stats[unit.player],
+                  whirlwindsRemoved: stats[unit.player].whirlwindsRemoved + 1,
+                },
+              };
+            }
+            if (state.scenario === 'lostRelic' && relicDeck.length > 0) {
+              const [domain, ...rest] = relicDeck;
+              relicDeck = rest;
+              const isRelic = domain === 'torgvar';
+              const relic = isRelic
+                ? RELICS[Math.floor(Math.random() * RELICS.length)] ?? RELICS[0]
+                : undefined;
+              scenarioMarkers = [
+                ...scenarioMarkers,
+                {
+                  id: `relic-cache-${domain}-${state.turn}-${scenarioMarkers.length + 1}`,
+                  kind: 'portable',
+                  position: whirlwind.position,
+                  owner: null,
+                  carrierUnitId: null,
+                  revealed: false,
+                  artifactId: relic,
+                },
+              ];
+              entries.push(
+                isRelic
+                  ? 'В занятом Вихре обнаружилось хранилище с Реликвией — положите Маркер в его Гексон.'
+                  : 'В занятом Вихре обнаружилось пустое хранилище — положите Маркер в его Гексон.',
+              );
+            }
+          }
+        }
+      } else {
+        const footprintKeys = new Set(
+          unitFootprint(unit, state.hexsonCenters).hexes.map(hexKey),
+        );
+        // Маркер нельзя ставить под миниатюру, поэтому «Взять предмет»
+        // достаёт его из следа или из смежного гекса.
+        const pickupKeys = new Set([
+          ...footprintKeys,
+          ...hexNeighbors(unit.position).map(hexKey),
+        ]);
+        const occupied = new Set(
+          occupiedHexKeys(
+            deployedUnits(state.units).filter(item => item.id !== unit.id),
+            state.hexsonCenters,
+          ),
+        );
+        const marker = state.scenarioMarkers.find(
+          item =>
+            markerOnField(item) &&
+            pickupKeys.has(hexKey(item.position)) &&
+            !occupied.has(hexKey(item.position)) &&
+            canCarryMarker(item, unit, state.scenarioMarkers),
+        );
+        if (!marker) {
+          log(
+            state.scenarioMarkers.some(item => markerCarrierBusy(item, unit.id))
+              ? `«${unit.name}» уже несёт маркер — одна миниатюра держит не более одного.`
+              : `«Взять предмет»: в следе «${unit.name}» нет подходящего маркера.`,
+            'Шаг 6',
+          );
+          return;
+        }
+
+        let markerAfterReveal = marker;
+        if (!marker.revealed) {
+          const revealedArtifact = marker.artifactId;
+          if (state.scenario === 'lostRelic' && !revealedArtifact) {
+            scenarioMarkers = state.scenarioMarkers.filter(item => item.id !== marker.id);
+            entries.push(
+              '«Взять предмет»: хранилище пусто — Реликвии здесь нет, маркер убран с поля.',
+            );
+          } else if (revealedArtifact) {
+            markerAfterReveal = { ...marker, revealed: true };
+            entries.push(
+              `«Взять предмет»: маркер перевёрнут — ${ARTIFACT_NAME[revealedArtifact]}.`,
+            );
+            if (state.scenario === 'cursedArtifact') {
+              entries.push('Проклятый Артефакт остаётся у носителя до конца партии.');
+            }
+          }
+        }
+
+        if (scenarioMarkers.some(item => item.id === marker.id)) {
+          const next =
+            markerAfterReveal.kind === 'portable'
+              ? {
+                  ...markerAfterReveal,
+                  carrierUnitId: unit.id,
+                  owner: unit.player,
+                  position: unit.position,
+                }
+              : {
+                  ...markerAfterReveal,
+                  carrierUnitId: unit.id,
+                  owner: unit.player,
+                  position:
+                    findMarkerAdjacentHex(
+                      unit,
+                      markerAfterReveal,
+                      state.scenarioMarkers,
+                      state.units,
+                      state.hexsonCenters,
+                      state.terrain,
+                    ) ?? markerAfterReveal.position,
+                };
+          scenarioMarkers = scenarioMarkers.map(item =>
+            item.id === marker.id ? next : item,
+          );
+          entries.push(
+            markerAfterReveal.kind === 'portable'
+              ? `«${unit.name}» берёт ${
+                  markerAfterReveal.artifactId
+                    ? ARTIFACT_NAME[markerAfterReveal.artifactId]
+                    : 'маркер сценария'
+                } и несёт его собой.`
+              : markerAfterReveal.kind === 'bound'
+                ? `«${unit.name}» связывает маркер: он занимает смежный гекс.`
+                : `«${unit.name}» берёт Пленника: он занимает смежный гекс под контролем.`,
+          );
         }
       }
 
-      if (marker) {
-        scenarioMarkers = state.scenarioMarkers.map(item =>
-          item.id === marker.id
-            ? { ...item, carrierUnitId: unit.id, owner: unit.player }
-            : item,
-        );
-        stats = {
-          ...stats,
-          [unit.player]: {
-            ...stats[unit.player],
-            controlledMarkers: stats[unit.player].controlledMarkers + 1,
-            capturedPrisoners:
-              marker.kind === 'prisoner'
-                ? stats[unit.player].capturedPrisoners + 1
-                : stats[unit.player].capturedPrisoners,
-          },
-        };
-        entries.push(`«${unit.name}» берёт маркер сценария.`);
-      }
-
       if (entries.length === 0) {
-        log(`Исследовать нечего: рядом нет Вихря или маркера.`, 'Шаг 6');
+        log(`Действие «${tile.name}» не дало результата.`, 'Шаг 6');
         return;
       }
 
       set({
         crystals,
         whirlwinds,
-        scenarioMarkers,
-        stats,
-        units: state.units.map(item =>
-          item.id === unit.id
-            ? { ...item, timeMarkers: item.timeMarkers - tile.timeCost }
-            : item,
+        scenarioMarkers: syncScenarioMarkers(
+          scenarioMarkers,
+          state.units,
+          state.hexsonCenters,
+          state.terrain,
         ),
+        relicDeck,
+        stats,
+        units: state.units.map(item => {
+          if (item.id !== unit.id) return item;
+          const carriedArtifact = scenarioMarkers.find(
+            marker =>
+              marker.kind === 'portable' &&
+              marker.carrierUnitId === unit.id &&
+              marker.artifactId,
+          )?.artifactId;
+          return {
+            ...item,
+            timeMarkers: item.timeMarkers - tile.timeCost,
+            scenarioArtifact: carriedArtifact ?? item.scenarioArtifact,
+          };
+        }),
         activation: {
           ...activation,
           usage: {
@@ -2635,6 +3637,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         const distance = unitDistance(unit, target, state.hexsonCenters);
         const visibility = canSee(unit, target, state.terrain, state.hexsonCenters);
         if (!visibility.visible) return false;
+        // «Сфера Морока»: носитель не может быть целью Дистанционных Атак
+        // с дистанции 3 Гексонов или больше.
+        if (
+          attackKind === 'ranged' &&
+          target.scenarioArtifact === 'obfuscationSphere' &&
+          distance >= 3
+        ) {
+          return false;
+        }
         const effectiveRange = targetMaxRange(target, tile.range, attackKind);
 
         if (tile.kind === 'meleeAttack' || tile.kind === 'counterAttack') {
@@ -2651,7 +3662,17 @@ export const useGameStore = create<GameState>((set, get) => ({
         return distance <= effectiveRange;
       });
 
-      if (targets.length === 0) {
+      const markerTargets = state.scenarioMarkers.filter(marker =>
+        isAttackableMarker(marker, unit, tile, state),
+      );
+      const targetNames = [
+        ...targets.map(target => `«${target.name}»`),
+        ...markerTargets.map(marker =>
+          marker.kind === 'undead' ? 'Эфирная Нежить' : 'Связанный Маркер-Пленник',
+        ),
+      ];
+
+      if (targetNames.length === 0) {
         log(
           `Шаг 5: у действия «${tile.name}» нет легальных целей (дистанция, видимость или Связан в Ближнем Бою).`,
           'Шаг 5',
@@ -2663,7 +3684,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           ...activation,
           selectedActionId: tile.id,
           reachable: [],
-          targetIds: targets.map(target => target.id),
+          targetIds: [
+            ...targets.map(target => target.id),
+            ...markerTargets.map(marker => marker.id),
+          ],
           selectedTargetId: null,
           counterOptions: [],
           pendingCounters: [],
@@ -2671,9 +3695,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         reachable: [],
       });
 
-      if (targets.length > 0) {
+      if (targetNames.length > 0) {
         log(
-          `Шаг 5: «${unit.name}» заявляет «${tile.name}». Цели: ${targets.map(t => `«${t.name}»`).join(', ')}.`,
+          `Шаг 5: «${unit.name}» заявляет «${tile.name}». Цели: ${targetNames.join(', ')}.`,
           'Шаг 5',
         );
       }
@@ -2891,7 +3915,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats,
       faithMarkers: moveFaith,
       terrain: terrainAfterMove,
-      scenarioMarkers,
+      scenarioMarkers: syncScenarioMarkers(
+        scenarioMarkers,
+        units,
+        state.hexsonCenters,
+        state.terrain,
+      ),
       activation: {
         ...activation,
         usage: {
@@ -2924,23 +3953,214 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const attacker = state.units.find(item => item.id === activation.unitId);
+    const markerTarget = state.scenarioMarkers.find(marker => marker.id === targetId);
     const target = state.units.find(item => item.id === targetId);
-    if (!attacker || !target) return;
+    if (!attacker || (!target && !markerTarget)) return;
 
     if (!activation.targetIds.includes(targetId)) {
-      log(`«${target.name}» не является легальной целью.`, 'Шаг 1');
+      log(
+        `«${target?.name ?? (markerTarget?.kind === 'undead' ? 'Эфирная Нежить' : 'Связанный Маркер')}» не является легальной целью.`,
+        'Шаг 1',
+      );
       return;
     }
 
     const attackerTerrain = terrainAt(state.terrain, attacker.position);
-    const tile = actionById(attacker, activation.selectedActionId, attackerTerrain);
-    if (!tile) return;
+    const baseTile = actionById(attacker, activation.selectedActionId, attackerTerrain);
+    if (!baseTile) return;
+    const tile = scenarioActionTile(attacker, baseTile);
 
     const legality = checkActionLegality(attacker, tile, activation.usage);
     if (!legality.allowed) {
       log(legality.reason ?? 'Атака недоступна.', 'Шаг 5');
       return;
     }
+
+    if (markerTarget) {
+      const markerName =
+        markerTarget.kind === 'undead' ? 'Эфирная Нежить' : 'Связанный Маркер-Пленник';
+      const attackDice = rollPool({
+        attack:
+          (tile.pool?.attack ?? 1) + (attacker.concentration > 0 ? 1 : 0),
+        agility: tile.pool?.agility ?? 0,
+        mastery: tile.pool?.mastery ?? 0,
+      });
+      const defenseDice = rollPool({
+        attack: 0,
+        agility: 0,
+        mastery: 0,
+        defense: markerTarget.defense ?? 1,
+      });
+      const attackSuccesses = attackDice.filter(
+        die => (die.type === 'attack' || die.type === 'mastery') && die.face !== 'blank',
+      ).length;
+      const defenseSuccesses = defenseDice.filter(
+        die => die.type === 'defense' && die.face !== 'blank',
+      ).length;
+      const damage = Math.max(0, attackSuccesses - defenseSuccesses) * (tile.damage ?? 1);
+
+      // «Жатва Отраакса»: союзная миниатюра в смежном с Пленником Гексе
+      // может принять весь урон вместо маркера.
+      const bodyguard =
+        markerTarget.kind === 'bound' && markerTarget.homeOwner && damage > 0
+          ? deployedUnits(state.units)
+              .filter(
+                unit =>
+                  unit.player === markerTarget.homeOwner &&
+                  unitFootprint(unit, state.hexsonCenters).hexes.some(
+                    hex => hexDistance(hex, markerTarget.position) <= 1,
+                  ),
+              )
+              .sort((a, b) => b.hp - a.hp)[0]
+          : undefined;
+      if (bodyguard) {
+        const result = damageUnit(
+          { ...state, units: state.units, stats: state.stats },
+          bodyguard.id,
+          damage,
+        );
+        set({
+          units: result.units,
+          stats: result.stats,
+          activation: {
+            ...activation,
+            usage: {
+              actionIds: [...activation.usage.actionIds, tile.id],
+              attackUsed: true,
+              timeSpent: activation.usage.timeSpent + tile.timeCost,
+            },
+            selectedActionId: null,
+            reachable: [],
+            targetIds: [],
+            selectedTargetId: null,
+            counterOptions: [],
+            pendingCounters: [],
+          },
+          reachable: [],
+        });
+        addLogs([
+          {
+            text: `Шаг 2: «${attacker.name}» атакует Пленника: ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} урона перенесено на «${bodyguard.name}».`,
+            step: 'Шаг 2',
+          },
+          ...result.logs.map(text => ({ text, step: 'Шаг 11' })),
+        ]);
+        if (isSideWiped(result.units)) get().finishMatch();
+        return;
+      }
+
+      const hp = Math.max(0, (markerTarget.hp ?? 1) - damage);
+      const killed = hp <= 0;
+      let stats = state.stats;
+      let markers = state.scenarioMarkers.map(marker =>
+        marker.id === markerTarget.id
+          ? {
+              ...marker,
+              hp,
+              damageBy: {
+                ...(marker.damageBy ?? {}),
+                [attacker.player]:
+                  (marker.damageBy?.[attacker.player] ?? 0) + damage,
+              },
+            }
+          : marker,
+      );
+      if (killed) {
+        if (markerTarget.kind === 'undead') {
+          const damageBy = markerTarget.damageBy ?? {};
+          const player1Damage = (damageBy.player1 ?? 0) + (attacker.player === 'player1' ? damage : 0);
+          const player2Damage = (damageBy.player2 ?? 0) + (attacker.player === 'player2' ? damage : 0);
+          const winner: PlayerId | null =
+            player1Damage === player2Damage
+              ? null
+              : player1Damage > player2Damage
+                ? 'player1'
+                : 'player2';
+          if (winner) {
+            stats = {
+              ...stats,
+              [winner]: {
+                ...stats[winner],
+                etherUndeadKills: stats[winner].etherUndeadKills + 1,
+              },
+            };
+          } else {
+            stats = {
+              ...stats,
+              player1: {
+                ...stats.player1,
+                etherUndeadKills: stats.player1.etherUndeadKills + 1,
+              },
+              player2: {
+                ...stats.player2,
+                etherUndeadKills: stats.player2.etherUndeadKills + 1,
+              },
+            };
+          }
+        } else if (markerTarget.homeOwner) {
+          stats = {
+            ...stats,
+            [markerTarget.homeOwner]: {
+              ...stats[markerTarget.homeOwner],
+              prisonersLost: stats[markerTarget.homeOwner].prisonersLost + 1,
+            },
+            [attacker.player]: {
+              ...stats[attacker.player],
+              prisonersKilled: stats[attacker.player].prisonersKilled + 1,
+            },
+          };
+        }
+        markers = markers.filter(marker => marker.id !== markerTarget.id);
+      }
+      set({
+        units: state.units.map(unit =>
+          unit.id === attacker.id
+            ? {
+                ...unit,
+                timeMarkers: unit.timeMarkers - tile.timeCost,
+                concentration: 0,
+              }
+            : unit,
+        ),
+        scenarioMarkers: markers,
+        stats,
+        activation: {
+          ...activation,
+          usage: {
+            actionIds: [...activation.usage.actionIds, tile.id],
+            attackUsed: true,
+            timeSpent: activation.usage.timeSpent + tile.timeCost,
+          },
+          selectedActionId: null,
+          reachable: [],
+          targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
+        },
+        reachable: [],
+      });
+      addLogs([
+        {
+          text: `Шаг 2: «${attacker.name}» атакует ${markerName}: ${describeDice(attackDice)}.`,
+          step: 'Шаг 2',
+        },
+        {
+          text: `Шаг 6: защита → ${describeDice(defenseDice)}; ${damage} урона.`,
+          step: 'Шаг 6',
+        },
+        {
+          text: killed
+            ? `${markerName} уничтожен(а).`
+            : `${markerName}: осталось ${hp}/${markerTarget.maxHp ?? hp} Жизней.`,
+          step: 'Шаг 11',
+        },
+      ]);
+      if (isSideWiped(get().units)) get().finishMatch();
+      return;
+    }
+
+    if (!target) return;
 
     // Шаг 6: перед отыгрышем Ближней Атаки защищающиеся могут заявить
     // Встречную Атаку. Сначала фиксируем цель и показываем варианты Реакций.
@@ -3037,7 +4257,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         defender: {
           name: target.name,
           size: target.size,
-          defensePool: target.defensePool,
+          defensePool: scenarioDefensePool(target),
           meleeAction: meleeTile,
           maxHp: target.maxHp,
         },
@@ -3097,7 +4317,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           defender: {
             name: attacker.name,
             size: attacker.size,
-            defensePool: attacker.defensePool,
+            defensePool: scenarioDefensePool(attacker),
             meleeAction: attacker.attackTiles.find(item => item.kind === 'meleeAttack'),
             maxHp: attacker.maxHp,
             properties: unitProperties(attacker),
@@ -3566,11 +4786,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     });
 
-    // Учитываются только миниатюры, реально стоящие на поле (Шаг 3).
+    // В Фазе IV активируются и миниатюры на поле, и миниатюры в Резерве.
     const remaining = (player: PlayerId) =>
       units.filter(
         item =>
-          item.player === player && item.deployed && item.hp > 0 && !item.dead && !item.activated,
+          item.player === player &&
+          (item.deployed || item.reserve) &&
+          item.hp > 0 &&
+          !item.dead &&
+          !item.activated,
       );
 
     const current = state.currentPlayer;
@@ -3586,6 +4810,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       units,
       stats,
+      scenarioMarkers: syncScenarioMarkers(
+        state.scenarioMarkers,
+        units,
+        state.hexsonCenters,
+        state.terrain,
+      ),
       activeUnitId: null,
       activation: null,
       reachable: [],
@@ -3614,22 +4844,108 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    const moved = state.whirlwinds.map(whirlwind =>
-      moveWhirlwind(whirlwind, { inBounds }),
+    const forbidden = new Set(
+      state.scenario === 'source' ||
+        state.scenario === 'domination' ||
+        state.scenario === 'sabotage'
+        ? state.scenarioMarkers
+            .filter(marker => marker.kind === 'common')
+            .map(marker => hexKey(hexsonOf(marker.position, state.hexsonCenters)))
+        : [],
     );
+    let units = state.units;
+    let stats = state.stats;
+    const logs: Array<{ text: string; step?: string }> = [];
+
+    const maelstrom =
+      state.scenario === 'etherealMaelstrom'
+        ? state.whirlwinds.find(whirlwind => whirlwind.isMaelstrom)
+        : undefined;
+    let maelstromPosition = maelstrom?.position;
+
+    if (maelstrom) {
+      const firstPlayer = state.initiativeWinner ?? state.currentPlayer;
+      const secondPlayer = otherPlayer(firstPlayer);
+      const passPlayers: PlayerId[] = [firstPlayer, secondPlayer];
+      for (const player of passPlayers) {
+        const current: Whirlwind = {
+          ...maelstrom,
+          position: maelstromPosition ?? maelstrom.position,
+        };
+        const result = moveWhirlwind(current, { inBounds, forbidden });
+        maelstromPosition = result.whirlwind.position;
+        logs.push({
+          text: `Эфирный Смерч, движение ${playerTitle(player)}: ${result.log}`,
+          step: 'Фаза V',
+        });
+        if (!maelstromPosition) continue;
+        const maelstromKey = hexKey(maelstromPosition);
+        const affected = deployedUnits(units).filter(unit =>
+          unitFootprint(unit, state.hexsonCenters).hexsons.some(
+            center => hexKey(center) === maelstromKey,
+          ),
+        );
+        for (const unit of affected) {
+          const attackDice = rollPool({ attack: 3, agility: 0, mastery: 0 });
+          const defensePool = scenarioDefensePool(unit);
+          const defenseDice = rollPool({
+            attack: 0,
+            agility: defensePool.agility,
+            mastery: 0,
+            defense: defensePool.defense,
+          });
+          const attackSuccesses = attackDice.filter(
+            die => die.type === 'attack' && die.face !== 'blank',
+          ).length;
+          const defenseSuccesses = defenseDice.filter(
+            die => die.type === 'defense' && die.face !== 'blank',
+          ).length;
+          const damage = Math.max(0, attackSuccesses - defenseSuccesses);
+          logs.push({
+            text: `Эфирный Смерч задел «${unit.name}»: 3 Кубика Атаки → ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} эфирного урона.`,
+            step: 'Фаза V',
+          });
+          if (damage > 0) {
+            const resultDamage = damageUnit({ ...state, units, stats }, unit.id, damage);
+            units = resultDamage.units;
+            stats = resultDamage.stats;
+            logs.push(...resultDamage.logs.map(text => ({ text, step: 'Фаза V' })));
+          }
+        }
+      }
+    }
+
+    const moved = state.whirlwinds.map(whirlwind => {
+      if (whirlwind.isMaelstrom && maelstromPosition) {
+        return {
+          whirlwind: { ...whirlwind, position: maelstromPosition },
+          log: 'Эфирный Смерч завершил два движения.',
+        };
+      }
+      // Сценарий 15: стартовые Вихри без Эфира больше не двигаются.
+      if (
+        state.scenario === 'whirlwindHunter' &&
+        whirlwind.initial &&
+        whirlwind.etherCrystals <= 0
+      ) {
+        return {
+          whirlwind,
+          log: `Вихрь в ${hexKey(whirlwind.position)} без Кристаллов Эфира остаётся на месте (сценарий «Ловец Вихрей»).`,
+        };
+      }
+      return moveWhirlwind(whirlwind, { inBounds, forbidden });
+    });
 
     set({
       whirlwinds: moved.map(item => item.whirlwind),
-      stats: {
-        ...state.stats,
-        player1: {
-          ...state.stats.player1,
-          whirlwindsRemoved: state.stats.player1.whirlwindsRemoved,
-        },
-      },
+      units,
+      stats,
     });
 
-    addLogs(moved.map(item => ({ text: item.log, step: 'Фаза V' })));
+    addLogs([
+      ...moved.map(item => ({ text: item.log, step: 'Фаза V' })),
+      ...logs,
+    ]);
   },
 
   endTurn: () => {
@@ -3644,10 +4960,142 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   finishMatch: () => {
     const state = get();
-    const score = scoreMatch(state.scenario, state.stats);
+    if (state.matchFinished) return;
+    const markers = refreshMarkerOwnership(
+      syncScenarioMarkers(
+        state.scenarioMarkers,
+        state.units,
+        state.hexsonCenters,
+        state.terrain,
+      ),
+      state.units,
+      state.hexsonCenters,
+      state.scenario,
+    );
+    const markerStats = (player: PlayerId) => ({
+      controlledMarkers: markers.filter(marker => marker.owner === player).length,
+      capturedPrisoners: markers.filter(
+        marker => marker.kind === 'prisoner' && marker.owner === player,
+      ).length,
+    });
+    const onFieldOf = (player: PlayerId) =>
+      state.units.filter(
+        unit =>
+          unit.player === player &&
+          unit.deployed &&
+          !unit.reserve &&
+          unit.hp > 0 &&
+          !unit.dead,
+      );
+    const offFieldOf = (player: PlayerId) =>
+      state.units.filter(
+        unit =>
+          unit.player === player &&
+          (unit.reserve || !unit.deployed) &&
+          unit.hp > 0 &&
+          !unit.dead,
+      );
+    const halfDamagePoints = (player: PlayerId): number =>
+      onFieldOf(player).reduce(
+        (sum, unit) =>
+          unit.hp * 2 < unit.maxHp ? sum + Math.floor(unit.points / 2) : sum,
+        0,
+      );
+    const capturedWhirlwinds = (player: PlayerId): number => {
+      const ownUnits = onFieldOf(player);
+      const opponent = otherPlayer(player);
+      const opponentUnits = onFieldOf(opponent);
+      return state.whirlwinds.filter(whirlwind => {
+        if (!whirlwind.initial || whirlwind.etherCrystals > 0) return false;
+        const centerKey = hexKey(whirlwind.position);
+        const at = (units: Unit[]) =>
+          units.filter(unit =>
+            unitFootprint(unit, state.hexsonCenters).hexsons.some(
+              center => hexKey(center) === centerKey,
+            ),
+          );
+        const ownAt = at(ownUnits);
+        const enemyAt = at(opponentUnits);
+        if (ownAt.length === 0) return false;
+        const ownPoints = ownAt.reduce((sum, unit) => sum + unit.points, 0);
+        const enemyPoints = enemyAt.reduce((sum, unit) => sum + unit.points, 0);
+        return ownPoints > enemyPoints;
+      }).length;
+    };
+    const finalStats = (player: PlayerId) => {
+      const opponent = otherPlayer(player);
+      const onField = onFieldOf(player);
+      const leaderOnField = onField.some(unit => unit.isLeader);
+      const ownMarkers = markers.filter(marker => marker.owner === player);
+      const ownZone = state.deploymentZones.find(zone => zone.player === player);
+      const enemyZone = state.deploymentZones.find(zone => zone.player !== player);
+      const inZone = (marker: ScenarioMarker, zone: typeof ownZone) =>
+        Boolean(
+          zone &&
+            zone.hexsons.some(
+              center =>
+                hexKey(center) ===
+                hexKey(hexsonOf(marker.position, state.hexsonCenters)),
+            ),
+        );
+      const artifactPlacement = ownMarkers
+        .filter(marker => marker.kind === 'portable' && marker.artifactId && enemyZone)
+        .reduce<0 | 1 | 2 | 3>((best, marker) => {
+          const markerCenter = hexsonOf(marker.position, state.hexsonCenters);
+          const distance = Math.min(
+            ...enemyZone!.hexsons.map(center => hexDistance(center, markerCenter) / 3),
+          );
+          const level: 0 | 1 | 2 | 3 =
+            distance <= 0 ? 3 : distance <= 1 ? 2 : distance <= 2 ? 1 : 0;
+          return level > best ? level : best;
+        }, 0);
+      return {
+        ...state.stats[player],
+        ...markerStats(player),
+        // «Больше потерь»: ПО получает игрок, чей противник потерял больше.
+        // Раненые меньше половины Жизней и не выставленные миниатюры
+        // добавляют половину/полную стоимость в потери их владельца.
+        lossesPoints:
+          state.stats[player].lossesPoints +
+          offFieldOf(opponent).reduce((sum, unit) => sum + unit.points, 0) +
+          halfDamagePoints(opponent),
+        leaderAlive: state.stats[player].leaderAlive && leaderOnField,
+        hasSurvivors: onField.length > 0,
+        huntTargetAssigned: state.units.some(
+          unit => unit.player === player && unit.scenarioRole === 'huntTarget',
+        ),
+        faithEtherMarkers:
+          state.faithMarkers[player] + state.etherMarkers[player],
+        etherNodesCaptured: ownMarkers.filter(marker => marker.kind === 'common').length,
+        artifacts: ownMarkers.filter(
+          marker =>
+            marker.kind === 'portable' &&
+            Boolean(marker.artifactId && marker.artifactId.startsWith('stone')),
+        ).length,
+        prisonersInDeployment: markers.filter(
+          marker => marker.kind === 'prisoner' && inZone(marker, ownZone),
+        ).length,
+        prisonersInEnemyZone: ownMarkers.filter(
+          marker => marker.kind === 'prisoner' && inZone(marker, enemyZone),
+        ).length,
+        alliedPrisonersAlive: markers.filter(
+          marker => marker.kind === 'bound' && marker.homeOwner === player,
+        ).length,
+        whirlwindsCaptured: capturedWhirlwinds(player),
+        artifactPlacement,
+      };
+    };
+    const stats = {
+      ...state.stats,
+      player1: finalStats('player1'),
+      player2: finalStats('player2'),
+    };
+    const score = scoreMatch(state.scenario, stats);
 
     set({
       score,
+      stats,
+      scenarioMarkers: markers,
       matchFinished: true,
       phase: 'endOfTurn',
       activeUnitId: null,
@@ -3746,7 +5194,7 @@ const resolveGroupAttack = (
       defender: {
         name: second.name,
         size: second.size,
-        defensePool: second.defensePool,
+        defensePool: scenarioDefensePool(second),
         meleeAction: meleeTile,
         maxHp: second.maxHp,
         properties: unitProperties(second),
