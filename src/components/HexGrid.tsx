@@ -97,9 +97,8 @@ const HexGrid = () => {
     activateFromReserve,
     beginActivation,
     moveActiveUnit,
-    confirmAttack,
+    selectAttackTarget,
     declareReaction,
-    defenseChoice,
   } = useGameStore();
 
   const [selectedDeployId, setSelectedDeployId] = useState<string | null>(null);
@@ -358,7 +357,7 @@ const HexGrid = () => {
     // 1. Заявлено Действие Атаки — клик по легальной цели резолвит атаку.
     if (isAttackPending) {
       if (unitAt && targetSet.has(unitAt.id)) {
-        confirmAttack(unitAt.id, { evasion: defenseChoice === 'evasion' });
+        selectAttackTarget(unitAt.id);
         return;
       }
       const markerAt = scenarioMarkers.find(
@@ -367,7 +366,7 @@ const HexGrid = () => {
           !(marker.kind === 'portable' && marker.carrierUnitId),
       );
       if (markerAt && targetSet.has(markerAt.id)) {
-        confirmAttack(markerAt.id);
+        selectAttackTarget(markerAt.id);
         return;
       }
       // Одиночная Реакция «Защита» заявляется до атаки, поэтому клик по себе

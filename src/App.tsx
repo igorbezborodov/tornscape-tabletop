@@ -105,6 +105,7 @@ function App() {
     ? units.find(unit => unit.id === activation.selectedTargetId)
     : undefined;
   const pendingTargetId = activation?.selectedTargetId ?? null;
+  const targetConfirmed = activation?.targetConfirmed ?? false;
   const pendingCounterIds = new Set(
     (activation?.pendingCounters ?? []).map(counter => counter.unitId),
   );
@@ -355,12 +356,16 @@ function App() {
           {pendingTargetId && selectedTarget && (
             <div style={{ ...panelStyle, border: '1px solid #c9a227' }}>
               <div style={{ fontSize: 13, opacity: 0.75, marginBottom: 6 }}>
-                Шаг 6 · Реакции защищающихся
+                Шаг 6 · Цель атаки
               </div>
               <div style={{ fontSize: 15, marginBottom: 8 }}>
                 Цель Ближней Атаки: <b>«{selectedTarget.name}»</b>
               </div>
-              {activation?.counterOptions.length === 0 ? (
+              {!targetConfirmed ? (
+                <div style={{ fontSize: 14, opacity: 0.85, marginBottom: 8 }}>
+                  Цель можно изменить, кликнув другую миниатюру. Для начала атаки подтвердите цель.
+                </div>
+              ) : activation?.counterOptions.length === 0 ? (
                 <div style={{ fontSize: 14, opacity: 0.8, marginBottom: 8 }}>
                   Встречную Атаку заявить некому.
                 </div>
@@ -401,10 +406,14 @@ function App() {
               )}
               <button
                 type="button"
-                onClick={() => confirmAttack(pendingTargetId, { skipReactions: true })}
+                onClick={() =>
+                  targetConfirmed
+                    ? confirmAttack(pendingTargetId, { skipReactions: true })
+                    : confirmAttack(pendingTargetId)
+                }
                 style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px' }}
               >
-                Разрешить атаку
+                {targetConfirmed ? 'Разрешить атаку' : 'Подтвердить цель'}
               </button>
             </div>
           )}

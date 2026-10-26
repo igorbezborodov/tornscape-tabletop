@@ -1122,8 +1122,10 @@ type ActivationState = {
   targetIds: string[];
   /** Опасный ландшафт, уже сработавший в этой Активации (не более раза). */
   hazardsTriggered: TerrainType[];
-  /** Выбранная цель ближней атаки до заявления Реакций (Шаг 6). */
+  /** Выбранная цель атаки до подтверждения и заявления Реакций (Шаг 6). */
   selectedTargetId: string | null;
+  /** Цель подтверждена; теперь можно заявлять Реакции и разрешать атаку. */
+  targetConfirmed?: boolean;
   /** Кто может заявить Встречную Атаку по активной миниатюре. */
   counterOptions: CounterOption[];
   /** Заявленные Встречные Атаки — разрешаются одновременно с основной. */
@@ -1245,6 +1247,7 @@ type GameState = {
   beginActivation: (unitId: string) => void;
   selectAction: (actionId: string) => void;
   moveActiveUnit: (to: HexCoord) => boolean;
+  selectAttackTarget: (targetId: string) => void;
   confirmAttack: (
     targetId: string,
     options?: { evasion?: boolean; skipReactions?: boolean },
@@ -2260,9 +2263,10 @@ const godCardWindow = (
     return { allowed: false, reason: 'Окно смерти/Шага 11 пока не автоматизировано.' };
   }
   if (/перед совершением броска/.test(text)) {
-    return state.activation && !state.activation.selectedActionId
+    return state.activation &&
+      (!state.activation.selectedActionId || state.activation.targetConfirmed)
       ? { allowed: true, reason: null }
-      : { allowed: false, reason: 'Только до заявления Действия/броска.' };
+      : { allowed: false, reason: 'Только до заявления Действия или после подтверждения цели.' };
   }
   if (/после броска|перед бросом защиты|после броска защиты|перед получением урона|после получения урона/.test(text)) {
     return state.pendingAttack
@@ -4702,6 +4706,26 @@ export const useGameStore = create<GameState>((set, get) => ({
     return true;
   },
 
+  selectAttackTarget: targetId => {
+    const state = get();
+    const activation = state.activation;
+    if (!activation || !activation.targetIds.includes(targetId)) {
+      log('Эта цель недоступна для выбранного Действия.', 'Шаг 6');
+      return;
+    }
+    set({
+      activation: {
+        ...activation,
+        selectedTargetId: targetId,
+        targetConfirmed: false,
+        counterOptions: [],
+        pendingCounters: [],
+      },
+      reachable: [],
+    });
+    log('Цель выбрана. Подтвердите атаку или выберите другую цель.', 'Шаг 6');
+  },
+
   confirmAttack: (targetId, options = {}) => {
     const state = get();
     const activation = state.activation;
@@ -4731,6 +4755,28 @@ export const useGameStore = create<GameState>((set, get) => ({
     const legality = checkActionLegality(attacker, tile, activation.usage);
     if (!legality.allowed) {
       log(legality.reason ?? 'Атака недоступна.', 'Шаг 5');
+      return;
+    }
+
+    if (!options.skipReactions && !activation.targetConfirmed) {
+      const counterOptions =
+        !markerTarget && tile.kind === 'meleeAttack'
+          ? counterOptionsFor(state, attacker)
+          : [];
+      set({
+        activation: {
+          ...activation,
+          selectedTargetId: targetId,
+          targetConfirmed: true,
+          counterOptions,
+          pendingCounters: [],
+        },
+        reachable: [],
+      });
+      log(
+        `Цель подтверждена: «${target?.name ?? 'маркер сценария'}». Цель можно изменить до этого момента; теперь разрешите атаку.`,
+        'Шаг 6',
+      );
       return;
     }
 
