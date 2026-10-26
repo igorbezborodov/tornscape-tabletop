@@ -2759,10 +2759,31 @@ export const useGameStore = create<GameState>((set, get) => ({
     const { rolls, winner, equal } = rollInitiativePair();
     const [p1, p2] = rolls.slice(-2);
 
+    const faith = { ...state.faithMarkers };
+    const faithByDomain = { ...state.faithByDomain };
+    for (const [player, roll] of [
+      ['player1', p1],
+      ['player2', p2],
+    ] as Array<[PlayerId, InitiativeRoll]>) {
+      const amount = roll.criticals;
+      if (amount <= 0) continue;
+      const domain =
+        state.units.find(unit => unit.player === player && unit.isLeader)?.domain ??
+        state.units.find(unit => unit.player === player)?.domain ??
+        'torgvar';
+      faith[player] += amount;
+      faithByDomain[player] = {
+        ...faithByDomain[player],
+        [domain]: faithByDomain[player][domain] + amount,
+      };
+    }
+
     set({
       setupInitiativeWinner: winner,
       setupStage: 'attacker',
       initiativeRolls: rolls,
+      faithMarkers: faith,
+      faithByDomain,
     });
 
     addLogs([
@@ -3410,14 +3431,15 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     addLogs(logs);
 
-    // Критические Успехи броска инициативы дают Маркеры Веры (combat.txt).
+    // Критические Успехи итогового броска инициативы дают Маркеры Веры.
+    // Перебросы заменяют предыдущий результат и отдельно не оплачиваются.
     const faith: Record<PlayerId, number> = { ...state.faithMarkers };
     const faithByDomain = { ...state.faithByDomain };
-    for (const player of ['player1', 'player2'] as PlayerId[]) {
-      const amount = rolls.reduce(
-        (total, roll) => total + (roll.player === player ? roll.criticals : 0),
-        0,
-      );
+    for (const [player, roll] of [
+      ['player1', p1],
+      ['player2', p2],
+    ] as Array<[PlayerId, InitiativeRoll]>) {
+      const amount = roll.criticals;
       faith[player] += amount;
       if (amount > 0) {
         const domain =
@@ -3428,6 +3450,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           ...faithByDomain[player],
           [domain]: faithByDomain[player][domain] + amount,
         };
+        log(
+          `${playerTitle(player)}: ${amount} критических успехов инициативы → +${amount} Веры (${domain}).`,
+          'Фаза III',
+        );
       }
     }
     set({ faithMarkers: faith, faithByDomain });
