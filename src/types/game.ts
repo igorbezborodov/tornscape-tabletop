@@ -287,8 +287,10 @@ export type Unit = {
   artifactTriggerTurn?: number;
   /** Стоимость в очках — нужна для подсчёта потерь и сценариев. */
   points: number;
-  /** Домен фракции: определяет цвет Маркеров Веры. */
+  /** Домен фракции. */
   domain?: DomainSlug;
+  /** Приверженности с карточки: при получении Веры игрок выбирает один домен. */
+  faithDomains?: DomainSlug[];
 
   // --- изменяемое состояние в партии ---
   /** Текущие Маркеры Времени (при активации выдаётся 2, максимум 3). */
@@ -341,6 +343,17 @@ export type GodCardInput = {
   effectText?: string | null;
 };
 
+/** Ожидающий выбор домена Веры после критического успеха. */
+export type PendingFaithChoice = {
+  id: string;
+  player: PlayerId;
+  unitId: string;
+  unitName: string;
+  amount: number;
+  fromDomain: DomainSlug;
+  domains: DomainSlug[];
+};
+
 /** Карта снаряжения, назначенная конкретной миниатюре. */
 export type EquipmentCardInput = {
   slug: string;
@@ -366,6 +379,7 @@ export type RosterUnitInput = {
   /** Портрет юнита (image_path из каталога armybuilder). */
   imageUrl?: string;
   domain?: DomainSlug;
+  faithDomains?: DomainSlug[];
   size: MiniSize;
   maxHp: number;
   movement: number;

@@ -21,6 +21,7 @@ import type {
   HexCoord,
   InitiativeRoll,
   MiniStatus,
+  PendingFaithChoice,
   PlayerId,
   RosterUnitInput,
   ScenarioArtifactId,
@@ -187,6 +188,7 @@ const unitFromRoster = (
   isLeader: template.isLeader ?? false,
   points: template.points,
   domain: template.domain,
+  faithDomains: template.faithDomains ?? [],
   timeMarkers: 0,
   activated: false,
   reactivations: 0,
@@ -461,6 +463,7 @@ const resolveFreeAttack = (
     freeAttacker.player,
     result.faithToAttacker,
     freeAttacker.domain,
+    freeAttacker,
   );
   faithMarkers = attackerFaith.faithMarkers;
   faithByDomain = attackerFaith.faithByDomain;
@@ -473,6 +476,7 @@ const resolveFreeAttack = (
     target.player,
     result.faithToDefender,
     target.domain,
+    target,
   );
   faithMarkers = defenderFaith.faithMarkers;
   faithByDomain = defenderFaith.faithByDomain;
@@ -1157,6 +1161,8 @@ type GameState = {
   prepareGodCard: (slug: string) => void;
   playGodCard: (targetId?: string) => void;
   cancelGodCard: () => void;
+  resolveFaithChoice: (id: string, domain: DomainSlug) => void;
+  chooseWhirlwindDomain: (domain: DomainSlug) => void;
   /** Сбросить снаряжение и применить его разовый эффект. */
   discardEquipment: (unitId: string, slug: string) => void;
   /** Победные Очки и статистика сценария. */
@@ -1164,6 +1170,15 @@ type GameState = {
   faithMarkers: Record<PlayerId, number>;
   /** Цветные Маркеры Веры по доменам. */
   faithByDomain: Record<PlayerId, Record<DomainSlug, number>>;
+  /** Криты мультиприверженных миниатюр ждут выбора цвета Веры. */
+  pendingFaithChoices: PendingFaithChoice[];
+  /** Выбор Приверженности перед взаимодействием с Вихрем. */
+  pendingWhirlwindDomain: {
+    unitId: string;
+    unitName: string;
+    domains: DomainSlug[];
+  } | null;
+  whirlwindDomainOverride: DomainSlug | null;
   etherMarkers: Record<PlayerId, number>;
   crystals: Record<PlayerId, number>;
   godCards: Record<PlayerId, number>;
@@ -2094,19 +2109,43 @@ const creditFaithMarkers = (
   player: PlayerId,
   amount: number,
   domain: DomainSlug = 'torgvar',
+  unit?: Unit,
 ): {
   faithMarkers: Record<PlayerId, number>;
   faithByDomain: Record<PlayerId, Record<DomainSlug, number>>;
   stats: Record<PlayerId, PlayerScenarioStats>;
 } => {
   if (amount <= 0) return { faithMarkers, faithByDomain, stats };
+  let chosen = domain;
+  if (unit && Array.isArray(unit.faithDomains)) {
+    if (unit.faithDomains.length === 0) {
+      return { faithMarkers, faithByDomain, stats };
+    }
+    chosen = unit.faithDomains.includes(domain) ? domain : unit.faithDomains[0];
+    if (unit.faithDomains.length > 1) {
+      useGameStore.setState(state => ({
+        pendingFaithChoices: [
+          ...state.pendingFaithChoices,
+          {
+            id: `faith-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+            player,
+            unitId: unit.id,
+            unitName: unit.name,
+            amount,
+            fromDomain: chosen,
+            domains: [...unit.faithDomains!],
+          },
+        ],
+      }));
+    }
+  }
   return {
     faithMarkers: { ...faithMarkers, [player]: faithMarkers[player] + amount },
     faithByDomain: {
       ...faithByDomain,
       [player]: {
         ...faithByDomain[player],
-        [domain]: (faithByDomain[player][domain] ?? 0) + amount,
+        [chosen]: (faithByDomain[player][chosen] ?? 0) + amount,
       },
     },
     stats: {
@@ -2227,6 +2266,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   godHand: { player1: [], player2: [] },
   godDiscard: { player1: [], player2: [] },
   pendingGodCard: null,
+  pendingFaithChoices: [],
+  pendingWhirlwindDomain: null,
+  whirlwindDomainOverride: null,
   score: null,
   matchFinished: false,
 
@@ -2290,6 +2332,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       godHand: { player1: hand1, player2: hand2 },
       godDiscard: { player1: [], player2: [] },
       pendingGodCard: null,
+      pendingFaithChoices: [],
+      pendingWhirlwindDomain: null,
+      whirlwindDomainOverride: null,
       matchFinished: false,
       setupStage: 'initiative',
       attacker: null,
@@ -2444,6 +2489,35 @@ export const useGameStore = create<GameState>((set, get) => ({
       faithByDomain,
     });
     addLogs(entries.map(text => ({ text, step: 'Снаряжение' })));
+  },
+
+  resolveFaithChoice: (id, domain) => {
+    const state = get();
+    const choice = state.pendingFaithChoices.find(item => item.id === id);
+    if (!choice || !choice.domains.includes(domain)) return;
+    const pools = { ...state.faithByDomain[choice.player] };
+    if (choice.fromDomain !== domain) {
+      const available = pools[choice.fromDomain] ?? 0;
+      const moved = Math.min(choice.amount, available);
+      pools[choice.fromDomain] = available - moved;
+      pools[domain] = (pools[domain] ?? 0) + moved;
+    }
+    set({
+      faithByDomain: { ...state.faithByDomain, [choice.player]: pools },
+      pendingFaithChoices: state.pendingFaithChoices.filter(item => item.id !== id),
+    });
+    log(
+      `${playerTitle(choice.player)}: Вера за «${choice.unitName}» направлена в домен ${domain}.`,
+      'Вера',
+    );
+  },
+
+  chooseWhirlwindDomain: domain => {
+    const state = get();
+    const pending = state.pendingWhirlwindDomain;
+    if (!pending || !pending.domains.includes(domain)) return;
+    set({ pendingWhirlwindDomain: null, whirlwindDomainOverride: domain });
+    get().selectAction('investigate');
   },
 
   playGodCard: targetId => {
@@ -2678,6 +2752,9 @@ export const useGameStore = create<GameState>((set, get) => ({
   godHand: { player1: [], player2: [] },
   godDiscard: { player1: [], player2: [] },
   pendingGodCard: null,
+      pendingFaithChoices: [],
+      pendingWhirlwindDomain: null,
+      whirlwindDomainOverride: null,
       score: null,
       matchFinished: false,
       setupStage: 'scenario',
@@ -3549,6 +3626,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         unit.player,
         1,
         unit.domain,
+        unit,
       );
       set({
         faithMarkers: credit.faithMarkers,
@@ -3800,6 +3878,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       let scenarioMarkers = state.scenarioMarkers;
       let relicDeck = state.relicDeck;
       let stats = state.stats;
+      let faithMarkers = state.faithMarkers;
+      let faithByDomain = state.faithByDomain;
       const entries: string[] = [];
 
       if (tile.kind === 'investigate') {
@@ -3808,8 +3888,50 @@ export const useGameStore = create<GameState>((set, get) => ({
           log(`«Исследовать»: «${unit.name}» не находится в Эфирном Вихре.`, 'Шаг 6');
           return;
         }
+        if (
+          Array.isArray(unit.faithDomains) &&
+          unit.faithDomains.length > 1 &&
+          !state.whirlwindDomainOverride
+        ) {
+          set({
+            pendingWhirlwindDomain: {
+              unitId: unit.id,
+              unitName: unit.name,
+              domains: [...unit.faithDomains],
+            },
+          });
+          log(
+            `«${unit.name}»: выберите Приверженность до взаимодействия с Вихрем — от неё зависит Вихрь и цвет Веры за криты.`,
+            'Эфирный Вихрь',
+          );
+          return;
+        }
+        const interactionDomain =
+          state.whirlwindDomainOverride ??
+          (unit.faithDomains?.length === 1 ? unit.faithDomains[0] : unit.domain);
         const pool = tile.pool ?? { attack: 1, agility: 0, mastery: 0 };
         const dice = rollPool(pool);
+        const interactionCriticals = dice.filter(die => die.face === 'critical').length;
+        if (
+          interactionCriticals > 0 &&
+          interactionDomain &&
+          (!Array.isArray(unit.faithDomains) || unit.faithDomains.length > 0)
+        ) {
+          const credit = creditFaithMarkers(
+            faithMarkers,
+            faithByDomain,
+            stats,
+            unit.player,
+            interactionCriticals,
+            interactionDomain,
+          );
+          faithMarkers = credit.faithMarkers;
+          faithByDomain = credit.faithByDomain;
+          stats = credit.stats;
+          entries.push(
+            `Критические успехи взаимодействия: +${interactionCriticals} Веры (${interactionDomain}).`,
+          );
+        }
         const attackSuccesses = dice.filter(
           die => die.type === 'attack' && die.face !== 'blank',
         ).length;
@@ -3822,7 +3944,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         let currentWhirlwind = whirlwind;
         if (
           !whirlwind.domain &&
-          unit.domain &&
+          interactionDomain &&
           state.scenario !== 'whirlwindHunter' &&
           state.scenario !== 'etherealMaelstrom'
         ) {
@@ -3830,9 +3952,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           const face = stab[0]?.face ?? 'blank';
           const domain =
             face === 'critical'
-              ? HOSTILE_DOMAINS[unit.domain] ?? null
+              ? HOSTILE_DOMAINS[interactionDomain] ?? null
               : face === 'blank'
-                ? unit.domain
+                ? interactionDomain
                 : null;
           currentWhirlwind = { ...currentWhirlwind, domain };
           entries.push(
@@ -4016,6 +4138,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         ),
         relicDeck,
         stats,
+        faithMarkers,
+        faithByDomain,
+        whirlwindDomainOverride: null,
         units: state.units.map(item => {
           if (item.id !== unit.id) return item;
           const carriedArtifact = scenarioMarkers.find(
@@ -4885,6 +5010,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       attacker.player,
       result.faithToAttacker,
       attacker.domain,
+      attacker,
     );
     faithMarkers = attackerFaith.faithMarkers;
     faithByDomain = attackerFaith.faithByDomain;
@@ -4897,6 +5023,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       target.player,
       result.faithToDefender,
       target.domain,
+      target,
     );
     faithMarkers = defenderFaith.faithMarkers;
     faithByDomain = defenderFaith.faithByDomain;
@@ -4912,6 +5039,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         counter.reactor.player,
         counter.result.faithToAttacker,
         counter.reactor.domain,
+        counter.reactor,
       );
       faithMarkers = counterAttackerFaith.faithMarkers;
       faithByDomain = counterAttackerFaith.faithByDomain;
@@ -4924,6 +5052,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         attacker.player,
         counter.result.faithToDefender,
         attacker.domain,
+        attacker,
       );
       faithMarkers = counterDefenderFaith.faithMarkers;
       faithByDomain = counterDefenderFaith.faithByDomain;
@@ -5731,6 +5860,7 @@ const resolveGroupAttack = (
     attacker.player,
     result.faithToAttacker,
     attacker.domain,
+    attacker,
   );
   faithMarkers = attackerFaith.faithMarkers;
   faithByDomain = attackerFaith.faithByDomain;
@@ -5743,6 +5873,7 @@ const resolveGroupAttack = (
     second.player,
     result.faithToDefender,
     second.domain,
+    second,
   );
   faithMarkers = defenderFaith.faithMarkers;
   faithByDomain = defenderFaith.faithByDomain;

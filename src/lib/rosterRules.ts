@@ -1001,7 +1001,24 @@ export const cardCombatStats = (
   };
 };
 
-/** Разворачивает выбор в отдельные модели для игрового поля. */
+/** Домены армибилдера (creation/life/...) → боевые домены (torgvar/...). */
+const DOMAIN_MAP: Record<string, DomainSlug> = {
+  creation: 'torgvar',
+  destruction: 'otraaks',
+  life: 'rouna',
+  death: 'noktiis',
+  torgvar: 'torgvar',
+  otraaks: 'otraaks',
+  rouna: 'rouna',
+  noktiis: 'noktiis',
+};
+
+const toDomainSlug = (slug: string | null | undefined): DomainSlug | undefined =>
+  slug ? DOMAIN_MAP[slug] : undefined;
+
+const faithDomainsOf = (faith: string[] | undefined): DomainSlug[] =>
+  [...new Set((faith ?? []).map(item => DOMAIN_MAP[item]).filter((item): item is DomainSlug => Boolean(item)))];
+
 const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {
   sword_lightning: {
     id: 'equip:sword_lightning',
@@ -1108,7 +1125,8 @@ export const expandUnitsForBattle = (
         id: unit.unitId,
         name: unit.name,
         factionSlug: selection.factionSlug ?? undefined,
-        domain: selection.domainSlug as DomainSlug | undefined,
+        domain: toDomainSlug(selection.domainSlug),
+        faithDomains: faithDomainsOf(unit.faith),
         // Портрет берём из каталога: на поле он заменяет инициалы юнита.
         imageUrl: unit.imageUrl ?? undefined,
         size: stats.size,
@@ -1149,7 +1167,8 @@ export const expandUnitsForBattle = (
       id: `companion:${companion.slug}`,
       name: companion.name,
       factionSlug: selection.factionSlug ?? undefined,
-      domain: selection.domainSlug as DomainSlug | undefined,
+      domain: toDomainSlug(selection.domainSlug),
+      faithDomains: faithDomainsOf(companion.faith),
       imageUrl: companion.imageUrl ?? undefined,
       size: stats.size,
       maxHp: stats.maxHp,
@@ -1186,7 +1205,8 @@ export const expandUnitsForBattle = (
       id: `hero:${selection.heroSlug}`,
       name: selection.heroName,
       factionSlug: selection.factionSlug ?? undefined,
-      domain: selection.domainSlug as DomainSlug | undefined,
+      domain: toDomainSlug(selection.domainSlug),
+      faithDomains: faithDomainsOf(selection.heroCard?.faith),
       imageUrl: selection.heroImageUrl ?? undefined,
       size: stats.size,
       maxHp: stats.maxHp + modifiers.maxHp,
