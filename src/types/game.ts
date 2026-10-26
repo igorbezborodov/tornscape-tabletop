@@ -1,4 +1,4 @@
-import type { UnitProperties } from './effects';
+import type { EffectDefinition, UnitProperties } from './effects';
 
 /**
  * Типы данных настольной игры Tornscape: Эфирные Экспедиции.
@@ -249,6 +249,8 @@ export type Unit = {
   keywords?: string[];
   /** Именованные способности карты. */
   abilities?: UnitAbilityInfo[];
+  /** Скомпилированные эффекты способностей для боевых окон. */
+  effects?: EffectDefinition[];
   /** Разобранные свойства карты (кэш `parseUnitProperties`). */
   properties?: UnitProperties;
 

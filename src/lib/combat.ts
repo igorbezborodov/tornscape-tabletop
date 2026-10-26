@@ -29,6 +29,7 @@ import type {
   DieResult,
   DicePool,
   MiniSize,
+  MiniStatus,
   StateMarker,
 } from '../types/game';
 import {
@@ -48,7 +49,13 @@ import {
   vulnerabilityMarker,
   vulnerabilityMasteryFromProperties,
 } from './effects';
-import type { UnitProperties } from '../types/effects';
+import {
+  damageBonusFromOperations,
+  effectOperationsFor,
+  poolBonusFromOperations,
+  rerollsFromOperations,
+} from './effectRuntime';
+import type { EffectDefinition, UnitProperties } from '../types/effects';
 
 export type AttackContext = {
   action: ActionTile;
@@ -84,6 +91,12 @@ export type AttackContext = {
     defenderStep8?: number;
     attackerStep9?: number;
   };
+  /** Эффекты атакующего, скомпилированные из способностей/карт. */
+  attackerEffects?: EffectDefinition[];
+  /** Ключевые слова, ранение и статусы цели — условия эффектов. */
+  defenderKeywords?: string[];
+  defenderWounded?: boolean;
+  defenderStatuses?: MiniStatus[];
   /** Защищающаяся миниатюра: её параметры нужны для Критического Успеха Защиты. */
   defender?: {
     name: string;
@@ -213,7 +226,7 @@ const rerollFaces = (
 export const resolveAttack = (ctx: AttackContext, targetName: string): AttackResult => {
   const steps: CombatStepLog[] = [];
   const action = ctx.action;
-  const damageValue = action.damage ?? 0;
+  let damageValue = action.damage ?? 0;
   const isMelee = ctx.kind === 'melee';
   const defenderName = ctx.defender?.name ?? targetName;
   const sources = attackSources(action, isMelee ? 'melee' : 'ranged');
@@ -224,6 +237,21 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     sources,
   );
   const immune = isImmuneToSources(defenderProperties, sources);
+  const effectContext = {
+    trigger: 'onAttackRoll' as const,
+    attackKind: isMelee ? ('melee' as const) : ('ranged' as const),
+    damageType: action.damageType ?? ('physical' as const),
+    ether: Boolean(action.ether),
+    targetKeywords: ctx.defenderKeywords ?? [],
+    targetWounded: ctx.defenderWounded ?? false,
+    targetStatuses: ctx.defenderStatuses ?? [],
+    range: action.range,
+  };
+  const attackOperations = effectOperationsFor(ctx.attackerEffects, effectContext);
+  const effectPools = poolBonusFromOperations(attackOperations);
+  const effectRerolls = rerollsFromOperations(attackOperations);
+  const effectDamageBonus = damageBonusFromOperations(attackOperations);
+  damageValue += effectDamageBonus;
 
   // --- Шаг 1: Проверка легальности цели -------------------------------------
   steps.push({
@@ -242,6 +270,9 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   });
   pool.mastery += vulnerabilityMastery + (ctx.attackerBonuses?.conditionalMastery ?? 0);
   pool.attack += ctx.attackerBonuses?.conditionalAttack ?? 0;
+  pool.attack += effectPools.attack;
+  pool.mastery += effectPools.mastery;
+  pool.agility += effectPools.agility;
   let attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
   steps.push({
     step: 2,
@@ -251,6 +282,9 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
         ? `Групповая атака: переброшены неуспешные Кубики Атаки → ${describeDice(attackDice)}`
         : `Пул: ${pool.attack}⚔ ${pool.agility}🌀 ${pool.mastery}✴ → ${describeDice(attackDice)}`) +
       (vulnerabilityMastery > 0 ? ` (+${vulnerabilityMastery}✴ за Уязвимость цели)` : '') +
+      (effectPools.attack + effectPools.mastery + effectPools.agility > 0
+        ? ` (+${effectPools.attack}⚔ +${effectPools.agility}🌀 +${effectPools.mastery}✴ от способностей)`
+        : '') +
       ((ctx.attackerBonuses?.conditionalAttack ?? 0) +
         (ctx.attackerBonuses?.conditionalMastery ?? 0) >
       0
@@ -289,8 +323,8 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   }
 
   // --- Шаги 4–5: перебросы за способности и эфир ----------------------------
-  const attackerStep4 = ctx.rerolls?.attackerStep4 ?? 0;
-  const defenderStep5 = ctx.rerolls?.defenderStep5 ?? 0;
+  const attackerStep4 = (ctx.rerolls?.attackerStep4 ?? 0) + effectRerolls.attackerStep4;
+  const defenderStep5 = (ctx.rerolls?.defenderStep5 ?? 0) + effectRerolls.defenderStep5;
 
   if (attackerStep4 > 0) {
     attackDice = rerollFaces(attackDice, 'attack', ['blank'], attackerStep4);
@@ -351,8 +385,8 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     });
 
     // --- Шаги 8–9: перебросы --------------------------------------------------
-    const defenderStep8 = ctx.rerolls?.defenderStep8 ?? 0;
-    const attackerStep9 = ctx.rerolls?.attackerStep9 ?? 0;
+    const defenderStep8 = (ctx.rerolls?.defenderStep8 ?? 0) + effectRerolls.defenderStep8;
+    const attackerStep9 = (ctx.rerolls?.attackerStep9 ?? 0) + effectRerolls.attackerStep9;
 
     if (defenderStep8 > 0) {
       defenseDice = rerollFaces(defenseDice, 'defense', ['blank'], defenderStep8);

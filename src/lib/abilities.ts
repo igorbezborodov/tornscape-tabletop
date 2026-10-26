@@ -1,4 +1,5 @@
-import type { Unit } from '../types/game';
+import type { Unit, UnitAbilityInfo } from '../types/game';
+import type { EffectDefinition } from '../types/effects';
 import { unitProperties } from './effects';
 import { unitsAdjacent } from './footprint';
 
@@ -96,34 +97,43 @@ export const abilityNames = (unit: Unit): string[] =>
   (unit.abilities ?? []).map(ability => ability.name);
 
 /**
- * «Заклятый Враг: X»: атакующий получает кубики против цели с указанным
- * ключевым словом или состоянием (Раненый, не-Человек и т. п.).
+ * Компилирует именованные способности в эффекты боевых окон.
+ * Пока автоматически разбирается «Заклятый Враг»; остальные способности
+ * обрабатываются специализированными функциями выше.
  */
-export const cursedEnemyBonus = (
-  attacker: Unit,
-  target: Unit,
-): { attack: number; mastery: number } => {
-  const result = { attack: 0, mastery: 0 };
-  for (const ability of attacker.abilities ?? []) {
+export const compileAbilityEffects = (
+  abilities: UnitAbilityInfo[] | undefined,
+): EffectDefinition[] => {
+  const effects: EffectDefinition[] = [];
+  for (const ability of abilities ?? []) {
     const name = normalize(ability.name);
     if (!name.startsWith('ЗАКЛЯТЫЙ ВРАГ')) continue;
-    const marker = name.includes(':') ? name.split(':').slice(1).join(':').trim() : '';
-    if (!marker) continue;
 
-    const matches =
-      marker.includes('РАНЕН')
-        ? target.hp < target.maxHp
-        : marker.includes('НЕ ЧЕЛОВЕК')
-          ? !hasKeyword(target, 'Человек')
-          : marker.includes('УБИЙЦА')
-            ? false
-            : hasKeyword(target, marker);
-    if (!matches) continue;
+    const marker = name.includes(':') ? name.split(':').slice(1).join(':').trim() : '';
+    if (!marker || marker.includes('УБИЙЦА')) continue;
 
     const text = normalize(ability.text ?? '');
     const amount = Number(text.match(/\+(\d+)/)?.[1] ?? 1);
-    if (text.includes('КРАСН')) result.attack += amount;
-    if (text.includes('ЧЕРН')) result.mastery += amount;
+    const operations: EffectDefinition['operations'] = [];
+    if (text.includes('КРАСН')) operations.push({ op: 'pool', pool: 'attack', amount });
+    if (text.includes('ЧЕРН')) operations.push({ op: 'pool', pool: 'mastery', amount });
+    if (operations.length === 0) continue;
+
+    const condition: EffectDefinition['condition'] = marker.includes('РАНЕН')
+      ? { targetWounded: true }
+      : marker.includes('НЕ ЧЕЛОВЕК')
+        ? { targetNotKeyword: 'Человек' }
+        : { targetKeyword: marker };
+
+    effects.push({
+      id: `ability:${ability.name}`,
+      name: ability.name,
+      trigger: 'onAttackRoll',
+      condition,
+      operations,
+      text: ability.text,
+    });
   }
-  return result;
+  return effects;
 };
+

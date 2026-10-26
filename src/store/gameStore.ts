@@ -76,7 +76,7 @@ import {
 import { bigMiniatureDefenseBonus, canSee } from '../lib/visibility';
 import {
   blocksConcentration,
-  cursedEnemyBonus,
+  compileAbilityEffects,
   defendReactionBonus,
   hasAbility,
   panicDefenseDice,
@@ -143,6 +143,7 @@ const unitFromRoster = (
   orientation: 0,
   keywords: template.keywords ?? [],
   abilities: template.abilities ?? [],
+  effects: compileAbilityEffects(template.abilities),
   properties: parseUnitProperties([
     ...(template.keywords ?? []),
     ...(template.abilities ?? []).map(ability => ability.name),
@@ -242,20 +243,21 @@ const resolveFreeAttack = (
     statusDefenseBonus(target) +
     bigMiniatureDefenseBonus(target, freeAttacker, state.terrain, state.hexsonCenters);
   const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
-  const cursed = cursedEnemyBonus(freeAttacker, target);
   const result = resolveAttack(
     {
       action: tile,
       kind: tile.kind === 'meleeAttack' ? 'melee' : 'ranged',
       freeAttack: true,
       defenseBonus,
+      attackerEffects: freeAttacker.effects,
+      defenderKeywords: target.keywords,
+      defenderWounded: target.hp < target.maxHp,
+      defenderStatuses: target.statuses,
       attackerBonuses: {
         concentration: blocksConcentration(target, freeAttacker)
           ? 0
           : freeAttacker.concentration,
         hunger: freeAttacker.statuses.includes('hunger'),
-        conditionalAttack: cursed.attack,
-        conditionalMastery: cursed.mastery,
         nearEtherCrystals: false,
       },
       defender: {
@@ -2858,7 +2860,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     const crushing = !noDamage && (tile.damage ?? 0) >= target.maxHp;
     const evasion = !noDamage && (Boolean(options.evasion) || crushing);
     const fearBlocks = blocksConcentration(target, attacker);
-    const cursed = cursedEnemyBonus(attacker, target);
 
     const result = resolveAttack(
       {
@@ -2867,11 +2868,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         evasion,
         noDefense: noDamage,
         poorVisibility,
+        attackerEffects: attacker.effects,
+        defenderKeywords: target.keywords,
+        defenderWounded: target.hp < target.maxHp,
+        defenderStatuses: target.statuses,
         attackerBonuses: {
           concentration: fearBlocks ? 0 : attacker.concentration,
           hunger: attacker.statuses.includes('hunger'),
-          conditionalAttack: cursed.attack,
-          conditionalMastery: cursed.mastery,
           nearEtherCrystals,
         },
         defenseBonus,
@@ -2919,18 +2922,17 @@ export const useGameStore = create<GameState>((set, get) => ({
           action: counterTile,
           kind: counterTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
           poorVisibility: counterPoorVisibility,
-          attackerBonuses: (() => {
-            const cursed = cursedEnemyBonus(reactor, attacker);
-            return {
-              concentration: blocksConcentration(attacker, reactor)
-                ? 0
-                : reactor.concentration,
-              hunger: reactor.statuses.includes('hunger') && counterTile.kind === 'meleeAttack',
-              conditionalAttack: cursed.attack,
-              conditionalMastery: cursed.mastery,
-              nearEtherCrystals: false,
-            };
-          })(),
+          attackerEffects: reactor.effects,
+          defenderKeywords: attacker.keywords,
+          defenderWounded: attacker.hp < attacker.maxHp,
+          defenderStatuses: attacker.statuses,
+          attackerBonuses: {
+            concentration: blocksConcentration(attacker, reactor)
+              ? 0
+              : reactor.concentration,
+            hunger: reactor.statuses.includes('hunger') && counterTile.kind === 'meleeAttack',
+            nearEtherCrystals: false,
+          },
           defenseBonus:
             attacker.defenseBonus +
             statusDefenseBonus(attacker) +
@@ -3524,18 +3526,19 @@ const resolveGroupAttack = (
     bigMiniatureDefenseBonus(second, attacker, state.terrain, state.hexsonCenters);
   const meleeTile = second.attackTiles.find(item => item.kind === 'meleeAttack');
   const groupDice = blanks.map(rerollDie);
-  const cursed = cursedEnemyBonus(attacker, second);
   const result = resolveAttack(
     {
       action: tile,
       kind: 'ranged',
       initialAttackDice: groupDice,
       defenseBonus,
+      attackerEffects: attacker.effects,
+      defenderKeywords: second.keywords,
+      defenderWounded: second.hp < second.maxHp,
+      defenderStatuses: second.statuses,
       attackerBonuses: {
         concentration: blocksConcentration(second, attacker) ? 0 : attacker.concentration,
         hunger: false,
-        conditionalAttack: cursed.attack,
-        conditionalMastery: cursed.mastery,
         nearEtherCrystals: false,
       },
       defender: {

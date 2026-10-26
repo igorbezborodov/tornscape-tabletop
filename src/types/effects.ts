@@ -47,6 +47,25 @@ export type EffectCondition = {
   status?: MiniStatus;
   keyword?: string;
   maxRange?: number;
+  /** Цель должна иметь/не иметь ключевое слово. */
+  targetKeyword?: string;
+  targetNotKeyword?: string;
+  /** Цель ранена (не полный запас Жизней). */
+  targetWounded?: boolean;
+  /** Статус цели, например Голод. */
+  targetStatus?: MiniStatus;
+};
+
+/** Контекст боевого окна для выбора сработавших эффектов. */
+export type EffectRuntimeContext = {
+  trigger: EffectTrigger;
+  attackKind?: 'melee' | 'ranged';
+  damageType?: DamageType;
+  ether?: boolean;
+  targetKeywords?: string[];
+  targetWounded?: boolean;
+  targetStatuses?: MiniStatus[];
+  range?: number;
 };
 
 export type EffectOperation =
