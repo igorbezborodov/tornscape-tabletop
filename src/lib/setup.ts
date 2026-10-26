@@ -21,6 +21,7 @@ import type {
   DeploymentZone,
   DeploymentZoneId,
   HexCoord,
+  MiniSize,
   PlayerId,
   ScenarioMarker,
   ScenarioMarkerKind,
@@ -29,6 +30,7 @@ import type {
   Whirlwind,
 } from '../types/game';
 import { HEXSON_DIRS, hexKey, hexToPixel, hexesOfHexson } from './hex';
+import { footprintFor } from './footprint';
 import { createWhirlwind } from './whirlwinds';
 import type { ScenarioId } from './scenarios';
 
@@ -429,14 +431,27 @@ export const zoneHexKeys = (zone: DeploymentZone): Set<string> => {
 /**
  * Проверяет, помещается ли Миниатюра в Зону Расстановки.
  *
- * Пехотная Миниатюра занимает один гекс, Крупная Пехотная и больше — целый
- * Гексон (7 гексов): по правилам такая Миниатюра должна целиком помещаться
- * в пределах зоны расстановки.
+ *  - Пехотная — занимает один Гекс в зоне;
+ *  - Крупная Пехотная — все 3 Гекса линии в зоне;
+ *  - Большая — целый Гексон в зоне;
+ *  - Огромная — хотя бы один из 3 Гексонов в зоне; остальные могут выходить
+ *    за её пределы (structure_game / movement, «Шаг Расстановки»).
  */
-export const fitsInZone = (zone: DeploymentZone, hex: HexCoord, size: string): boolean => {
+export const fitsInZone = (
+  zone: DeploymentZone,
+  hex: HexCoord,
+  size: string,
+  orientation = 0,
+): boolean => {
   const keys = zoneHexKeys(zone);
-  if (size === 'infantry') return keys.has(hexKey(hex));
-  return hexesOfHexson(hex).every(item => keys.has(hexKey(item)));
+  const centers = new Set(zone.hexsons.map(hexKey));
+  const footprint = footprintFor(size as MiniSize, hex, orientation, centers);
+  if (size === 'huge') {
+    return footprint.hexsons.some(center =>
+      hexesOfHexson(center).every(item => keys.has(hexKey(item))),
+    );
+  }
+  return footprint.hexes.every(item => keys.has(hexKey(item)));
 };
 
 /** Центральный Гексон поля (по среднему пиксельному положению центров). */

@@ -36,10 +36,22 @@ import {
   hexDistance,
   hexKey,
   hexNeighbors,
-  hexPathBetween,
-  reachableHexes,
+  hexsonNeighbors,
 } from '../lib/hex';
 import { fitsInZone, prepareScenarioField } from '../lib/setup';
+import {
+  anchorPathBetween,
+  footprintAt,
+  footprintsOverlap,
+  isHexsonMover,
+  occupiedHexKeys,
+  orientationCount,
+  reachableAnchors,
+  unitDistance,
+  unitFootprint,
+  unitsAdjacent,
+  unitsOverlap,
+} from '../lib/footprint';
 import { rollPool, describeDice, countAnySuccess, rerollDie } from '../lib/dice';
 import { groupAttackDice, resolveAttack, type AttackResult } from '../lib/combat';
 import {
@@ -118,6 +130,7 @@ const unitFromRoster = (
   faction: template.factionSlug ?? 'unknown',
   imageUrl: template.imageUrl ?? null,
   position,
+  orientation: 0,
   size: template.size,
   hp: template.maxHp,
   maxHp: template.maxHp,
@@ -150,7 +163,8 @@ const deployedUnits = (units: Unit[]): Unit[] =>
 
 const adjacentEnemies = (state: GameState, unit: Unit): Unit[] =>
   deployedUnits(state.units).filter(
-    item => item.player !== unit.player && hexDistance(item.position, unit.position) === 1,
+    item =>
+      item.player !== unit.player && unitsAdjacent(item, unit, state.hexsonCenters),
   );
 
 /** Действие, которым можно совершить Свободную Атаку по цели на данной дистанции. */
@@ -197,7 +211,8 @@ const resolveFreeAttack = (
   reason: string,
   passHex?: HexCoord,
 ): CombatOutcome | null => {
-  const distance = hexDistance(freeAttacker.position, passHex ?? targetUnit.position);
+  const targetAtPass = passHex ? { ...targetUnit, position: passHex } : targetUnit;
+  const distance = unitDistance(freeAttacker, targetAtPass, state.hexsonCenters);
   const tile = freeAttackTileFor(freeAttacker, distance);
   if (!tile || !canPerformFreeAttack(state, freeAttacker, activeUnitId, distance)) {
     return null;
@@ -306,14 +321,12 @@ const performFreeAttacks = (
   let faithMarkers = { ...state.faithMarkers };
   const logs: string[] = [];
 
+  const provokingSource = state.units.find(unit => unit.id === provokingUnitId);
   const attackers = deployedUnits(state.units).filter(
     item =>
-      item.player !==
-        (state.units.find(unit => unit.id === provokingUnitId)?.player ?? 'player1') &&
-      hexDistance(
-        item.position,
-        state.units.find(unit => unit.id === provokingUnitId)?.position ?? item.position,
-      ) === 1,
+      item.player !== (provokingSource?.player ?? 'player1') &&
+      !!provokingSource &&
+      unitsAdjacent(item, provokingSource, state.hexsonCenters),
   );
 
   for (const attacker of attackers) {
@@ -343,22 +356,265 @@ const performFreeAttacks = (
   };
 };
 
-/** Проходимые клетки для Движения (для построения пути и Свободных Атак). */
-const movementBlockedSet = (state: GameState, unit: Unit): Set<string> => {
-  const blocked = new Set<string>();
-  for (const item of deployedUnits(state.units)) {
-    if (item.id === unit.id) continue;
-    blocked.add(hexKey(item.position));
-  }
-  for (const hex of state.grid) {
-    if (isCoverCell(state.terrain, hex)) blocked.add(hexKey(hex));
-  }
-  for (const whirlwind of state.whirlwinds) {
-    for (const hex of [whirlwind.position, ...hexNeighbors(whirlwind.position)]) {
-      blocked.add(hexKey(hex));
+/**
+ * Правила движения по размеру Миниатюры (movement.txt).
+ *
+ *  - Пехота проходит сквозь союзников, но не через врагов и Объёмный Ландшафт;
+ *  - Крупная Пехота — сквозь союзную Пехоту, но не через Крупных/Больших/Огромных;
+ *  - Большая — сквозь союзную Пехоту и Крупную Пехоту, не через Больших/Огромных;
+ *  - Огромная — сквозь союзную Пехоту и Крупную Пехоту, не через врагов;
+ *    Объёмный Ландшафт она разрушает.
+ * Остановиться можно только так, чтобы итоговый след целиком помещался на поле.
+ */
+const movementProfile = (
+  state: GameState,
+  unit: Unit,
+): {
+  step: 'hex' | 'hexson';
+  isAnchor: (hex: HexCoord) => boolean;
+  canPass: (hex: HexCoord) => boolean;
+  canStop: (hex: HexCoord) => boolean;
+} => {
+  const step: 'hex' | 'hexson' = isHexsonMover(unit.size) ? 'hexson' : 'hex';
+  const isAnchor = (hex: HexCoord) =>
+    step === 'hexson' ? state.hexsonCenters.has(hexKey(hex)) : inBounds(hex);
+
+  const footprintAtAnchor = (anchor: HexCoord) =>
+    footprintAt(unit, anchor, state.hexsonCenters);
+
+  const overlapsAt = (footprint: ReturnType<typeof footprintAtAnchor>) =>
+    deployedUnits(state.units)
+      .filter(item => item.id !== unit.id)
+      .filter(item =>
+        footprintsOverlap(footprint, unitFootprint(item, state.hexsonCenters)),
+      );
+
+  const coverAt = (footprint: ReturnType<typeof footprintAtAnchor>) =>
+    footprint.hexes.some(hex => isCoverCell(state.terrain, hex));
+
+  const canPass = (anchor: HexCoord): boolean => {
+    const footprint = footprintAtAnchor(anchor);
+    if (!footprint.hexes.every(inBounds)) return false;
+    if (coverAt(footprint) && unit.size !== 'huge') return false;
+
+    for (const other of overlapsAt(footprint)) {
+      // Вражеская Миниатюра останавливает проход для всех размеров.
+      if (other.player !== unit.player) return false;
+
+      if (unit.size === 'infantry') continue;
+      if (unit.size === 'largeInfantry') {
+        if (other.size !== 'infantry') return false;
+        continue;
+      }
+      if (unit.size === 'big') {
+        if (other.size === 'big' || other.size === 'huge') return false;
+        continue;
+      }
+      // Огромная проходит только через союзную Пехоту и Крупную Пехоту.
+      if (other.size !== 'infantry' && other.size !== 'largeInfantry') return false;
+    }
+    return true;
+  };
+
+  const canStop = (anchor: HexCoord): boolean => {
+    const footprint = footprintAtAnchor(anchor);
+    if (!footprint.hexes.every(inBounds)) return false;
+    // Огромная может завершить движение на Объёмном Ландшафте, разрушив его.
+    if (coverAt(footprint) && unit.size !== 'huge') return false;
+
+    // Связанный Маркер может вытолкнуть только Миниатюра, способная
+    // выталкивать Пехоту; Пехотная Миниатюра на него встать не может.
+    if (
+      footprint.hexes.some(hex =>
+        state.scenarioMarkers.some(
+          marker =>
+            marker.carrierUnitId === null &&
+            marker.kind === 'bound' &&
+            hexKey(marker.position) === hexKey(hex) &&
+            unit.size === 'infantry',
+        ),
+      )
+    ) {
+      return false;
+    }
+
+    for (const other of overlapsAt(footprint)) {
+      const pushable =
+        unit.size === 'largeInfantry'
+          ? other.size === 'infantry'
+          : unit.size === 'big'
+            ? other.size === 'infantry' || other.size === 'largeInfantry'
+            : unit.size === 'huge'
+              ? other.size !== 'huge'
+              : false;
+      if (!pushable) return false;
+    }
+    return true;
+  };
+
+  return { step, isAnchor, canPass, canStop };
+};
+
+/**
+ * Ищет ближайший свободный якорь для выталкиваемой Миниатюры.
+ * Учитывает её собственный след, Объёмный Ландшафт, Маркеры и след,
+ * который займёт выталкивающая Миниатюра.
+ */
+const findPushAnchor = (
+  state: GameState,
+  units: Unit[],
+  unit: Unit,
+  avoid: ReturnType<typeof footprintAt>,
+): HexCoord | null => {
+  const hexsonMover = isHexsonMover(unit.size);
+  const neighbors = (hex: HexCoord) =>
+    hexsonMover ? hexsonNeighbors(hex) : hexNeighbors(hex);
+  const isAnchor = (hex: HexCoord) =>
+    hexsonMover ? state.hexsonCenters.has(hexKey(hex)) : inBounds(hex);
+
+  const isFree = (anchor: HexCoord): boolean => {
+    const footprint = footprintAt(unit, anchor, state.hexsonCenters);
+    if (!footprint.hexes.every(inBounds)) return false;
+    if (footprintsOverlap(footprint, avoid)) return false;
+    if (footprint.hexes.some(hex => isCoverCell(state.terrain, hex))) return false;
+    if (
+      state.scenarioMarkers.some(
+        marker =>
+          marker.carrierUnitId === null &&
+          footprint.hexes.some(hex => hexKey(hex) === hexKey(marker.position)),
+      )
+    ) {
+      return false;
+    }
+    return !units.some(other => {
+      if (other.id === unit.id || other.dead || other.hp <= 0 || !other.deployed) return false;
+      return footprintsOverlap(footprint, unitFootprint(other, state.hexsonCenters));
+    });
+  };
+
+  const visited = new Set<string>([hexKey(unit.position)]);
+  const queue: Array<{ hex: HexCoord; dist: number }> = [{ hex: unit.position, dist: 0 }];
+  while (queue.length > 0) {
+    const { hex, dist } = queue.shift()!;
+    if (dist >= 5) continue;
+    for (const next of neighbors(hex)) {
+      const key = hexKey(next);
+      if (visited.has(key) || !isAnchor(next)) continue;
+      visited.add(key);
+      if (isFree(next)) return next;
+      queue.push({ hex: next, dist: dist + 1 });
     }
   }
-  return blocked;
+  return null;
+};
+
+/**
+ * Выталкивание при завершении движения. Союзные Миниатюры смещаются первыми,
+ * затем вражеские. Если места нет, движение невозможно.
+ */
+const pushOverlappingUnits = (
+  state: GameState,
+  units: Unit[],
+  mover: Unit,
+  destination: HexCoord,
+): { units: Unit[]; logs: string[]; ok: boolean } => {
+  const finalFootprint = footprintAt(mover, destination, state.hexsonCenters);
+  const overlapped = deployedUnits(units)
+    .filter(
+      item =>
+        item.id !== mover.id &&
+        footprintsOverlap(finalFootprint, unitFootprint(item, state.hexsonCenters)),
+    )
+    .sort((a, b) => {
+      const allyA = a.player === mover.player ? 0 : 1;
+      const allyB = b.player === mover.player ? 0 : 1;
+      return allyA - allyB;
+    });
+
+  let current = units;
+  const logs: string[] = [];
+  for (const target of overlapped) {
+    const anchor = findPushAnchor(state, current, target, finalFootprint);
+    if (!anchor) {
+      logs.push(`«${target.name}» некуда вытолкнуть — движение отменено.`);
+      return { units, logs, ok: false };
+    }
+    current = current.map(item =>
+      item.id === target.id ? { ...item, position: anchor } : item,
+    );
+    logs.push(
+      `«${target.name}» вытолкнута на ${isHexsonMover(target.size) ? 'Гексон' : 'Гекс'} ${hexKey(anchor)}.`,
+    );
+  }
+
+  return { units: current, logs, ok: true };
+};
+
+/** Выталкивает Переносимые Маркеры из итогового следа Миниатюры. */
+const pushMarkersFromFootprint = (
+  state: GameState,
+  units: Unit[],
+  footprint: ReturnType<typeof footprintAt>,
+): { markers: ScenarioMarker[]; logs: string[]; ok: boolean } => {
+  const footprintKeys = new Set(footprint.hexes.map(hexKey));
+  const onFootprint = state.scenarioMarkers.filter(
+    marker =>
+      marker.carrierUnitId === null &&
+      footprintKeys.has(hexKey(marker.position)),
+  );
+  if (onFootprint.length === 0) {
+    return { markers: state.scenarioMarkers, logs: [], ok: true };
+  }
+
+  const occupied = occupiedHexKeys(units, state.hexsonCenters);
+  let markers = state.scenarioMarkers;
+  const logs: string[] = [];
+
+  for (const marker of onFootprint) {
+    if (marker.kind === 'bound' && footprint.size === 'infantry') {
+      logs.push(`Связанный Маркер нельзя вытолкнуть Пехотной Миниатюрой.`);
+      return { markers: state.scenarioMarkers, logs, ok: false };
+    }
+
+    const freeHex = (() => {
+      const visited = new Set<string>([hexKey(marker.position)]);
+      const queue: HexCoord[] = [marker.position];
+      for (let depth = 0; queue.length > 0 && depth < 4; depth += 1) {
+        const layer = queue.splice(0, queue.length);
+        for (const current of layer) {
+          for (const next of hexNeighbors(current)) {
+            const key = hexKey(next);
+            if (visited.has(key) || !inBounds(next)) continue;
+            visited.add(key);
+            if (
+              !footprintKeys.has(key) &&
+              !occupied.has(key) &&
+              !isCoverCell(state.terrain, next) &&
+              !markers.some(
+                item => item.carrierUnitId === null && hexKey(item.position) === key,
+              )
+            ) {
+              return next;
+            }
+            queue.push(next);
+          }
+        }
+      }
+      return null;
+    })();
+
+    if (!freeHex) {
+      logs.push(`Маркер некуда вытолкнуть — движение отменено.`);
+      return { markers: state.scenarioMarkers, logs, ok: false };
+    }
+
+    markers = markers.map(item =>
+      item.id === marker.id ? { ...item, position: freeHex } : item,
+    );
+    logs.push(`Маркер сценария вытолкнут на ${hexKey(freeHex)}.`);
+  }
+
+  return { markers, logs, ok: true };
 };
 
 /**
@@ -381,18 +637,34 @@ const panicMovePosition = (state: GameState, unit: Unit): HexCoord => {
     zone.hexsons[0],
   );
   const step = effectiveMovement(unit, terrainAt(state.terrain, unit.position));
+  const hexsonMover = isHexsonMover(unit.size);
   let current = unit.position;
 
   for (let index = 0; index < step; index++) {
-    const options = hexNeighbors(current).filter(candidate => {
-      if (!inBounds(candidate)) return false;
-      if (isCoverCell(state.terrain, candidate)) return false;
-      const terrain = terrainAt(state.terrain, candidate);
-      if (terrain && isHazardTerrain(terrain.type)) return false;
-      return !deployedUnits(state.units).some(
-        item => item.id !== unit.id && hexKey(item.position) === hexKey(candidate),
-      );
-    });
+    const options = (hexsonMover ? hexsonNeighbors(current) : hexNeighbors(current)).filter(
+      candidate => {
+        if (!inBounds(candidate)) return false;
+        if (hexsonMover && !state.hexsonCenters.has(hexKey(candidate))) return false;
+        const footprint = footprintAt(unit, candidate, state.hexsonCenters);
+        if (!footprint.hexes.every(inBounds)) return false;
+        if (unit.size !== 'huge' && footprint.hexes.some(hex => isCoverCell(state.terrain, hex))) {
+          return false;
+        }
+        if (
+          footprint.hexes.some(hex => {
+            const terrain = terrainAt(state.terrain, hex);
+            return Boolean(terrain && isHazardTerrain(terrain.type));
+          })
+        ) {
+          return false;
+        }
+        return !deployedUnits(state.units).some(
+          item =>
+            item.id !== unit.id &&
+            footprintsOverlap(footprint, unitFootprint(item, state.hexsonCenters)),
+        );
+      },
+    );
 
     const best = options.sort(
       (a, b) => hexDistance(a, targetCenter) - hexDistance(b, targetCenter),
@@ -678,6 +950,8 @@ type GameState = {
   chooseDeploymentZone: (zone: DeploymentZoneId) => void;
   /** Шаг 3: выставить миниатюру в свой гекс зоны. */
   deployUnit: (unitId: string, hex: HexCoord) => boolean;
+  /** Повернуть линию Крупной Пехоты/Огромной при расстановке. */
+  rotateUnit: (unitId: string) => void;
   /** Шаг 3: отправить миниатюру в Резерв. */
   deployToReserve: (unitId: string) => void;
   /** Шаг 3 завершён: переход к первому Ходу. */
@@ -734,16 +1008,25 @@ const isCoverCell = (terrain: Map<string, TerrainData>, hex: HexCoord): boolean 
   return cell ? cell.type === 'ruins' || cell.type === 'etherCrystals' : false;
 };
 
-/** Свободный смежный гекс для выхода из Глубокой Воды (правило «сдвиг на 1 Гекс»). */
+/** Свободный смежный якорь для выхода из Глубокой Воды (сдвиг на 1 Гекс/Гексон). */
 const deepWaterShiftHex = (state: GameState, unit: Unit): HexCoord | null => {
-  const occupied = new Set(
-    deployedUnits(state.units)
-      .filter(item => item.id !== unit.id)
-      .map(item => hexKey(item.position)),
-  );
+  const hexsonMover = isHexsonMover(unit.size);
+  const occupied = occupiedHexKeys(state.units, state.hexsonCenters, unit.id);
+  const candidates = hexsonMover
+    ? hexsonNeighbors(unit.position).filter(hex => state.hexsonCenters.has(hexKey(hex)))
+    : hexNeighbors(unit.position);
   return (
-    hexNeighbors(unit.position).find(hex => {
-      if (!inBounds(hex) || occupied.has(hexKey(hex))) return false;
+    candidates.find(hex => {
+      if (!inBounds(hex)) return false;
+      const footprint = footprintAt(unit, hex, state.hexsonCenters);
+      if (!footprint.hexes.every(inBounds)) return false;
+      if (footprint.hexes.some(cell => occupied.has(hexKey(cell)))) return false;
+      if (
+        unit.size !== 'huge' &&
+        footprint.hexes.some(cell => isCoverCell(state.terrain, cell))
+      ) {
+        return false;
+      }
       const terrain = terrainAt(state.terrain, hex);
       return !terrain || !isHazardTerrain(terrain.type);
     }) ?? null
@@ -865,7 +1148,7 @@ const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
       if (reactionsBlockedInWhirlwind(state.whirlwinds, candidate.position)) return false;
       const terrain = terrainAt(state.terrain, candidate.position);
       if (terrain && isHazardTerrain(terrain.type)) return false;
-      const distance = hexDistance(candidate.position, attacker.position);
+      const distance = unitDistance(candidate, attacker, state.hexsonCenters);
       return candidate.attackTiles.some(
         tile =>
           (tile.kind === 'meleeAttack' || (tile.kind === 'rangedAttack' && tile.assault)) &&
@@ -879,7 +1162,7 @@ const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
         .filter(
           tile =>
             (tile.kind === 'meleeAttack' || (tile.kind === 'rangedAttack' && tile.assault)) &&
-            tile.range >= hexDistance(candidate.position, attacker.position),
+            tile.range >= unitDistance(candidate, attacker, state.hexsonCenters),
         )
         .map(tile => ({ id: tile.id, name: tile.name })),
     }));
@@ -1189,24 +1472,31 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const zone = state.deploymentZones.find(item => item.player === unit.player);
-    if (!zone || !fitsInZone(zone, hex, unit.size)) {
+    const footprint = footprintAt(unit, hex, state.hexsonCenters);
+    if (!footprint.hexes.every(inBounds)) {
+      log('След Миниатюры выходит за пределы поля.', 'Шаг 3');
+      return false;
+    }
+    if (!zone || !fitsInZone(zone, footprint.anchor, unit.size, unit.orientation)) {
       log(
-        `«${unit.name}» не помещается в Зоне Расстановки: гексон вне зоны${unit.size === 'infantry' ? '' : ' или Крупная Миниатюра не помещается целиком'}.`,
+        `«${unit.name}» не помещается в Зоне Расстановки: Гекс/Гексон вне зоны или Миниатюра не помещается целиком.`,
         'Шаг 3',
       );
       return false;
     }
 
-    const occupied = deployedUnits(state.units).some(
-      item => item.position.q === hex.q && item.position.r === hex.r,
+    const occupied = deployedUnits(state.units).some(item =>
+      unitsOverlap(item, { ...unit, position: footprint.anchor }, state.hexsonCenters),
     );
     if (occupied) {
-      log('В этом гексе уже стоит Миниатюра.', 'Шаг 3');
+      log('След Миниатюры пересекается с уже выставленной Миниатюрой.', 'Шаг 3');
       return false;
     }
 
     const units = state.units.map(item =>
-      item.id === unitId ? { ...item, position: hex, deployed: true, reserve: false } : item,
+      item.id === unitId
+        ? { ...item, position: footprint.anchor, orientation: footprint.orientation, deployed: true, reserve: false }
+        : item,
     );
 
     const nextPlayer = nextDeployingPlayer(units, unit.player);
@@ -1222,6 +1512,60 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     return true;
+  },
+
+  rotateUnit: unitId => {
+    const state = get();
+    const unit = state.units.find(item => item.id === unitId);
+    if (!unit) return;
+    if (unit.size !== 'largeInfantry' && unit.size !== 'huge') {
+      log('Поворот доступен только Крупной Пехоте и Огромным Миниатюрам.', 'Шаг 3');
+      return;
+    }
+    if (unit.deployed && state.setupStage !== 'deployment') {
+      log('Поворот следа доступен при расстановке.', 'Шаг 3');
+      return;
+    }
+
+    const orientation = (unit.orientation + 1) % orientationCount(unit.size);
+    const rotated: Unit = { ...unit, orientation };
+    if (!unit.deployed && state.setupStage === 'deployment') {
+      set({
+        units: state.units.map(item => (item.id === unit.id ? rotated : item)),
+      });
+      log(
+        `«${unit.name}»: ориентация следа ${orientation + 1}/${orientationCount(unit.size)}.`,
+        'Шаг 3',
+      );
+      return;
+    }
+    const footprint = unitFootprint(rotated, state.hexsonCenters);
+    if (!footprint.hexes.every(inBounds)) {
+      log('Повёрнутый след выходит за пределы поля.', 'Шаг 3');
+      return;
+    }
+    const overlap = deployedUnits(state.units).some(
+      item => item.id !== unit.id && unitsOverlap(item, rotated, state.hexsonCenters),
+    );
+    if (overlap) {
+      log('Повёрнутый след пересекается с другой Миниатюрой.', 'Шаг 3');
+      return;
+    }
+    if (state.setupStage === 'deployment' && unit.deployed) {
+      const zone = state.deploymentZones.find(item => item.player === unit.player);
+      if (!zone || !fitsInZone(zone, footprint.anchor, unit.size, orientation)) {
+        log('Повёрнутый след не помещается в Зоне Расстановки.', 'Шаг 3');
+        return;
+      }
+    }
+
+    set({
+      units: state.units.map(item => (item.id === unit.id ? rotated : item)),
+    });
+    log(
+      `«${unit.name}» поворачивает след (ориентация ${orientation + 1}/${orientationCount(unit.size)}).`,
+      'Шаг 3',
+    );
   },
 
   deployToReserve: unitId => {
@@ -1319,16 +1663,21 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const zone = state.deploymentZones.find(item => item.player === unit.player);
-    if (!zone || !fitsInZone(zone, hex, unit.size)) {
+    const footprint = footprintAt(unit, hex, state.hexsonCenters);
+    if (!footprint.hexes.every(inBounds)) {
+      log('След Миниатюры выходит за пределы поля.', 'Шаг 3');
+      return false;
+    }
+    if (!zone || !fitsInZone(zone, footprint.anchor, unit.size, unit.orientation)) {
       log('Миниатюра из Резерва выставляется только в своей Зоне Расстановки.', 'Резерв');
       return false;
     }
 
-    const occupied = deployedUnits(state.units).some(
-      item => item.position.q === hex.q && item.position.r === hex.r,
+    const occupied = deployedUnits(state.units).some(item =>
+      unitsOverlap(item, { ...unit, position: footprint.anchor }, state.hexsonCenters),
     );
     if (occupied) {
-      log('В этом гексе уже стоит Миниатюра.', 'Резерв');
+      log('След Миниатюры пересекается с уже выставленной Миниатюрой.', 'Резерв');
       return false;
     }
 
@@ -1338,7 +1687,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       item.id === unitId
         ? {
             ...item,
-            position: hex,
+            position: footprint.anchor,
+            orientation: footprint.orientation,
             deployed: true,
             reserve: false,
             timeMarkers: Math.max(0, ACTIVATION_TIME_MARKERS - 1),
@@ -1347,7 +1697,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         : item,
     );
     let stats = state.stats;
-    const reserveTerrain = terrainAt(state.terrain, hex);
+    const reserveTerrain = terrainAt(state.terrain, footprint.anchor);
     const hazardsTriggered =
       reserveTerrain && isHazardTerrain(reserveTerrain.type) ? [reserveTerrain.type] : [];
     const reserveHazardLogs: string[] = [];
@@ -2018,10 +2368,16 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // Движение и Атаки: показываем доступные гексы и цели.
     if (tile.kind === 'step' || tile.kind === 'run') {
-      const blocked = movementBlockedSet(state, unit);
-
+      const profile = movementProfile(state, unit);
       const range = effectiveMovement(unit, terrain) * (tile.kind === 'run' ? 2 : 1);
-      const reachable = reachableHexes(unit.position, range, blocked, inBounds);
+      const reachable = reachableAnchors(
+        unit.position,
+        range,
+        profile.step,
+        profile.isAnchor,
+        profile.canPass,
+        profile.canStop,
+      );
 
       set({
         activation: {
@@ -2036,7 +2392,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         reachable,
       });
       log(
-        `Шаг 5: «${unit.name}» заявляет «${tile.name}» (${range} гекс.).`,
+        `Шаг 5: «${unit.name}» заявляет «${tile.name}» (${range} ${isHexsonMover(unit.size) ? 'гексон.' : 'гекс.'}).`,
         'Шаг 5',
       );
       return;
@@ -2049,21 +2405,23 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       const visibleEnemies = enemies.filter(
         target =>
-          hexDistance(unit.position, target.position) <= tile.range &&
+          unitDistance(unit, target, state.hexsonCenters) <= tile.range &&
           canSee(unit, target, state.terrain, state.hexsonCenters).visible,
       );
 
       // Ближний бой с дистанцией больше 1: целью могут быть только ближайшие враги.
       const nearestMeleeDistance =
         tile.kind === 'meleeAttack' && visibleEnemies.length > 0
-          ? Math.min(...visibleEnemies.map(target => hexDistance(unit.position, target.position)))
+          ? Math.min(
+              ...visibleEnemies.map(target => unitDistance(unit, target, state.hexsonCenters)),
+            )
           : 0;
 
       const targets = deployedUnits(state.units).filter(target => {
         const isEnemy = target.player !== unit.player;
         if (!isEnemy && !noDamage) return false;
 
-        const distance = hexDistance(unit.position, target.position);
+        const distance = unitDistance(unit, target, state.hexsonCenters);
         const visibility = canSee(unit, target, state.terrain, state.hexsonCenters);
         if (!visibility.visible) return false;
 
@@ -2073,9 +2431,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           return isEnemy ? distance === nearestMeleeDistance : true;
         }
 
-        // Дистанционная Атака запрещена, если в смежном гексе есть враг.
+        // Дистанционная Атака запрещена, если в смежном Гексе/Гексоне есть враг.
         const adjacentEnemy = enemies.some(
-          enemy => hexDistance(unit.position, enemy.position) === 1,
+          enemy => unitsAdjacent(unit, enemy, state.hexsonCenters),
         );
         if (adjacentEnemy && !tile.assault) return false;
         return distance <= tile.range;
@@ -2134,20 +2492,30 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
 
-    // Провокация Свободных Атак при проходе через гексы, смежные с врагом.
+    // Провокация Свободных Атак при проходе через Гексы/Гексоны, смежные с врагом.
     let moveUnits = state.units;
     let moveStats = state.stats;
     let moveFaith = { ...state.faithMarkers };
     const freeLogs: string[] = [];
-    const blocked = movementBlockedSet(state, unit);
-    const path = hexPathBetween(unit.position, to, blocked, inBounds) ?? [unit.position, to];
+    const profile = movementProfile(state, unit);
+    const path =
+      anchorPathBetween(
+        unit.position,
+        to,
+        profile.step,
+        profile.isAnchor,
+        profile.canPass,
+      ) ?? [unit.position, to];
 
     for (let stepIndex = 1; stepIndex < path.length; stepIndex++) {
       const passHex = path[stepIndex];
+      const movingAtPass = moveUnits.find(item => item.id === unit.id);
+      if (!movingAtPass) break;
+      const hypothetical = { ...movingAtPass, position: passHex };
       const enemies = deployedUnits(moveUnits).filter(
         enemy =>
           enemy.player !== unit.player &&
-          hexDistance(enemy.position, passHex) === 1 &&
+          unitsAdjacent(enemy, hypothetical, state.hexsonCenters) &&
           !enemy.freeAttacksUsed.includes(unit.id),
       );
       for (const enemy of enemies) {
@@ -2206,6 +2574,50 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
     ];
 
+    // Завершение движения на занятом Гексе/Гексоне: выталкивание.
+    const pushed = pushOverlappingUnits(state, units, moved, to);
+    if (!pushed.ok) {
+      addLogs([...entries, ...pushed.logs.map(text => ({ text, step: 'Шаг 7' }))]);
+      return false;
+    }
+    units = pushed.units;
+    entries.push(...pushed.logs.map(text => ({ text, step: 'Шаг 7' })));
+
+    const pushedMarkers = pushMarkersFromFootprint(
+      state,
+      units,
+      footprintAt(moved, to, state.hexsonCenters),
+    );
+    if (!pushedMarkers.ok) {
+      addLogs([...entries, ...pushedMarkers.logs.map(text => ({ text, step: 'Шаг 7' }))]);
+      return false;
+    }
+    const scenarioMarkers = pushedMarkers.markers;
+    entries.push(...pushedMarkers.logs.map(text => ({ text, step: 'Шаг 7' })));
+
+    // Огромная Миниатюра разрушает Объёмный Ландшафт на своём пути.
+    let terrainAfterMove = state.terrain;
+    if (unit.size === 'huge') {
+      const nextTerrain = new Map(state.terrain);
+      const destroyed = new Set<string>();
+      for (const anchor of path) {
+        for (const hex of footprintAt(unit, anchor, state.hexsonCenters).hexes) {
+          const cell = nextTerrain.get(hexKey(hex));
+          if (cell && isCoverCell(nextTerrain, hex)) {
+            nextTerrain.delete(hexKey(hex));
+            destroyed.add(hexKey(hex));
+          }
+        }
+      }
+      if (destroyed.size > 0) {
+        terrainAfterMove = nextTerrain;
+        entries.push({
+          text: `Огромная Миниатюра разрушила Объёмный Ландшафт (${destroyed.size} Гекс.).`,
+          step: 'Шаг 7',
+        });
+      }
+    }
+
     // Опасный ландшафт срабатывает при входе в гекс, завершении движения
     // и при проходе через него с выходом в этой же Активации — не более
     // одного раза для каждого вида ландшафта за Активацию.
@@ -2234,6 +2646,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         units: result.units,
         stats: result.stats,
         faithMarkers: moveFaith,
+        terrain: terrainAfterMove,
+        scenarioMarkers,
         activation: null,
         activeUnitId: null,
         reachable: [],
@@ -2263,6 +2677,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       units,
       stats,
       faithMarkers: moveFaith,
+      terrain: terrainAfterMove,
+      scenarioMarkers,
       activation: {
         ...activation,
         usage: {
@@ -2422,7 +2838,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           !counterTile ||
           (!counterTile.kind.startsWith('melee') &&
             !(counterTile.kind === 'rangedAttack' && counterTile.assault)) ||
-          hexDistance(reactor.position, attacker.position) > counterTile.range
+          unitDistance(reactor, attacker, state.hexsonCenters) > counterTile.range
         ) {
           return null;
         }
@@ -2768,7 +3184,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       !counterTile ||
       (counterTile.kind !== 'meleeAttack' &&
         !(counterTile.kind === 'rangedAttack' && counterTile.assault)) ||
-      hexDistance(unit.position, active.position) > counterTile.range
+      unitDistance(unit, active, state.hexsonCenters) > counterTile.range
     ) {
       log('Это Действие не подходит для Встречной Атаки по активной миниатюре.', 'Шаг 6');
       return;
@@ -3002,15 +3418,16 @@ const resolveGroupAttack = (
     target =>
       target.id !== primaryTarget.id &&
       target.id !== attacker.id &&
-      hexDistance(target.position, primaryTarget.position) === 1 &&
-      hexDistance(attacker.position, target.position) <= tile.range &&
+      unitsAdjacent(target, primaryTarget, state.hexsonCenters) &&
+      unitDistance(attacker, target, state.hexsonCenters) <= tile.range &&
       canSee(attacker, target, state.terrain, state.hexsonCenters).visible,
   );
   if (candidates.length === 0) return null;
 
   const second = candidates.sort(
     (a, b) =>
-      hexDistance(attacker.position, a.position) - hexDistance(attacker.position, b.position),
+      unitDistance(attacker, a, state.hexsonCenters) -
+      unitDistance(attacker, b, state.hexsonCenters),
   )[0];
 
   const defenseBonus =

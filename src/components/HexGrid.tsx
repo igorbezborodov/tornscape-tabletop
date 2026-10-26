@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { useGameStore } from '../store/gameStore';
 import { HEX_SIZE, hexKey, hexPath, hexToPixel, getHexsonOutlinePaths } from '../lib/hex';
+import { footprintAt, orientationCount, unitFootprint } from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
 import {
   SCENARIO_MARKER_ICON,
@@ -90,6 +91,7 @@ const HexGrid = () => {
     deployingPlayer,
     deployUnit,
     deployToReserve,
+    rotateUnit,
     activateFromReserve,
     beginActivation,
     moveActiveUnit,
@@ -120,6 +122,7 @@ const HexGrid = () => {
     selectedDeployId && pendingDeploy.some(item => item.id === selectedDeployId)
       ? selectedDeployId
       : pendingDeploy[0]?.id ?? null;
+  const activeDeployUnit = pendingDeploy.find(item => item.id === activeDeployId);
 
   /** Резерв игрока, чья сейчас Активация: вводится в игру с −1 Маркером Времени. */
   const reserveUnits = useMemo(
@@ -165,14 +168,32 @@ const HexGrid = () => {
   const suppressClickRef = useRef(false);
   const [isPanning, setIsPanning] = useState(false);
 
-  const reachableSet = useMemo(() => new Set(reachable.map(hexKey)), [reachable]);
-
   const unitsByHex = useMemo(() => {
     const m = new Map<string, Unit>();
     // Не выставленные миниатюры (Шаг 3) и Резерв на поле не показываются.
-    for (const u of units) if (u.hp > 0 && u.deployed) m.set(hexKey(u.position), u);
+    for (const u of units) {
+      if (u.hp <= 0 || !u.deployed) continue;
+      for (const hex of unitFootprint(u, hexsonCenters).hexes) m.set(hexKey(hex), u);
+    }
     return m;
-  }, [units]);
+  }, [units, hexsonCenters]);
+
+  /** Клик по любому Гексу следа ведёт к якорю выбранного перемещения. */
+  const reachableAnchorByHex = useMemo(() => {
+    const m = new Map<string, HexCoord>();
+    const active = units.find(unit => unit.id === activation?.unitId);
+    if (!active || reachable.length === 0) return m;
+    for (const anchor of reachable) {
+      const footprint = footprintAt(active, anchor, hexsonCenters);
+      for (const hex of footprint.hexes) m.set(hexKey(hex), footprint.anchor);
+    }
+    return m;
+  }, [activation?.unitId, hexsonCenters, reachable, units]);
+
+  const reachableSet = useMemo(
+    () => new Set(reachableAnchorByHex.keys()),
+    [reachableAnchorByHex],
+  );
 
   // Контуры гексонов: непрерывная внешняя граница цветка из 7 гексов
   const hexsonOutlines = useMemo(() => {
@@ -360,9 +381,10 @@ const HexGrid = () => {
       return;
     }
 
-    // 2. Заявлено перемещение — клик по достижимому гексу двигает миниатюру.
-    if (activation?.selectedActionId && reachableSet.has(key)) {
-      moveActiveUnit(hex);
+    // 2. Заявлено перемещение — клик по любому Гексу следа двигает миниатюру.
+    const moveAnchor = reachableAnchorByHex.get(key);
+    if (activation?.selectedActionId && moveAnchor) {
+      moveActiveUnit(moveAnchor);
       return;
     }
 
@@ -492,6 +514,7 @@ const HexGrid = () => {
 
             // Портрет круглый: clipPath обрезает изображение по границе жетона.
             const clipId = unit ? `unit-clip-${unit.id}` : '';
+            const isUnitAnchor = Boolean(unit && hexKey(unit.position) === key);
 
             return (
               <g key={`decor-${key}`} pointerEvents="none">
@@ -533,7 +556,7 @@ const HexGrid = () => {
                     </text>
                   </g>
                 )}
-                {unit && (
+                {unit && isUnitAnchor && (
                   <g>
                     {unit.imageUrl && (
                       <defs>
@@ -778,6 +801,27 @@ const HexGrid = () => {
               В Резерв (не помещается в зону)
             </button>
           )}
+          {activeDeployUnit &&
+            (activeDeployUnit.size === 'largeInfantry' || activeDeployUnit.size === 'huge') && (
+              <button
+                type="button"
+                onClick={() => rotateUnit(activeDeployUnit.id)}
+                style={{
+                  marginTop: 8,
+                  width: '100%',
+                  padding: '6px 8px',
+                  borderRadius: 6,
+                  border: '1px solid #55708a',
+                  background: '#33506d',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  fontSize: 12,
+                }}
+              >
+                Повернуть след ({activeDeployUnit.orientation + 1}/
+                {orientationCount(activeDeployUnit.size)})
+              </button>
+            )}
         </div>
       )}
 

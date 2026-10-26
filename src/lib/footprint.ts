@@ -1,0 +1,303 @@
+import type { HexCoord, MiniSize, Unit } from '../types/game';
+import {
+  HEXSON_DIRS,
+  hexDistance,
+  hexKey,
+  hexNeighbors,
+  hexesOfHexson,
+  hexsonNeighbors,
+  hexsonOf,
+} from './hex';
+
+/**
+ * Геометрия Миниатюры на поле.
+ *
+ *  - Пехотная — 1 Гекс;
+ *  - Крупная Пехотная — 3 Гекса треугольником (все три попарно смежны);
+ *  - Большая — 1 Гексон (7 Гексов);
+ *  - Огромная — 3 Гексона треугольником (все три попарно смежны).
+ *
+ * У Крупной Пехоты и Огромной по 6 ориентаций треугольника. Большие и
+ * Огромные двигаются по Гексонам и не могут остановиться на пересечении:
+ * их якорь всегда центр Гексона.
+ */
+export type Footprint = {
+  size: MiniSize;
+  anchor: HexCoord;
+  orientation: number;
+  hexes: HexCoord[];
+  hexsons: HexCoord[];
+};
+
+/** Шесть направлений соседних Гексов; треугольник — якорь + два следующих. */
+export const HEX_DIRS: HexCoord[] = [
+  { q: 1, r: 0 },
+  { q: 1, r: -1 },
+  { q: 0, r: -1 },
+  { q: -1, r: 0 },
+  { q: -1, r: 1 },
+  { q: 0, r: 1 },
+];
+
+export const orientationCount = (size: MiniSize): number => {
+  if (size === 'largeInfantry' || size === 'huge') return 6;
+  return 1;
+};
+
+export const normalizeOrientation = (size: MiniSize, orientation = 0): number => {
+  const count = orientationCount(size);
+  return count > 0 ? ((orientation % count) + count) % count : 0;
+};
+
+export const isHexsonMover = (size: MiniSize): boolean =>
+  size === 'big' || size === 'huge';
+
+const dedupe = (hexes: HexCoord[]): HexCoord[] => {
+  const seen = new Set<string>();
+  return hexes.filter(hex => {
+    const key = hexKey(hex);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
+/** Строит след Миниатюры для указанного размера, якоря и ориентации. */
+export const footprintFor = (
+  size: MiniSize,
+  anchor: HexCoord,
+  orientation: number,
+  hexsonCenters: Set<string>,
+): Footprint => {
+  const normalized = normalizeOrientation(size, orientation);
+
+  if (size === 'infantry') {
+    return {
+      size,
+      anchor,
+      orientation: 0,
+      hexes: [anchor],
+      hexsons: [hexsonOf(anchor, hexsonCenters)],
+    };
+  }
+
+  if (size === 'largeInfantry') {
+    const d1 = HEX_DIRS[normalized];
+    const d2 = HEX_DIRS[(normalized + 1) % 6];
+    const hexes = [
+      anchor,
+      { q: anchor.q + d1.q, r: anchor.r + d1.r },
+      { q: anchor.q + d2.q, r: anchor.r + d2.r },
+    ];
+    return {
+      size,
+      anchor,
+      orientation: normalized,
+      hexes,
+      hexsons: dedupe(hexes.map(hex => hexsonOf(hex, hexsonCenters))),
+    };
+  }
+
+  // Большая и Огромная всегда стоят на центрах Гексонов.
+  const center = hexsonCenters.has(hexKey(anchor))
+    ? anchor
+    : hexsonOf(anchor, hexsonCenters);
+
+  if (size === 'big') {
+    return {
+      size,
+      anchor: center,
+      orientation: 0,
+      hexes: hexesOfHexson(center),
+      hexsons: [center],
+    };
+  }
+
+  const d1 = HEXSON_DIRS[normalized];
+  const d2 = HEXSON_DIRS[(normalized + 1) % 6];
+  const hexsons = dedupe([
+    center,
+    { q: center.q + d1.q, r: center.r + d1.r },
+    { q: center.q + d2.q, r: center.r + d2.r },
+  ]);
+  return {
+    size,
+    anchor: center,
+    orientation: normalized,
+    hexes: dedupe(hexsons.flatMap(hex => hexesOfHexson(hex))),
+    hexsons,
+  };
+};
+
+/** След конкретной Миниатюры с её текущей ориентацией. */
+export const unitFootprint = (unit: Unit, hexsonCenters: Set<string>): Footprint =>
+  footprintFor(unit.size, unit.position, unit.orientation ?? 0, hexsonCenters);
+
+/** След Миниатюры, как если бы она стояла в другом якоре. */
+export const footprintAt = (
+  unit: Unit,
+  anchor: HexCoord,
+  hexsonCenters: Set<string>,
+  orientation = unit.orientation ?? 0,
+): Footprint => footprintFor(unit.size, anchor, orientation, hexsonCenters);
+
+export const footprintHexKeys = (footprint: Footprint): Set<string> =>
+  new Set(footprint.hexes.map(hexKey));
+
+export const footprintHexsonKeys = (footprint: Footprint): Set<string> =>
+  new Set(footprint.hexsons.map(hexKey));
+
+/** Пересекаются ли следы двух Миниатюр (по Гексам). */
+export const footprintsOverlap = (a: Footprint, b: Footprint): boolean => {
+  const keys = footprintHexKeys(a);
+  return b.hexes.some(hex => keys.has(hexKey(hex)));
+};
+
+export const unitsOverlap = (
+  a: Unit,
+  b: Unit,
+  hexsonCenters: Set<string>,
+): boolean => footprintsOverlap(unitFootprint(a, hexsonCenters), unitFootprint(b, hexsonCenters));
+
+/** Минимальная дистанция в Гексах между следами. */
+export const minHexDistanceBetween = (a: Footprint, b: Footprint): number => {
+  let best = Number.POSITIVE_INFINITY;
+  for (const ha of a.hexes) {
+    for (const hb of b.hexes) {
+      const distance = hexDistance(ha, hb);
+      if (distance < best) best = distance;
+    }
+  }
+  return best;
+};
+
+/** Минимальная дистанция в Гексонах между следами. */
+export const minHexsonDistanceBetween = (a: Footprint, b: Footprint): number => {
+  let best = Number.POSITIVE_INFINITY;
+  for (const sa of a.hexsons) {
+    for (const sb of b.hexsons) {
+      const distance = hexDistance(sa, sb) / 3;
+      if (distance < best) best = distance;
+    }
+  }
+  return best;
+};
+
+/** Дистанция между Миниатюрами: Большие/Огромные измеряются в Гексонах. */
+export const unitDistance = (
+  a: Unit,
+  b: Unit,
+  hexsonCenters: Set<string>,
+): number => {
+  const fa = unitFootprint(a, hexsonCenters);
+  const fb = unitFootprint(b, hexsonCenters);
+  if (isHexsonMover(a.size) || isHexsonMover(b.size)) {
+    return minHexsonDistanceBetween(fa, fb);
+  }
+  return minHexDistanceBetween(fa, fb);
+};
+
+/** Смежные Миниатюры: их следы соприкасаются (дистанция 1). */
+export const unitsAdjacent = (
+  a: Unit,
+  b: Unit,
+  hexsonCenters: Set<string>,
+): boolean => unitDistance(a, b, hexsonCenters) <= 1;
+
+/** Все Гексы, занятые Миниатюрами (для поиска пересечений). */
+export const occupiedHexKeys = (
+  units: Unit[],
+  hexsonCenters: Set<string>,
+  excludeUnitId?: string,
+): Set<string> => {
+  const keys = new Set<string>();
+  for (const unit of units) {
+    if (unit.id === excludeUnitId || unit.dead || unit.hp <= 0) continue;
+    for (const key of footprintHexKeys(unitFootprint(unit, hexsonCenters))) keys.add(key);
+  }
+  return keys;
+};
+
+export type MovementStep = 'hex' | 'hexson';
+
+/** Достижимые якоря движения с учётом проходимости и запрета остановки. */
+export const reachableAnchors = (
+  start: HexCoord,
+  range: number,
+  step: MovementStep,
+  isAnchor: (hex: HexCoord) => boolean,
+  canPass: (hex: HexCoord) => boolean,
+  canStop: (hex: HexCoord) => boolean,
+): HexCoord[] => {
+  const neighbors = (hex: HexCoord) =>
+    step === 'hexson' ? hexsonNeighbors(hex) : hexNeighbors(hex);
+  const visited = new Set<string>([hexKey(start)]);
+  const result: HexCoord[] = [];
+  const queue: Array<{ hex: HexCoord; dist: number }> = [{ hex: start, dist: 0 }];
+
+  while (queue.length > 0) {
+    const { hex, dist } = queue.shift()!;
+    if (dist >= range) continue;
+    for (const next of neighbors(hex)) {
+      const key = hexKey(next);
+      if (visited.has(key) || !isAnchor(next)) continue;
+      const stop = canStop(next);
+      if (stop) result.push(next);
+      // На занятый Гекс/Гексон можно встать с выталкиванием, но пройти
+      // сквозь него нельзя.
+      if (!canPass(next)) {
+        visited.add(key);
+        continue;
+      }
+      visited.add(key);
+      queue.push({ hex: next, dist: dist + 1 });
+    }
+  }
+
+  return result;
+};
+
+/** Кратчайший путь по якорям движения (Гексы или Гексоны). */
+export const anchorPathBetween = (
+  start: HexCoord,
+  goal: HexCoord,
+  step: MovementStep,
+  isAnchor: (hex: HexCoord) => boolean,
+  canPass: (hex: HexCoord) => boolean,
+): HexCoord[] | null => {
+  const neighbors = (hex: HexCoord) =>
+    step === 'hexson' ? hexsonNeighbors(hex) : hexNeighbors(hex);
+  const startKey = hexKey(start);
+  const goalKey = hexKey(goal);
+  if (startKey === goalKey) return [start];
+
+  const parents = new Map<string, HexCoord>();
+  const visited = new Set<string>([startKey]);
+  const queue: HexCoord[] = [start];
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const next of neighbors(current)) {
+      const key = hexKey(next);
+      if (visited.has(key) || !isAnchor(next)) continue;
+      if (key !== goalKey && !canPass(next)) continue;
+      visited.add(key);
+      parents.set(key, current);
+      if (key === goalKey) {
+        const path: HexCoord[] = [next];
+        let cursor = current;
+        while (hexKey(cursor) !== startKey) {
+          path.push(cursor);
+          const parent = parents.get(hexKey(cursor));
+          if (!parent) return null;
+          cursor = parent;
+        }
+        path.push(start);
+        return path.reverse();
+      }
+      queue.push(next);
+    }
+  }
+
+  return null;
+};

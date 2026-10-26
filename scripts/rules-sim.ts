@@ -16,6 +16,7 @@ import {
   type RosterSelection,
 } from '../src/lib/rosterRules';
 import { fitsInZone } from '../src/lib/setup';
+import { footprintAt, unitFootprint } from '../src/lib/footprint';
 import { activeActions, playerLosses, useGameStore } from '../src/store/gameStore';
 
 const store = useGameStore;
@@ -131,11 +132,23 @@ const deployAllMiniatures = () => {
     }
 
     const taken = new Set(
-      current.units.filter(unit => unit.deployed).map(unit => hexKey(unit.position)),
+      current.units
+        .filter(unit => unit.deployed)
+        .flatMap(unit =>
+          unitFootprint(unit, current.hexsonCenters).hexes.map(hex => hexKey(hex)),
+        ),
     );
+    const gridKeys = new Set(current.grid.map(hex => hexKey(hex)));
     const spot = zone.hexsons
       .flatMap(center => hexesOfHexson(center))
-      .find(hex => fitsInZone(zone, hex, pending.size) && !taken.has(hexKey(hex)));
+      .find(hex => {
+        const footprint = footprintAt(pending, hex, current.hexsonCenters);
+        return (
+          footprint.hexes.every(cell => gridKeys.has(hexKey(cell))) &&
+          fitsInZone(zone, hex, pending.size, pending.orientation) &&
+          !footprint.hexes.some(cell => taken.has(hexKey(cell)))
+        );
+      });
 
     if (!spot) {
       current.deployToReserve(pending.id);

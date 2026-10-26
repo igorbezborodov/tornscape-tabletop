@@ -241,6 +241,8 @@ export type Unit = {
   /** Портрет юнита из каталога: на поле заменяет подпись из первых букв. */
   imageUrl: string | null;
   position: HexCoord;
+  /** Ориентация треугольника следа Крупной Пехоты/Огромной: 0–5. */
+  orientation: number;
 
   size: MiniSize;
   hp: number;
