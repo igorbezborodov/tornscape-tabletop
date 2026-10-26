@@ -1,4 +1,4 @@
-import type { MiniStatus } from '../types/game';
+import type { MiniStatus, StateMarker } from '../types/game';
 import type {
   EffectDefinition,
   EffectOperation,
@@ -98,3 +98,24 @@ export const damageBonusFromOperations = (operations: EffectOperation[]): number
       operation.op === 'damage',
     )
     .reduce((sum, operation) => sum + operation.amount, 0);
+
+export const healAmountFromOperations = (operations: EffectOperation[]): number =>
+  operations
+    .filter((operation): operation is Extract<EffectOperation, { op: 'heal' }> =>
+      operation.op === 'heal',
+    )
+    .reduce((sum, operation) => sum + operation.amount, 0);
+
+export const markersFromOperations = (operations: EffectOperation[]): StateMarker[] =>
+  operations
+    .filter((operation): operation is Extract<EffectOperation, { op: 'stateMarker' }> =>
+      operation.op === 'stateMarker',
+    )
+    .map(operation => operation.marker);
+
+export const statusesFromOperations = (operations: EffectOperation[]): MiniStatus[] =>
+  operations
+    .filter((operation): operation is Extract<EffectOperation, { op: 'status' }> =>
+      operation.op === 'status',
+    )
+    .map(operation => operation.status);

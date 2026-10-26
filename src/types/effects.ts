@@ -72,6 +72,7 @@ export type EffectOperation =
   | { op: 'pool'; pool: 'attack' | 'mastery' | 'defense' | 'agility'; amount: number }
   | { op: 'reroll'; step: 4 | 5 | 8 | 9; count: number; face: 'blank' | 'success' | 'critical' }
   | { op: 'damage'; amount: number; damageType?: DamageType }
+  | { op: 'heal'; amount: number }
   | { op: 'stateMarker'; marker: StateMarker }
   | { op: 'status'; status: MiniStatus }
   | { op: 'immunity'; sources: AttackSource[] }

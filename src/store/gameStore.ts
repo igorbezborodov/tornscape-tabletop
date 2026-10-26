@@ -53,7 +53,7 @@ import {
   unitsAdjacent,
   unitsOverlap,
 } from '../lib/footprint';
-import { rollPool, describeDice, countAnySuccess, rerollDie } from '../lib/dice';
+import { rollPool, describeDice, countAnySuccess, countCriticals, rerollDie } from '../lib/dice';
 import { groupAttackDice, resolveAttack, type AttackResult } from '../lib/combat';
 import {
   ACTIVATION_TIME_MARKERS,
@@ -63,6 +63,7 @@ import {
   expireStatusesAtEndOfActivation,
   expireStatusesAtStartOfTurn,
   gainStatus,
+  removeStateMarker,
   statusDefenseBonus,
   terrainActivationEffect,
   triggerStateMarkers,
@@ -79,11 +80,21 @@ import {
   blocksConcentration,
   compileAbilityEffects,
   defendReactionBonus,
+  flightLevel,
   hasAbility,
+  isPanicImmune,
+  isProtectedByDefenderOfWeak,
   panicDefenseDice,
+  regenerationLevel,
   targetMaxRange,
 } from '../lib/abilities';
 import { parseUnitProperties, unitProperties } from '../lib/effects';
+import {
+  effectOperationsFor,
+  healAmountFromOperations,
+  markersFromOperations,
+  statusesFromOperations,
+} from '../lib/effectRuntime';
 import {
   isInWhirlwind,
   moveWhirlwind,
@@ -433,7 +444,7 @@ const movementProfile = (
   const canPass = (anchor: HexCoord): boolean => {
     const footprint = footprintAtAnchor(anchor);
     if (!footprint.hexes.every(inBounds)) return false;
-    if (coverAt(footprint) && unit.size !== 'huge') return false;
+    if (coverAt(footprint) && unit.size !== 'huge' && flightLevel(unit) === 0) return false;
 
     for (const other of overlapsAt(footprint)) {
       // Вражеская Миниатюра останавливает проход для всех размеров.
@@ -1134,11 +1145,15 @@ const onUnitDeath = (
     );
     units = units.map(item => {
       if (item.player !== unit.player || item.dead || item.hp <= 0) return item;
+      if (isPanicImmune(item)) {
+        logs.push(`«${item.name}»: Тест на Панику автоматически пройден (иммунитет к Панике).`);
+        return item;
+      }
       const dice = rollPool({
         attack: 0,
         agility: 0,
         mastery: 0,
-        defense: panicDefenseDice(item),
+        defense: panicDefenseDice(item, units, state.hexsonCenters),
       });
       const passed = countAnySuccess(dice) > 0;
       if (passed) {
@@ -1216,6 +1231,39 @@ const applyCombatEffectConditions = (
   }
 
   return { units: current, logs };
+};
+
+/** Применяет эффекты начала/конца Активации к самой Миниатюре. */
+const applyActivationEffectWindow = (
+  unit: Unit,
+  trigger: 'activationStart' | 'activationEnd',
+): { unit: Unit; logs: string[] } => {
+  const operations = effectOperationsFor(unit.effects, { trigger });
+  if (operations.length === 0) return { unit, logs: [] };
+
+  let current = unit;
+  const logs: string[] = [];
+  const heal = healAmountFromOperations(operations);
+  if (heal > 0) {
+    const healed = Math.min(heal, current.maxHp - current.hp);
+    current = { ...current, hp: current.hp + healed };
+    logs.push(`Эффект Активации лечит ${healed} Жизней (${current.hp}/${current.maxHp}).`);
+  }
+  for (const marker of markersFromOperations(operations)) {
+    const applied = addStateMarker(current, marker);
+    if (applied.applied) {
+      current = applied.unit;
+      logs.push(`Эффект Активации накладывает Маркер «${marker}».`);
+    } else if (applied.reason) {
+      logs.push(applied.reason);
+    }
+  }
+  for (const status of statusesFromOperations(operations)) {
+    const gained = gainStatus(current, status);
+    current = gained.unit;
+    logs.push(gained.log);
+  }
+  return { unit: current, logs };
 };
 
 /** Все миниатюры одной из сторон убиты — партия переходит к завершению. */
@@ -2105,7 +2153,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const terrain = terrainAt(state.terrain, unit.position);
     let working = unit;
     const hazardsTriggered: TerrainType[] = [];
-    if (terrain && terrain.type !== 'plain') {
+    if (terrain && terrain.type !== 'plain' && flightLevel(unit) === 0) {
       if (isHazardTerrain(terrain.type)) hazardsTriggered.push(terrain.type);
       const effect = terrainActivationEffect(unit, terrain);
       logs.push({ text: effect.logs.join(' '), step: 'Шаг 2' });
@@ -2143,6 +2191,34 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else {
       logs.push({ text: 'Шаг 2: ландшафт не оказывает эффекта.', step: 'Шаг 2' });
     }
+
+    // «Регенерация»: в начале Активации лечит по успехам.
+    const regenLevel = regenerationLevel(working);
+    if (regenLevel > 0 && working.hp > 0 && !working.dead) {
+      const regenDice = rollPool({ attack: regenLevel, agility: 0, mastery: 0 });
+      const successes = countAnySuccess(regenDice);
+      const healed = Math.min(successes, working.maxHp - working.hp);
+      working = { ...working, hp: working.hp + healed };
+      logs.push({
+        text:
+          `«${working.name}» — Регенерация ${regenLevel}: ${describeDice(regenDice)}; ` +
+          `вылечено ${healed} Жизней (${working.hp}/${working.maxHp}).`,
+        step: 'Шаг 3',
+      });
+      if (countCriticals(regenDice) > 0 && working.stateMarkers.length > 0) {
+        const marker = working.stateMarkers[0];
+        working = removeStateMarker(working, marker);
+        logs.push({
+          text: `Критический Успех Регенерации снимает Маркер «${marker}».`,
+          step: 'Шаг 3',
+        });
+      }
+    }
+
+    // Эффекты способностей «в начале Активации».
+    const activationStart = applyActivationEffectWindow(working, 'activationStart');
+    working = activationStart.unit;
+    logs.push(...activationStart.logs.map(text => ({ text, step: 'Шаг 3' })));
 
     // Шаг 3: начало Активации — выдача Маркеров Времени.
     working = {
@@ -2244,6 +2320,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Связан в Ближнем Бою: заявление любого действия, кроме Атаки или
     // Концентрации, провоцирует Свободные Атаки до его отыгрыша.
     const engaged = adjacentEnemies(state, unit).length > 0;
+    if (
+      engaged &&
+      hasAbility(unit, 'ФАНАТИК') &&
+      (tile.kind === 'step' || tile.kind === 'run')
+    ) {
+      log(
+        `«${unit.name}» — Фанатик: нельзя заявлять Движение, пока она связана в Ближнем Бою.`,
+        'Шаг 5',
+      );
+      return;
+    }
     if (engaged && !isAttackAction(tile) && tile.kind !== 'concentrate') {
       const outcome = performFreeAttacks(
         state,
@@ -2525,6 +2612,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       const targets = deployedUnits(state.units).filter(target => {
         const isEnemy = target.player !== unit.player;
         if (!isEnemy && !noDamage) return false;
+        if (
+          isEnemy &&
+          isProtectedByDefenderOfWeak(
+            target,
+            unit,
+            state.units,
+            state.hexsonCenters,
+            Boolean(tile.area),
+          )
+        ) {
+          return false;
+        }
 
         const distance = unitDistance(unit, target, state.hexsonCenters);
         const visibility = canSee(unit, target, state.terrain, state.hexsonCenters);
@@ -2730,6 +2829,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const hazardsTriggered = [...activation.hazardsTriggered];
 
     const triggerHazard = (terrain: TerrainData, label: string): boolean => {
+      if (flightLevel(unit) > 0) return false;
       if (!isHazardTerrain(terrain.type) || hazardsTriggered.includes(terrain.type)) {
         return false;
       }
@@ -3430,6 +3530,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    const endEffectLogs: string[] = [];
+    const unitAtEnd = units.find(item => item.id === activation.unitId);
+    if (unitAtEnd && unitAtEnd.hp > 0 && !unitAtEnd.dead) {
+      const endEffects = applyActivationEffectWindow(unitAtEnd, 'activationEnd');
+      units = units.map(item =>
+        item.id === activation.unitId ? endEffects.unit : item,
+      );
+      endEffectLogs.push(...endEffects.logs);
+    }
+
     const activeUnit = units.find(item => item.id === activation.unitId);
     const expire = activeUnit ? expireStatusesAtEndOfActivation(activeUnit) : null;
     units = units.map(item => {
@@ -3478,6 +3588,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     addLogs([
       ...hazardLogs.map(text => ({ text, step: 'Шаг 8' })),
+      ...endEffectLogs.map(text => ({ text, step: 'Шаг 8' })),
       ...(expire?.logs ?? []),
       { text: `Активация завершена.`, step: 'Шаг 8' },
       ...(bothDone

@@ -31,6 +31,7 @@ import type {
   Unit,
 } from '../types/game';
 import { MINI_STATUS_LABEL, STATE_MARKER_LABEL, STATE_MARKER_ORDER } from '../types/game';
+import { isPanicImmune } from './abilities';
 import { countAnySuccess, countCriticals, describeDice, rollPool } from './dice';
 
 /** При Активации миниатюра получает 2 Маркера Времени, накопить можно не более 3. */
@@ -58,6 +59,14 @@ export const addStateMarker = (
       unit,
       applied: false,
       reason: `Огромная миниатюра «${unit.name}» не получает Маркеры Состояний.`,
+    };
+  }
+
+  if (marker === 'panic' && isPanicImmune(unit)) {
+    return {
+      unit,
+      applied: false,
+      reason: `«${unit.name}» не получает Маркер «Паника» (Фанатик/Бесстрашие).`,
     };
   }
 

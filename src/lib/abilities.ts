@@ -1,7 +1,8 @@
 import type { Unit, UnitAbilityInfo } from '../types/game';
 import type { EffectDefinition } from '../types/effects';
 import { unitProperties } from './effects';
-import { unitsAdjacent } from './footprint';
+import { unitDistance, unitsAdjacent } from './footprint';
+import { hexKey, hexsonOf } from './hex';
 
 const normalize = (value: string): string =>
   value
@@ -23,10 +24,60 @@ export const hasKeyword = (unit: Unit, keyword: string): boolean => {
   return (unit.keywords ?? []).some(item => normalize(item) === target);
 };
 
-/** «Ветеран» — 2 кубика; «Осторожный» — автоматический провал (0 кубиков). */
-export const panicDefenseDice = (unit: Unit): number => {
+/** «Фанатик» и подобные способности: Маркер «Паника» не применяется. */
+export const isPanicImmune = (unit: Unit): boolean =>
+  hasAbility(unit, 'ФАНАТИК') ||
+  hasAbility(unit, 'БЕССТРАШИЕ');
+
+/** «Полёт»: 1 или 2 уровень; движение игнорирует эффекты ландшафта. */
+export const flightLevel = (unit: Unit): number => {
+  if (hasAbility(unit, 'ПОЛЁТ - УРОВЕНЬ 2')) return 2;
+  if (hasAbility(unit, 'ПОЛЁТ - УРОВЕНЬ 1')) return 1;
+  return 0;
+};
+
+/** «Регенерация»: 0, 1 или 2 кубика лечения в начале Активации. */
+export const regenerationLevel = (unit: Unit): number => {
+  if (hasAbility(unit, 'РЕГЕНЕРАЦИЯ - УРОВЕНЬ 2')) return 2;
+  if (hasAbility(unit, 'РЕГЕНЕРАЦИЯ - УРОВЕНЬ 1')) return 1;
+  return 0;
+};
+
+/**
+ * Тест на Панику: «Ветеран» — 2 кубика, «Осторожный» — 0.
+ * «Знаменосец» и «Аура Храбрости» дают союзникам +1 кубик в радиусе.
+ */
+export const panicDefenseDice = (
+  unit: Unit,
+  units?: Unit[],
+  hexsonCenters?: Set<string>,
+): number => {
   if (hasAbility(unit, 'ОСТОРОЖНЫЙ')) return 0;
-  return hasAbility(unit, 'ВЕТЕРАН') ? 2 : 1;
+  let dice = hasAbility(unit, 'ВЕТЕРАН') ? 2 : 1;
+  if (!units || !hexsonCenters) return dice;
+
+  for (const other of units) {
+    if (
+      other.id === unit.id ||
+      other.player !== unit.player ||
+      other.hp <= 0 ||
+      other.dead
+    ) {
+      continue;
+    }
+    const distance = unitDistance(unit, other, hexsonCenters);
+    if (hasAbility(other, 'ЗНАМЕНОСЕЦ')) {
+      const range = Number(
+        (other.abilities ?? [])
+          .find(ability => normalize(ability.name) === 'ЗНАМЕНОСЕЦ')
+          ?.text.match(/(\d+)\s*Гекс/i)?.[1] ?? 2,
+      );
+      if (distance <= range) dice += 1;
+    }
+    if (hasAbility(other, 'АУРА ХРАБРОСТИ') && distance <= 1) dice += 1;
+  }
+
+  return dice;
 };
 
 /**
@@ -80,17 +131,25 @@ export const isProtectedByDefenderOfWeak = (
   target: Unit,
   attacker: Unit,
   units: Unit[],
-): boolean =>
-  units.some(
-    other =>
-      other.player !== attacker.player &&
-      other.hp > 0 &&
-      !other.dead &&
-      other.id !== target.id &&
-      hasAbility(other, 'ЗАЩИТНИК СЛАБЫХ') &&
-      other.position.q === target.position.q &&
-      other.position.r === target.position.r,
-  );
+  hexsonCenters: Set<string>,
+  areaAttack = false,
+): boolean => {
+  if (areaAttack) return false;
+  const targetCenter = hexsonOf(target.position, hexsonCenters);
+  return units.some(other => {
+    if (
+      other.player === attacker.player ||
+      other.hp <= 0 ||
+      other.dead ||
+      other.id === target.id ||
+      !hasAbility(other, 'ЗАЩИТНИК СЛАБЫХ')
+    ) {
+      return false;
+    }
+    const protectorCenter = hexsonOf(other.position, hexsonCenters);
+    return hexKey(protectorCenter) === hexKey(targetCenter);
+  });
+};
 
 /** Список активных именованных способностей — для панели и отладки. */
 export const abilityNames = (unit: Unit): string[] =>
@@ -117,7 +176,8 @@ export const compileAbilityEffects = (
     const operations: EffectDefinition['operations'] = [];
     if (text.includes('КРАСН')) operations.push({ op: 'pool', pool: 'attack', amount });
     if (text.includes('ЧЕРН')) operations.push({ op: 'pool', pool: 'mastery', amount });
-    if (operations.length === 0) continue;
+    // В части карт цвет кубика не указан — по умолчанию это Кубик Атаки.
+    if (operations.length === 0) operations.push({ op: 'pool', pool: 'attack', amount });
 
     const condition: EffectDefinition['condition'] = marker.includes('РАНЕН')
       ? { targetWounded: true }
