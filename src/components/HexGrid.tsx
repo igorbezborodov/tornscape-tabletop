@@ -102,6 +102,8 @@ const HexGrid = () => {
   } = useGameStore();
 
   const [selectedDeployId, setSelectedDeployId] = useState<string | null>(null);
+  const [pendingDeployHex, setPendingDeployHex] = useState<HexCoord | null>(null);
+  const [pendingMoveAnchor, setPendingMoveAnchor] = useState<HexCoord | null>(null);
   const [reserveUnitId, setReserveUnitId] = useState<string | null>(null);
   const [legendOpen, setLegendOpen] = useState(true);
 
@@ -124,6 +126,14 @@ const HexGrid = () => {
       ? selectedDeployId
       : pendingDeploy[0]?.id ?? null;
   const activeDeployUnit = pendingDeploy.find(item => item.id === activeDeployId);
+
+  useEffect(() => {
+    setPendingDeployHex(null);
+  }, [activeDeployId, activeDeployUnit?.orientation]);
+
+  useEffect(() => {
+    setPendingMoveAnchor(null);
+  }, [activation?.unitId, activation?.selectedActionId]);
 
   /** Резерв игрока, чья сейчас Активация: вводится в игру с −1 Маркером Времени. */
   const reserveUnits = useMemo(
@@ -182,6 +192,22 @@ const HexGrid = () => {
     () => new Set(reachableAnchorByHex.keys()),
     [reachableAnchorByHex],
   );
+
+  const pendingFootprintKeys = useMemo(() => {
+    const keys = new Set<string>();
+    const active = units.find(unit => unit.id === activation?.unitId);
+    if (active && pendingMoveAnchor) {
+      for (const hex of footprintAt(active, pendingMoveAnchor, hexsonCenters).hexes) {
+        keys.add(hexKey(hex));
+      }
+    }
+    if (activeDeployUnit && pendingDeployHex) {
+      for (const hex of footprintAt(activeDeployUnit, pendingDeployHex, hexsonCenters).hexes) {
+        keys.add(hexKey(hex));
+      }
+    }
+    return keys;
+  }, [activation?.unitId, activeDeployUnit, hexsonCenters, pendingDeployHex, pendingMoveAnchor, units]);
 
   // Контуры гексонов: непрерывная внешняя граница цветка из 7 гексов
   const hexsonOutlines = useMemo(() => {
@@ -343,8 +369,7 @@ const HexGrid = () => {
     // 0а. Шаг 3 «Расстановка»: клик по гексу своей зоны выставляет миниатюру.
     if (isDeployment) {
       if (!activeDeployId) return;
-      deployUnit(activeDeployId, hex);
-      setSelectedDeployId(null);
+      setPendingDeployHex(hex);
       return;
     }
 
@@ -381,7 +406,7 @@ const HexGrid = () => {
     // 2. Заявлено перемещение — клик по любому Гексу следа двигает миниатюру.
     const moveAnchor = reachableAnchorByHex.get(key);
     if (activation?.selectedActionId && moveAnchor) {
-      moveActiveUnit(moveAnchor);
+      setPendingMoveAnchor(moveAnchor);
       return;
     }
 
@@ -412,6 +437,7 @@ const HexGrid = () => {
       else if (terrainAt && isCoverTerrain(terrainAt.type)) fill = '#2a4a2a';
     }
     if (isReachable) fill = '#3a5a80';
+    if (pendingFootprintKeys.has(key)) fill = '#4f7a4f';
     if (isTarget) fill = '#7a2a2a';
     if (isActive) fill = '#c9a227';
     return fill;
@@ -905,6 +931,34 @@ const HexGrid = () => {
                 {orientationCount(activeDeployUnit.size)})
               </button>
             )}
+          {pendingDeployHex && activeDeployId && (
+            <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #3a4a5d' }}>
+              <div style={{ marginBottom: 6 }}>
+                Выбрано: {pendingDeployHex.q},{pendingDeployHex.r}. Кликните другой гекс, чтобы поменять.
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (deployUnit(activeDeployId, pendingDeployHex)) {
+                      setPendingDeployHex(null);
+                      setSelectedDeployId(null);
+                    }
+                  }}
+                  style={{ flex: 1, padding: '6px 8px', borderRadius: 6, border: '1px solid #8a6a3a', background: '#4a3f1f', color: '#fff', cursor: 'pointer', fontSize: 12 }}
+                >
+                  Подтвердить
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingDeployHex(null)}
+                  style={{ flex: 1, padding: '6px 8px', borderRadius: 6, border: '1px solid #55708a', background: '#243243', color: '#fff', cursor: 'pointer', fontSize: 12 }}
+                >
+                  Отмена
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1041,6 +1095,47 @@ const HexGrid = () => {
         <button type="button" style={buttonStyle} title="Отдалить" onClick={() => zoomAtCenter(1 / 1.3)}>−</button>
         <button type="button" style={buttonStyle} title="Сбросить вид" onClick={() => setView(defaultView())}>⟲</button>
       </div>
+
+      {pendingMoveAnchor && activation?.selectedActionId && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 12,
+            right: 12,
+            background: 'rgba(15, 24, 34, 0.94)',
+            border: '1px solid #c9a227',
+            borderRadius: 8,
+            padding: 10,
+            fontSize: 12,
+            color: '#dbeafe',
+            maxWidth: 240,
+          }}
+        >
+          <div style={{ fontWeight: 'bold', marginBottom: 6 }}>Подтверждение перемещения</div>
+          <div style={{ opacity: 0.8, marginBottom: 8 }}>
+            Выбран гекс {pendingMoveAnchor.q},{pendingMoveAnchor.r}. Кликните другой
+            подсвеченный гекс, чтобы поменять.
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => {
+                if (moveActiveUnit(pendingMoveAnchor)) setPendingMoveAnchor(null);
+              }}
+              style={{ flex: 1, padding: '6px 8px', borderRadius: 6, border: '1px solid #8a6a3a', background: '#4a3f1f', color: '#fff', cursor: 'pointer', fontSize: 12 }}
+            >
+              Подтвердить
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingMoveAnchor(null)}
+              style={{ flex: 1, padding: '6px 8px', borderRadius: 6, border: '1px solid #55708a', background: '#243243', color: '#fff', cursor: 'pointer', fontSize: 12 }}
+            >
+              Отмена
+            </button>
+          </div>
+        </div>
+      )}
 
       <div style={{
         position: 'absolute', bottom: 10, left: 12,
