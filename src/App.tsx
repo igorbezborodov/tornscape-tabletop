@@ -3,6 +3,7 @@ import HexGrid from './components/HexGrid';
 import DiceRoller from './components/DiceRoller';
 import SetupPanel from './components/SetupPanel';
 import ArmyBuilder, { type RosterMap } from './components/ArmyBuilder';
+import GodHandPanel from './components/GodHandPanel';
 import { activeActions, playerTitle, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
 import { scenarioById } from './lib/scenarios';
@@ -442,6 +443,8 @@ function App() {
               </div>
             )}
           </div>
+
+          <GodHandPanel />
 
           {/* Инициатива */}
           {setupStage === 'complete' && initiativeRolls.length > 0 && (

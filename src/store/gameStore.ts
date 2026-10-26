@@ -1142,6 +1142,9 @@ type GameState = {
   /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
   defenseChoice: 'defend' | 'evasion';
   setDefenseChoice: (choice: 'defend' | 'evasion') => void;
+  prepareGodCard: (slug: string) => void;
+  playGodCard: (targetId?: string) => void;
+  cancelGodCard: () => void;
   /** Победные Очки и статистика сценария. */
   stats: Record<PlayerId, PlayerScenarioStats>;
   faithMarkers: Record<PlayerId, number>;
@@ -2090,6 +2093,30 @@ const creditFaithMarkers = (
   };
 };
 
+const godCardCost = (card: GodCardInput): number => {
+  if (typeof card.faithCost === 'number') return card.faithCost;
+  if (card.faithCost && typeof card.faithCost === 'object') {
+    return Object.values(card.faithCost).reduce((sum, value) => sum + value, 0);
+  }
+  return 0;
+};
+
+const NO_TARGET_GOD_CARDS = new Set([
+  'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
+]);
+const godCardNeedsTarget = (card: GodCardInput): boolean =>
+  !NO_TARGET_GOD_CARDS.has(card.slug) &&
+  !/все Миниатюры|все Союзники|все Пехотные|все Большие/i.test(card.effectText ?? '');
+
+const SUPPORTED_GOD_CARDS = new Set([
+  'healing', 'recovery', 'wave_of_life', 'growth_of_faith',
+  'lightning', 'disease', 'ignition', 'poison_vine', 'slow_down', 'blindness',
+  'thorn', 'despair', 'hellfire', 'sphere_of_fire', 'chain_lightning',
+  'fire_rain', 'blackthorn_embrace', 'inspiration', 'battle_rage',
+  'enchant_weapon', 'accuracy', 'will_of_light', 'strengthen_the_armor',
+  'agility', 'champion_of_death', 'foretell', 'recover',
+]);
+
 export const useGameStore = create<GameState>((set, get) => ({
   grid: initialHexes,
   hexsonCenters: initialHexsonCenters,
@@ -2204,6 +2231,181 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   setDefenseChoice: choice => set({ defenseChoice: choice }),
+
+  prepareGodCard: slug => {
+    const state = get();
+    const player = state.currentPlayer;
+    const card = state.godHand[player].find(item => item.slug === slug);
+    if (!card) {
+      log('Этой Карты Бога нет в руке.', 'Карты Богов');
+      return;
+    }
+    if (!SUPPORTED_GOD_CARDS.has(card.slug)) {
+      log(
+        '«' + card.name + '»: эффект пока не автоматизирован. ' + (card.effectText ?? ''),
+        'Карты Богов',
+      );
+      return;
+    }
+    const cost = godCardCost(card);
+    if (cost > state.faithMarkers[player]) {
+      log(
+        '«' + card.name + '»: нужно ' + cost + ' Веры, есть ' + state.faithMarkers[player] + '.',
+        'Карты Богов',
+      );
+      return;
+    }
+    set({ pendingGodCard: card });
+    log('«' + card.name + '»: выберите цель карты (стоимость ' + cost + ' Веры).', 'Карты Богов');
+  },
+
+  cancelGodCard: () => {
+    if (!get().pendingGodCard) return;
+    set({ pendingGodCard: null });
+    log('Розыгрыш Карты Бога отменён.', 'Карты Богов');
+  },
+
+  playGodCard: targetId => {
+    const state = get();
+    const card = state.pendingGodCard;
+    if (!card) return;
+    const player = state.currentPlayer;
+    const cost = godCardCost(card);
+    if (cost > state.faithMarkers[player]) {
+      log('Не хватает Маркеров Веры.', 'Карты Богов');
+      return;
+    }
+    const target = targetId ? state.units.find(unit => unit.id === targetId) : undefined;
+    if (!target && godCardNeedsTarget(card)) {
+      log('Выберите цель Карты Бога.', 'Карты Богов');
+      return;
+    }
+    if (target && (target.hp <= 0 || target.dead)) return;
+    const allyCard = /Союзн/i.test(card.effectText ?? '');
+    if (target && allyCard && target.player !== player) {
+      log('Карта выбирает целью союзную миниатюру.', 'Карты Богов');
+      return;
+    }
+    if (target && !allyCard && target.player === player && !/любой Миниатюры/i.test(card.effectText ?? '')) {
+      log('Карта выбирает целью вражескую миниатюру.', 'Карты Богов');
+      return;
+    }
+
+    let units = state.units;
+    let stats = state.stats;
+    let faith = { ...state.faithMarkers };
+    const entries = ['«' + card.name + '» разыграна за ' + cost + ' Веры.'];
+    const applyDamage = (id: string, amount: number) => {
+      const result = damageUnit({ ...state, units, stats }, id, amount);
+      units = result.units;
+      stats = result.stats;
+      entries.push(...result.logs);
+    };
+    const addMarkers = (id: string, markers: StateMarker[]) => {
+      const unit = units.find(item => item.id === id);
+      if (!unit) return;
+      let next = unit;
+      for (const marker of markers) {
+        const applied = addStateMarker(next, marker);
+        next = applied.unit;
+        if (applied.applied) {
+          entries.push('«' + next.name + '» получает Маркер «' + STATE_MARKER_LABEL[marker] + '».');
+        }
+      }
+      units = units.map(item => (item.id === id ? next : item));
+    };
+    const heal = (id: string, amount: number) => {
+      units = units.map(item =>
+        item.id === id ? { ...item, hp: Math.min(item.maxHp, item.hp + amount) } : item,
+      );
+      entries.push('Восстановлено ' + amount + ' Жизней.');
+    };
+
+    switch (card.slug) {
+      case 'healing': if (target) heal(target.id, 1); break;
+      case 'recovery': if (target) heal(target.id, 2); break;
+      case 'wave_of_life':
+        for (const unit of deployedUnits(units).filter(unit => unit.player === player)) heal(unit.id, 1);
+        break;
+      case 'growth_of_faith':
+        faith = { ...faith, [player]: faith[player] + 3 };
+        entries.push('Получено 3 Маркера Веры.');
+        break;
+      case 'lightning':
+        if (target) { addMarkers(target.id, ['stunned']); applyDamage(target.id, 1); }
+        break;
+      case 'disease': if (target) addMarkers(target.id, ['poisoned', 'stunned', 'slowed']); break;
+      case 'ignition': if (target) addMarkers(target.id, ['burning']); break;
+      case 'poison_vine':
+        if (target) { addMarkers(target.id, ['poisoned']); units = units.map(unit => unit.id === target.id ? { ...unit, slowPenalty: 2 } : unit); }
+        break;
+      case 'slow_down':
+        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, slowPenalty: 2 } : unit);
+        break;
+      case 'blindness':
+        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, statuses: [...new Set([...unit.statuses, 'blinded' as const])] } : unit);
+        break;
+      case 'thorn': if (target) { addMarkers(target.id, ['poisoned']); applyDamage(target.id, 1); } break;
+      case 'despair': if (target) applyDamage(target.id, 5); break;
+      case 'hellfire': if (target) applyDamage(target.id, 4); break;
+      case 'sphere_of_fire': if (target) applyDamage(target.id, 3); break;
+      case 'chain_lightning': if (target) applyDamage(target.id, 3); break;
+      case 'blackthorn_embrace': if (target) applyDamage(target.id, 6); break;
+      case 'fire_rain': for (const unit of deployedUnits(units)) applyDamage(unit.id, 6); break;
+      case 'inspiration':
+        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, concentration: unit.concentration + 2, defenseBonus: unit.defenseBonus + 2 } : unit);
+        break;
+      case 'battle_rage':
+      case 'champion_of_death':
+      case 'accuracy':
+        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, concentration: unit.concentration + 1 } : unit);
+        break;
+      case 'enchant_weapon':
+        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, concentration: unit.concentration + 2 } : unit);
+        break;
+      case 'will_of_light':
+      case 'strengthen_the_armor':
+        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, defenseBonus: unit.defenseBonus + 2 } : unit);
+        break;
+      case 'agility':
+        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, defenseBonus: unit.defenseBonus + 3 } : unit);
+        break;
+      case 'foretell': entries.push('Верхняя карта колоды просмотрена (порядок не изменён).'); break;
+      case 'recover':
+        if (state.godDiscard[player].length > 0) {
+          const recovered = state.godDiscard[player][state.godDiscard[player].length - 1];
+          entries.push('Из сброса возвращена карта «' + recovered.name + '».');
+          set(current => ({
+            godDiscard: { ...current.godDiscard, [player]: current.godDiscard[player].slice(0, -1) },
+            godHand: { ...current.godHand, [player]: [...current.godHand[player], recovered] },
+          }));
+        } else entries.push('Сброс пуст.');
+        break;
+      default: entries.push(card.effectText ?? ''); break;
+    }
+
+    const hand = state.godHand[player];
+    const cardIndex = hand.findIndex(item => item.slug === card.slug);
+    set({
+      units,
+      stats: {
+        ...stats,
+        [player]: {
+          ...stats[player],
+          godCardsPlayed: stats[player].godCardsPlayed + 1,
+        },
+      },
+      faithMarkers: { ...faith, [player]: faith[player] - cost },
+      godHand: {
+        ...state.godHand,
+        [player]: cardIndex >= 0 ? hand.filter((_, index) => index !== cardIndex) : hand,
+      },
+      godDiscard: { ...state.godDiscard, [player]: [...state.godDiscard[player], card] },
+      pendingGodCard: null,
+    });
+    addLogs(entries.map(text => ({ text, step: 'Карты Богов' })));
+    if (isSideWiped(get().units)) get().finishMatch();
+  },
 
   resetGame: () =>
     set({
@@ -2797,16 +2999,27 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
 
       case 'drawGodCard': {
-        // Фаза II: каждый игрок берёт одну карту Богов. Разыгранные карты
-        // учитываются отдельно в `godCardsPlayed` и здесь не увеличиваются.
+        // Фаза II: каждый игрок берёт одну карту Богов из своей колоды.
+        const draw = (player: PlayerId) => {
+          const deck = state.godDeck[player];
+          if (deck.length === 0) return { hand: state.godHand[player], deck };
+          return {
+            hand: [...state.godHand[player], deck[0]],
+            deck: deck.slice(1),
+          };
+        };
+        const drawn1 = draw('player1');
+        const drawn2 = draw('player2');
         set({
           // Фаза III «Инициатива» начинается только со второго хода
           // (structure_game.txt:313). Первый ход открывает Атакующий Игрок.
           phase: state.turn === 1 ? 'activation' : 'initiative',
           currentPlayer: state.turn === 1 ? (state.attacker ?? 'player1') : state.currentPlayer,
+          godHand: { player1: drawn1.hand, player2: drawn2.hand },
+          godDeck: { player1: drawn1.deck, player2: drawn2.deck },
           godCards: {
-            player1: state.godCards.player1 + 1,
-            player2: state.godCards.player2 + 1,
+            player1: drawn1.hand.length,
+            player2: drawn2.hand.length,
           },
         });
         log('Фаза II: оба игрока взяли карту Богов.', 'Фаза II');
