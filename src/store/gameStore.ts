@@ -2259,7 +2259,12 @@ const godCardWindow = (
   if (/момент смерти|конце шага 11/.test(text)) {
     return { allowed: false, reason: 'Окно смерти/Шага 11 пока не автоматизировано.' };
   }
-  if (/после броска|перед совершением броска|перед получением урона|после получения урона/.test(text)) {
+  if (/перед совершением броска/.test(text)) {
+    return state.activation && !state.activation.selectedActionId
+      ? { allowed: true, reason: null }
+      : { allowed: false, reason: 'Только до заявления Действия/броска.' };
+  }
+  if (/после броска|перед бросом защиты|после броска защиты|перед получением урона|после получения урона/.test(text)) {
     return state.pendingAttack
       ? { allowed: true, reason: null }
       : { allowed: false, reason: 'Только после/перед соответствующим броском или уроном.' };
