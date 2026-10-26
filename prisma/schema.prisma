@@ -67,12 +67,26 @@ model Hero {
   imageUrl         String?
   cardImageUrl     String?
   cardBackImageUrl String?
+  /// Название, напечатанное на карте.
+  cardName         String?
+  /// Карточные параметры лидера (см. Unit).
+  health           Int?
+  defenseDice      Int?
+  agilityDice      Int?
+  moveStep         Int?
+  moveRun          Int?
+  size             String?
+  faithJson        String?
+  cardDataJson     String?
   sortOrder        Int             @default(0)
   factionId        String
   faction          Faction         @relation(fields: [factionId], references: [id], onDelete: Cascade)
   unitOptions      HeroUnit[]
   spellOptions     HeroSpell[]
   equipmentOptions HeroEquipment[]
+  actions          HeroAction[]
+  abilities        HeroAbility[]
+  keywords         HeroKeyword[]
   rosters          Roster[]
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
@@ -81,18 +95,70 @@ model Hero {
   @@map("heroes")
 }
 
+/// Плитка Действия лидера с карты.
+model HeroAction {
+  id             String   @id @default(cuid())
+  heroId         String
+  hero           Hero     @relation(fields: [heroId], references: [id], onDelete: Cascade)
+  source         String   @default("front")
+  row            Int      @default(1)
+  sortOrder      Int      @default(0)
+  name           String
+  kind           String
+  timeCost       Int?
+  range          Int?
+  damage         Int?
+  damageType     String?
+  attackDice     Int      @default(0)
+  masteryDice    Int      @default(0)
+  agilityDice    Int      @default(0)
+  propertiesJson String?
+  text           String?
+
+  @@index([heroId])
+  @@map("hero_actions")
+}
+
+/// Именованное свойство/умение лидера.
+model HeroAbility {
+  id        String   @id @default(cuid())
+  heroId    String
+  hero      Hero     @relation(fields: [heroId], references: [id], onDelete: Cascade)
+  sortOrder Int      @default(0)
+  name      String
+  text      String
+
+  @@index([heroId])
+  @@map("hero_abilities")
+}
+
+/// Ключевое слово лидера.
+model HeroKeyword {
+  id        String   @id @default(cuid())
+  heroId    String
+  hero      Hero     @relation(fields: [heroId], references: [id], onDelete: Cascade)
+  sortOrder Int      @default(0)
+  keyword   String
+
+  @@unique([heroId, keyword])
+  @@index([keyword])
+  @@map("hero_keywords")
+}
+
 /// Глобальный справочник юнитов: юнит описывается один раз, а доступность
 /// и лимит количества задаются на уровне лидера (см. HeroUnit).
 ///
-/// Боевые параметры (hp/movement/attack/defense) armybuilder в API не отдаёт —
-/// они есть только на изображениях карт (`cardImageUrl`). Поэтому поля
-/// nullable: если значение не задано, интерфейс показывает расчётные
-/// («прототипные») характеристики и ссылку на карту.
+/// Боевые параметры armybuilder в API не отдаёт — они есть только на
+/// изображениях карт (`cardImageUrl`). Карточные данные извлекаются из
+/// изображений и загружаются из `data/unit-cards.json`; поля nullable,
+/// пока для юнита нет распознанной карты.
 model Unit {
   id           String     @id @default(cuid())
   externalId   Int?       @unique
   slug         String     @unique
   name         String
+  /// Название, напечатанное на карте (может отличаться от каталожного).
+  cardName     String?
   /// Стоимость одной модели в очках.
   points       Int        @default(0)
   /// Максимальное количество по умолчанию (уточняется в HeroUnit).
@@ -107,19 +173,87 @@ model Unit {
   /// Порядок в списке выбора: armybuilder сортирует юнитов по возрастанию
   /// этого поля (обычные отряды раньше уникальных персонажей).
   weight       Int        @default(0)
-  hp           Int?
-  maxHp        Int?
-  movement     Int?
-  attack       Int?
-  defense      Int?
-  specialRules String?
+
+  /// Карточные параметры (по лицевой стороне карты).
+  health       Int?
+  defenseDice  Int?
+  agilityDice  Int?
+  moveStep     Int?
+  moveRun      Int?
+  /// infantry | largeInfantry | big | huge.
+  size         String?
+  /// JSON-массив доменов Приверженности (creation/destruction/life/death).
+  faithJson    String?
+  /// Полный распознанный JSON карты — источник истины и след для проверки.
+  cardDataJson String?
+
   heroOptions  HeroUnit[]
   rosterUnits  RosterUnit[]
+  actions      UnitAction[]
+  abilities    UnitAbility[]
+  keywords     UnitKeyword[]
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
   @@index([uniqKey])
   @@map("units")
+}
+
+/// Плитка Действия с карты: атака, реакция или стандартное действие.
+model UnitAction {
+  id             String   @id @default(cuid())
+  unitId         String
+  unit           Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  /// front | back — сторона карты, на которой напечатана плитка.
+  source         String   @default("front")
+  /// Порядковый номер плитки на стороне (сверху вниз; парные плитки делят ряд).
+  row            Int      @default(1)
+  sortOrder      Int      @default(0)
+  name           String
+  /// meleeAttack | rangedAttack | reaction | action.
+  kind           String
+  /// Стоимость в Маркерах Времени; null у реакций.
+  timeCost       Int?
+  range          Int?
+  damage         Int?
+  /// physical | fire | cold | electric | poison | mental.
+  damageType     String?
+  attackDice     Int      @default(0)
+  masteryDice    Int      @default(0)
+  agilityDice    Int      @default(0)
+  /// JSON-массив свойств плитки («Быстрая Атака», «Толчок: 1 Гекс», …).
+  propertiesJson String?
+  /// Текст эффекта, если он напечатан на плитке.
+  text           String?
+
+  @@index([unitId])
+  @@map("unit_actions")
+}
+
+/// Именованное свойство/умение с оборотной стороны карты.
+model UnitAbility {
+  id        String   @id @default(cuid())
+  unitId    String
+  unit      Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  sortOrder Int      @default(0)
+  name      String
+  text      String
+
+  @@index([unitId])
+  @@map("unit_abilities")
+}
+
+/// Ключевое слово с нижней строки оборотной стороны карты.
+model UnitKeyword {
+  id        String   @id @default(cuid())
+  unitId    String
+  unit      Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  sortOrder Int      @default(0)
+  keyword   String
+
+  @@unique([unitId, keyword])
+  @@index([keyword])
+  @@map("unit_keywords")
 }
 
 /// Юнит в списке доступных лидеру: здесь хранится лимит количества,

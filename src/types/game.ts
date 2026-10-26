@@ -245,6 +245,12 @@ export type Unit = {
   defensePool: DefensePool;
   /** Доступные Плитки Действий (атаки + стандартные). */
   attackTiles: ActionTile[];
+  /**
+   * Плитки взяты с карты: стандартные действия (Защита, Исследовать,
+   * Взять предмет) добавляются только если они напечатаны на карте.
+   * Для неразмеченных юнитов false — работает прежний набор стандартных.
+   */
+  cardActions?: boolean;
   /** Лидер Экспедиции: его гибель triggers Тест на Панику у всего отряда. */
   isLeader: boolean;
   /** Стоимость в очках — нужна для подсчёта потерь и сценариев. */
@@ -300,6 +306,8 @@ export type RosterUnitInput = {
   movement: number;
   defensePool: DefensePool;
   attackTiles: ActionTile[];
+  /** Плитки взяты с карты (см. Unit.cardActions). */
+  cardActions?: boolean;
   isLeader?: boolean;
   points: number;
 };

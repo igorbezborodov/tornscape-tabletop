@@ -5,6 +5,8 @@
 // Структура ответов повторяет публичный каталог armybuilder.torn-world.com:
 // домен → фракция → лидер → доступные юниты / заклинания / снаряжение.
 
+import type { MiniSize } from '../types/game';
+
 export type DomainDto = {
   id: string;
   slug: string;
@@ -34,6 +36,7 @@ export type HeroSummaryDto = {
   points: number;
   imageUrl: string | null;
   cardImageUrl: string | null;
+  cardBackImageUrl: string | null;
   factionId: string;
   factionSlug: string;
   factionName: string;
@@ -52,7 +55,49 @@ export type UnitRequirementDto = {
   weight: number;
 };
 
-export type HeroUnitDto = {
+/** Плитка Действия с карты (атака, реакция или стандартное действие). */
+export type UnitActionDto = {
+  id: string;
+  /** front | back — сторона карты. */
+  source: string;
+  row: number;
+  sortOrder: number;
+  name: string;
+  /** meleeAttack | rangedAttack | reaction | action. */
+  kind: string;
+  timeCost: number | null;
+  range: number | null;
+  damage: number | null;
+  /** physical | fire | cold | electric | poison | mental. */
+  damageType: string | null;
+  pool: { attack: number; mastery: number; agility: number };
+  properties: string[];
+  text: string | null;
+};
+
+export type UnitAbilityDto = {
+  id: string;
+  name: string;
+  text: string;
+  sortOrder: number;
+};
+
+/** Распознанные данные лицевой и оборотной стороны карты. */
+export type UnitCardDto = {
+  cardName: string | null;
+  health: number | null;
+  defenseDice: number | null;
+  agilityDice: number | null;
+  moveStep: number | null;
+  moveRun: number | null;
+  size: MiniSize | null;
+  faith: string[];
+  actions: UnitActionDto[];
+  abilities: UnitAbilityDto[];
+  keywords: string[];
+};
+
+export type HeroUnitDto = UnitCardDto & {
   optionId: string;
   unitId: string;
   slug: string;
@@ -66,7 +111,6 @@ export type HeroUnitDto = {
   cardImageUrl: string | null;
   /** Обратная сторона двусторонней карты. */
   cardBackImageUrl: string | null;
-  specialRules: string | null;
   requires: UnitRequirementDto[];
 };
 
@@ -95,7 +139,7 @@ export type HeroEquipmentDto = {
 };
 
 /** Привязанный юнит: открывается только после добавления родителя. */
-export type HeroCompanionDto = {
+export type HeroCompanionDto = UnitCardDto & {
   slug: string;
   name: string;
   /** Стоимость одной модели в очках. */
@@ -112,8 +156,11 @@ export type HeroCompanionDto = {
   cardBackImageUrl: string | null;
 };
 
+/** Лидер в полной карточке: каталожные поля + распознанная карта. */
+export type HeroDetailHeroDto = HeroSummaryDto & UnitCardDto;
+
 export type HeroDetailDto = {
-  hero: HeroSummaryDto;
+  hero: HeroDetailHeroDto;
   units: HeroUnitDto[];
   companions: HeroCompanionDto[];
   spells: HeroSpellDto[];

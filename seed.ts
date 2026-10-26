@@ -12,6 +12,8 @@ import { PrismaClient } from "./src/generated/prisma/client.js";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const catalogPath = path.resolve(projectRoot, "data", "torn-catalog.json");
+const unitCardsPath = path.resolve(projectRoot, "data", "unit-cards.json");
+const heroCardsPath = path.resolve(projectRoot, "data", "hero-cards.json");
 
 /**
  * `DATABASE_URL="file:./prisma/dev.db"` is relative to the project root, which is
@@ -129,6 +131,54 @@ const prisma = new PrismaClient({ adapter });
 
 /** Формат ростера по умолчанию (минимальный бюджет — 200 очков). */
 const DEFAULT_FORMAT_POINTS = 200;
+
+// --- Карточные данные (data/unit-cards.json) ---
+
+type UnitCardAction = {
+  source?: string;
+  row?: number;
+  sortOrder?: number;
+  name: string;
+  kind: string;
+  timeCost?: number | null;
+  range?: number | null;
+  damage?: number | null;
+  damageType?: string | null;
+  pool?: { attack?: number; mastery?: number; agility?: number };
+  properties?: string[];
+  text?: string | null;
+};
+
+type UnitCardAbility = {
+  name: string;
+  text: string;
+};
+
+type UnitCard = {
+  slug: string;
+  name?: string | null;
+  health?: number | null;
+  defenseDice?: number | null;
+  agilityDice?: number | null;
+  moveStep?: number | null;
+  moveRun?: number | null;
+  size?: string | null;
+  faith?: string[];
+  actions?: UnitCardAction[];
+  abilities?: UnitCardAbility[];
+  keywords?: string[];
+  notes?: string[];
+};
+
+function loadCards(filePath: string): Map<string, UnitCard> {
+  try {
+    const raw = JSON.parse(readFileSync(filePath, "utf8")) as UnitCard[] | { units?: UnitCard[] };
+    const list = Array.isArray(raw) ? raw : raw.units ?? [];
+    return new Map(list.filter((card) => card?.slug).map((card) => [card.slug, card] as const));
+  } catch {
+    return new Map();
+  }
+}
 
 /** Справочник юнитов, собранный из всех списков лидеров и их требований. */
 type UnitSeed = {
@@ -353,9 +403,46 @@ async function main() {
 
   // 4. Справочник юнитов.
   const unitSeeds = collectUnits(catalog);
+  const unitCards = loadCards(unitCardsPath);
+  const heroCards = loadCards(heroCardsPath);
   const unitIds = new Map<string, string>();
 
+  let actionCount = 0;
+  let abilityCount = 0;
+  let keywordCount = 0;
+
+  console.log(`Карточные данные: ${unitCards.size} юнитов из data/unit-cards.json`);
+  console.log(`Карточные данные лидеров: ${heroCards.size} из data/hero-cards.json`);
+
   for (const unit of unitSeeds.values()) {
+    const card = unitCards.get(unit.slug);
+
+    const cardFields = card
+      ? {
+          cardName: card.name ?? null,
+          health: card.health ?? null,
+          defenseDice: card.defenseDice ?? null,
+          agilityDice: card.agilityDice ?? null,
+          moveStep: card.moveStep ?? null,
+          moveRun: card.moveRun ?? null,
+          size: card.size ?? null,
+          faithJson: card.faith?.length ? JSON.stringify(card.faith) : null,
+          // Полная карточка хранится как след: по ней можно пересобрать
+          // действия и умения без повторного распознавания изображения.
+          cardDataJson: JSON.stringify(card),
+        }
+      : {
+          cardName: null,
+          health: null,
+          defenseDice: null,
+          agilityDice: null,
+          moveStep: null,
+          moveRun: null,
+          size: null,
+          faithJson: null,
+          cardDataJson: null,
+        };
+
     const saved = await prisma.unit.upsert({
       where: { slug: unit.slug },
       update: {
@@ -368,13 +455,7 @@ async function main() {
         imageUrl: unit.imageUrl,
         cardImageUrl: unit.cardImageUrl,
         cardBackImageUrl: unit.cardBackImageUrl,
-        // Боевые параметры armybuilder не публикует: они остаются null,
-        // пока их не заполнят вручную (или из OCR карт).
-        hp: null,
-        maxHp: null,
-        movement: null,
-        attack: null,
-        defense: null,
+        ...cardFields,
       },
       create: {
         externalId: unit.externalId,
@@ -387,11 +468,73 @@ async function main() {
         imageUrl: unit.imageUrl,
         cardImageUrl: unit.cardImageUrl,
         cardBackImageUrl: unit.cardBackImageUrl,
+        ...cardFields,
       },
     });
 
     unitIds.set(unit.slug, saved.id);
+
+    // Карточные связи пересоздаются при каждом сиде: так удалённые из
+    // JSON умения не остаются в базе.
+    await prisma.unitAction.deleteMany({ where: { unitId: saved.id } });
+    await prisma.unitAbility.deleteMany({ where: { unitId: saved.id } });
+    await prisma.unitKeyword.deleteMany({ where: { unitId: saved.id } });
+
+    if (!card) continue;
+
+    const actions = (card.actions ?? []).filter((action) => action?.name);
+    if (actions.length > 0) {
+      await prisma.unitAction.createMany({
+        data: actions.map((action, index) => ({
+          unitId: saved.id,
+          source: action.source === "back" ? "back" : "front",
+          row: action.row ?? 1,
+          sortOrder: action.sortOrder ?? index,
+          name: action.name,
+          kind: action.kind ?? "action",
+          timeCost: action.timeCost ?? null,
+          range: action.range ?? null,
+          damage: action.damage ?? null,
+          damageType: action.damageType ?? null,
+          attackDice: action.pool?.attack ?? 0,
+          masteryDice: action.pool?.mastery ?? 0,
+          agilityDice: action.pool?.agility ?? 0,
+          propertiesJson: JSON.stringify(action.properties ?? []),
+          text: action.text ?? null,
+        })),
+      });
+      actionCount += actions.length;
+    }
+
+    const abilities = (card.abilities ?? []).filter((ability) => ability?.name);
+    if (abilities.length > 0) {
+      await prisma.unitAbility.createMany({
+        data: abilities.map((ability, index) => ({
+          unitId: saved.id,
+          sortOrder: index,
+          name: ability.name,
+          text: ability.text ?? "",
+        })),
+      });
+      abilityCount += abilities.length;
+    }
+
+    const keywords = [...new Set((card.keywords ?? []).map((keyword) => keyword.trim()).filter(Boolean))];
+    if (keywords.length > 0) {
+      await prisma.unitKeyword.createMany({
+        data: keywords.map((keyword, index) => ({
+          unitId: saved.id,
+          sortOrder: index,
+          keyword,
+        })),
+      });
+      keywordCount += keywords.length;
+    }
   }
+
+  console.log(
+    `Юниты: ${unitIds.size}; распознано карт: ${unitCards.size}; действий: ${actionCount}; умений: ${abilityCount}; ключевых слов: ${keywordCount}`,
+  );
 
   // 5. Заклинания и снаряжение.
   const spellSeeds = collectSpells(catalog);
@@ -457,6 +600,9 @@ async function main() {
   let heroUnitCount = 0;
   let heroSpellCount = 0;
   let heroEquipmentCount = 0;
+  let heroActionCount = 0;
+  let heroAbilityCount = 0;
+  let heroKeywordCount = 0;
 
   for (const domain of catalog.domains) {
     for (const faction of domain.factions) {
@@ -464,6 +610,31 @@ async function main() {
       if (!factionId) continue;
 
       for (const [index, hero] of faction.heroes.entries()) {
+        const card = heroCards.get(hero.techName);
+        const cardFields = card
+          ? {
+              cardName: card.name ?? null,
+              health: card.health ?? null,
+              defenseDice: card.defenseDice ?? null,
+              agilityDice: card.agilityDice ?? null,
+              moveStep: card.moveStep ?? null,
+              moveRun: card.moveRun ?? null,
+              size: card.size ?? null,
+              faithJson: card.faith?.length ? JSON.stringify(card.faith) : null,
+              cardDataJson: JSON.stringify(card),
+            }
+          : {
+              cardName: null,
+              health: null,
+              defenseDice: null,
+              agilityDice: null,
+              moveStep: null,
+              moveRun: null,
+              size: null,
+              faithJson: null,
+              cardDataJson: null,
+            };
+
         const saved = await prisma.hero.upsert({
           where: { slug: hero.techName },
           update: {
@@ -476,6 +647,7 @@ async function main() {
             cardBackImageUrl: hero.cardBackImage,
             sortOrder: index,
             factionId,
+            ...cardFields,
           },
           create: {
             externalId: hero.id,
@@ -488,10 +660,67 @@ async function main() {
             cardBackImageUrl: hero.cardBackImage,
             sortOrder: index,
             factionId,
+            ...cardFields,
           },
         });
 
         heroCount += 1;
+
+        // Карточные связи лидера пересоздаются при каждом сиде.
+        await prisma.heroAction.deleteMany({ where: { heroId: saved.id } });
+        await prisma.heroAbility.deleteMany({ where: { heroId: saved.id } });
+        await prisma.heroKeyword.deleteMany({ where: { heroId: saved.id } });
+
+        if (card) {
+          const actions = (card.actions ?? []).filter((action) => action?.name);
+          if (actions.length > 0) {
+            await prisma.heroAction.createMany({
+              data: actions.map((action, actionIndex) => ({
+                heroId: saved.id,
+                source: action.source === "back" ? "back" : "front",
+                row: action.row ?? 1,
+                sortOrder: action.sortOrder ?? actionIndex,
+                name: action.name,
+                kind: action.kind ?? "action",
+                timeCost: action.timeCost ?? null,
+                range: action.range ?? null,
+                damage: action.damage ?? null,
+                damageType: action.damageType ?? null,
+                attackDice: action.pool?.attack ?? 0,
+                masteryDice: action.pool?.mastery ?? 0,
+                agilityDice: action.pool?.agility ?? 0,
+                propertiesJson: JSON.stringify(action.properties ?? []),
+                text: action.text ?? null,
+              })),
+            });
+            heroActionCount += actions.length;
+          }
+
+          const abilities = (card.abilities ?? []).filter((ability) => ability?.name);
+          if (abilities.length > 0) {
+            await prisma.heroAbility.createMany({
+              data: abilities.map((ability, abilityIndex) => ({
+                heroId: saved.id,
+                sortOrder: abilityIndex,
+                name: ability.name,
+                text: ability.text ?? "",
+              })),
+            });
+            heroAbilityCount += abilities.length;
+          }
+
+          const keywords = [...new Set((card.keywords ?? []).map((keyword) => keyword.trim()).filter(Boolean))];
+          if (keywords.length > 0) {
+            await prisma.heroKeyword.createMany({
+              data: keywords.map((keyword, keywordIndex) => ({
+                heroId: saved.id,
+                sortOrder: keywordIndex,
+                keyword,
+              })),
+            });
+            heroKeywordCount += keywords.length;
+          }
+        }
 
         // --- юниты лидера ---
         const desiredUnits: string[] = [];
@@ -638,6 +867,14 @@ async function main() {
       `${factionCount} фракций`,
       `${heroCount} лидеров`,
       `${unitIds.size} юнитов`,
+      `${unitCards.size} карт юнитов`,
+      `${actionCount} плиток действий`,
+      `${abilityCount} умений`,
+      `${keywordCount} ключевых слов`,
+      `${heroCards.size} карт лидеров`,
+      `${heroActionCount} плиток лидеров`,
+      `${heroAbilityCount} умений лидеров`,
+      `${heroKeywordCount} ключевых слов лидеров`,
       `${spellIds.size} заклинаний`,
       `${equipmentIds.size} предметов снаряжения`,
       `${heroUnitCount} связей лидер→юнит`,

@@ -75,8 +75,15 @@ const main = async () => {
     heroDetail.units.some((unit) => unit.uniqKey !== null),
   );
   check(
-    "параметры боя не публикуются API",
-    heroDetail.units.every((unit) => unit.specialRules === null),
+    "API отдаёт карточные поля юнитов",
+    heroDetail.units.every(
+      (unit) =>
+        Array.isArray(unit.actions) &&
+        Array.isArray(unit.abilities) &&
+        Array.isArray(unit.keywords) &&
+        "health" in unit &&
+        "defenseDice" in unit,
+    ),
   );
 
   const find = (slug, field = "slug") => heroDetail.units.find((unit) => unit[field] === slug);

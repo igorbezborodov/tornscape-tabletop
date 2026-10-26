@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   API_BASE_URL,
   fetchDomains,
@@ -46,6 +46,7 @@ import {
   SPELLS_PER_ROSTER,
   uniqConflictFor,
   type RosterCompanionOption,
+  type RosterHeroCard,
   type RosterSelection,
   type RosterUnitOption,
 } from '../lib/rosterRules';
@@ -184,9 +185,12 @@ const ArmyBuilder = ({ onStart, initialRosters }: ArmyBuilderProps) => {
     setActivePlayer(player);
   };
 
-  const patchSelection = (updater: (current: RosterSelection) => RosterSelection) => {
-    setRosters(previous => ({ ...previous, [activePlayer]: updater(previous[activePlayer]) }));
-  };
+  const patchSelection = useCallback(
+    (updater: (current: RosterSelection) => RosterSelection) => {
+      setRosters(previous => ({ ...previous, [activePlayer]: updater(previous[activePlayer]) }));
+    },
+    [activePlayer],
+  );
 
   // Форматы, домены и фракции домена — первичная загрузка справочников.
   useEffect(() => {
@@ -288,7 +292,30 @@ const ArmyBuilder = ({ onStart, initialRosters }: ArmyBuilderProps) => {
 
     fetchHeroDetail(selection.heroSlug, controller.signal)
       .then(detail => {
-        if (!cancelled) setHeroDetail(detail);
+        if (cancelled) return;
+        setHeroDetail(detail);
+        const heroCard: RosterHeroCard = {
+          cardName: detail.hero.cardName,
+          health: detail.hero.health,
+          defenseDice: detail.hero.defenseDice,
+          agilityDice: detail.hero.agilityDice,
+          moveStep: detail.hero.moveStep,
+          moveRun: detail.hero.moveRun,
+          size: detail.hero.size,
+          faith: detail.hero.faith,
+          actions: detail.hero.actions,
+          abilities: detail.hero.abilities,
+          keywords: detail.hero.keywords,
+        };
+        patchSelection(current =>
+          current.heroSlug === detail.hero.slug
+            ? {
+                ...current,
+                heroCard,
+                heroImageUrl: detail.hero.imageUrl ?? current.heroImageUrl,
+              }
+            : current,
+        );
       })
       .catch(loadError => {
         if (cancelled) return;
@@ -300,7 +327,7 @@ const ArmyBuilder = ({ onStart, initialRosters }: ArmyBuilderProps) => {
       cancelled = true;
       controller.abort();
     };
-  }, [selection.heroSlug, reloadKey]);
+  }, [selection.heroSlug, reloadKey, patchSelection]);
 
   const domainName = (slug: string | null) =>
     domains.find(domain => domain.slug === slug)?.name ?? slug ?? '';
@@ -341,6 +368,8 @@ const ArmyBuilder = ({ onStart, initialRosters }: ArmyBuilderProps) => {
       heroSlug: null,
       heroName: null,
       heroPoints: 0,
+      heroImageUrl: null,
+      heroCard: null,
       units: [],
       // Спутники привязаны к юнитам прошлого лидера — сбрасываем вместе с ними.
       companions: [],
@@ -365,6 +394,8 @@ const ArmyBuilder = ({ onStart, initialRosters }: ArmyBuilderProps) => {
       heroSlug: slug || null,
       heroName: hero?.name ?? null,
       heroPoints: hero?.points ?? 0,
+      heroImageUrl: hero?.imageUrl ?? null,
+      heroCard: null,
       // У каждого лидера свой набор юнитов, спутников, заклинаний и
       // снаряжения, поэтому при смене лидера ростер начинается заново.
       units: [],
@@ -386,9 +417,17 @@ const ArmyBuilder = ({ onStart, initialRosters }: ArmyBuilderProps) => {
     const query = search.trim().toLowerCase();
     if (!query) return heroDetail.units;
 
-    return heroDetail.units.filter(unit =>
-      `${unit.name} ${unit.specialRules ?? ''}`.toLowerCase().includes(query),
-    );
+    return heroDetail.units.filter(unit => {
+      const haystack = [
+        unit.name,
+        ...(unit.keywords ?? []),
+        ...(unit.abilities ?? []).map(ability => ability.name),
+        ...(unit.actions ?? []).map(action => action.name),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(query);
+    });
   }, [heroDetail, search]);
 
   // Спутники видны всегда — даже пока родителя нет в ростере: на armybuilder
@@ -476,18 +515,10 @@ const ArmyBuilder = ({ onStart, initialRosters }: ArmyBuilderProps) => {
     return {
       // Спутник описывается теми же полями, а «требование» — это его родитель.
       unit: {
+        ...companion,
         optionId: `companion:${companion.slug}`,
         unitId: companion.slug,
-        slug: companion.slug,
-        name: companion.name,
-        points: companion.points,
-        limit: companion.limit,
-        weight: companion.weight,
         uniqKey: null,
-        imageUrl: companion.imageUrl,
-        cardImageUrl: companion.cardImageUrl,
-        cardBackImageUrl: companion.cardBackImageUrl,
-        specialRules: null,
         requires: [
           {
             slug: companion.parentSlug,

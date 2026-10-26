@@ -15,6 +15,92 @@ const PORT = Number(process.env["PORT"] ?? 3001); // Отдельный порт
 app.use(cors()); // Разрешаем запросы с фронтенда
 app.use(express.json()); // Учим сервер принимать JSON
 
+// --- Карточные данные юнита ---
+// В SQLite JSON хранится строками (Prisma Json для SQLite не используем):
+// действия, умения и ключевые слова разворачиваются в объекты на выходе API.
+const parseJson = <T>(value: string | null | undefined, fallback: T): T => {
+  if (!value) return fallback;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+};
+
+type UnitWithCardRelations = {
+  cardName: string | null;
+  health: number | null;
+  defenseDice: number | null;
+  agilityDice: number | null;
+  moveStep: number | null;
+  moveRun: number | null;
+  size: string | null;
+  faithJson: string | null;
+  actions?: Array<{
+    id: string;
+    source: string;
+    row: number;
+    sortOrder: number;
+    name: string;
+    kind: string;
+    timeCost: number | null;
+    range: number | null;
+    damage: number | null;
+    damageType: string | null;
+    attackDice: number;
+    masteryDice: number;
+    agilityDice: number;
+    propertiesJson: string | null;
+    text: string | null;
+  }>;
+  abilities?: Array<{ id: string; sortOrder: number; name: string; text: string }>;
+  keywords?: Array<{ id: string; sortOrder: number; keyword: string }>;
+};
+
+/** Карточные поля в том виде, в котором их ждёт фронтенд. */
+const unitCardDto = (unit: UnitWithCardRelations) => ({
+  cardName: unit.cardName,
+  health: unit.health,
+  defenseDice: unit.defenseDice,
+  agilityDice: unit.agilityDice,
+  moveStep: unit.moveStep,
+  moveRun: unit.moveRun,
+  size: unit.size,
+  faith: parseJson<string[]>(unit.faithJson, []),
+  actions: (unit.actions ?? []).map((action) => ({
+    id: action.id,
+    source: action.source,
+    row: action.row,
+    sortOrder: action.sortOrder,
+    name: action.name,
+    kind: action.kind,
+    timeCost: action.timeCost,
+    range: action.range,
+    damage: action.damage,
+    damageType: action.damageType,
+    pool: {
+      attack: action.attackDice,
+      mastery: action.masteryDice,
+      agility: action.agilityDice,
+    },
+    properties: parseJson<string[]>(action.propertiesJson, []),
+    text: action.text,
+  })),
+  abilities: (unit.abilities ?? []).map((ability) => ({
+    id: ability.id,
+    name: ability.name,
+    text: ability.text,
+    sortOrder: ability.sortOrder,
+  })),
+  keywords: (unit.keywords ?? []).map((keyword) => keyword.keyword),
+});
+
+const unitCardInclude = {
+  actions: { orderBy: { sortOrder: "asc" as const } },
+  abilities: { orderBy: { sortOrder: "asc" as const } },
+  keywords: { orderBy: { sortOrder: "asc" as const } },
+};
+
 // --- ЭНДПОИНТЫ ---
 
 // 0. Корневой маршрут — краткая справка по API
@@ -152,6 +238,7 @@ app.get("/api/heroes", async (req, res) => {
         points: hero.points,
         imageUrl: hero.imageUrl,
         cardImageUrl: hero.cardImageUrl,
+        cardBackImageUrl: hero.cardBackImageUrl,
         factionId: hero.factionId,
         factionSlug: hero.faction.slug,
         factionName: hero.faction.name,
@@ -174,12 +261,15 @@ app.get("/api/heroes/:slug", async (req, res) => {
       where: { slug: req.params.slug },
       include: {
         faction: { select: { slug: true, name: true, domain: { select: { slug: true } } } },
+        actions: { orderBy: { sortOrder: "asc" } },
+        abilities: { orderBy: { sortOrder: "asc" } },
+        keywords: { orderBy: { sortOrder: "asc" } },
         // Как на armybuilder: списки выбора отсортированы по weight по
         // возрастанию (сначала дешёвые отряды, в конце уникальные персонажи).
         unitOptions: {
           orderBy: [{ weight: "asc" }, { sortOrder: "asc" }],
           include: {
-            unit: true,
+            unit: { include: unitCardInclude },
             requires: { orderBy: [{ weight: "asc" }, { unitName: "asc" }] },
           },
         },
@@ -209,6 +299,7 @@ app.get("/api/heroes/:slug", async (req, res) => {
     const requirementSlugs = [...new Set(requirements.map((item) => item.unitSlug))];
     const companionCatalog = await prisma.unit.findMany({
       where: { slug: { in: requirementSlugs } },
+      include: unitCardInclude,
     });
     const companionBySlug = new Map(companionCatalog.map((unit) => [unit.slug, unit]));
     const companionUnits = requirements.map((requirement) => ({
@@ -225,6 +316,7 @@ app.get("/api/heroes/:slug", async (req, res) => {
         points: hero.points,
         imageUrl: hero.imageUrl,
         cardImageUrl: hero.cardImageUrl,
+        cardBackImageUrl: hero.cardBackImageUrl,
         factionId: hero.factionId,
         factionSlug: hero.faction.slug,
         factionName: hero.faction.name,
@@ -232,6 +324,7 @@ app.get("/api/heroes/:slug", async (req, res) => {
         unitCount: hero.unitOptions.length,
         spellCount: hero.spellOptions.length,
         equipmentCount: hero.equipmentOptions.length,
+        ...unitCardDto(hero),
       },
       units: hero.unitOptions.map((option) => ({
         optionId: option.id,
@@ -245,7 +338,7 @@ app.get("/api/heroes/:slug", async (req, res) => {
         imageUrl: option.unit.imageUrl,
         cardImageUrl: option.unit.cardImageUrl,
         cardBackImageUrl: option.unit.cardBackImageUrl,
-        specialRules: option.unit.specialRules,
+        ...unitCardDto(option.unit),
         requires: option.requires.map((requirement) => ({
           slug: requirement.unitSlug,
           name: requirement.unitName,
@@ -269,6 +362,7 @@ app.get("/api/heroes/:slug", async (req, res) => {
         imageUrl: unit?.imageUrl ?? null,
         cardImageUrl: unit?.cardImageUrl ?? null,
         cardBackImageUrl: unit?.cardBackImageUrl ?? null,
+        ...(unit ? unitCardDto(unit) : {}),
       })),
       spells: hero.spellOptions.map((option) => ({
         optionId: option.id,
@@ -307,7 +401,7 @@ app.get("/api/units", async (req, res) => {
         where: { slug: heroSlug },
         include: {
           unitOptions: {
-            include: { unit: true },
+            include: { unit: { include: unitCardInclude } },
             orderBy: [{ weight: "asc" }, { sortOrder: "asc" }],
           },
         },
@@ -330,14 +424,31 @@ app.get("/api/units", async (req, res) => {
           imageUrl: option.unit.imageUrl,
           cardImageUrl: option.unit.cardImageUrl,
           cardBackImageUrl: option.unit.cardBackImageUrl,
-          specialRules: option.unit.specialRules,
+          ...unitCardDto(option.unit),
         })),
       );
       return;
     }
 
-    const units = await prisma.unit.findMany({ orderBy: { name: "asc" } });
-    res.json(units);
+    const units = await prisma.unit.findMany({
+      orderBy: { name: "asc" },
+      include: unitCardInclude,
+    });
+    res.json(
+      units.map((unit) => ({
+        id: unit.id,
+        slug: unit.slug,
+        name: unit.name,
+        points: unit.points,
+        limit: unit.limit,
+        uniqKey: unit.uniqKey,
+        imageUrl: unit.imageUrl,
+        cardImageUrl: unit.cardImageUrl,
+        cardBackImageUrl: unit.cardBackImageUrl,
+        weight: unit.weight,
+        ...unitCardDto(unit),
+      })),
+    );
   } catch (error) {
     console.error("Не удалось получить юнитов:", error);
     res.status(500).json({ error: "Ошибка при получении юнитов" });
@@ -349,6 +460,7 @@ app.get("/api/units/:idOrSlug", async (req, res) => {
   try {
     const unit = await prisma.unit.findFirst({
       where: { OR: [{ id: req.params.idOrSlug }, { slug: req.params.idOrSlug }] },
+      include: unitCardInclude,
     });
 
     if (!unit) {
@@ -356,7 +468,19 @@ app.get("/api/units/:idOrSlug", async (req, res) => {
       return;
     }
 
-    res.json(unit);
+    res.json({
+      id: unit.id,
+      slug: unit.slug,
+      name: unit.name,
+      points: unit.points,
+      limit: unit.limit,
+      uniqKey: unit.uniqKey,
+      imageUrl: unit.imageUrl,
+      cardImageUrl: unit.cardImageUrl,
+      cardBackImageUrl: unit.cardBackImageUrl,
+      weight: unit.weight,
+      ...unitCardDto(unit),
+    });
   } catch (error) {
     console.error("Не удалось получить юнита:", error);
     res.status(500).json({ error: "Ошибка при получении юнита" });

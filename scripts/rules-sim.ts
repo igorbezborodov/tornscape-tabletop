@@ -42,7 +42,6 @@ const buildRoster = (tag: string): RosterSelection => {
       imageUrl: null,
       cardImageUrl: null,
       cardBackImageUrl: null,
-      specialRules: null,
       requires: [],
       quantity: 1,
     });

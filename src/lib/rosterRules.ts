@@ -8,11 +8,14 @@
 
 import { SPELLS_PER_ROSTER } from './rosterLimits';
 import type {
+  ActionKind,
   ActionTile,
+  DamageType,
   DefensePool,
   DomainSlug,
   MiniSize,
   RosterUnitInput,
+  StateMarker,
 } from '../types/game';
 
 // Константа живёт в отдельном модуле без импортов: её подключает сервер,
@@ -27,6 +30,46 @@ export type UnitRequirement = {
   points: number | null;
   /** Порядок у armybuilder (по возрастанию). */
   weight: number;
+};
+
+/** Плитка действия с карты (структура ответа API). */
+export type RosterUnitAction = {
+  id: string;
+  source: string;
+  row: number;
+  sortOrder: number;
+  name: string;
+  /** meleeAttack | rangedAttack | reaction | action. */
+  kind: string;
+  timeCost: number | null;
+  range: number | null;
+  damage: number | null;
+  damageType: string | null;
+  pool: { attack: number; mastery: number; agility: number };
+  properties: string[];
+  text: string | null;
+};
+
+export type RosterUnitAbility = {
+  id: string;
+  name: string;
+  text: string;
+  sortOrder: number;
+};
+
+/** Распознанная карта лидера (поля совпадают с карточкой юнита). */
+export type RosterHeroCard = {
+  cardName: string | null;
+  health: number | null;
+  defenseDice: number | null;
+  agilityDice: number | null;
+  moveStep: number | null;
+  moveRun: number | null;
+  size: MiniSize | null;
+  faith: string[];
+  actions: RosterUnitAction[];
+  abilities: RosterUnitAbility[];
+  keywords: string[];
 };
 
 export type RosterUnitOption = {
@@ -46,7 +89,18 @@ export type RosterUnitOption = {
   cardImageUrl: string | null;
   /** Обратная сторона двусторонней карты (лицо с текстом умений). */
   cardBackImageUrl: string | null;
-  specialRules: string | null;
+  /** Распознанные данные карты (null, пока карта не размечена). */
+  cardName?: string | null;
+  health?: number | null;
+  defenseDice?: number | null;
+  agilityDice?: number | null;
+  moveStep?: number | null;
+  moveRun?: number | null;
+  size?: MiniSize | null;
+  faith?: string[];
+  actions?: RosterUnitAction[];
+  abilities?: RosterUnitAbility[];
+  keywords?: string[];
   requires: UnitRequirement[];
 };
 
@@ -96,6 +150,18 @@ export type RosterCompanionOption = {
   imageUrl: string | null;
   cardImageUrl: string | null;
   cardBackImageUrl: string | null;
+  /** Распознанные данные карты спутника. */
+  cardName: string | null;
+  health: number | null;
+  defenseDice: number | null;
+  agilityDice: number | null;
+  moveStep: number | null;
+  moveRun: number | null;
+  size: MiniSize | null;
+  faith: string[];
+  actions: RosterUnitAction[];
+  abilities: RosterUnitAbility[];
+  keywords: string[];
 };
 
 export type SelectedCompanion = RosterCompanionOption & { quantity: number };
@@ -129,6 +195,10 @@ export type RosterSelection = {
   heroSlug: string | null;
   heroName: string | null;
   heroPoints: number;
+  /** Портрет лидера для поля боя. */
+  heroImageUrl: string | null;
+  /** Карта лидера (загружается вместе с карточкой лидера). */
+  heroCard: RosterHeroCard | null;
   formatPoints: number;
   units: SelectedUnit[];
   /** Спутники, открытые выбранными юнитами (в очки не входят). */
@@ -147,6 +217,8 @@ export const createEmptySelection = (formatPoints: number): RosterSelection => (
   heroSlug: null,
   heroName: null,
   heroPoints: 0,
+  heroImageUrl: null,
+  heroCard: null,
   formatPoints,
   units: [],
   companions: [],
@@ -732,6 +804,109 @@ export const deriveCombatStats = (points: number) => {
     attack: attackDice + masteryDice,
     defense: defenseDice + defenseAgility,
     damage,
+    cardActions: false,
+  };
+};
+
+// --- Данные с карты юнита (data/unit-cards.json → API → RosterUnitOption) ---
+
+const DAMAGE_TYPES: readonly DamageType[] = [
+  'physical',
+  'fire',
+  'cold',
+  'electric',
+  'poison',
+  'mental',
+  'ether',
+];
+
+const damageTypeOf = (value: string | null | undefined): DamageType | undefined =>
+  DAMAGE_TYPES.find((type) => type === value);
+
+const STATE_MARKER_PATTERNS: Array<[StateMarker, RegExp]> = [
+  ['poisoned', /отравлен/i],
+  ['burning', /горени/i],
+  ['slowed', /замедлен/i],
+  ['stunned', /оглушен/i],
+  ['bleeding', /кровотеч/i],
+  ['panic', /паник/i],
+];
+
+const stateMarkerOf = (text: string): StateMarker | undefined =>
+  STATE_MARKER_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0];
+
+/** Стандартные действия по названию плитки: карты печатают одни и те же имена. */
+const standardKindOf = (name: string): ActionKind | null => {
+  const lower = name.toLowerCase();
+  if (lower.includes('концентрац')) return 'concentrate';
+  if (lower.includes('защит')) return 'defend';
+  if (lower.includes('исследова')) return 'investigate';
+  if (lower.includes('взять предмет') || lower.includes('возьмите')) return 'takeItem';
+  return null;
+};
+
+/** Преобразует плитку из карточного JSON в игровую Плитку Действия. */
+export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
+  const standardKind = standardKindOf(action.name);
+  const kind: ActionKind =
+    action.kind === 'meleeAttack' || action.kind === 'rangedAttack'
+      ? action.kind
+      : standardKind ?? ((action.damage ?? 0) > 0 ? 'meleeAttack' : 'investigate');
+  const description = [...action.properties, action.text].filter(Boolean).join(' · ');
+  const damage = action.damage ?? 0;
+  const isAttack = kind === 'meleeAttack' || kind === 'rangedAttack';
+
+  return {
+    id: action.id,
+    name: action.name,
+    kind,
+    timeCost: action.timeCost ?? 1,
+    range: action.range ?? 0,
+    reaction: action.kind === 'reaction' || kind === 'defend',
+    damage: isAttack ? damage : undefined,
+    damageType: damageTypeOf(action.damageType),
+    pool:
+      action.pool.attack + action.pool.mastery + action.pool.agility > 0
+        ? { ...action.pool }
+        : undefined,
+    ether: /эфирн/i.test(description),
+    effectOnCritical: stateMarkerOf(description),
+    noDamageAttack: isAttack && damage === 0,
+    assault: /штурмов/i.test(description),
+    description: description || undefined,
+  };
+};
+
+/**
+ * Боевые параметры из карты. Возвращает null, если карта ещё не распознана —
+ * тогда используется оценка `deriveCombatStats`.
+ */
+export const cardCombatStats = (
+  unit: Pick<
+    RosterUnitOption,
+    'health' | 'defenseDice' | 'agilityDice' | 'moveStep' | 'size' | 'actions'
+  >,
+  derived: ReturnType<typeof deriveCombatStats>,
+) => {
+  const actions = unit.actions ?? [];
+  const hasCardData =
+    unit.health !== null && unit.health !== undefined ||
+    unit.defenseDice !== null && unit.defenseDice !== undefined ||
+    unit.moveStep !== null && unit.moveStep !== undefined ||
+    actions.length > 0;
+
+  if (!hasCardData) return null;
+
+  return {
+    size: (unit.size as MiniSize | null | undefined) ?? derived.size,
+    maxHp: unit.health ?? derived.maxHp,
+    movement: unit.moveStep ?? derived.movement,
+    defensePool:
+      unit.defenseDice !== null && unit.defenseDice !== undefined
+        ? { defense: unit.defenseDice, agility: unit.agilityDice ?? 0 }
+        : derived.defensePool,
+    attackTiles: actions.length > 0 ? actions.map(cardActionToTile) : derived.attackTiles,
+    cardActions: actions.length > 0,
   };
 };
 
@@ -743,7 +918,8 @@ export const expandUnitsForBattle = (
   const leaderName = options.leaderName ?? selection.heroName;
 
   const units = selection.units.flatMap((unit) => {
-    const stats = deriveCombatStats(unit.points);
+    const derived = deriveCombatStats(unit.points);
+    const stats = cardCombatStats(unit, derived) ?? derived;
 
     return Array.from({ length: unit.quantity }, () => ({
       id: unit.unitId,
@@ -757,44 +933,68 @@ export const expandUnitsForBattle = (
       movement: stats.movement,
       defensePool: stats.defensePool,
       attackTiles: stats.attackTiles,
+      cardActions: stats.cardActions ?? false,
       isLeader: false,
       points: unit.points,
     }));
   });
 
-  // Спутники выходят на поле вместе с родителем: они бесплатны, поэтому
-  // характеристики считаются по минимальному порогу.
-  const companions = selection.companions.flatMap((companion) =>
-    Array.from({ length: companion.quantity }, () => ({
+  // Спутники выходят на поле вместе с родителем. Если для спутника
+  // распознана карта, берём её параметры; иначе — оценку по стоимости.
+  const companions = selection.companions.flatMap((companion) => {
+    const derived = deriveCombatStats(companion.points);
+    const stats = cardCombatStats(companion, derived) ?? derived;
+
+    return Array.from({ length: companion.quantity }, () => ({
       id: `companion:${companion.slug}`,
       name: companion.name,
       factionSlug: selection.factionSlug ?? undefined,
       domain: selection.domainSlug as DomainSlug | undefined,
       imageUrl: companion.imageUrl ?? undefined,
-      size: 'infantry' as MiniSize,
-      maxHp: 2,
-      movement: 4,
-      defensePool: { defense: 1, agility: 1 },
-      attackTiles: [
-        {
-          id: 'companion-strike',
-          name: 'Удар',
-          kind: 'meleeAttack',
-          timeCost: 1,
-          range: 1,
-          damage: 1,
-          damageType: 'physical',
-          pool: { attack: 1, agility: 1, mastery: 0 },
-        },
-      ] satisfies ActionTile[],
+      size: stats.size,
+      maxHp: stats.maxHp,
+      movement: stats.movement,
+      defensePool: stats.defensePool,
+      attackTiles: stats.attackTiles,
+      cardActions: stats.cardActions ?? false,
       isLeader: false,
       points: companion.points,
-    })),
-  );
+    }));
+  });
 
-  const all = [...units, ...companions];
+  // Лидер Экспедиции выходит на поле как обычная миниатюра: с карточными
+  // параметрами, действиями и свойством isLeader. Если карта ещё не
+  // распознана, параметры считаются по стоимости лидера.
+  const heroUnit: RosterUnitInput | null = (() => {
+    if (!selection.heroSlug || !selection.heroName) return null;
+    const derived = deriveCombatStats(selection.heroPoints);
+    const stats = selection.heroCard
+      ? cardCombatStats(selection.heroCard, derived) ?? derived
+      : derived;
 
-  // Лидер Экспедиции: его гибель запускает Тест на Панику у всего отряда.
+    return {
+      id: `hero:${selection.heroSlug}`,
+      name: selection.heroName,
+      factionSlug: selection.factionSlug ?? undefined,
+      domain: selection.domainSlug as DomainSlug | undefined,
+      imageUrl: selection.heroImageUrl ?? undefined,
+      size: stats.size,
+      maxHp: stats.maxHp,
+      movement: stats.movement,
+      defensePool: stats.defensePool,
+      attackTiles: stats.attackTiles,
+      cardActions: stats.cardActions ?? false,
+      isLeader: true,
+      points: selection.heroPoints,
+    };
+  })();
+
+  const all = [...(heroUnit ? [heroUnit] : []), ...units, ...companions];
+
+  if (heroUnit) return all;
+
+  // Запасной путь для тестовых/старых ростеров без выбранного лидера:
+  // отмечаем лидера по имени, как раньше.
   if (!leaderName) return all;
 
   const leaderIndex = all.findIndex(unit => unit.name === leaderName);

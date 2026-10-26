@@ -121,6 +121,7 @@ const unitFromRoster = (
   movement: template.movement,
   defensePool: template.defensePool,
   attackTiles: template.attackTiles,
+  cardActions: template.cardActions ?? false,
   isLeader: template.isLeader ?? false,
   points: template.points,
   domain: template.domain,
@@ -1720,17 +1721,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     if (reaction === 'defend') {
+      const defendTile = actionsFor(unit).find(tile => tile.kind === 'defend');
+      const defenseBonus = Number(`${defendTile?.description ?? ''}`.match(/\+(\d+)\s*Кубик/i)?.[1] ?? 2);
       const next: Unit = {
         ...unit,
         activated: true,
-        defenseBonus: unit.defenseBonus + 2,
+        defenseBonus: unit.defenseBonus + defenseBonus,
         timeMarkers: Math.max(0, unit.timeMarkers - 1),
       };
       set({
         units: state.units.map(item => (item.id === unit.id ? next : item)),
       });
       log(
-        `Шаг 6: «${unit.name}» объявляет Реакцию «Защита» (+2 Кубика Защиты до конца Активации). Реакция расходует её Активацию.`,
+        `Шаг 6: «${unit.name}» объявляет Реакцию «Защита» (+${defenseBonus} Кубика Защиты до конца Активации). Реакция расходует её Активацию.`,
         'Шаг 6',
       );
       return;

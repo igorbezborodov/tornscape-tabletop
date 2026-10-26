@@ -1,20 +1,16 @@
-// Полноэкранная карточка юнита: изображение карты, стоимость, лимит
-// и требования. armybuilder публикует только изображение карты — текста
-// умений и параметров боя в API нет, поэтому они показываются как есть
-// (или рассчитываются для прототипа настольной игры).
+// Полноэкранная карточка юнита: изображение карты, стоимость, лимит,
+// распознанные параметры, плитки действий, умения и ключевые слова.
 //
 // Карты в Tornscape двусторонние: лицо с портретом и «рубашка» с текстом
 // умений. Обе стороны приходят из API (card_image_path /
 // card_back_image_path), поэтому карточку можно переворачивать.
 //
-// Внизу рубашки напечатаны теги юнита. Отдельного поля для них в API нет
-// (проверены hero_details.json, unit_details.json, select_units.json и
-// api/dict/v1/*), поэтому теги берутся из ручного реестра src/lib/unitTags.ts,
-// а если их там ещё нет — показываем подсказку и ссылку на рубашку крупно.
+// Данные карты загружаются из data/unit-cards.json в БД и приходят через API.
+// Если для юнита карта ещё не размечена, показываются расчётные значения.
 
 import { useEffect, useState } from 'react';
 import { deriveCombatStats, type RosterUnitOption } from '../lib/rosterRules';
-import { unitTagsOf } from '../lib/unitTags';
+import { DAMAGE_TYPE_LABEL, MINI_SIZE_LABEL, type DamageType, type MiniSize } from '../types/game';
 
 type UnitCardModalProps = {
   unit: RosterUnitOption;
@@ -30,12 +26,17 @@ type UnitCardModalProps = {
   onClose: () => void;
 };
 
-const statLabels: { key: 'maxHp' | 'movement' | 'attack' | 'defense'; label: string }[] = [
-  { key: 'maxHp', label: 'Здоровье' },
-  { key: 'movement', label: 'Движение' },
-  { key: 'attack', label: 'Атака' },
-  { key: 'defense', label: 'Защита' },
-];
+const FAITH_LABEL: Record<string, string> = {
+  creation: 'Созидание',
+  destruction: 'Разрушение',
+  life: 'Жизнь',
+  death: 'Смерть',
+};
+
+const damageLabel = (value: string | null): string | null => {
+  if (!value) return null;
+  return DAMAGE_TYPE_LABEL[value as DamageType] ?? value;
+};
 
 const UnitCardModal = ({
   unit,
@@ -67,8 +68,24 @@ const UnitCardModal = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose, zoomed]);
 
-  const stats = deriveCombatStats(unit.points);
-  const tags = unitTagsOf(unit.slug);
+  const derived = deriveCombatStats(unit.points);
+  const health = unit.health ?? derived.maxHp;
+  const defenseDice = unit.defenseDice ?? derived.defensePool.defense;
+  const agilityDice = unit.agilityDice ?? derived.defensePool.agility;
+  const moveStep = unit.moveStep ?? derived.movement;
+  const moveRun = unit.moveRun ?? derived.movement + 2;
+  const size = (unit.size as MiniSize | null) ?? derived.size;
+  const actions = unit.actions ?? [];
+  const abilities = unit.abilities ?? [];
+  const faith = unit.faith ?? [];
+  const tags = unit.keywords ?? [];
+  const profile = [
+    { label: 'Жизни', value: String(health) },
+    { label: 'Защита', value: `${defenseDice}🛡 + ${agilityDice}🌀` },
+    { label: 'Шаг', value: String(moveStep) },
+    { label: 'Бег', value: String(moveRun) },
+    { label: 'Размер', value: MINI_SIZE_LABEL[size] },
+  ];
   const frontImage = unit.cardImageUrl ?? unit.imageUrl;
   const backImage = unit.cardBackImageUrl;
   const hasBack = Boolean(backImage);
@@ -270,13 +287,11 @@ const UnitCardModal = ({
           )}
 
           <div>
-            <h3 style={{ margin: '0 0 6px', fontSize: 15, opacity: 0.85 }}>
-              Параметры боя (прототип)
-            </h3>
+            <h3 style={{ margin: '0 0 6px', fontSize: 15, opacity: 0.85 }}>Параметры карты</h3>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {statLabels.map(({ key, label }) => (
+              {profile.map(({ label, value }) => (
                 <div
-                  key={key}
+                  key={label}
                   style={{
                     minWidth: 86,
                     padding: '8px 12px',
@@ -286,24 +301,113 @@ const UnitCardModal = ({
                   }}
                 >
                   <div style={{ opacity: 0.65 }}>{label}</div>
-                  <div style={{ fontSize: 18, fontWeight: 'bold' }}>{stats[key]}</div>
+                  <div style={{ fontSize: 18, fontWeight: 'bold' }}>{value}</div>
                 </div>
               ))}
             </div>
-            <div style={{ marginTop: 6, fontSize: 11, opacity: 0.5 }}>
-              armybuilder публикует только стоимость и лимиты, поэтому боевые значения
-              рассчитаны из цены юнита.
-            </div>
+            {faith.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                <span style={{ fontSize: 12, opacity: 0.65 }}>Приверженность:</span>
+                {faith.map(domain => (
+                  <span
+                    key={domain}
+                    style={{
+                      padding: '3px 9px',
+                      borderRadius: 999,
+                      background: '#1a2634',
+                      border: '1px solid #55708a',
+                      fontSize: 12,
+                    }}
+                  >
+                    {FAITH_LABEL[domain] ?? domain}
+                  </span>
+                ))}
+              </div>
+            )}
+            {unit.cardName && unit.cardName !== unit.name && (
+              <div style={{ marginTop: 6, fontSize: 12, opacity: 0.6 }}>
+                На карте: {unit.cardName}
+              </div>
+            )}
           </div>
 
           <div>
-            <h3 style={{ margin: '0 0 6px', fontSize: 15, opacity: 0.85 }}>Умения</h3>
-            <div style={{ fontSize: 13, opacity: 0.8, lineHeight: 1.5 }}>
-              {unit.specialRules ??
-                (hasBack
-                  ? 'Текст умений не публикуется API — переверните карточку, он напечатан на обратной стороне.'
-                  : 'Текст умений не публикуется API — он есть только на изображении карты выше.')}
-            </div>
+            <h3 style={{ margin: '0 0 6px', fontSize: 15, opacity: 0.85 }}>
+              Плитки действий
+            </h3>
+            {actions.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {actions.map(action => (
+                  <div
+                    key={action.id}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: '#1a2634',
+                      fontSize: 13,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <strong>{action.name}</strong>
+                      <span style={{ opacity: 0.7, whiteSpace: 'nowrap' }}>
+                        {action.timeCost === null ? 'Реакция' : `${action.timeCost} марк.`}
+                      </span>
+                    </div>
+                    <div style={{ marginTop: 3, fontSize: 12, opacity: 0.75 }}>
+                      {[
+                        action.range !== null ? `Дистанция ${action.range}` : null,
+                        action.damage !== null ? `Урон ${action.damage}` : 'Без урона',
+                        damageLabel(action.damageType),
+                        action.pool.attack + action.pool.mastery + action.pool.agility > 0
+                          ? `Пул ${action.pool.attack}⚔ ${action.pool.mastery}✴ ${action.pool.agility}🌀`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                    {(action.properties.length > 0 || action.text) && (
+                      <div style={{ marginTop: 3, fontSize: 12, color: '#c9d4df' }}>
+                        {[...action.properties, action.text].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, opacity: 0.7 }}>
+                Для этого юнита карта ещё не размечена — действия рассчитываются по стоимости.
+              </div>
+            )}
+          </div>
+
+          <div>
+            <h3 style={{ margin: '0 0 6px', fontSize: 15, opacity: 0.85 }}>
+              Умения и свойства
+            </h3>
+            {abilities.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {abilities.map(ability => (
+                  <div
+                    key={ability.id}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: '#1a2634',
+                      fontSize: 13,
+                    }}
+                  >
+                    <strong>{ability.name}</strong>
+                    <div style={{ marginTop: 3, opacity: 0.8, whiteSpace: 'pre-wrap' }}>
+                      {ability.text}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, opacity: 0.7 }}>
+                У карты нет отдельных именованных умений.
+              </div>
+            )}
           </div>
 
           <div>
@@ -330,7 +434,7 @@ const UnitCardModal = ({
               </div>
             ) : (
               <div style={{ fontSize: 12, opacity: 0.7, lineHeight: 1.5 }}>
-                API не отдаёт теги текстом — они напечатаны на изображении рубашки.{' '}
+                Теги для этого юнита ещё не распознаны.{' '}
                 {hasBack ? (
                   <button
                     onClick={() => {

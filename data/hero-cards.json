@@ -1,0 +1,5191 @@
+{
+  "source": "https://assets.torn-world.com/images/cards/heroes (asset paths from the catalog)",
+  "generatedAt": "2026-10-26T13:05:51.484Z",
+  "units": [
+    {
+      "slug": "richard",
+      "catalogName": "Ричард, Сердце Леогриффа",
+      "name": "Ричард Сердце Леогриффа",
+      "health": 15,
+      "defenseDice": 2,
+      "agilityDice": 2,
+      "moveStep": 2,
+      "moveRun": 3,
+      "size": null,
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 3,
+            "agility": 2
+          },
+          "properties": [
+            "Парирование"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УДАР КОГТЯМИ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Быстрая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВДОХНОВЕНИЕ",
+          "kind": "action",
+          "timeCost": 0,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 3"
+          ],
+          "text": "Все Союзники получают +1 красный кубик к любым Действиям до Конца Хода."
+        }
+      ],
+      "abilities": [
+        {
+          "name": "АУРА ХРАБРОСТИ",
+          "text": "Он и все союзники в пределах дистанции 1 Гексона от него игнорируют эффект от способности Страх и получают +1 белый кубик при прохождении Теста на Панику."
+        },
+        {
+          "name": "ПОЛЁТ - УРОВЕНЬ 2",
+          "text": "При движении может перемещаться через Миниатюры и элементы Ландшафта, не получая от них эффектов."
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": "Бросает 2 белый кубик при прохождении Теста на Панику."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Ангельн",
+        "Воин",
+        "Кавалерист",
+        "Персонаж",
+        "Меч",
+        "Щит"
+      ],
+      "notes": [
+        "Размер (size) на карте не указан.",
+        "ВДОХНОВЕНИЕ: на тайле видны только Стоимость Веры 3 (ромб Веры), красных жетонов Времени нет — timeCost = 0.",
+        "Ключевое слово «Ангельн» напечатано на карте именно так."
+      ]
+    },
+    {
+      "slug": "richard_first_knight",
+      "catalogName": "Ричард, Первый Рыцарь",
+      "name": "Ричард Первый Рыцарь",
+      "health": 5,
+      "defenseDice": 2,
+      "agilityDice": 2,
+      "moveStep": 3,
+      "moveRun": 6,
+      "size": null,
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 3,
+            "agility": 2
+          },
+          "properties": [
+            "Парирование"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УДАР ЩИТОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 1
+          },
+          "properties": [
+            "Толчок: 1 Гекс"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 1
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 6,
+          "name": "ВДОХНОВЕНИЕ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 2"
+          ],
+          "text": "Все союзники в пределах 1 Гексона получают +1 красный кубик к любым Действиям до Конца Хода."
+        }
+      ],
+      "abilities": [
+        {
+          "name": "АУРА ХРАБРОСТИ",
+          "text": "Он и все союзники в пределах дистанции 1 Гексона от него игнорируют эффект от способности Страх и получают +1 белый кубик при прохождении Теста на Панику."
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": "Бросает 2 белый кубик при прохождении Теста на Панику."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Ангельн",
+        "Воин",
+        "Персонаж",
+        "Меч",
+        "Щит"
+      ],
+      "notes": [
+        "Размер (size) на карте не указан.",
+        "ВДОХНОВЕНИЕ: 1 жетон Времени + Стоимость Веры 2.",
+        "Ключевое слово «Ангельн» напечатано на карте именно так; фракционных чипов внизу нет."
+      ]
+    },
+    {
+      "slug": "breylon",
+      "catalogName": "Брэйлон, Освещающий Путь",
+      "name": "Брэйлон Освещающий Путь",
+      "health": 6,
+      "defenseDice": 2,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": null,
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "РАЗРЯД МОЛНИИ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 2,
+          "damageType": "electric",
+          "pool": {
+            "attack": 3,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по цепи",
+            "Малая"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "ИСЦЕЛЯЮЩИЙ СВЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [],
+          "text": "Лечение союзника: +1 за каждый успех"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 7,
+          "name": "ИЗГНАТЬ ЗЛО",
+          "kind": "action",
+          "timeCost": 0,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 2"
+          ],
+          "text": "В начале активации выберите врага в пределах 3 Гексонов гекс. До конца хода Брэйлон и все союзники получают +1 красный кубик, совершая атаки по нему. Не более 1 раза в Ход."
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ГЕНЕРАТОР МОЛНИЙ",
+          "text": "Может быть выбран целью способностей, ссылающихся на союзников с Генератором Молний."
+        },
+        {
+          "name": "ЗАЩИТА ОТ ЭЛЕКТРИЧЕСТВА [молния] УРОВЕНЬ 1",
+          "text": ""
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Ангельн",
+        "Воин",
+        "Персонаж",
+        "Клирик",
+        "Меч"
+      ],
+      "notes": [
+        "Размер (size) на карте не указан.",
+        "УДАР МЕЧОМ: справа необозначенная пиктограмма в красном круге (белая стрелка вверх) — название на карте не напечатано.",
+        "ИСЦЕЛЯЮЩИЙ СВЕТ: пиктограмма в виде концентрических кругов не подписана, тип не определён.",
+        "ЗАЩИТА ОТ ЭЛЕКТРИЧЕСТВА и ВЕТЕРАН напечатаны только баннерами, без текста правил.",
+        "Фракционные чипы внизу карты: ТОРГВАР, ОПСОР (не ключевые слова)."
+      ]
+    },
+    {
+      "slug": "ayris",
+      "catalogName": "Айрис из Йорвика",
+      "name": "Айрис из Йорвика Дочь Грозы",
+      "health": 7,
+      "defenseDice": 3,
+      "agilityDice": 1,
+      "moveStep": 5,
+      "moveRun": 8,
+      "size": null,
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР КОПЬЁМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 2,
+          "damageType": "electric",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Цель получает маркер Оглушение"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ЗАЛП МОЛНИИ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 2,
+          "damageType": "electric",
+          "pool": {
+            "attack": 3,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по цепи",
+            "Малая"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЛЕТЕТЬ В НЕБО",
+          "kind": "action",
+          "timeCost": 2,
+          "costGems": 2,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Уберите миниатюру с игрового поля. Первым действием следующей активации должно быть Удар с Небес!"
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 7,
+          "name": "УДАР С НЕБЕС",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Выставьте в пределах 2 гекс от Гексона, с которого было совершено Взлететь в небо. +1 красный кубик +1 черный кубик +1 зеленый кубик к действию Атака иконка атаки в эту активацию."
+        },
+        {
+          "source": "back",
+          "row": 5,
+          "sortOrder": 8,
+          "name": "НАЛЁТ",
+          "kind": "action",
+          "timeCost": 2,
+          "costGems": 2,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 3"
+          ],
+          "text": "Может совершить движение на дистанцию 5 Гексов гекс, использовать действие Атака иконка атаки и совершить движение на дистанцию 5 Гексов гекс."
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ВЫСОКИЙ ПОЛЕТ",
+          "text": ""
+        },
+        {
+          "name": "ПОЛЁТ - УРОВЕНЬ 2",
+          "text": ""
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Ангельн",
+        "Персонаж",
+        "Воин",
+        "Древковое",
+        "Щит"
+      ],
+      "notes": [
+        "Размер (size) на карте не указан.",
+        "Способности ВЫСОКИЙ ПОЛЕТ, ПОЛЁТ - УРОВЕНЬ 2 и ВЕТЕРАН напечатаны только баннерами, текст правил на карте отсутствует.",
+        "Иконки «гекс/гексон» в тексте переданы как [гекс].",
+        "НАЛЁТ: 2 жетона Времени + Стоимость Веры 3.",
+        "Фракционные чипы внизу карты: ТОРГВАР, ОПСОР (не ключевые слова)."
+      ]
+    },
+    {
+      "slug": "hoakin_de_esperando",
+      "catalogName": "Хоакин де Эсперандо",
+      "name": "Хоакин де Эсперандо Мятежный Капитан",
+      "health": 5,
+      "defenseDice": 1,
+      "agilityDice": 2,
+      "moveStep": 4,
+      "moveRun": 6,
+      "size": null,
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Парирование"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "КРУГОВАЯ АТАКА",
+          "kind": "meleeAttack",
+          "timeCost": 2,
+          "costGems": 2,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Круговая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "ДЫМОВАЯ ГРАНАТА",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 1
+          },
+          "properties": [
+            "Штурмовое",
+            "Дымовой заряд"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 7,
+          "name": "НА ПРИСТУП!",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 2"
+          ],
+          "text": "Передвиньте до двух Пехотных Миниатюр, находящихся в пределах 1 Гексона гекс от Хоакина, на дистанцию их Шага по правилам Движения"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МАСТЕР ПРОРЫВА",
+          "text": "В конце Расстановки игрок, контролирующий модель с этим правилом, может передвинуть до двух Пехотных Миниатюр на дистанцию их Шага. Если оба игрока имеют модель с этим правилом, то первым это делает игрок, выигравший бросок на Инициативу."
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": ""
+        },
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: ДЕМОН",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Приорат Надежды",
+        "Воин",
+        "Персонаж",
+        "Меч"
+      ],
+      "notes": [
+        "Размер (size) на карте не указан.",
+        "УДАР МЕЧОМ и КРУГОВАЯ АТАКА: справа необозначенная пиктограмма в красном круге (белая стрелка вверх).",
+        "ВЕТЕРАН и ЗАКЛЯТЫЙ ВРАГ: ДЕМОН напечатаны без текста правил.",
+        "Фракционных чипов внизу карты нет."
+      ]
+    },
+    {
+      "slug": "ferran_infantry",
+      "catalogName": "Рикардо Ферран",
+      "name": "Рикардо Ферран Хранитель Маяка",
+      "health": 5,
+      "defenseDice": 3,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": null,
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР БУЛАВОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "fire",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Цель получает маркер Горение",
+            "Быстрая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ВЫСТРЕЛ ДРОБЬЮ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Атака по региону",
+            "Быстрая Атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ОЧИЩАЮЩИЙ СВЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 3"
+          ],
+          "text": "Все союзники в пределах Гексона теряют Маркеры Состояния. Все враги в пределах Гексона проходят Тест на Панику."
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ПЕРЕГРУЗКА",
+          "text": "Может заявить Перегрузку перед Атакой Ближнего Боя: Урон этой Атаки увеличивается на 1. При итоговом выпадении хотя бы одного Критического Успеха, теряет 1 Жизнь."
+        },
+        {
+          "name": "КАПИТАН ГВАРДИИ",
+          "text": "Союзники с ключевым словом Гвардеец в пределах 2 Гексонов могут заявлять Реакции и проводить Свободные атаки, даже если имеют Маркеры Состояния или находятся в Эфирном Вихре."
+        },
+        {
+          "name": "АТАКУЮЩЕЕ ЗВЕНО",
+          "text": ""
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Приорат Надежды",
+        "Воин",
+        "Персонаж",
+        "Гвардеец",
+        "Щит",
+        "Булава"
+      ],
+      "notes": [
+        "Размер (size) на карте не указан.",
+        "ОЧИЩАЮЩИЙ СВЕТ: цифра дистанции перед словом «Гексона» не читается (вероятно, 1); текст записан без цифры.",
+        "ВЫСТРЕЛ ДРОБЬЮ: иконка-соты справа не подписана.",
+        "АТАКУЮЩЕЕ ЗВЕНО и ВЕТЕРАН напечатаны без текста правил.",
+        "Фракционные чипы внизу карты: ТОРГВАР, АРИСТ (не ключевые слова)."
+      ]
+    },
+    {
+      "slug": "ferran_bull",
+      "catalogName": "Рикардо Ферран, Рокот Моря",
+      "name": "Рикардо Ферран Рокот Моря",
+      "health": 14,
+      "defenseDice": 3,
+      "agilityDice": 1,
+      "moveStep": 2,
+      "moveRun": 3,
+      "size": null,
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР БУЛАВОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "fire",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Цель получает маркер Горение",
+            "Быстрая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ВЫСТРЕЛ ДРОБЬЮ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Атака по региону",
+            "Быстрая Атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "БРОСИТЬ БРАНДЕР",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "fire",
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 1
+          },
+          "properties": [
+            "брандер",
+            "Атака по площади",
+            "Однозарядный"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ЗА ТОЛЕРО!",
+          "text": "2 Вера: Активируясь, может заявить Совместную Активацию с одним или двумя союзниками в пределах 1 Гексона гекс с ключевыми словами Приорат Надежды и Кавалерист. Он и эти союзники получают +1 красный кубик при совершении Атак до конца хода."
+        },
+        {
+          "name": "БРАНДЕР",
+          "text": "Если при выполнении Броска Атаки с правилом Брандер не выпало ни одного Успеха или Критического успеха, то проведите Атаку по Активной Миниатюре: скрещённые клинки пламя Урон 3, 2 красный кубик."
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Приорат Надежды",
+        "Воин",
+        "Персонаж",
+        "Кавалерист",
+        "Булава"
+      ],
+      "notes": [
+        "Размер (size) на карте не указан.",
+        "БРОСИТЬ БРАНДЕР: пиктограммы типа атаки — скрещённые клинки и пламя; kind записан как meleeAttack по пиктограмме, хотя действие описано как бросок.",
+        "ВЕТЕРАН напечатан без текста правил.",
+        "Фракционные чипы внизу карты: ТОРГВАР, АРИСТ (не ключевые слова)."
+      ]
+    },
+    {
+      "slug": "hakif_hero",
+      "catalogName": "Хакиф Хакидар Северных Врат",
+      "name": "Хакаф Хакидар Северных Врат",
+      "health": 5,
+      "defenseDice": 1,
+      "agilityDice": 2,
+      "moveStep": 3,
+      "moveRun": 7,
+      "size": null,
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР ГЛЕФОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Пробивание"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "СВЕТОВОЙ ЗАЛП",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 2,
+          "damageType": null,
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты",
+            "+1 Кубик Ловкости"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "МАСТЕР КОНТРОЛЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 3"
+          ],
+          "text": "Реактивируйте пехотного или крупного союзника с правилом Оптический контролер в пределах 3 Гексонов."
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ХАДИР-АЙН: ОПТИЧЕСКИЙ МАНИПУЛЯТОР-УР.3",
+          "text": "В начале активации может заявить совместную активацию с союзником с правилом Оптический контролер в пределах 3 Гексонов: действия этого союзника с правилом Контроль получают +1 красный кубик, +1 черный кубик и +1 зеленый кубик."
+        },
+        {
+          "name": "ХАДИР-АЙН: ГЕНЕРАТОР МИРАЖА - УРОВЕНЬ 3",
+          "text": "Если становится целью Атаки, то враг не использует при броске кубики черный кубик и зеленый кубик."
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": "Бросает 2 белый кубик при прохождении Теста на Панику."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Альв",
+        "Дома Галиата",
+        "Персонаж",
+        "Воин",
+        "Глефа"
+      ],
+      "notes": [
+        "Размер (size) на карте не указан.",
+        "СВЕТОВОЙ ЗАЛП: тип урона «Световое» отсутствует в списке → damageType null.",
+        "ЗАЩИТА даёт +1 белый и +1 зелёный кубик.",
+        "Фракционные чипы внизу карты: ТОРГВАР, ПЕРИОС (не ключевые слова)."
+      ]
+    },
+    {
+      "slug": "hadram",
+      "catalogName": "Хадрам Пустынный Хафазир",
+      "name": "Хадрам Пустынный Хафазир",
+      "health": 8,
+      "defenseDice": 2,
+      "agilityDice": 2,
+      "moveStep": 4,
+      "moveRun": 7,
+      "size": null,
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "СВЕТОВОЙ ЗАЛП",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 2,
+          "damageType": null,
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Быстрая атака",
+            "Парирование"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты",
+            "+1 Кубик Ловкости"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ХАДИР-ЛАБАС",
+          "text": "В начале активации миниатюра с этим правилом получает 1 дополнительный Маркер Времени красный маркер."
+        },
+        {
+          "name": "ХАДИР-АЙН: АВТОИНЬЕКТОР",
+          "text": "Если получает 3 и больше урона от атаки врага или получает Маркер Кровотечение или Отравлен, то бросьте 1 белый кубик: при результате Ничего - восстановите 1 Жизнь сердце, при Успехе - либо восстановите 2 Жизни сердце, либо снимите Маркер, при Критическом Успехе - восстановите 2 Жизни сердце и снимите Маркер."
+        },
+        {
+          "name": "ХАДИР-АЙН: ОПТИЧЕСКИЙ МАНИПУЛЯТОР-УР.1",
+          "text": ""
+        },
+        {
+          "name": "ХАДИР-АЙН: ГЕНЕРАТОР МИРАЖА - УРОВЕНЬ 2",
+          "text": ""
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Альв",
+        "Дома Галиата",
+        "Персонаж",
+        "Воин",
+        "Световое",
+        "Стрелок",
+        "Меч"
+      ],
+      "notes": [
+        "Размер (size) на карте не указан.",
+        "СВЕТОВОЙ ЗАЛП: тип урона «Световое» отсутствует в списке → damageType null.",
+        "ХАДИР-АЙН: ОПТИЧЕСКИЙ МАНИПУЛЯТОР-УР.1, ХАДИР-АЙН: ГЕНЕРАТОР МИРАЖА - УРОВЕНЬ 2 и ВЕТЕРАН напечатаны без текста правил.",
+        "Фракционные чипы внизу карты: ТОРГВАР, ПЕРИОС (не ключевые слова)."
+      ]
+    },
+    {
+      "slug": "torquemad",
+      "catalogName": "Торкемад, Прелат Чистоты",
+      "name": "Торкемад Прелат Чистоты",
+      "health": 8,
+      "defenseDice": 2,
+      "agilityDice": 1,
+      "moveStep": 1,
+      "moveRun": 2,
+      "size": null,
+      "faith": [
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "АДСКОЕ ПЛАМЯ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 2,
+          "damageType": "fire",
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Атака по площади"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ВОЗГОРАНИЕ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 1,
+          "damageType": "fire",
+          "pool": {
+            "attack": 5,
+            "mastery": 3,
+            "agility": 1
+          },
+          "properties": [
+            "Цель получает маркер Горение"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "УДАР ПОСОХОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "fire",
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 3,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 5,
+          "sortOrder": 7,
+          "name": "ИНФЕРНО",
+          "kind": "rangedAttack",
+          "timeCost": 2,
+          "costGems": 2,
+          "range": null,
+          "damage": 2,
+          "damageType": "fire",
+          "pool": {
+            "attack": 3,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [
+            "Стоимость Веры: 9",
+            "Атака по полю"
+          ],
+          "text": null
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ЗАЩИТА ОТ ЭФИРА [эфир] УРОВЕНЬ 1",
+          "text": "+1 белый кубик при Бросках Защиты от Эфирных Атак эфир. Не получает Маркер Эффекта от Эфирных Атак."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Кастилия",
+        "Клирик",
+        "Проводник Эфира",
+        "Персонаж",
+        "Посох"
+      ],
+      "notes": [
+        "Размер (size) на карте не указан.",
+        "Эмблема Веры на лицевой стороне — красная (destruction).",
+        "ИНФЕРНО: 2 жетона Времени + красный ромб с числом 9 — Стоимость Веры 9; красная шкала диапазона (range) не напечатана.",
+        "АДСКОЕ ПЛАМЯ и УДАР ПОСОХОМ: необозначенная пиктограмма пламени в красном круге.",
+        "Внизу карты фракционный чип без текста (красный ромб)."
+      ]
+    },
+    {
+      "slug": "torquemad_zealot",
+      "catalogName": "Торкемад, Ревнитель Чистоты",
+      "name": "Торкемад Ребнитель Чистоты",
+      "health": 5,
+      "defenseDice": 1,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 6,
+      "size": null,
+      "faith": [
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ВОЗГОРАНИЕ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 1,
+          "damageType": "fire",
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Цель получает маркер Горение"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "АДСКОЕ ПЛАМЯ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 2,
+          "damageType": "fire",
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Атака по площади"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "УДАР ПОСОХОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "fire",
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "СТОЛП ОГНЯ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 2,
+          "damageType": null,
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Стоимость Веры: 5",
+            "Атака по площади",
+            "Атака без видимости"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 4,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 6,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 5,
+          "sortOrder": 7,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ЗАЩИТА ОТ ЭФИРА - УРОВЕНЬ 1",
+          "text": "+1 белый кубик при Бросках Защиты от Эфирных Атак эфир. Не получает Маркер Эффекта от Эфирных Атак."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Касталяд",
+        "Клирик",
+        "Проводник Эфира",
+        "Персонаж",
+        "Посох"
+      ],
+      "notes": [
+        "The epithet is set in a decorative italic and reads «Ребнитель»; it may be intended as «Ревнитель».",
+        "Faith emblem is a red disc with a pale flame relief; read as destruction by its red colour.",
+        "Every cost cluster shows one filled red gem plus one dark/empty medallion; read as 1 Time Marker.",
+        "Both front tiles carry an unlabeled target/area pictogram between the weapon and flame icons; not converted to a named property.",
+        "АДСКОЕ ПЛАМЯ and УДАР ПОСОХОМ carry an unlabeled red circle with a flame pictogram.",
+        "СТОЛП ОГНЯ: pink-red diamond with 5 read as Faith cost 5; its icon cluster shows ranged arrows and a target but no flame, so damageType is null.",
+        "ВЗЯТЬ ПРЕДМЕТ is the compact variant with no range hexagon; range left null.",
+        "Aether icon in the ability rendered as '-' in the name and [эфир] in the text.",
+        "Keyword «Касталяд» read as printed; the other human heroes in this batch print «Кастилия».",
+        "No size keyword printed on the card; size is null."
+      ]
+    },
+    {
+      "slug": "torres",
+      "catalogName": "Карлос Торрес",
+      "name": "Карлос Торрес Маршал Ордена Сантьяго",
+      "health": 6,
+      "defenseDice": 2,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 6,
+      "size": null,
+      "faith": [
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР СЕКИРОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Пробивание"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 2,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 4,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ДЫХАНИЕ БЕЗДНЫ - УРОВЕНЬ 2",
+          "text": "В начале активации может заявить использование Дыхания Бездны: в этом случае он получает +1 гекс к Шагу и Бегу, +1 красный кубик, +1 чёрный кубик к действию Атака, Боевое Безумие до конца активации и теряет 1 сердце Жизнь."
+        },
+        {
+          "name": "БЛАГОСЛОВЕНИЕ ОТРААКСА",
+          "text": "Когда совершает Атаку Ближнего Боя мечи может заплатить 2 кристалл Веры, чтобы получить Бронебойный Ур.2 до конца активации к действию Атака."
+        },
+        {
+          "name": "АУРА БЕССТРАШИЯ",
+          "text": "Союзники в пределах 1 Гексона получают Бесстрашие."
+        },
+        {
+          "name": "НА ГРАНИ СЛИЯНИЯ",
+          "text": "Если во время активации заявлял Дыхания Бездны, то убив врага стоимостью не менее 15 очков, трансформируется в миниатюру Валафар, Кровавый Истязатель в конце активации."
+        },
+        {
+          "name": "БЕССТРАШИЕ",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Кастилия",
+        "Воин",
+        "Персонаж",
+        "Секира"
+      ],
+      "notes": [
+        "Faith emblem is a red disc with a pale flame relief; read as destruction by its red colour.",
+        "БЕССТРАШИЕ banner has no rules text printed; recorded with empty text.",
+        "In ДЫХАНИЕ БЕЗДНЫ the bare hexagon icon is rendered [гекс] and the life-loss symbol [сердце].",
+        "The 2-Faith payment icon in БЛАГОСЛОВЕНИЕ ОТРААКСА is rendered [кристалл Веры].",
+        "Faction chips ОТРААКС/БЕЛТ at the bottom are not keywords.",
+        "No size keyword printed on the card; size is null."
+      ]
+    },
+    {
+      "slug": "salvador",
+      "catalogName": "Сальвадор Йерро",
+      "name": "Сальвадор Йерро Мастер-инквизитор",
+      "health": 5,
+      "defenseDice": 1,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 6,
+      "size": null,
+      "faith": [
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ПЛАМЕННЫЙ УДАР",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "fire",
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ВЫСТРЕЛ БРОНЕБОЙНЫЙ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Бронебойный"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "ПОТОК ПЛАМЕНИ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 1,
+          "damageType": "fire",
+          "pool": {
+            "attack": 4,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по региону",
+            "Быстрая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МАСТЕР УЛОВОК",
+          "text": "Получите +1 красный кубик при совершении Броска Инициативы, после чего выберите любые три выпавших значения как результат."
+        },
+        {
+          "name": "ПИСАНИЯ СТЕНЫ ВЕРЫ",
+          "text": "В начале активации любой миниатюры: Йерро и Союзники в пределах 2 гекс не могут стать целью цель действий врагов до конца активации."
+        },
+        {
+          "name": "ДЫХАНИЕ БЕЗДНЫ - УРОВЕНЬ 1",
+          "text": ""
+        },
+        {
+          "name": "АМУЛЕТ ЗАПРЕТНОГО ИМЕНИ",
+          "text": ""
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Кастилия",
+        "Персонаж",
+        "Воин",
+        "Меч",
+        "Мушкет",
+        "Огнемет"
+      ],
+      "notes": [
+        "Faith emblem is a red disc with a pale flame relief; read as destruction by its red colour.",
+        "МАСТЕР УЛОВОК and ПИСАНИЯ СТЕНЫ ВЕРЫ each show a diamond marked «1» at the left margin (probably a 1-Faith ability cost); there is no field for it.",
+        "ПЛАМЕННЫЙ УДАР and ПОТОК ПЛАМЕНИ carry an unlabeled red circle with a flame pictogram.",
+        "Three banner abilities (ДЫХАНИЕ БЕЗДНЫ - УРОВЕНЬ 1, АМУЛЕТ ЗАПРЕТНОГО ИМЕНИ, ВЕТЕРАН) have no rules text printed; recorded with empty text.",
+        "The target pictogram in ПИСАНИЯ СТЕНЫ ВЕРЫ is rendered [цель].",
+        "Faction chips ОТРААКС/БЕЛТ at the bottom are not keywords.",
+        "No size keyword printed on the card; size is null."
+      ]
+    },
+    {
+      "slug": "faceless",
+      "catalogName": "Безликий, Владыка Ненависти",
+      "name": "Безликий Владыка Ненависти",
+      "health": 16,
+      "defenseDice": 1,
+      "agilityDice": 1,
+      "moveStep": 2,
+      "moveRun": 3,
+      "size": null,
+      "faith": [
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 5,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 3,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "КАЗНЬ ЦЕПЯМИ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 3,
+            "agility": 1
+          },
+          "properties": [
+            "Атака по площади"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 6,
+          "name": "ЯРОСТНЫЙ РЫВОК",
+          "kind": "action",
+          "timeCost": 2,
+          "costGems": 2,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 3"
+          ],
+          "text": "Может совершить движение на дистанцию 3 Гексона гекс после чего использовать Действие Удар Мечом или Казнь Цепями."
+        }
+      ],
+      "abilities": [
+        {
+          "name": "СТРАХ",
+          "text": "Враги не могут использовать Концентрацию, добавляя кубик к броскам Атаки, если цель Атаки обладает способностью Страх. Иммунитет к Страху и Ужасу."
+        },
+        {
+          "name": "ЗАЩИТА ОТ ОГНЯ - УРОВЕНЬ 1",
+          "text": ""
+        },
+        {
+          "name": "ПОЛЁТ - УРОВЕНЬ 2",
+          "text": ""
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Демон",
+        "Бездна",
+        "Воин",
+        "Персонаж",
+        "Меч",
+        "Цеп"
+      ],
+      "notes": [
+        "Faith emblem is a red disc with a pale flame relief; read as destruction by its red colour.",
+        "УДАР МЕЧОМ carries an unlabeled red circle with a white trident/fork pictogram.",
+        "ЯРОСТНЫЙ РЫВОК shows two filled red gems in the cost cluster, read as Time cost 2; its red diamond with 3 is read as Faith cost 3.",
+        "The small icon after «3 Гексона» in ЯРОСТНЫЙ РЫВОК is rendered [гекс].",
+        "Three banner abilities (ЗАЩИТА ОТ ОГНЯ - УРОВЕНЬ 1, ПОЛЁТ - УРОВЕНЬ 2, ВЕТЕРАН) have no rules text printed; recorded with empty text.",
+        "No size keyword printed on the card; size is null."
+      ]
+    },
+    {
+      "slug": "garkrand",
+      "catalogName": "Гаркранд, Сотник Четвертого круга",
+      "name": "Гаркранд Сотник Четвёртого Круга",
+      "health": 8,
+      "defenseDice": 2,
+      "agilityDice": 1,
+      "moveStep": 4,
+      "moveRun": 6,
+      "size": null,
+      "faith": [
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "fire",
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "КРУГОВАЯ АТАКА",
+          "kind": "meleeAttack",
+          "timeCost": 2,
+          "costGems": 2,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Круговая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "ЗНАК ОГНЯ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 3",
+            "Быстрая атака"
+          ],
+          "text": "Цель не использует Кубики Защиты кубик Защиты до конца активации."
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МЕСТЬ ПОКИНУТЫХ",
+          "text": "Когда миниатюра с этим правилом убивает вражескую миниатюру Атакой Ближнего Боя, получите кристалл Веры."
+        },
+        {
+          "name": "КРОВАВАЯ БОЙНЯ",
+          "text": "Убив врага Атакой Ближнего Боя, реактивируется с 1 Маркером Времени маркер Времени."
+        },
+        {
+          "name": "МАСТЕРРЕЗНИ",
+          "text": "Атаки Ближнего Боя всех союзников с ключевым словом Демон в пределах 2 Гексонов получают значок."
+        },
+        {
+          "name": "ЗАЩИТА ОТ ОГНЯ - УРОВЕНЬ 1",
+          "text": ""
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Демон",
+        "Бездна",
+        "Воин",
+        "Персонаж",
+        "Меч"
+      ],
+      "notes": [
+        "Faith emblem is a red disc with a pale flame relief; read as destruction by its red colour.",
+        "КРУГОВАЯ АТАКА shows two filled red gems in the cost cluster, read as Time cost 2 (its other tiles show one).",
+        "КРУГОВАЯ АТАКА and МАСТЕРРЕЗНИ share an unlabeled red circle with a white trident/fork pictogram (rendered [значок] in the ability).",
+        "ЗНАК ОГНЯ prints a red diamond with 3 (Faith cost 3) and has no damage starburst and no dice pool.",
+        "The defense-die icon in ЗНАК ОГНЯ is rendered [кубик Защиты]; «Быстрая атака» is split out of the sentence into properties.",
+        "Two banner abilities (ЗАЩИТА ОТ ОГНЯ - УРОВЕНЬ 1, ВЕТЕРАН) have no rules text printed; recorded with empty text.",
+        "No size keyword printed on the card; size is null."
+      ]
+    },
+    {
+      "slug": "abgorr",
+      "catalogName": "Абгорр, Неотразимый Истязатель",
+      "name": "Абгорр Неотразимый Истязатель",
+      "health": 9,
+      "defenseDice": 1,
+      "agilityDice": 3,
+      "moveStep": 6,
+      "moveRun": 9,
+      "size": null,
+      "faith": [
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧАМИ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 2,
+            "agility": 3
+          },
+          "properties": [
+            "Мультиатака:2"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ЖЕСТОКИЙ ПРИКАЗ!",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 4"
+          ],
+          "text": "Нанести союзному Инкубу 1 урон, после чего он Реактивируется"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "НЕ ТРОГАЙ ОТПРЫСКА!",
+          "text": "Если враг, находящийся в пределах дистанции Бега, выбирает целью Атаки Ближнего Боя союзного Чазза, Абгорр может переместиться на дистанцию Бега и совершить бесплатное действие Удар Мечами по нему до совершения вражеской атаки."
+        },
+        {
+          "name": "КРОВАВАЯ БОЙНЯ",
+          "text": "Убив врага Атакой мечи, по завершению активации реактивируется с 1 Маркером Времени маркер Времени."
+        },
+        {
+          "name": "СМЕРТОНОСНЫЕ ЛЕЗВИЯ",
+          "text": "Если при совершении действия Бег проходит через врагов, то один из них может стать целью атаки: мечи кулак урон 1 5 красных кубиков значок."
+        },
+        {
+          "name": "МЕСТЬ ПОКИНУТЫХ",
+          "text": ""
+        },
+        {
+          "name": "ЗАЩИТА ОТ ОГНЯ - УРОВЕНЬ 1",
+          "text": ""
+        },
+        {
+          "name": "ПОЛЁТ - УРОВЕНЬ 2",
+          "text": ""
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Демон",
+        "Бездна",
+        "Персонаж",
+        "Воин",
+        "Меч"
+      ],
+      "notes": [
+        "Faith emblem is a red disc with a pale flame relief; read as destruction by its red colour.",
+        "УДАР МЕЧАМИ carries an unlabeled red circle with a white trident/fork pictogram.",
+        "ЖЕСТОКИЙ ПРИКАЗ! prints a red diamond with 4 (Faith cost 4); the tile has no damage starburst and no pool.",
+        "СМЕРТОНОСНЫЕ ЛЕЗВИЯ ends with an attack icon block (swords, fist, damage 1, one red die showing 5, trident circle), rendered as bracket placeholders.",
+        "Four banner abilities (МЕСТЬ ПОКИНУТЫХ, ЗАЩИТА ОТ ОГНЯ - УРОВЕНЬ 1, ПОЛЁТ - УРОВЕНЬ 2, ВЕТЕРАН) have no rules text printed; recorded with empty text.",
+        "Faction chips ОТРААКС/БЕЛТ at the bottom are not keywords.",
+        "No size keyword printed on the card; size is null."
+      ]
+    },
+    {
+      "slug": "chazz",
+      "catalogName": "Чазз, Отпрыск Неотразимого",
+      "name": "Чазз Отпрыск Неотразимого",
+      "health": 3,
+      "defenseDice": 1,
+      "agilityDice": 1,
+      "moveStep": 4,
+      "moveRun": 6,
+      "size": null,
+      "faith": [
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ВЫСТРЕЛ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 2,
+          "damageType": "fire",
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ПОРТАЛЬНЫЙ КАМЕНЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 1"
+          ],
+          "text": "Поменяйте местами Чазза и союзного Импа, Каттимпа или Эттимпа в пределах 1 Гексона."
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ПРИКРОЙ МЕНЯ!",
+          "text": "Став целью дистанционной атаки, может выбрать союзного Импа, Каттимпа или Эттимпа в пределах дистанции 2 Гексов, после чего меняется с ним местами. Выбранный союзник становится новой целью для дистанционной атаки."
+        },
+        {
+          "name": "НЕ ТРОГАЙ ОТЦА!",
+          "text": "Если враг, являющийся легальной целью для действия Выстрел, выбирает целью Атаки союзного Абгорра, Чазз может совершить бесплатное действие Выстрел по нему до совершения вражеской атаки."
+        },
+        {
+          "name": "ЗАЩИТА ОТ ОГНЯ - УРОВЕНЬ 1",
+          "text": ""
+        },
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: РАНЕНЫЙ (+1 [красный кубик])",
+          "text": ""
+        },
+        {
+          "name": "ОСТОРОЖНЫЙ",
+          "text": ""
+        },
+        {
+          "name": "ПОЛЁТ - УРОВЕНЬ 1",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Демон",
+        "Бездна",
+        "Персонаж",
+        "Стрелок",
+        "Пистоль"
+      ],
+      "notes": [
+        "Faith emblem is a red disc with a pale flame relief; read as destruction by its red colour.",
+        "ВЫСТРЕЛ carries an unlabeled red circle with a flame pictogram.",
+        "ПОРТАЛЬНЫЙ КАМЕНЬ prints a red diamond with 1 (Faith cost 1) and has no range hexagon.",
+        "Four banner abilities (ЗАЩИТА ОТ ОГНЯ - УРОВЕНЬ 1, ЗАКЛЯТЫЙ ВРАГ: РАНЕНЫЙ, ОСТОРОЖНЫЙ, ПОЛЁТ - УРОВЕНЬ 1) have no rules text printed; recorded with empty text.",
+        "Faction chips ОТРААКС/БЕЛТ at the bottom are not keywords.",
+        "No size keyword printed on the card; size is null."
+      ]
+    },
+    {
+      "slug": "kurosh_khan",
+      "catalogName": "Курош Хан",
+      "name": "Курош Хан Несущий Разгул",
+      "health": 14,
+      "defenseDice": 1,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 6,
+      "size": null,
+      "faith": [
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МОЛОТОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 4,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Быстрая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "СОТРЯСТИ ЗЕМЛЮ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Атака по региону"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ЗАПАС ЕДЫ - УРОВЕНЬ 2",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Дать до двух статусов Разгул себе и/или Союзникам с ключевым словом Брумгар."
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 7,
+          "name": "НАСЫТИТЬ ОРДУ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 3"
+          ],
+          "text": "Дать статус Разгул себе и всем союзникам с ключевым словом Брумгар в пределах дистанции 3 Гексов."
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: АЛЬБ",
+          "text": "Совершая Атаку по Миниатюре с ключевым словом Альб, добавьте +1 красный кубик при совершении Атаки."
+        },
+        {
+          "name": "ТВЁРДАЯ СТОЙКА",
+          "text": ""
+        },
+        {
+          "name": "ЛЮТЫЙ ГОЛОД",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Хограм",
+        "Брумгар",
+        "Персонаж",
+        "Воин",
+        "Молот"
+      ],
+      "notes": [
+        "Faith emblem is a red disc with a pale flame relief; read as destruction by its red colour.",
+        "Both front attacks show the red lightning circle, read as Fast Attack («Быстрая атака»).",
+        "НАСЫТИТЬ ОРДУ prints a red diamond with 3 (Faith cost 3) and has no range hexagon; ЗАПАС ЕДЫ has range 3.",
+        "ЗАКЛЯТЫЙ ВРАГ: АЛЬБ shows a +1 [красный кубик] token at the left margin, outside the sentence.",
+        "Two banner abilities (ТВЁРДАЯ СТОЙКА, ЛЮТЫЙ ГОЛОД) have no rules text printed; recorded with empty text.",
+        "Faction chips ОТРААКС/ВАРГАТ at the bottom are not keywords.",
+        "No size keyword printed on the card; size is null."
+      ]
+    },
+    {
+      "slug": "hronk_hero",
+      "catalogName": "Хронк",
+      "name": "Хронк Лидер Стаи",
+      "health": 5,
+      "defenseDice": 2,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": null,
+      "faith": [
+        "creation",
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МОЛОТОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Быстрая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "БРОСОК МОЛОТА",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [
+            "Быстрая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ЛИДЕР СТАИ",
+          "text": "Когда является Лидером, то союзники с Ключевым Словом Зурбаг теряют правило Совместимая Активация."
+        },
+        {
+          "name": "БОЕВОЙ ВОЖАК",
+          "text": "Активируясь, может заявить совместную активацию с одним, двумя или тремя союзниками в пределах 1 Гексона с ключевым словом Зурбаг."
+        },
+        {
+          "name": "ПЕРЕГРУЗКА",
+          "text": "2 кристалл Веры: Может заявить Перегрузку перед Атакой Ближнего Боя: Эта атака получает +1 красный кубик, а также правило Бронебойный и Пробивание."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Зурбаг",
+        "Брумгар",
+        "Персонаж",
+        "Воин",
+        "Молот"
+      ],
+      "notes": [
+        "Faith emblem is split gold/red, read as both creation and destruction (player chooses).",
+        "Both front attacks show the red lightning circle, read as Fast Attack («Быстрая атака»).",
+        "ПЕРЕГРУЗКА prints its 2-Faith cost inside the ability text; rendered [кристалл Веры].",
+        "«Совместимая Активация» is transcribed as printed.",
+        "Faction chips ОТРААКС/ВАРГАТ at the bottom are not keywords.",
+        "No size keyword printed on the card; size is null."
+      ]
+    },
+    {
+      "slug": "kellantra",
+      "catalogName": "Келлантра, Ярость Леса",
+      "name": "Келлантра, Ярость Леса",
+      "health": 4,
+      "defenseDice": 1,
+      "agilityDice": 2,
+      "moveStep": 4,
+      "moveRun": 7,
+      "size": null,
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР СЕКИРЫ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Пробивание"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ЯРОСТНЫЙ РЫВОК",
+          "kind": "action",
+          "timeCost": 2,
+          "costGems": 2,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 2"
+          ],
+          "text": "Может совершить движение на дистанцию 7 Гексов гекс после чего использовать Действие Удар Секиры"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 1
+          },
+          "properties": [],
+          "text": "+1 красный кубик зелёный кубик"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ЗАЩИТА ОТ ФИЗИЧЕСКОГО УРОНА - УРОВЕНЬ 1",
+          "text": "+1 белый кубик при Бросках Защиты от Физических Атак кулак. Не получает Маркер Эффекта от Физических Атак."
+        },
+        {
+          "name": "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 1",
+          "text": "Получая или теряя Жизни, может перенести 1 единицу потерянной или полученной Жизни на одного Союзника с Проводником Жизни в пределах дистанции 1 Гексона."
+        },
+        {
+          "name": "ЧУТЬЁ ЭФИРА",
+          "text": "Не вызывает эффектов при прохождении через Эфирные Вихри. Способность не срабатывает при прохождении через Вихри Смерти."
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": "Бросает 2 белый кубик при прохождении Теста на Панику."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Дриаданта",
+        "Кельд",
+        "Воин",
+        "Персонаж",
+        "Секира"
+      ],
+      "notes": [
+        "Faith emblem is a green leaf/branch disc, read as life.",
+        "УДАР СЕКИРЫ carries an unlabeled red circle with a white trident/fork pictogram.",
+        "ЯРОСТНЫЙ РЫВОК shows two filled red gems in the cost cluster, read as Time cost 2; its green diamond with 2 is read as Faith cost 2.",
+        "The small icon after «7 Гексов» in ЯРОСТНЫЙ РЫВОК is rendered [гекс].",
+        "КОНЦЕНТРАЦИЯ prints +1 red and +1 green die; pool.attack 1, pool.agility 1.",
+        "The bottom ribbon shows only two coloured gems (green and red) instead of faction names; not keywords.",
+        "No size keyword printed on the card; size is null."
+      ]
+    },
+    {
+      "slug": "kellantra_lindwurm",
+      "catalogName": "Келлантра с Линдвурмом, Ярость Леса",
+      "name": "Келлантра, Ярость Леса с Линдвурмом",
+      "health": 12,
+      "defenseDice": 1,
+      "agilityDice": 1,
+      "moveStep": 2,
+      "moveRun": 3,
+      "size": null,
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР СЕКИРЫ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Пробивание"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ВОССТАНОВЛЕНИЕ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 2,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: X"
+          ],
+          "text": "Лечение себя +1 за каждый успех"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "УЙТИ ПОД ЗЕМЛЮ",
+          "kind": "action",
+          "timeCost": 2,
+          "costGems": 2,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Уберите миниатюру с игрового поля. Первым действием следующей активации должно быть Выйти на поверхность"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "ВЫЙТИ НА ПОВЕРХНОСТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Выставляется на игровое поле в пределах дистанции 3 Гексона от Гексона в котором Ушла под землю"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 4,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 6,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 7,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ТРАНСФОРМАЦИЯ: КЕЛЛАНТРА, ЯРОСТЬ ЛЕСА",
+          "text": "Потеряв последнюю единицу жизни, трансформируется в Келлантру, Ярость Леса. Избыточный урон пропадает."
+        }
+      ],
+      "keywords": [
+        "УЯЗВИМОСТЬ К ОГНЮ — УРОВЕНЬ 1",
+        "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 1",
+        "ВЕТЕРАН",
+        "Живой",
+        "Дриадинта",
+        "Древесный",
+        "Кельд",
+        "Воин",
+        "Персонаж",
+        "Секира"
+      ],
+      "notes": [
+        "Размер не указан на карте.",
+        "ВОССТАНОВЛЕНИЕ: зелёный ромб (вера жизни) с X — стоимость X Веры; в пуле X красных кубиков, поэтому числовой пул записан как 0.",
+        "УДАР СЕКИРЫ: красный круглый значок с белой стрелкой соответствует свойству «Пробивание»."
+      ]
+    },
+    {
+      "slug": "brammn_hero",
+      "catalogName": "Брам'мн Мудрый",
+      "name": "Брам'мн Мудрый",
+      "health": 8,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": null,
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "РОЙ ШЕРШНЕЙ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 1,
+          "damageType": "poison",
+          "pool": {
+            "attack": 5,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [
+            "Атака без видимости"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ПРИЗЫВ АЛЬРАУНА",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 1"
+          ],
+          "text": "Призвать Миниатюру Альраун, Семя Аэнта Лимит: 2"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "УДАР ПОСОХОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ОБЛАКО СПОР",
+          "text": "Получив урон, атакует всех в пределах дистанции 1 Гекса гекс. мечи череп 1 урон 3 красный кубик красный круг с черепом."
+        },
+        {
+          "name": "ЧУТЬЕ ЖИЗНИ",
+          "text": "При взаимодействии с Эфирным Вихрем в конце активации вихрь получает Приверженность: Жизнь."
+        }
+      ],
+      "keywords": [
+        "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 2",
+        "УЯЗВИМОСТЬ К ОГНЮ — УРОВЕНЬ 1",
+        "Живой",
+        "Древесный",
+        "Кельд",
+        "Проводник Эфира",
+        "Персонаж",
+        "Посох"
+      ],
+      "notes": [
+        "Размер не указан на карте.",
+        "Зелёный кубик Ловкости на профиле не напечатан (agilityDice null).",
+        "РОЙ ШЕРШНЕЙ: значок-спираль не опознан (возможно, область/аура); три стрелы — дальний бой, череп — яд.",
+        "ОБЛАКО СПОР: значок красного круга с белым черепом передан плейсхолдером."
+      ]
+    },
+    {
+      "slug": "na'atly_hero",
+      "catalogName": "На'атли Дикая Охотница",
+      "name": "На'атли Дикая Охотница",
+      "health": 6,
+      "defenseDice": 1,
+      "agilityDice": 2,
+      "moveStep": 4,
+      "moveRun": 7,
+      "size": null,
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ВЫСТРЕЛ ИЗ ЛУКА",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ПРИРОДНАЯ ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МЕТКА ОХОТНИКА",
+          "text": "После расстановки выберите вражескую Миниатюру (стоимостью не менее 5) целью этого Охотника. Убив ее Охотником, выбравшим ее целью, получите 2 зелёный ромб."
+        },
+        {
+          "name": "ЗАЩИТА ОТ ФИЗИЧЕСКОГО УРОНА",
+          "text": "+1 белый кубик при Бросках Защиты от Физических Атак кулак. Не получает Маркер Эффекта от Физических Атак."
+        },
+        {
+          "name": "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 1",
+          "text": "Получая или теряя Жизни, может перенести 1 единицу потерянной или полученной Жизни на одного Союзника с Проводником Жизни в пределах дистанции 1 Гексона."
+        },
+        {
+          "name": "ЧУТЬЁ ЭФИРА",
+          "text": "Не вызывает эффектов при прохождении через Эфирные Вихри. Способность не срабатывает при прохождении через Вихри Смерти."
+        }
+      ],
+      "keywords": [
+        "ЗАЩИТА ОТ ФИЗИЧЕСКОГО УРОНА — УРОВЕНЬ 1",
+        "Живой",
+        "Дриадинта",
+        "Кельд",
+        "Персонаж",
+        "Стрелок",
+        "Лук"
+      ],
+      "notes": [
+        "Размер не указан на карте.",
+        "МЕТКА ОХОТНИКА: 2 [зелёный ромб] — награда Верой жизни.",
+        "Плитки-правила ЗАЩИТА ОТ ФИЗИЧЕСКОГО УРОНА и ПРОВОДНИК ЖИЗНИ продублированы в abilities и keywords."
+      ]
+    },
+    {
+      "slug": "gottfried",
+      "catalogName": "Готфрид «Гёц» фон Криглихинген",
+      "name": "Готфрид «Гёд» фон Крыгльцихинген",
+      "health": 14,
+      "defenseDice": 1,
+      "agilityDice": 2,
+      "moveStep": 3,
+      "moveRun": 4,
+      "size": null,
+      "faith": [
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 3,
+            "agility": 2
+          },
+          "properties": [
+            "Парирование"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ВЫСТРЕЛ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "ПРИКАЗ",
+          "kind": "action",
+          "timeCost": 2,
+          "costGems": 2,
+          "range": 2,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: X"
+          ],
+          "text": "Реактивация Союзника с оставшимся количеством Единиц Жизней не больше X."
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ВЕТЕРАН",
+          "text": "Бросает 2 белый кубик при прохождении Теста на Панику."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Кригмарк",
+        "Воин",
+        "Кавалерист",
+        "Офицер",
+        "Персонаж",
+        "Меч",
+        "Пистоль"
+      ],
+      "notes": [
+        "Размер не указан на карте.",
+        "ПРИКАЗ: слева напечатаны два красных камня (2 Маркера Времени); чёрный ромб с X — стоимость Веры (смерть) X.",
+        "Вера определена по чёрному черепу на профиле (смерть)."
+      ]
+    },
+    {
+      "slug": "gottfried_iron_hand",
+      "catalogName": "Готфрид, Железная Длань",
+      "name": "Готфрид «Гёд» Железная Длань",
+      "health": 6,
+      "defenseDice": 1,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 6,
+      "size": null,
+      "faith": [
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 3,
+            "agility": 2
+          },
+          "properties": [
+            "Парирование"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ВЫСТРЕЛ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "ПРИКАЗ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 5"
+          ],
+          "text": "Реактивация Пехотного Союзника"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ВЕТЕРАН",
+          "text": "Бросает 2 белый кубик при прохождении Теста на Панику."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Кригмарк",
+        "Воин",
+        "Офицер",
+        "Персонаж",
+        "Меч",
+        "Пистоль"
+      ],
+      "notes": [
+        "Размер не указан на карте.",
+        "ПРИКАЗ: 5 [чёрный ромб] — стоимость Веры смерти 5; один красный камень времени.",
+        "Вера определена по чёрному черепу на профиле (смерть)."
+      ]
+    },
+    {
+      "slug": "dalmar_shultz_hero",
+      "catalogName": "Дальмар Шульц Старший Инженер",
+      "name": "Дальмар Шульц Старший Инженер",
+      "health": 7,
+      "defenseDice": 1,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 6,
+      "size": null,
+      "faith": [
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР БУЛАВОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [
+            "Быстрая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ВЫСТРЕЛ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 2,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "АТАКА КЁФЕРА",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 0,
+            "agility": 1
+          },
+          "properties": [
+            "Быстрая Атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "РЕМОНТ МАШИН",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [],
+          "text": "Ключевое слово: Машина Лечение +1 за каждый успех"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 4,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 6,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 7,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ПОДРЫВ МИНЫ",
+          "text": "Когда Кёфер, Модификация С умирает, вы можете потратить 2 чёрный ромб и выполнить им действие Взрыв."
+        },
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: МАШИНЫ",
+          "text": "Совершая Атаку по Миниатюре с ключевым словом Машина, добавьте +1 чёрный кубик при совершении Атаки."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Кригмарк",
+        "Персонаж",
+        "Инженер",
+        "Стрелок",
+        "Арбалет"
+      ],
+      "notes": [
+        "Размер не указан на карте.",
+        "УДАР БУЛАВОЙ: быстрая атака показана только красным кругом с молнией, без подписи.",
+        "Чёрный ромб в способностях — Вера смерти.",
+        "В ПОДРЫВЕ МИНЫ напечатано «Модификация С»."
+      ]
+    },
+    {
+      "slug": "drago_mort",
+      "catalogName": "Драго-Морт Дэа'Мор",
+      "name": "Драго-Морт Дэа'Мор",
+      "health": 13,
+      "defenseDice": 3,
+      "agilityDice": null,
+      "moveStep": 4,
+      "moveRun": 7,
+      "size": null,
+      "faith": [
+        "life",
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР БУЛАВОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 2,
+          "range": 2,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Быстрая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ЯДОВИТОЕ ДЫХАНИЕ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 2,
+          "range": 2,
+          "damage": 1,
+          "damageType": "poison",
+          "pool": {
+            "attack": 4,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по региону"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "ЖУТКИЙ КРИК",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": 3,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 3 (жизнь) + 3 (смерть)",
+            "Аура: все Враги"
+          ],
+          "text": "Цель проходит Тест на Панику."
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ЛИПКИЙ ТУМАН",
+          "text": "Оппонент совершает бросок 1 красный кубик при отыгрывании эффекта Маркера Горение огонь по союзникам в пределах 2 Гексонов."
+        },
+        {
+          "name": "ТВЁРДАЯ СТОЙКА",
+          "text": "Не может быть сдвинут или смещён с Гекса, который занимает, Пехотными или Большими врагами."
+        }
+      ],
+      "keywords": [
+        "ПРОВОДНИК СМЕРТИ - УРОВЕНЬ 2",
+        "ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ",
+        "УЯЗВИМОСТЬ К ОГНЮ — УРОВЕНЬ 1",
+        "Живой",
+        "Древесный",
+        "Великий Терновник",
+        "Воин",
+        "Персонаж",
+        "Булава"
+      ],
+      "notes": [
+        "Размер не указан на карте.",
+        "Вера: герб разделён зелёным/чёрным — жизнь и смерть (игрок выбирает).",
+        "ЖУТКИЙ КРИК: синий шестигранник с 3 трактован как радиус ауры (range 3); в кластере видны синий и красный камни, плитка отнесена к реакциям (timeCost null).",
+        "Стоимость Веры ЖУТКОГО КРИКА: 3 (жизнь) + 3 (смерть).",
+        "Оба фронтовых действия стоят по 2 Маркера Времени."
+      ]
+    },
+    {
+      "slug": "morven_mounted",
+      "catalogName": "Морвен, Дева Шипов",
+      "name": "Морвен, Дева Шипов",
+      "health": 14,
+      "defenseDice": 1,
+      "agilityDice": 2,
+      "moveStep": 2,
+      "moveRun": 3,
+      "size": null,
+      "faith": [
+        "life",
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Натиск: +1 красный кубик"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "АТАКА Т'РАГЛА",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Быстрая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты",
+            "+1 Зелёный Кубик"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ЛЮБИМИЦА ТЕРНОВНИКА",
+          "text": "Каждый раз когда враг в пределах 1 гекс получает урон от Проводника Смерти, можете заплатить 1 зелёный ромб или 1 чёрный ромб. В этом случае восстановите такое же количество жизней."
+        },
+        {
+          "name": "ВОЛНЫ БОЛИ",
+          "text": "Союзники с ключевым словом Дриадинта в пределах 2 гекс повышают на 1 уровень правило Проводник Смерти, когда становятся целью мечи Атаки."
+        },
+        {
+          "name": "ЗАЩИТА ОТ ФИЗИЧЕСКОГО УРОНА",
+          "text": "+1 белый кубик при Бросках Защиты от Физических Атак кулак. Не получает Маркер Эффекта Кровотечение."
+        }
+      ],
+      "keywords": [
+        "ЗАЩИТА ОТ ФИЗИЧЕСКОГО УРОНА — УРОВЕНЬ 1",
+        "ПРОВОДНИК СМЕРТИ - УРОВЕНЬ 1",
+        "УЯЗВИМОСТЬ К ОГНЮ — УРОВЕНЬ 1",
+        "ВЕТЕРАН",
+        "Живой",
+        "Дриадинта",
+        "Великий Терновник",
+        "Кавалерист",
+        "Персонаж",
+        "Воин",
+        "Меч"
+      ],
+      "notes": [
+        "Размер не указан на карте.",
+        "Вера: герб разделён зелёным/чёрным — жизнь и смерть (игрок выбирает).",
+        "АТАКА Т'РАГЛА: «Быстрая атака» подписана, но значок — красный круг с рогатым черепом, а не молния.",
+        "ЗАЩИТА даёт +1 белый и +1 зелёный кубик."
+      ]
+    }
+  ]
+}

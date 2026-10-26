@@ -88,11 +88,23 @@ export const standardActionsFor = (unit: Unit, terrain?: TerrainData): ActionTil
   ];
 };
 
-/** Полный список доступных Плиток Действий миниатюры (атаки + стандартные). */
-export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => [
-  ...unit.attackTiles,
-  ...standardActionsFor(unit, terrain),
-];
+/**
+ * Полный список доступных Плиток Действий миниатюры.
+ * Если карта уже печатает стандартное действие (Концентрация, Защита,
+ * Исследовать, Взять предмет), используем карточную плитку, а не
+ * сгенерированную заглушку. У машин и других карт без стандартных
+ * действий не добавляем то, чего на карте нет; Шаг/Бег и Перевязка
+ * остаются универсальными.
+ */
+export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
+  const cardKinds = new Set(unit.attackTiles.map(tile => tile.kind));
+  const universalKinds = new Set<ActionKind>(['step', 'run', 'healWounds']);
+  const generated = standardActionsFor(unit, terrain).filter(tile => {
+    if (cardKinds.has(tile.kind)) return false;
+    return unit.cardActions ? universalKinds.has(tile.kind) : true;
+  });
+  return [...unit.attackTiles, ...generated];
+};
 
 /** Поиск Плитки по id. */
 export const actionById = (
