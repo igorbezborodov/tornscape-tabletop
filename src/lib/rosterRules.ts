@@ -1038,6 +1038,37 @@ const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {
   },
 };
 
+const EQUIPMENT_STAT_MODIFIERS: Record<string, {
+  maxHp?: number;
+  defense?: number;
+  movement?: number;
+  keywords?: string[];
+}> = {
+  belt_strength: { maxHp: 1 },
+  chasm_minion: { maxHp: 1 },
+  lion_shield: { defense: 1 },
+  armor_opsor: { defense: 1 },
+  necro_horse: { defense: 1, movement: -1 },
+  shroud_ring: { keywords: ['Скрытность'] },
+  amulet_forest_blessing: { keywords: ['Регенерация - Уровень 1'] },
+  thorn_armor: { defense: 1, keywords: ['Уязвимость к огню - Уровень 1'] },
+};
+
+const equipmentModifiers = (equipment: ReturnType<typeof equipmentForBearer>) =>
+  equipment.reduce(
+    (total, item) => {
+      const modifier = EQUIPMENT_STAT_MODIFIERS[item.slug];
+      if (!modifier) return total;
+      return {
+        maxHp: total.maxHp + (modifier.maxHp ?? 0),
+        defense: total.defense + (modifier.defense ?? 0),
+        movement: total.movement + (modifier.movement ?? 0),
+        keywords: [...total.keywords, ...(modifier.keywords ?? [])],
+      };
+    },
+    { maxHp: 0, defense: 0, movement: 0, keywords: [] as string[] },
+  );
+
 const equipmentForBearer = (
   selection: RosterSelection,
   kind: 'hero' | 'unit' | 'companion',
@@ -1072,6 +1103,7 @@ export const expandUnitsForBattle = (
       const equipmentActions = equipment
         .map(item => item.action)
         .filter((item): item is ActionTile => Boolean(item));
+      const modifiers = equipmentModifiers(equipment);
       return {
         id: unit.unitId,
         name: unit.name,
@@ -1080,15 +1112,18 @@ export const expandUnitsForBattle = (
         // Портрет берём из каталога: на поле он заменяет инициалы юнита.
         imageUrl: unit.imageUrl ?? undefined,
         size: stats.size,
-        maxHp: stats.maxHp,
-        movement: stats.movement,
-        runMovement: stats.runMovement,
+        maxHp: stats.maxHp + modifiers.maxHp,
+        movement: Math.max(1, stats.movement + modifiers.movement),
+        runMovement: Math.max(1, (stats.runMovement ?? stats.movement * 2) + modifiers.movement),
         canStep: stats.canStep,
         canRun: stats.canRun,
-        defensePool: stats.defensePool,
+        defensePool: {
+          ...stats.defensePool,
+          defense: stats.defensePool.defense + modifiers.defense,
+        },
         attackTiles: [...stats.attackTiles, ...equipmentActions],
         cardActions: stats.cardActions ?? false,
-        keywords: unit.keywords ?? [],
+        keywords: [...(unit.keywords ?? []), ...modifiers.keywords],
         abilities: [
           ...(unit.abilities ?? []),
           ...equipment.map(item => ({
@@ -1145,6 +1180,7 @@ export const expandUnitsForBattle = (
     const equipmentActions = equipment
       .map(item => item.action)
       .filter((item): item is ActionTile => Boolean(item));
+    const modifiers = equipmentModifiers(equipment);
 
     return {
       id: `hero:${selection.heroSlug}`,
@@ -1153,15 +1189,18 @@ export const expandUnitsForBattle = (
       domain: selection.domainSlug as DomainSlug | undefined,
       imageUrl: selection.heroImageUrl ?? undefined,
       size: stats.size,
-      maxHp: stats.maxHp,
-      movement: stats.movement,
-      runMovement: stats.runMovement,
+      maxHp: stats.maxHp + modifiers.maxHp,
+      movement: Math.max(1, stats.movement + modifiers.movement),
+      runMovement: Math.max(1, (stats.runMovement ?? stats.movement * 2) + modifiers.movement),
       canStep: stats.canStep,
       canRun: stats.canRun,
-      defensePool: stats.defensePool,
+      defensePool: {
+        ...stats.defensePool,
+        defense: stats.defensePool.defense + modifiers.defense,
+      },
       attackTiles: [...stats.attackTiles, ...equipmentActions],
       cardActions: stats.cardActions ?? false,
-      keywords: selection.heroCard?.keywords ?? [],
+      keywords: [...(selection.heroCard?.keywords ?? []), ...modifiers.keywords],
       abilities: [
         ...(selection.heroCard?.abilities ?? []),
         ...equipment.map(item => ({
