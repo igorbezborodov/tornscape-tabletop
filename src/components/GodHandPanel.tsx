@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { playerTitle, useGameStore } from '../store/gameStore';
+import { canReturnUnit, playerTitle, useGameStore } from '../store/gameStore';
 import type { GodCardInput } from '../types/game';
 
 const NO_TARGET = new Set([
@@ -28,6 +28,7 @@ const GodHandPanel = () => {
     faithMarkers,
     faithByDomain,
     currentPlayer,
+    turn,
     units,
     pendingGodCard,
     pendingStep11,
@@ -53,10 +54,18 @@ const GodHandPanel = () => {
         (pendingGodCard.slug === 'restlessness' ||
           pendingGodCard.slug === 'vengeance_of_thorns') &&
         Boolean(pendingStep11?.dyingIds.includes(unit.id));
-      if (!dyingTarget && (unit.hp <= 0 || unit.dead || !unit.deployed)) return false;
+      const returnTarget =
+        pendingGodCard.slug === 'return' && canReturnUnit(unit, actor, turn);
+      if (
+        !dyingTarget &&
+        !returnTarget &&
+        (unit.hp <= 0 || unit.dead || !unit.deployed)
+      ) {
+        return false;
+      }
       return ally ? unit.player === actor : unit.player !== actor;
     });
-  }, [pendingGodCard, pendingStep11, units, actor]);
+  }, [pendingGodCard, pendingStep11, turn, units, actor]);
 
   if (setupStage !== 'complete' || matchFinished) return null;
 

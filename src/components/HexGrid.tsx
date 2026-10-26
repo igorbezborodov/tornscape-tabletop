@@ -91,6 +91,8 @@ const HexGrid = () => {
     setupStage,
     deploymentZones,
     deployingPlayer,
+    pendingReturn,
+    placeReturnedUnit,
     deployUnit,
     deployToReserve,
     rotateUnit,
@@ -104,6 +106,7 @@ const HexGrid = () => {
   const [selectedDeployId, setSelectedDeployId] = useState<string | null>(null);
   const [pendingDeployHex, setPendingDeployHex] = useState<HexCoord | null>(null);
   const [pendingMoveAnchor, setPendingMoveAnchor] = useState<HexCoord | null>(null);
+  const [pendingReturnHex, setPendingReturnHex] = useState<HexCoord | null>(null);
   const [reserveUnitId, setReserveUnitId] = useState<string | null>(null);
   const [legendOpen, setLegendOpen] = useState(true);
 
@@ -126,10 +129,25 @@ const HexGrid = () => {
       ? selectedDeployId
       : pendingDeploy[0]?.id ?? null;
   const activeDeployUnit = pendingDeploy.find(item => item.id === activeDeployId);
+  const returnUnit = pendingReturn
+    ? units.find(item => item.id === pendingReturn.unitId)
+    : undefined;
 
   useEffect(() => {
     setPendingDeployHex(null);
   }, [activeDeployId, activeDeployUnit?.orientation]);
+
+  useEffect(() => {
+    setPendingReturnHex(null);
+  }, [pendingReturn?.unitId]);
+
+  const returnZoneKeys = useMemo(() => {
+    const keys = new Set<string>();
+    if (!pendingReturn) return keys;
+    const zone = deploymentZones.find(item => item.player === pendingReturn.player);
+    if (zone) for (const key of zoneHexKeys(zone)) keys.add(key);
+    return keys;
+  }, [deploymentZones, pendingReturn]);
 
   useEffect(() => {
     setPendingMoveAnchor(null);
@@ -206,8 +224,22 @@ const HexGrid = () => {
         keys.add(hexKey(hex));
       }
     }
+    if (returnUnit && pendingReturnHex) {
+      for (const hex of footprintAt(returnUnit, pendingReturnHex, hexsonCenters).hexes) {
+        keys.add(hexKey(hex));
+      }
+    }
     return keys;
-  }, [activation?.unitId, activeDeployUnit, hexsonCenters, pendingDeployHex, pendingMoveAnchor, units]);
+  }, [
+    activation?.unitId,
+    activeDeployUnit,
+    hexsonCenters,
+    pendingDeployHex,
+    pendingMoveAnchor,
+    pendingReturnHex,
+    returnUnit,
+    units,
+  ]);
 
   // Контуры гексонов: непрерывная внешняя граница цветка из 7 гексов
   const hexsonOutlines = useMemo(() => {
@@ -373,6 +405,12 @@ const HexGrid = () => {
       return;
     }
 
+    // 0в. «Возвращение»: клик по гексу выбирает место выставления.
+    if (pendingReturn) {
+      setPendingReturnHex(hex);
+      return;
+    }
+
     // 0б. Резерв: клик по гексу своей зоны вводит миниатюру из Резерва.
     if (reserveUnitId) {
       if (activateFromReserve(reserveUnitId, hex)) setReserveUnitId(null);
@@ -436,6 +474,7 @@ const HexGrid = () => {
       if (terrainAt && isHazardTerrain(terrainAt.type)) fill = '#4a3524';
       else if (terrainAt && isCoverTerrain(terrainAt.type)) fill = '#2a4a2a';
     }
+    if (returnZoneKeys.has(key)) fill = '#2f5a45';
     if (isReachable) fill = '#3a5a80';
     if (pendingFootprintKeys.has(key)) fill = '#4f7a4f';
     if (isTarget) fill = '#7a2a2a';
@@ -836,6 +875,77 @@ const HexGrid = () => {
 
         </g>
       </svg>
+
+      {/* «Возвращение»: выставление убитой миниатюры в своей зоне. */}
+      {pendingReturn && returnUnit && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 12,
+            left: 12,
+            maxWidth: 340,
+            background: 'rgba(24, 38, 30, 0.96)',
+            border: '1px solid #6f9a6a',
+            borderRadius: 8,
+            padding: 12,
+            fontSize: 13,
+            color: '#d8f0d0',
+          }}
+        >
+          <div style={{ fontWeight: 'bold', fontSize: 15, marginBottom: 6 }}>
+            Возвращение
+          </div>
+          <div>«{returnUnit.name}» возвращается с 1 Жизнью в вашу Зону Расстановки.</div>
+          <div style={{ opacity: 0.8, marginTop: 4 }}>
+            Кликните гекс в подсвеченной зоне, затем подтвердите.
+          </div>
+          {pendingReturnHex && (
+            <div style={{ marginTop: 8 }}>
+              Выбрано: {pendingReturnHex.q},{pendingReturnHex.r}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+            <button
+              type="button"
+              disabled={!pendingReturnHex}
+              onClick={() => {
+                if (pendingReturnHex && placeReturnedUnit(pendingReturnHex)) {
+                  setPendingReturnHex(null);
+                }
+              }}
+              style={{
+                flex: 1,
+                padding: '7px 8px',
+                borderRadius: 6,
+                border: '1px solid #8a6a3a',
+                background: '#4a3f1f',
+                color: '#fff',
+                cursor: pendingReturnHex ? 'pointer' : 'not-allowed',
+                opacity: pendingReturnHex ? 1 : 0.5,
+                fontSize: 12,
+              }}
+            >
+              Выставить
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingReturnHex(null)}
+              style={{
+                flex: 1,
+                padding: '7px 8px',
+                borderRadius: 6,
+                border: '1px solid #55708a',
+                background: '#243243',
+                color: '#fff',
+                cursor: 'pointer',
+                fontSize: 12,
+              }}
+            >
+              Сбросить выбор
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Панель Шага 3 «Расстановка»: очередь миниатюр текущего игрока. */}
       {isDeployment && (

@@ -1189,6 +1189,11 @@ type GameState = {
     damageType: DamageType;
     dyingIds: string[];
   } | null;
+  /** «Возвращение»: убитая миниатюра ждёт выставления в своей зоне. */
+  pendingReturn: {
+    unitId: string;
+    player: PlayerId;
+  } | null;
   /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
   defenseChoice: 'defend' | 'evasion';
   setDefenseChoice: (choice: 'defend' | 'evasion') => void;
@@ -1294,6 +1299,8 @@ type GameState = {
   finishActivation: () => void;
   /** Завершить окно Шага 11: обработать смерти и закрыть Активацию. */
   finishStep11: () => void;
+  /** «Возвращение»: выставить возвращённую миниатюру в своей зоне. */
+  placeReturnedUnit: (hex: HexCoord) => boolean;
 
   moveWhirlwinds: () => void;
   endTurn: () => void;
@@ -1449,7 +1456,9 @@ const onUnitDeath = (
 
   // Потеря Лидера Экспедиции: Тест на Панику у всех оставшихся миниатюр.
   let units = state.units.map(item =>
-    item.id === unit.id ? { ...item, hp: 0, dead: true, timeMarkers: 0 } : item,
+    item.id === unit.id
+      ? { ...item, hp: 0, dead: true, diedTurn: state.turn, timeMarkers: 0 }
+      : item,
   );
 
   if (unit.isLeader) {
@@ -2279,6 +2288,19 @@ const godCardNeedsTarget = (card: GodCardInput): boolean =>
   !NO_TARGET_GOD_CARDS.has(card.slug) &&
   !/все Миниатюры|все Союзники|все Пехотные|все Большие/i.test(card.effectText ?? '');
 
+/** «Возвращение»: убитая в текущем Ходу союзная Пехота [Живой], не трансформированная. */
+export const canReturnUnit = (
+  unit: Unit,
+  player: PlayerId,
+  turn: number,
+): boolean =>
+  unit.player === player &&
+  Boolean(unit.dead) &&
+  unit.diedTurn === turn &&
+  !unit.transformed &&
+  unit.size === 'infantry' &&
+  Boolean(unit.keywords?.some(keyword => /Живой/i.test(keyword)));
+
 const godCardWindow = (
   card: GodCardInput,
   state: GameState,
@@ -2343,7 +2365,7 @@ const SUPPORTED_GOD_CARDS = new Set([
   'enchant_weapon', 'accuracy', 'will_of_light', 'strengthen_the_armor',
   'agility', 'champion_of_death', 'foretell', 'recover',
   'flesh_into_light', 'shield_of_faith', 'punishment', 'restlessness',
-  'vengeance_of_thorns',
+  'vengeance_of_thorns', 'return',
 ]);
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -2372,6 +2394,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingAttack: null,
   pendingAttackStage: null,
   pendingStep11: null,
+  pendingReturn: null,
   defenseChoice: 'defend',
   stats: { player1: emptyStats(), player2: emptyStats() },
   faithMarkers: { player1: 0, player2: 0 },
@@ -2445,6 +2468,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
+      pendingReturn: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -2688,7 +2712,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     const canTargetDying =
       (card.slug === 'restlessness' || card.slug === 'vengeance_of_thorns') &&
       Boolean(target && state.pendingStep11?.dyingIds.includes(target.id));
-    if (target && (target.hp <= 0 || target.dead) && !canTargetDying) return;
+    const canReturnTarget =
+      card.slug === 'return' &&
+      Boolean(target && canReturnUnit(target, player, state.turn));
+    if (
+      target &&
+      (target.hp <= 0 || target.dead) &&
+      !canTargetDying &&
+      !canReturnTarget
+    ) {
+      return;
+    }
     const allyCard = /Союзн/i.test(card.effectText ?? '');
     if (target && allyCard && target.player !== player) {
       log('Карта выбирает целью союзную миниатюру.', 'Карты Богов');
@@ -2799,6 +2833,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       case 'punishment':
         entries.push('Весь урон Атаки Ближнего Боя будет нанесён атакующему.');
         break;
+      case 'return':
+        if (target) {
+          entries.push(
+            `«${target.name}» возвращается в игру: выберите Гекс в своей Зоне Расстановки.`,
+          );
+        }
+        break;
       case 'restlessness':
         if (target) {
           units = units.map(item =>
@@ -2808,6 +2849,8 @@ export const useGameStore = create<GameState>((set, get) => ({
                   name: 'Возвратившийся Мод.1',
                   hp: 1,
                   dead: false,
+                  diedTurn: undefined,
+                  transformed: true,
                   timeMarkers: 0,
                   activated: true,
                 }
@@ -3041,6 +3084,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         });
       }
     }
+    if (card.slug === 'return' && target) {
+      const current = get();
+      const returned = current.units.find(unit => unit.id === target.id);
+      if (returned && canReturnUnit(returned, player, current.turn)) {
+        set({ pendingReturn: { unitId: returned.id, player } });
+      }
+    }
     addLogs(entries.map(text => ({ text, step: 'Карты Богов' })));
     if (isSideWiped(get().units)) get().finishMatch();
   },
@@ -3093,6 +3143,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
+      pendingReturn: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -3625,6 +3676,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
+      pendingReturn: null,
     });
 
     addLogs([
@@ -3645,6 +3697,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   advancePhase: () => {
     const state = get();
     if (state.matchFinished) return;
+    if (state.pendingReturn) {
+      log('Сначала выставьте возвращённую миниатюру в своей Зоне Расстановки.', 'Возвращение');
+      return;
+    }
 
     switch (state.phase) {
       case 'startOfTurn': {
@@ -3771,6 +3827,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingAttack: null,
           pendingAttackStage: null,
           pendingStep11: null,
+      pendingReturn: null,
           stats: scenarioResult.stats,
           scenarioMarkers: scenarioResult.scenarioMarkers,
           units: scenarioResult.units.map(unit => ({
@@ -4092,6 +4149,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
+      pendingReturn: null,
     });
 
     addLogs(logs);
@@ -5930,6 +5988,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         result,
       },
       pendingStep11: null,
+      pendingReturn: null,
       activation: nextActivation,
       reachable: [],
       logs: [...entries, ...state.logs].slice(0, 300),
@@ -6096,6 +6155,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       units,
       stats,
       pendingStep11: null,
+      pendingReturn: null,
       godPriority: null,
       activation: nextActivation,
       reachable: [],
@@ -6105,6 +6165,107 @@ export const useGameStore = create<GameState>((set, get) => ({
       ].slice(0, 300),
     });
     if (isSideWiped(units)) get().finishMatch();
+  },
+
+  placeReturnedUnit: hex => {
+    const state = get();
+    const pending = state.pendingReturn;
+    if (!pending) return false;
+    const unit = state.units.find(item => item.id === pending.unitId);
+    if (!unit) return false;
+    if (unit.player !== pending.player) {
+      log('«Возвращение» выставляет миниатюру в Зоне Расстановки её владельца.', 'Возвращение');
+      return false;
+    }
+    const zone = state.deploymentZones.find(item => item.player === unit.player);
+    if (!zone) return false;
+    const footprint = footprintAt(unit, hex, state.hexsonCenters);
+    if (!footprint.hexes.every(inBounds)) {
+      log('След возвращённой миниатюры выходит за пределы поля.', 'Возвращение');
+      return false;
+    }
+    if (!fitsInZone(zone, footprint.anchor, unit.size, footprint.orientation)) {
+      log(
+        `«${unit.name}» не помещается целиком в Зоне Расстановки.`,
+        'Возвращение',
+      );
+      return false;
+    }
+    const occupied = occupiedHexKeys(deployedUnits(state.units), state.hexsonCenters);
+    if (footprint.hexes.some(hexCell => occupied.has(hexKey(hexCell)))) {
+      log('След возвращённой миниатюры пересекается с другой миниатюрой.', 'Возвращение');
+      return false;
+    }
+    if (footprint.hexes.some(hexCell => isCoverCell(state.terrain, hexCell))) {
+      log('Возвращённую миниатюру нельзя выставить на Объёмный Ландшафт.', 'Возвращение');
+      return false;
+    }
+    if (
+      footprint.hexes.some(hexCell =>
+        state.scenarioMarkers.some(
+          marker =>
+            hexKey(marker.position) === hexKey(hexCell) &&
+            marker.kind !== 'portable',
+        ),
+      )
+    ) {
+      log('Гекс занят Маркером Сценария.', 'Возвращение');
+      return false;
+    }
+
+    const returned: Unit = {
+      ...unit,
+      position: footprint.anchor,
+      orientation: footprint.orientation,
+      hp: 1,
+      dead: false,
+      diedTurn: undefined,
+      transformed: false,
+      deployed: true,
+      reserve: false,
+      activated: true,
+      timeMarkers: 0,
+      stateMarkers: [],
+      statuses: [],
+      freeAttacksUsed: [],
+    };
+    const opponent = otherPlayer(unit.player);
+    const stats: Record<PlayerId, PlayerScenarioStats> = {
+      ...state.stats,
+      [opponent]: {
+        ...state.stats[opponent],
+        lossesPoints: Math.max(0, state.stats[opponent].lossesPoints - unit.points),
+        lieutenantKills: Math.max(
+          0,
+          state.stats[opponent].lieutenantKills -
+            (unit.scenarioRole === 'lieutenant' ? 1 : 0),
+        ),
+        sergeantKills: Math.max(
+          0,
+          state.stats[opponent].sergeantKills -
+            (unit.scenarioRole === 'sergeant' ? 1 : 0),
+        ),
+        targetKills: Math.max(
+          0,
+          state.stats[opponent].targetKills -
+            (unit.scenarioRole === 'huntTarget' ? 1 : 0),
+        ),
+      },
+      [unit.player]: {
+        ...state.stats[unit.player],
+        leaderAlive: unit.isLeader ? true : state.stats[unit.player].leaderAlive,
+      },
+    };
+    set({
+      units: state.units.map(item => (item.id === unit.id ? returned : item)),
+      stats,
+      pendingReturn: null,
+    });
+    log(
+      `«Возвращение»: «${unit.name}» выставлена в ${hexKey(footprint.anchor)} с 1 Жизнью.`,
+      'Возвращение',
+    );
+    return true;
   },
 
   finishActivation: () => {
