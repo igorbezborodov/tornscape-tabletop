@@ -94,6 +94,7 @@ function App() {
     moveWhirlwinds,
     endTurn,
     finishMatch,
+    discardEquipment,
     resetGame,
   } = state;
 
@@ -479,6 +480,38 @@ function App() {
                     {active.stateMarkers
                       .map(marker => `${STATE_MARKER_ICON[marker]} ${STATE_MARKER_LABEL[marker]}`)
                       .join(', ')}
+                  </div>
+                )}
+                {(active.equipment ?? []).some(item => !item.discarded) && (
+                  <div style={{ marginTop: 6 }}>
+                    <div style={{ opacity: 0.8 }}>Снаряжение:</div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      {(active.equipment ?? [])
+                        .filter(item => !item.discarded)
+                        .map(item => (
+                          <div
+                            key={item.slug}
+                            style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+                          >
+                            <span style={{ flex: 1 }}>{item.name}</span>
+                            <button
+                              type="button"
+                              onClick={() => discardEquipment(active.id, item.slug)}
+                              style={{
+                                padding: '3px 8px',
+                                borderRadius: 4,
+                                border: '1px solid #8a6a3a',
+                                background: '#3a2e1e',
+                                color: '#f0d9a0',
+                                cursor: 'pointer',
+                                fontSize: 11,
+                              }}
+                            >
+                              Сбросить
+                            </button>
+                          </div>
+                        ))}
+                    </div>
                   </div>
                 )}
                 {active.statuses.length > 0 && (

@@ -1157,6 +1157,8 @@ type GameState = {
   prepareGodCard: (slug: string) => void;
   playGodCard: (targetId?: string) => void;
   cancelGodCard: () => void;
+  /** Сбросить снаряжение и применить его разовый эффект. */
+  discardEquipment: (unitId: string, slug: string) => void;
   /** Победные Очки и статистика сценария. */
   stats: Record<PlayerId, PlayerScenarioStats>;
   faithMarkers: Record<PlayerId, number>;
@@ -2172,6 +2174,7 @@ const payGodCardDomain = (
 
 const NO_TARGET_GOD_CARDS = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
+  'dictates_of_life', 'feast_of_zurbags', 'word_of_war',
 ]);
 const godCardNeedsTarget = (card: GodCardInput): boolean =>
   !NO_TARGET_GOD_CARDS.has(card.slug) &&
@@ -2349,6 +2352,100 @@ export const useGameStore = create<GameState>((set, get) => ({
     log('Розыгрыш Карты Бога отменён.', 'Карты Богов');
   },
 
+  discardEquipment: (unitId, slug) => {
+    const state = get();
+    const unit = state.units.find(item => item.id === unitId);
+    const equipment = unit?.equipment?.find(item => item.slug === slug && !item.discarded);
+    if (!unit || !equipment) return;
+    if (state.setupStage !== 'complete' || state.matchFinished) return;
+    const markerNames: Record<string, StateMarker> = {
+      antidote: 'poisoned',
+      will_potion: 'panic',
+      frost_potion: 'burning',
+      clarity_potion: 'stunned',
+      warming_potion: 'slowed',
+    };
+    const supported = new Set([
+      ...Object.keys(markerNames),
+      'healing_potion',
+      'potion_of_purity',
+      'seal_faith',
+      'seal_chasm_wings',
+      'call_of_the_roots',
+      'seal_fire_defence',
+      'food_supplies',
+    ]);
+    if (!supported.has(slug)) {
+      log('«' + equipment.name + '»: сбрасываемый эффект пока не автоматизирован.', 'Снаряжение');
+      return;
+    }
+    let next: Unit = { ...unit };
+    let faithByDomain = { ...state.faithByDomain };
+    let faithMarkers = { ...state.faithMarkers };
+    const entries: string[] = ['«' + equipment.name + '» сброшена.'];
+    const marker = markerNames[slug];
+    if (marker) {
+      const had = next.stateMarkers.includes(marker);
+      next = removeStateMarker(next, marker);
+      next = { ...next, defenseBonus: next.defenseBonus + 1 };
+      entries.push(
+        had
+          ? 'Снят Маркер «' + STATE_MARKER_LABEL[marker] + '»; +1 Защиты до конца Активации.'
+          : '+1 Защиты до конца Активации.',
+      );
+    } else if (slug === 'healing_potion') {
+      if (next.stateMarkers.includes('bleeding')) {
+        next = removeStateMarker(next, 'bleeding');
+        entries.push('Снят Маркер «Кровотечение».');
+      } else {
+        next = { ...next, hp: Math.min(next.maxHp, next.hp + 2) };
+        entries.push('Восстановлено 2 Жизни.');
+      }
+    } else if (slug === 'potion_of_purity') {
+      const first = next.stateMarkers[0];
+      if (first) next = removeStateMarker(next, first);
+      entries.push(first ? 'Снят Маркер «' + STATE_MARKER_LABEL[first] + '».' : 'Маркеров нет.');
+    } else if (slug === 'seal_faith') {
+      if (next.timeMarkers < 1) {
+        log('«Печать Истовой Веры»: нужен 1 Маркер Времени.', 'Снаряжение');
+        return;
+      }
+      next = { ...next, timeMarkers: next.timeMarkers - 1 };
+      const domain = next.domain ?? 'torgvar';
+      faithMarkers = { ...faithMarkers, [unit.player]: faithMarkers[unit.player] + 1 };
+      faithByDomain = {
+        ...faithByDomain,
+        [unit.player]: {
+          ...faithByDomain[unit.player],
+          [domain]: faithByDomain[unit.player][domain] + 1,
+        },
+      };
+      entries.push('Получен 1 Маркер Веры домена ' + domain + '.');
+    } else if (slug === 'seal_chasm_wings') {
+      next = { ...next, movement: next.movement + 1, runMovement: (next.runMovement ?? next.movement * 2) + 1 };
+      entries.push('Шаг и Бег +1 Гексон до конца Активации.');
+    } else if (slug === 'call_of_the_roots') {
+      next = { ...next, movement: next.movement + 2, runMovement: (next.runMovement ?? next.movement * 2) + 2 };
+      entries.push('Шаг и Бег +2 Гекса до конца Активации.');
+    } else if (slug === 'seal_fire_defence') {
+      next = { ...next, defenseBonus: next.defenseBonus + 2 };
+      entries.push('+2 Защиты до конца Активации.');
+    } else if (slug === 'food_supplies') {
+      next = { ...next, statuses: [...new Set([...next.statuses, 'rampage' as const])] };
+      entries.push('Получен статус «Разгул».');
+    }
+    const equipmentNext = (next.equipment ?? []).map(item =>
+      item.slug === slug ? { ...item, discarded: true } : item,
+    );
+    next = { ...next, equipment: equipmentNext };
+    set({
+      units: state.units.map(item => (item.id === unit.id ? next : item)),
+      faithMarkers,
+      faithByDomain,
+    });
+    addLogs(entries.map(text => ({ text, step: 'Снаряжение' })));
+  },
+
   playGodCard: targetId => {
     const state = get();
     const card = state.pendingGodCard;
@@ -2454,6 +2551,66 @@ export const useGameStore = create<GameState>((set, get) => ({
         break;
       case 'agility':
         if (target) units = units.map(unit => unit.id === target.id ? { ...unit, defenseBonus: unit.defenseBonus + 3 } : unit);
+        break;
+      case 'word_of_death':
+        if (target && target.size === 'infantry' && target.keywords?.some(k => /Живой/i.test(k))) applyDamage(target.id, target.hp);
+        break;
+      case 'breath_of_death':
+        if (target && target.size === 'infantry' && target.keywords?.some(k => /Живой/i.test(k))) applyDamage(target.id, target.hp);
+        break;
+      case 'approach_of_doom':
+        if (target && target.size === 'infantry' && target.hp * 2 <= target.maxHp && target.keywords?.some(k => /Живой/i.test(k))) applyDamage(target.id, target.hp);
+        break;
+      case 'extinction':
+        if (target) applyDamage(target.id, 1 + state.godDiscard[player].filter(item => item.slug === 'extinction').length);
+        break;
+      case 'roasting_ritual':
+        if (target) applyDamage(target.id, 3);
+        break;
+      case 'dictates_of_life':
+        for (const unit of deployedUnits(units).filter(unit => unit.player === player)) heal(unit.id, 2);
+        break;
+      case 'feast_of_zurbags':
+        for (const unit of deployedUnits(units).filter(unit => unit.player === player && unit.keywords?.some(k => /Зурбаг/i.test(k)))) {
+          units = units.map(item => item.id === unit.id ? { ...item, statuses: [...new Set([...item.statuses, 'rampage' as const])] } : item);
+        }
+        entries.push('Союзники Зурбаг получают «Разгул».');
+        break;
+      case 'word_of_war':
+        for (const unit of deployedUnits(units).filter(unit => unit.player === player)) {
+          units = units.map(item => item.id === unit.id ? { ...item, concentration: item.concentration + 2 } : item);
+        }
+        entries.push('Все союзники получают +2 к Атакам Ближнего Боя до конца Хода.');
+        break;
+      case 'acceleration':
+        if (target) {
+          const bonus = target.size === 'big' || target.size === 'huge' ? 1 : 3;
+          units = units.map(item => item.id === target.id ? { ...item, movement: item.movement + bonus, runMovement: (item.runMovement ?? item.movement * 2) + bonus } : item);
+        }
+        break;
+      case 'back_to_nature':
+        if (target) {
+          const equipment = (target.equipment ?? []).find(item => !item.discarded);
+          if (equipment) {
+            units = units.map(item => item.id === target.id ? { ...item, equipment: (item.equipment ?? []).map(entry => entry.slug === equipment.slug ? { ...entry, discarded: true } : entry) } : item);
+            entries.push('Уничтожена карта снаряжения «' + equipment.name + '».');
+          } else if (target.keywords?.some(k => /Машина/i.test(k))) {
+            applyDamage(target.id, 2);
+          }
+        }
+        break;
+      case 'spoilage': {
+        const opponent = otherPlayer(player);
+        const handOpponent = state.godHand[opponent];
+        if (handOpponent.length > 0) {
+          const removed = handOpponent[handOpponent.length - 1];
+          set({ godHand: { ...state.godHand, [opponent]: handOpponent.slice(0, -1) }, godDiscard: { ...state.godDiscard, [opponent]: [...state.godDiscard[opponent], removed] } });
+          entries.push('Из руки противника в сброс отправлена «' + removed.name + '».');
+        }
+        break;
+      }
+      case 'shackles_of_light':
+        if (target) units = units.map(item => item.id === target.id ? { ...item, activated: true, timeMarkers: 0 } : item);
         break;
       case 'foretell': entries.push('Верхняя карта колоды просмотрена (порядок не изменён).'); break;
       case 'recover':

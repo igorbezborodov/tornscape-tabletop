@@ -351,6 +351,8 @@ export type EquipmentCardInput = {
   action?: ActionTile | null;
   /** Свойства/способности, которые карта даёт носителю. */
   properties?: string[];
+  /** Разовый эффект уже использован, карта сброшена. */
+  discarded?: boolean;
 };
 
 /**
