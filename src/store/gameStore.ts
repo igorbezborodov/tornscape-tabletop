@@ -1163,6 +1163,7 @@ type GameState = {
   cancelGodCard: () => void;
   resolveFaithChoice: (id: string, domain: DomainSlug) => void;
   chooseWhirlwindDomain: (domain: DomainSlug) => void;
+  passGodPriority: () => void;
   /** Сбросить снаряжение и применить его разовый эффект. */
   discardEquipment: (unitId: string, slug: string) => void;
   /** Победные Очки и статистика сценария. */
@@ -1173,6 +1174,10 @@ type GameState = {
   /** Криты мультиприверженных миниатюр ждут выбора цвета Веры. */
   pendingFaithChoices: PendingFaithChoice[];
   /** Выбор Приверженности перед взаимодействием с Вихрем. */
+  godStack: Array<{ id: string; card: GodCardInput; player: PlayerId; targetId?: string }>;
+  godPriority: PlayerId | null;
+  godPasses: number;
+  resolvingGodCardPlayer: PlayerId | null;
   pendingWhirlwindDomain: {
     unitId: string;
     unitName: string;
@@ -2267,6 +2272,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   godDiscard: { player1: [], player2: [] },
   pendingGodCard: null,
   pendingFaithChoices: [],
+  godStack: [],
+  godPriority: null,
+  godPasses: 0,
+  resolvingGodCardPlayer: null,
   pendingWhirlwindDomain: null,
   whirlwindDomainOverride: null,
   score: null,
@@ -2333,6 +2342,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       godDiscard: { player1: [], player2: [] },
       pendingGodCard: null,
       pendingFaithChoices: [],
+      godStack: [],
+      godPriority: null,
+      godPasses: 0,
+      resolvingGodCardPlayer: null,
       pendingWhirlwindDomain: null,
       whirlwindDomainOverride: null,
       matchFinished: false,
@@ -2359,7 +2372,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   prepareGodCard: slug => {
     const state = get();
-    const player = state.currentPlayer;
+    const player = state.godPriority ?? state.currentPlayer;
     const card = state.godHand[player].find(item => item.slug === slug);
     if (!card) {
       log('Этой Карты Бога нет в руке.', 'Карты Богов');
@@ -2524,9 +2537,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const card = state.pendingGodCard;
     if (!card) return;
-    const player = state.currentPlayer;
+    const resolving = Boolean(state.resolvingGodCardPlayer);
+    const player = state.resolvingGodCardPlayer ?? state.godPriority ?? state.currentPlayer;
     const cost = godCardCost(card);
-    if (!canPayGodCard(player, card, state.faithByDomain)) {
+    if (!resolving && !canPayGodCard(player, card, state.faithByDomain)) {
       log('Не хватает цветных Маркеров Веры.', 'Карты Богов');
       return;
     }
@@ -2543,6 +2557,34 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (target && !allyCard && target.player === player && !/любой Миниатюры/i.test(card.effectText ?? '')) {
       log('Карта выбирает целью вражескую миниатюру.', 'Карты Богов');
+      return;
+    }
+
+    if (!resolving) {
+      const hand = state.godHand[player];
+      const cardIndex = hand.findIndex(item => item.slug === card.slug);
+      const entry = {
+        id: `god-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        card,
+        player,
+        targetId,
+      };
+      set({
+        godStack: [...state.godStack, entry],
+        godPriority: otherPlayer(player),
+        godPasses: 0,
+        faithMarkers: { ...state.faithMarkers, [player]: state.faithMarkers[player] - cost },
+        faithByDomain: payGodCardDomain(player, card, state.faithByDomain),
+        godHand: {
+          ...state.godHand,
+          [player]: cardIndex >= 0 ? hand.filter((_, index) => index !== cardIndex) : hand,
+        },
+        pendingGodCard: null,
+      });
+      log(
+        `«${card.name}» отправлена в «Ожидающие срабатывания». Приоритет ответа: ${playerTitle(otherPlayer(player))}.`,
+        'Карты Богов',
+      );
       return;
     }
 
@@ -2700,8 +2742,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       default: entries.push(card.effectText ?? ''); break;
     }
 
-    const hand = state.godHand[player];
-    const cardIndex = hand.findIndex(item => item.slug === card.slug);
     set({
       units,
       stats: {
@@ -2711,17 +2751,45 @@ export const useGameStore = create<GameState>((set, get) => ({
           godCardsPlayed: stats[player].godCardsPlayed + 1,
         },
       },
-      faithMarkers: { ...faith, [player]: faith[player] - cost },
-      faithByDomain: payGodCardDomain(player, card, faithByDomain),
-      godHand: {
-        ...state.godHand,
-        [player]: cardIndex >= 0 ? hand.filter((_, index) => index !== cardIndex) : hand,
-      },
+      faithMarkers: faith,
+      faithByDomain,
       godDiscard: { ...state.godDiscard, [player]: [...state.godDiscard[player], card] },
       pendingGodCard: null,
+      resolvingGodCardPlayer: null,
     });
     addLogs(entries.map(text => ({ text, step: 'Карты Богов' })));
     if (isSideWiped(get().units)) get().finishMatch();
+  },
+
+  passGodPriority: () => {
+    const state = get();
+    if (state.godStack.length === 0) return;
+    const priority = state.godPriority ?? otherPlayer(state.currentPlayer);
+    if (state.godPasses === 0) {
+      set({
+        godPriority: otherPlayer(priority),
+        godPasses: 1,
+      });
+      log(
+        `${playerTitle(priority)} пропускает ответ. Приоритет: ${playerTitle(otherPlayer(priority))}.`,
+        'Карты Богов',
+      );
+      return;
+    }
+    const entry = state.godStack[state.godStack.length - 1];
+    set({
+      godStack: state.godStack.slice(0, -1),
+      godPriority: otherPlayer(entry.player),
+      godPasses: 0,
+      pendingGodCard: entry.card,
+      resolvingGodCardPlayer: entry.player,
+    });
+    log(`Разрешается верхняя карта: «${entry.card.name}».`, 'Карты Богов');
+    get().playGodCard(entry.targetId);
+    set(current => ({
+      godPriority: current.godStack.length > 0 ? otherPlayer(entry.player) : null,
+      godPasses: 0,
+    }));
   },
 
   resetGame: () =>
@@ -2753,6 +2821,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   godDiscard: { player1: [], player2: [] },
   pendingGodCard: null,
       pendingFaithChoices: [],
+      godStack: [],
+      godPriority: null,
+      godPasses: 0,
+      resolvingGodCardPlayer: null,
       pendingWhirlwindDomain: null,
       whirlwindDomainOverride: null,
       score: null,

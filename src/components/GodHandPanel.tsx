@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useGameStore } from '../store/gameStore';
+import { playerTitle, useGameStore } from '../store/gameStore';
 import type { GodCardInput } from '../types/game';
 
 const NO_TARGET = new Set(['growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain']);
@@ -40,6 +40,10 @@ const GodHandPanel = () => {
     currentPlayer,
     units,
     pendingGodCard,
+    godStack,
+    godPriority,
+    godPasses,
+    passGodPriority,
     setupStage,
     matchFinished,
     prepareGodCard,
@@ -47,15 +51,16 @@ const GodHandPanel = () => {
     cancelGodCard,
   } = useGameStore();
   const [targetId, setTargetId] = useState('');
-  const hand = godHand[currentPlayer];
+  const actor = godPriority ?? currentPlayer;
+  const hand = godHand[actor];
   const targets = useMemo(() => {
     if (!pendingGodCard) return [];
     const ally = /Союзн/i.test(pendingGodCard.effectText ?? '');
     return units.filter(unit => {
       if (unit.hp <= 0 || unit.dead || !unit.deployed) return false;
-      return ally ? unit.player === currentPlayer : unit.player !== currentPlayer;
+      return ally ? unit.player === actor : unit.player !== actor;
     });
-  }, [pendingGodCard, units, currentPlayer]);
+  }, [pendingGodCard, units, actor]);
 
   if (setupStage !== 'complete' || matchFinished) return null;
 
@@ -72,13 +77,32 @@ const GodHandPanel = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
         <b style={{ fontSize: 17 }}>Карты Богов</b>
         <span style={{ opacity: 0.65, fontSize: 12 }}>
-          рука {hand.length} · колода {godDeck[currentPlayer].length} · Вера{' '}
-          {Object.entries(faithByDomain[currentPlayer])
+          {godStack.length > 0 ? `ответ: ${playerTitle(actor)}` : `ход: ${playerTitle(actor)}`} · рука {hand.length} · колода {godDeck[actor].length} · Вера{' '}
+          {Object.entries(faithByDomain[actor])
             .filter(([, amount]) => amount > 0)
             .map(([domain, amount]) => `${domain} ${amount}`)
-            .join(' · ') || faithMarkers[currentPlayer]}
+            .join(' · ') || faithMarkers[actor]}
         </span>
       </div>
+
+      {godStack.length > 0 && (
+        <div style={{ marginBottom: 8, padding: 8, borderRadius: 6, background: '#2f2a1e', border: '1px solid #c9a227' }}>
+          <div style={{ fontWeight: 'bold', marginBottom: 4 }}>Ожидают срабатывания</div>
+          {godStack.map((entry, index) => (
+            <div key={entry.id} style={{ fontSize: 12, opacity: index === godStack.length - 1 ? 1 : 0.65 }}>
+              {index === godStack.length - 1 ? '▸ ' : '· '}
+              {entry.card.name} · {playerTitle(entry.player)}
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={passGodPriority}
+            style={{ marginTop: 6, padding: '5px 10px', borderRadius: 5, border: '1px solid #55708a', background: '#33506d', color: '#fff', cursor: 'pointer' }}
+          >
+            {godPasses === 0 ? 'Пропустить ответ' : 'Разрешить верхнюю карту'}
+          </button>
+        </div>
+      )}
 
       {hand.length === 0 && <div style={{ opacity: 0.65 }}>Рука пуста.</div>}
 
@@ -104,7 +128,7 @@ const GodHandPanel = () => {
           <button
             type="button"
             onClick={() => prepareGodCard(card.slug)}
-            disabled={!canPay(card, faithByDomain[currentPlayer])}
+            disabled={!canPay(card, faithByDomain[actor])}
             style={{
               marginTop: 6,
               padding: '5px 10px',
@@ -112,8 +136,8 @@ const GodHandPanel = () => {
               border: '1px solid #55708a',
               background: '#33506d',
               color: '#fff',
-              cursor: canPay(card, faithByDomain[currentPlayer]) ? 'pointer' : 'not-allowed',
-              opacity: canPay(card, faithByDomain[currentPlayer]) ? 1 : 0.5,
+              cursor: canPay(card, faithByDomain[actor]) ? 'pointer' : 'not-allowed',
+              opacity: canPay(card, faithByDomain[actor]) ? 1 : 0.5,
             }}
           >
             Разыграть
