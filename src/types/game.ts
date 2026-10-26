@@ -330,6 +330,16 @@ export type UnitAbilityInfo = {
   text: string;
 };
 
+/** Карта Бога, выбранная в колоду и используемая в бою. */
+export type GodCardInput = {
+  slug: string;
+  name: string;
+  faithCost: number | string | Record<DomainSlug, number> | null;
+  tags: string[];
+  conditionText?: string | null;
+  effectText?: string | null;
+};
+
 /** Карта снаряжения, назначенная конкретной миниатюре. */
 export type EquipmentCardInput = {
   slug: string;

@@ -587,10 +587,27 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
   const startGame = () => {
     if (!canStart) return;
 
+    const godCards = (selection: RosterSelection) =>
+      selection.spells.flatMap(spell =>
+        Array.from({ length: spell.quantity }, () => ({
+          slug: spell.slug,
+          name: spell.name,
+          faithCost: spell.faithCost ?? null,
+          tags: spell.tags ?? [],
+          conditionText: spell.conditionText ?? null,
+          effectText: spell.effectText ?? null,
+        })),
+      );
     startGameWithRosters(
       expandUnitsForBattle(rosters.player1),
       expandUnitsForBattle(rosters.player2),
-      { scenario },
+      {
+        scenario,
+        godCards: {
+          player1: godCards(rosters.player1),
+          player2: godCards(rosters.player2),
+        },
+      },
     );
     onStart(rosters);
   };

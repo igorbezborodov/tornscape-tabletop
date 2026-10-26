@@ -17,6 +17,7 @@ import type {
   DeploymentZone,
   DeploymentZoneId,
   DomainSlug,
+  GodCardInput,
   HexCoord,
   InitiativeRoll,
   MiniStatus,
@@ -309,6 +310,8 @@ const assignScenarioRoles = (
 };
 
 /** Четыре маркера Утерянной Реликвии: по одному на Домен, один — Торгвар. */
+const shuffleCards = <T,>(items: T[]): T[] => [...items].sort(() => Math.random() - 0.5);
+
 const createRelicDeck = (): DomainSlug[] => {
   const domains: DomainSlug[] = ['torgvar', 'otraaks', 'rouna', 'noktiis'];
   return [...domains].sort(() => Math.random() - 0.5);
@@ -1145,6 +1148,12 @@ type GameState = {
   etherMarkers: Record<PlayerId, number>;
   crystals: Record<PlayerId, number>;
   godCards: Record<PlayerId, number>;
+  /** Колода, рука и сброс Карт Богов. */
+  godDeck: Record<PlayerId, GodCardInput[]>;
+  godHand: Record<PlayerId, GodCardInput[]>;
+  godDiscard: Record<PlayerId, GodCardInput[]>;
+  /** Карта из руки, для которой сейчас выбирается цель. */
+  pendingGodCard: GodCardInput | null;
   score: MatchScore | null;
   matchFinished: boolean;
 
@@ -1165,7 +1174,10 @@ type GameState = {
   startGameWithRosters: (
     p1Units: RosterUnitInput[],
     p2Units: RosterUnitInput[],
-    options?: { scenario?: ScenarioId },
+    options?: {
+      scenario?: ScenarioId;
+      godCards?: Record<PlayerId, GodCardInput[]>;
+    },
   ) => void;
   resetGame: () => void;
   setScenario: (scenario: ScenarioId) => void;
@@ -2108,6 +2120,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   etherMarkers: { player1: 0, player2: 0 },
   crystals: { player1: 0, player2: 0 },
   godCards: { player1: 0, player2: 0 },
+  godDeck: { player1: [], player2: [] },
+  godHand: { player1: [], player2: [] },
+  godDiscard: { player1: [], player2: [] },
+  pendingGodCard: null,
   score: null,
   matchFinished: false,
 
@@ -2130,6 +2146,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     const field = prepareScenarioField(scenario, initialHexes, centers);
 
     const center = field.center;
+    const deck1 = shuffleCards(options.godCards?.player1 ?? []);
+    const deck2 = shuffleCards(options.godCards?.player2 ?? []);
+    const hand1 = deck1.slice(0, 2);
+    const hand2 = deck2.slice(0, 2);
     const army1 = p1Units.map((template, index) =>
       unitFromRoster(template, 'player1', center, index),
     );
@@ -2158,9 +2178,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       faithMarkers: { player1: 0, player2: 0 },
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
-      // Рука пуста до завершения Расстановки: Шаг 3 даёт стартовые две карты.
-      godCards: { player1: 0, player2: 0 },
-      score: null,
+      godCards: { player1: hand1.length, player2: hand2.length },
+      godDeck: { player1: deck1.slice(2), player2: deck2.slice(2) },
+      godHand: { player1: hand1, player2: hand2 },
+      godDiscard: { player1: [], player2: [] },
+      pendingGodCard: null,
       matchFinished: false,
       setupStage: 'initiative',
       attacker: null,
@@ -2203,6 +2225,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
       godCards: { player1: 0, player2: 0 },
+  godDeck: { player1: [], player2: [] },
+  godHand: { player1: [], player2: [] },
+  godDiscard: { player1: [], player2: [] },
+  pendingGodCard: null,
       score: null,
       matchFinished: false,
       setupStage: 'scenario',
