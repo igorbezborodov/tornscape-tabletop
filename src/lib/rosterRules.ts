@@ -114,6 +114,11 @@ export type RosterSpellOption = {
   weight: number;
   domainSlug: string | null;
   imageUrl: string | null;
+  faithCost?: number | string | Record<string, number> | null;
+  rarity?: string | null;
+  tags?: string[];
+  conditionText?: string | null;
+  effectText?: string | null;
 };
 
 export type RosterEquipmentOption = {
@@ -126,6 +131,9 @@ export type RosterEquipmentOption = {
   /** Порядок в списке снаряжения (по возрастанию). */
   weight: number;
   imageUrl: string | null;
+  /** Ограничения носителя: «Персонаж» или конкретное имя. */
+  tags?: string[];
+  effectText?: string | null;
 };
 
 /**
@@ -179,6 +187,8 @@ export type EquipmentBearer = {
   name: string;
   /** Лидер, обычный юнит или спутник — влияет только на подпись. */
   kind: 'hero' | 'unit' | 'companion';
+  /** Ключевые слова карты: нужны для ограничения «Персонаж». */
+  keywords: string[];
 };
 
 export type SelectedEquipment = RosterEquipmentOption & {
@@ -284,12 +294,18 @@ export const rosterBearers = (selection: RosterSelection): EquipmentBearer[] => 
       slug: bearerKeyOf('hero', selection.heroSlug),
       name: selection.heroName ?? 'Лидер',
       kind: 'hero',
+      keywords: selection.heroCard?.keywords ?? [],
     });
   }
 
   for (const unit of selection.units) {
     if (unit.quantity < 1) continue;
-    bearers.push({ slug: bearerKeyOf('unit', unit.slug), name: unit.name, kind: 'unit' });
+    bearers.push({
+      slug: bearerKeyOf('unit', unit.slug),
+      name: unit.name,
+      kind: 'unit',
+      keywords: unit.keywords ?? [],
+    });
   }
 
   for (const companion of selection.companions) {
@@ -298,6 +314,7 @@ export const rosterBearers = (selection: RosterSelection): EquipmentBearer[] => 
       slug: bearerKeyOf('companion', companion.slug),
       name: `${companion.name} (к «${companion.parentName}»)`,
       kind: 'companion',
+      keywords: companion.keywords ?? [],
     });
   }
 
@@ -547,6 +564,47 @@ export const removeSpell = (selection: RosterSelection, slug: string): RosterSel
 });
 
 
+const normalizeTag = (value: string): string =>
+  value
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[«»"'’`]/g, '')
+    .replace(/s+/g, ' ')
+    .trim();
+
+/**
+ * Ограничение снаряжения: «Персонаж» — носитель должен иметь это ключевое
+ * слово; конкретное имя — совпадение с именем персонажа (включая варианты
+ * через «или»). Пустой список тегов означает отсутствие ограничения.
+ */
+export const canEquipmentBearer = (
+  item: Pick<RosterEquipmentOption, 'tags'>,
+  bearer: EquipmentBearer,
+): boolean => {
+  const tags = (item.tags ?? []).map(normalizeTag).filter(Boolean);
+  if (tags.length === 0) return true;
+  const bearerName = normalizeTag(bearer.name.replace(/s*(к «[^»]+»)$/, ''));
+  const keywords = new Set(bearer.keywords.map(normalizeTag));
+  const characterTag = tags.includes('персонаж');
+  const specific = tags.filter(tag => tag !== 'персонаж');
+  if (specific.length > 0) {
+    return specific.some(tag =>
+      tag
+        .split(/s+илиs+/)
+        .map(normalizeTag)
+        .some(name => bearerName === name || bearerName.startsWith(name + ',') || bearerName.startsWith(name + ' ')),
+    );
+  }
+  return characterTag && keywords.has('персонаж');
+};
+
+/** Персонажи ростера, которым можно надеть конкретную карту снаряжения. */
+export const eligibleBearersFor = (
+  selection: RosterSelection,
+  item: Pick<RosterEquipmentOption, 'tags'>,
+): EquipmentBearer[] =>
+  rosterBearers(selection).filter(bearer => canEquipmentBearer(item, bearer));
+
 export const canAddEquipment = (
   selection: RosterSelection,
   item: RosterEquipmentOption,
@@ -634,6 +692,9 @@ export const assignEquipmentBearer = (
 
   if (bearerSlug && !bearer) return selection;
 
+  const equipment = selection.equipment.find((item) => item.slug === slug);
+  if (equipment && bearer && !canEquipmentBearer(equipment, bearer)) return selection;
+
   return {
     ...selection,
     equipment: selection.equipment.map((item) =>
@@ -691,7 +752,7 @@ export const selectionProblems = (selection: RosterSelection): string[] => {
 
   for (const spell of selection.spells) {
     if (spell.quantity > spell.limit) {
-      problems.push(`Заклинание «${spell.name}»: лимит ${spell.limit} шт.`);
+      problems.push(`Карта Бога «${spell.name}»: лимит ${spell.limit} шт.`);
     }
   }
 
@@ -700,7 +761,7 @@ export const selectionProblems = (selection: RosterSelection): string[] => {
 
   if (spellCount !== SPELLS_PER_ROSTER) {
     problems.push(
-      `Заклинания: ${spellCount} из ${SPELLS_PER_ROSTER} — в ростере должно быть ровно ${SPELLS_PER_ROSTER}.`,
+      `Карты Богов: ${spellCount} из ${SPELLS_PER_ROSTER} — в ростере должно быть ровно ${SPELLS_PER_ROSTER}.`,
     );
   }
 
@@ -721,6 +782,17 @@ export const selectionProblems = (selection: RosterSelection): string[] => {
 
     if (lost) {
       problems.push(`Снаряжение «${item.name}»: носитель «${lost.name}» не выбран в ростере.`);
+    }
+
+    const invalid = item.bearers.find((bearer) => !canEquipmentBearer(item, bearer));
+    if (invalid) {
+      problems.push(
+        `Снаряжение «${item.name}»: «${invalid.name}» не является подходящим носителем (нужно: ${(item.tags ?? []).join(', ')}).`,
+      );
+    }
+
+    if (item.bearers.length < item.quantity) {
+      problems.push(`Снаряжение «${item.name}»: назначьте носителя для всех экземпляров.`);
     }
   }
 
@@ -930,6 +1002,60 @@ export const cardCombatStats = (
 };
 
 /** Разворачивает выбор в отдельные модели для игрового поля. */
+const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {
+  sword_lightning: {
+    id: 'equip:sword_lightning',
+    name: 'Молниеносец',
+    kind: 'meleeAttack',
+    timeCost: 1,
+    range: 1,
+    damage: 2,
+    damageType: 'electric',
+    pool: { attack: 3, mastery: 3, agility: 3 },
+    description: 'Атака Ближнего Боя; Парирование; Быстрая Атака.',
+  },
+  sword_despis: {
+    id: 'equip:sword_despis',
+    name: 'Чемпион Десписа',
+    kind: 'meleeAttack',
+    timeCost: 1,
+    range: 1,
+    damage: 2,
+    damageType: 'physical',
+    pool: { attack: 3, mastery: 3, agility: 3 },
+    description: 'Атака Ближнего Боя; Парирование.',
+  },
+  ap_shells: {
+    id: 'equip:ap_shells',
+    name: 'Бронебойные снаряды',
+    kind: 'rangedAttack',
+    timeCost: 2,
+    range: 2,
+    damage: 1,
+    damageType: 'physical',
+    pool: { attack: 4, mastery: 2, agility: 1 },
+    description: 'Дистанционная Атака; Бронебойный.',
+  },
+};
+
+const equipmentForBearer = (
+  selection: RosterSelection,
+  kind: 'hero' | 'unit' | 'companion',
+  slug: string,
+) =>
+  selection.equipment.flatMap(item =>
+    item.bearers
+      .filter(bearer => bearer.slug === `${kind}:${slug}`)
+      .map(() => ({
+        slug: item.slug,
+        name: item.name,
+        points: item.points,
+        effectText: item.effectText ?? null,
+        action: EQUIPMENT_ACTIONS[item.slug] ?? null,
+        properties: item.tags ?? [],
+      })),
+  );
+
 export const expandUnitsForBattle = (
   selection: RosterSelection,
   options: { leaderName?: string | null } = {},
@@ -940,27 +1066,42 @@ export const expandUnitsForBattle = (
     const derived = deriveCombatStats(unit.points);
     const stats = cardCombatStats(unit, derived) ?? derived;
 
-    return Array.from({ length: unit.quantity }, () => ({
-      id: unit.unitId,
-      name: unit.name,
-      factionSlug: selection.factionSlug ?? undefined,
-      domain: selection.domainSlug as DomainSlug | undefined,
-      // Портрет берём из каталога: на поле он заменяет инициалы юнита.
-      imageUrl: unit.imageUrl ?? undefined,
-      size: stats.size,
-      maxHp: stats.maxHp,
-      movement: stats.movement,
-      runMovement: stats.runMovement,
-      canStep: stats.canStep,
-      canRun: stats.canRun,
-      defensePool: stats.defensePool,
-      attackTiles: stats.attackTiles,
-      cardActions: stats.cardActions ?? false,
-      keywords: unit.keywords ?? [],
-      abilities: unit.abilities ?? [],
-      isLeader: false,
-      points: unit.points,
-    }));
+    return Array.from({ length: unit.quantity }, (_, copyIndex) => {
+      const equipment =
+        copyIndex === 0 ? equipmentForBearer(selection, 'unit', unit.slug) : [];
+      const equipmentActions = equipment
+        .map(item => item.action)
+        .filter((item): item is ActionTile => Boolean(item));
+      return {
+        id: unit.unitId,
+        name: unit.name,
+        factionSlug: selection.factionSlug ?? undefined,
+        domain: selection.domainSlug as DomainSlug | undefined,
+        // Портрет берём из каталога: на поле он заменяет инициалы юнита.
+        imageUrl: unit.imageUrl ?? undefined,
+        size: stats.size,
+        maxHp: stats.maxHp,
+        movement: stats.movement,
+        runMovement: stats.runMovement,
+        canStep: stats.canStep,
+        canRun: stats.canRun,
+        defensePool: stats.defensePool,
+        attackTiles: [...stats.attackTiles, ...equipmentActions],
+        cardActions: stats.cardActions ?? false,
+        keywords: unit.keywords ?? [],
+        abilities: [
+          ...(unit.abilities ?? []),
+          ...equipment.map(item => ({
+            name: `Снаряжение: ${item.name}`,
+            text: item.effectText ?? '',
+          })),
+        ],
+        equipment,
+        isLeader: false,
+        points:
+          unit.points + equipment.reduce((sum, item) => sum + item.points, 0),
+      };
+    });
   });
 
   // Спутники выходят на поле вместе с родителем. Если для спутника
@@ -1000,6 +1141,10 @@ export const expandUnitsForBattle = (
     const stats = selection.heroCard
       ? cardCombatStats(selection.heroCard, derived) ?? derived
       : derived;
+    const equipment = equipmentForBearer(selection, 'hero', selection.heroSlug);
+    const equipmentActions = equipment
+      .map(item => item.action)
+      .filter((item): item is ActionTile => Boolean(item));
 
     return {
       id: `hero:${selection.heroSlug}`,
@@ -1014,12 +1159,21 @@ export const expandUnitsForBattle = (
       canStep: stats.canStep,
       canRun: stats.canRun,
       defensePool: stats.defensePool,
-      attackTiles: stats.attackTiles,
+      attackTiles: [...stats.attackTiles, ...equipmentActions],
       cardActions: stats.cardActions ?? false,
       keywords: selection.heroCard?.keywords ?? [],
-      abilities: selection.heroCard?.abilities ?? [],
+      abilities: [
+        ...(selection.heroCard?.abilities ?? []),
+        ...equipment.map(item => ({
+          name: `Снаряжение: ${item.name}`,
+          text: item.effectText ?? '',
+        })),
+      ],
+      equipment,
       isLeader: true,
-      points: selection.heroPoints,
+      points:
+        selection.heroPoints +
+        equipment.reduce((sum, item) => sum + item.points, 0),
     };
   })();
 

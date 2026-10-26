@@ -315,6 +315,18 @@ model Spell {
   domainSlug  String?
   /// Полный список доменов (JSON-массив), т.к. SQLite не поддерживает массивы.
   domainsJson String?
+  /// Стоимость в Маркерах Веры по доменам, JSON: {"creation":15}.
+  faithCostJson String?
+  /// common | uncommon | rare.
+  rarity        String?
+  /// Теги/ключевые слова карты, JSON-массив.
+  keywordsJson  String?
+  /// Условие разыгрывания (красный текст карты).
+  conditionText String?
+  /// Текст эффекта карты.
+  effectText    String?
+  /// Структурированный эффект для движка.
+  effectJson    String?
   imageUrl    String?
   heroOptions HeroSpell[]
   rosterSpells RosterSpell[]
@@ -354,6 +366,14 @@ model Equipment {
   limit          Int               @default(1)
   /// Порядок в списке снаряжения (armybuilder сортирует по weight).
   weight         Int               @default(0)
+  /// Теги/ограничения носителя, JSON-массив.
+  keywordsJson   String?
+  /// Текст эффекта/свойства.
+  effectText     String?
+  /// Действие, которое добавляет карта, JSON.
+  actionJson     String?
+  /// Структурированный эффект для движка.
+  effectJson     String?
   imageUrl       String?
   heroOptions    HeroEquipment[]
   rosterEquipment RosterEquipment[]

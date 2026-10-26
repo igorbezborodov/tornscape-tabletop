@@ -14,6 +14,24 @@ const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const catalogPath = path.resolve(projectRoot, "data", "torn-catalog.json");
 const unitCardsPath = path.resolve(projectRoot, "data", "unit-cards.json");
 const heroCardsPath = path.resolve(projectRoot, "data", "hero-cards.json");
+const optionCardsPath = path.resolve(projectRoot, "data", "option-cards.json");
+
+type OptionCardFile = {
+  slug: string;
+  kind: "spell" | "equipment";
+  name: string;
+  points: number | null;
+  faithCost: number | string | Record<string, number> | null;
+  domains: string[];
+  rarity: string;
+  limit: number;
+  tags: string[];
+  conditionText: string;
+  effectText: string;
+  imageUrl: string;
+};
+const optionCards = JSON.parse(readFileSync(optionCardsPath, "utf8")) as OptionCardFile[];
+const optionCardBySlug = new Map(optionCards.map((card) => [card.slug, card]));
 
 /**
  * `DATABASE_URL="file:./prisma/dev.db"` is relative to the project root, which is
@@ -541,6 +559,14 @@ async function main() {
   const spellIds = new Map<string, string>();
 
   for (const [slug, spell] of spellSeeds) {
+    const card = optionCardBySlug.get(slug);
+    const cardFields = {
+      faithCostJson: card ? JSON.stringify(card.faithCost) : null,
+      rarity: card?.rarity ?? null,
+      keywordsJson: card ? JSON.stringify(card.tags) : null,
+      conditionText: card?.conditionText ?? null,
+      effectText: card?.effectText ?? null,
+    };
     const saved = await prisma.spell.upsert({
       where: { slug },
       update: {
@@ -551,6 +577,7 @@ async function main() {
         domainSlug: spell.domains[0] ?? null,
         domainsJson: JSON.stringify(spell.domains),
         imageUrl: spell.imageUrl,
+        ...cardFields,
       },
       create: {
         externalId: spell.externalId,
@@ -561,6 +588,7 @@ async function main() {
         domainSlug: spell.domains[0] ?? null,
         domainsJson: JSON.stringify(spell.domains),
         imageUrl: spell.imageUrl,
+        ...cardFields,
       },
     });
 
@@ -571,6 +599,13 @@ async function main() {
   const equipmentIds = new Map<string, string>();
 
   for (const [slug, item] of equipmentSeeds) {
+    const card = optionCardBySlug.get(slug);
+    const cardFields = {
+      keywordsJson: card ? JSON.stringify(card.tags) : null,
+      effectText: card?.effectText ?? null,
+      actionJson: null,
+      effectJson: null,
+    };
     const saved = await prisma.equipment.upsert({
       where: { slug },
       update: {
@@ -580,6 +615,7 @@ async function main() {
         limit: item.limit,
         weight: item.weight,
         imageUrl: item.imageUrl,
+        ...cardFields,
       },
       create: {
         externalId: item.externalId,
@@ -589,6 +625,7 @@ async function main() {
         limit: item.limit,
         weight: item.weight,
         imageUrl: item.imageUrl,
+        ...cardFields,
       },
     });
 

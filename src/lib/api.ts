@@ -124,6 +124,13 @@ export type HeroSpellDto = {
   weight: number;
   domainSlug: string | null;
   imageUrl: string | null;
+  /** Стоимость в Маркерах Веры: число, X или разбивка по доменам. */
+  faithCost: number | string | Record<string, number> | null;
+  rarity: string | null;
+  /** Теги карты (ключевые слова, фракции, персонажи). */
+  tags: string[];
+  conditionText: string | null;
+  effectText: string | null;
 };
 
 export type HeroEquipmentDto = {
@@ -136,6 +143,9 @@ export type HeroEquipmentDto = {
   /** Порядок в списке снаряжения (по возрастанию). */
   weight: number;
   imageUrl: string | null;
+  /** Ограничения носителя (Персонаж / имя персонажа). */
+  tags: string[];
+  effectText: string | null;
 };
 
 /** Привязанный юнит: открывается только после добавления родителя. */

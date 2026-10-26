@@ -27,6 +27,7 @@ import {
   companionLimitFor,
   companionQuantityOf,
   createEmptySelection,
+  eligibleBearersFor,
   equipmentBearersOf,
   expandUnitsForBattle,
   equipmentQuantityOf,
@@ -36,7 +37,6 @@ import {
   removeSpell,
   removeUnit,
   removeUnitAll,
-  rosterBearers,
   selectionPoints,
   selectionProblems,
   selectionSpellCount,
@@ -559,6 +559,11 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       limit: spell.limit,
       imageUrl: spell.imageUrl,
       domainName: spell.domainSlug ? domainName(spell.domainSlug) : null,
+      faithCost: spell.faithCost,
+      rarity: spell.rarity,
+      tags: spell.tags,
+      conditionText: spell.conditionText,
+      effectText: spell.effectText,
     };
   })();
 
@@ -574,6 +579,8 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       points: item.points,
       limit: item.limit,
       imageUrl: item.imageUrl,
+      tags: item.tags,
+      effectText: item.effectText,
     };
   })();
 
@@ -920,11 +927,6 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
   const renderOptions = () => {
     if (!heroDetail) return null;
 
-    // Кому можно надеть снаряжение: лидер, выбранные юниты и спутники.
-    // armybuilder не публикует ограничений по носителю, поэтому список
-    // строится из текущего ростера.
-    const bearerOptions = rosterBearers(selection);
-
     // Количество заклинаний строго фиксировано: 10 — обязательный минимум
     // и максимум одновременно.
     const spellCount = selectionSpellCount(selection);
@@ -978,7 +980,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       >
         <div>
           <h3 style={{ margin: '0 0 8px', fontSize: 17 }}>
-            Заклинания (бесплатно){' '}
+            Колода Богов{' '}
             <span
               style={{
                 fontSize: 13,
@@ -992,7 +994,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
           <div style={{ fontSize: 11, opacity: 0.7, marginBottom: 6, lineHeight: 1.4 }}>
             {slotsLeft === 0
               ? 'Набор полон — игру можно начинать.'
-              : `Нужно ровно ${SPELLS_PER_ROSTER} заклинаний: доберите ещё ${slotsLeft}.`}
+              : `Нужно ровно ${SPELLS_PER_ROSTER} Карт Богов: доберите ещё ${slotsLeft}.`}
           </div>
           <div
             style={{
@@ -1040,7 +1042,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
                     <button
                       onClick={() => patchSelection(current => removeSpell(current, spell.slug))}
                       disabled={quantity === 0}
-                      title="Убрать одно заклинание"
+                      title="Убрать одну Карту Бога"
                       style={{
                         width: 26,
                         height: 26,
@@ -1061,7 +1063,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
                     <button
                       onClick={() => patchSelection(current => addSpell(current, spell))}
                       disabled={!verdict.allowed}
-                      title={verdict.reason ?? 'Добавить одно заклинание'}
+                      title={verdict.reason ?? 'Добавить одну Карту Бога'}
                       style={{
                         width: 26,
                         height: 26,
@@ -1098,6 +1100,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
               const quantity = equipmentQuantityOf(selection, item.slug);
               const verdict = canAddEquipment(selection, item);
               const bearers = equipmentBearersOf(selection, item.slug);
+              const bearerOptions = eligibleBearersFor(selection, item);
 
               return (
                 <div
@@ -1351,7 +1354,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
 
         {selection.spells.length > 0 && (
           <div style={{ fontSize: 12, opacity: 0.75 }}>
-            Заклинания: {selection.spells.map(spell => `${spell.name} (${spell.quantity})`).join(', ')}
+            Карты Богов: {selection.spells.map(spell => `${spell.name} (${spell.quantity})`).join(', ')}
           </div>
         )}
 
@@ -1397,7 +1400,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
         <a href="https://armybuilder.torn-world.com" style={{ color: '#7fb0d8' }}>
           armybuilder.torn-world.com
         </a>
-        : домен → фракция → лидер → юниты с лимитами, заклинания и снаряжение. Каталог из{' '}
+        : домен → фракция → лидер → юниты с лимитами, Карты Богов и снаряжение. Каталог из{' '}
         <code style={{ background: '#1a2634', padding: '2px 6px', borderRadius: 4 }}>
           {API_BASE_URL}/api
         </code>
@@ -1529,7 +1532,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
           </div>
 
           <div style={panelStyle}>
-            <h2 style={{ marginTop: 0, fontSize: 20 }}>4. Заклинания и снаряжение</h2>
+            <h2 style={{ marginTop: 0, fontSize: 20 }}>4. Карты Богов и снаряжение</h2>
             {heroDetail ? renderOptions() : (
               <div style={{ opacity: 0.6, fontSize: 14 }}>Сначала выберите лидера.</div>
             )}
@@ -1659,7 +1662,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
           heroName={selection.heroName}
           bearerSection={{
             bearers: equipmentBearersOf(selection, previewEquipmentCard.slug),
-            candidates: rosterBearers(selection),
+            candidates: eligibleBearersFor(selection, previewEquipmentCard),
             onAssign: bearerSlug =>
               patchSelection(current =>
                 assignEquipmentBearer(current, previewEquipmentCard.slug, bearerSlug),

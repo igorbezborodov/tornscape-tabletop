@@ -20,6 +20,12 @@ export type OptionCardData = {
   imageUrl: string | null;
   /** Название домена — показывается у заклинаний. */
   domainName?: string | null;
+  faithCost?: number | string | Record<string, number> | null;
+  rarity?: string | null;
+  /** Теги: фракции/домены у Богов, ограничение носителя у снаряжения. */
+  tags?: string[];
+  conditionText?: string | null;
+  effectText?: string | null;
 };
 
 type OptionCardModalProps = {
@@ -59,6 +65,11 @@ const OptionCardModal = ({
   }, [onClose]);
 
   const isSpell = kind === 'spell';
+  const rarityLabel: Record<string, string> = {
+    common: 'Обычная',
+    uncommon: 'Необычная',
+    rare: 'Редкая',
+  };
   const titleId = isSpell ? 'spell-card-title' : 'equipment-card-title';
   const assignedBearer = bearerSection?.bearers[0] ?? null;
 
@@ -144,7 +155,7 @@ const OptionCardModal = ({
 
           <div style={{ fontSize: 12, opacity: 0.55, textAlign: 'center' }}>
             {isSpell
-              ? 'У заклинаний армибилдер публикует только одну сторону карты.'
+              ? 'У Карт Богов армибилдер публикует только одну сторону карты.'
               : 'У снаряжения армибилдер публикует только одну сторону карты.'}
           </div>
         </div>
@@ -171,7 +182,7 @@ const OptionCardModal = ({
                 {option.name}
               </h2>
               <div style={{ marginTop: 4, fontSize: 13, opacity: 0.75 }}>
-                {[isSpell ? 'Заклинание' : 'Снаряжение', factionName, heroName]
+                {[isSpell ? 'Карта Бога' : 'Снаряжение', factionName, heroName]
                   .filter(Boolean)
                   .join(' · ')}
               </div>
@@ -207,8 +218,23 @@ const OptionCardModal = ({
               }}
             >
               Стоимость:{' '}
-              {option.points === null ? (
-                <strong style={{ color: '#8fb8a0' }}>бесплатно</strong>
+              {isSpell ? (
+                option.faithCost == null ? (
+                  <strong style={{ color: '#8fb8a0' }}>по условию карты</strong>
+                ) : typeof option.faithCost === 'number' ? (
+                  <>
+                    <strong style={{ color: '#c9a227', fontSize: 18 }}>{option.faithCost}</strong>{' '}
+                    Веры
+                  </>
+                ) : typeof option.faithCost === 'string' ? (
+                  <strong style={{ color: '#c9a227', fontSize: 18 }}>{option.faithCost}</strong>
+                ) : (
+                  <span style={{ color: '#c9a227' }}>
+                    {Object.entries(option.faithCost)
+                      .map(([domain, amount]) => `${domain}: ${amount}`)
+                      .join(' + ')}
+                  </span>
+                )
               ) : (
                 <>
                   <strong style={{ color: '#c9a227', fontSize: 18 }}>{option.points}</strong> очк.
@@ -219,6 +245,7 @@ const OptionCardModal = ({
               style={{ padding: '8px 14px', borderRadius: 8, background: '#3a4a5d', fontSize: 14 }}
             >
               Лимит: <strong>{option.limit}</strong> шт.
+              {option.rarity ? ` · ${rarityLabel[option.rarity] ?? option.rarity}` : ''}
             </div>
             <div
               style={{ padding: '8px 14px', borderRadius: 8, background: '#3a4a5d', fontSize: 14 }}
@@ -280,11 +307,34 @@ const OptionCardModal = ({
 
           <div>
             <h3 style={{ margin: '0 0 6px', fontSize: 15, opacity: 0.85 }}>Правила</h3>
-            <div style={{ fontSize: 13, opacity: 0.8, lineHeight: 1.5 }}>
-              {isSpell
-                ? 'Текст заклинания не публикуется API армибилдера — он напечатан только на изображении карты выше.'
-                : 'Описание снаряжения не публикуется API армибилдера — оно напечатано только на изображении карты выше.'}
+            {isSpell && option.conditionText && (
+              <div
+                style={{
+                  marginBottom: 8,
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  background: '#3a2a2a',
+                  color: '#e8b0a8',
+                  fontSize: 13,
+                  lineHeight: 1.45,
+                }}
+              >
+                <strong>Условие: </strong>
+                {option.conditionText}
+              </div>
+            )}
+            <div style={{ fontSize: 13, opacity: 0.9, lineHeight: 1.5, whiteSpace: 'pre-line' }}>
+              {option.effectText ||
+                (isSpell
+                  ? 'Текст карты не загружен.'
+                  : 'Описание снаряжения не загружено.')}
             </div>
+            {(option.tags ?? []).length > 0 && (
+              <div style={{ marginTop: 8, fontSize: 12, opacity: 0.75 }}>
+                {isSpell ? 'Теги: ' : 'Носитель: '}
+                {(option.tags ?? []).join(', ')}
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 'auto' }}>

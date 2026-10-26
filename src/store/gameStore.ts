@@ -172,6 +172,7 @@ const unitFromRoster = (
     ...(template.keywords ?? []),
     ...(template.abilities ?? []).map(ability => ability.name),
   ]),
+  equipment: template.equipment ?? [],
   size: template.size,
   hp: template.maxHp,
   maxHp: template.maxHp,

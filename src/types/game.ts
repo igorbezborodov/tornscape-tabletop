@@ -253,6 +253,8 @@ export type Unit = {
   effects?: EffectDefinition[];
   /** Разобранные свойства карты (кэш `parseUnitProperties`). */
   properties?: UnitProperties;
+  /** Назначенное снаряжение: действия и добавочная стоимость потерь. */
+  equipment?: EquipmentCardInput[];
 
   size: MiniSize;
   hp: number;
@@ -328,6 +330,18 @@ export type UnitAbilityInfo = {
   text: string;
 };
 
+/** Карта снаряжения, назначенная конкретной миниатюре. */
+export type EquipmentCardInput = {
+  slug: string;
+  name: string;
+  points: number;
+  effectText?: string | null;
+  /** Действие, которое карта добавляет носителю. */
+  action?: ActionTile | null;
+  /** Свойства/способности, которые карта даёт носителю. */
+  properties?: string[];
+};
+
 /**
  * Запись ростера, приходящая из ArmyBuilder: шаблон юнита из БД
  * плюс слаг его фракции. Координат здесь нет — их выдаёт `gameStore`.
@@ -355,6 +369,8 @@ export type RosterUnitInput = {
   keywords?: string[];
   /** Именованные способности карты для реестра эффектов. */
   abilities?: UnitAbilityInfo[];
+  /** Назначенные карты снаряжения. */
+  equipment?: EquipmentCardInput[];
   isLeader?: boolean;
   points: number;
 };

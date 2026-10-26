@@ -373,6 +373,15 @@ app.get("/api/heroes/:slug", async (req, res) => {
         weight: option.weight,
         domainSlug: option.spell.domainSlug,
         imageUrl: option.spell.imageUrl,
+        faithCost: option.spell.faithCostJson
+          ? JSON.parse(option.spell.faithCostJson)
+          : null,
+        rarity: option.spell.rarity,
+        tags: option.spell.keywordsJson
+          ? JSON.parse(option.spell.keywordsJson)
+          : [],
+        conditionText: option.spell.conditionText,
+        effectText: option.spell.effectText,
       })),
       equipment: hero.equipmentOptions.map((option) => ({
         optionId: option.id,
@@ -383,6 +392,10 @@ app.get("/api/heroes/:slug", async (req, res) => {
         limit: option.limit,
         weight: option.weight,
         imageUrl: option.equipment.imageUrl,
+        tags: option.equipment.keywordsJson
+          ? JSON.parse(option.equipment.keywordsJson)
+          : [],
+        effectText: option.equipment.effectText,
       })),
     });
   } catch (error) {
@@ -560,11 +573,11 @@ app.post("/api/rosters", async (req, res) => {
     const selectedSpells = (body.spells ?? []).flatMap((entry) => {
       const option = hero.spellOptions.find((item) => item.spell.slug === entry.slug);
       if (!option) {
-        problems.push(`Заклинание «${entry.slug}» недоступно лидеру ${hero.name}.`);
+        problems.push(`Карта Бога «${entry.slug}» недоступно лидеру ${hero.name}.`);
         return [];
       }
       if (entry.quantity < 1 || entry.quantity > option.limit) {
-        problems.push(`Заклинание «${option.spell.name}»: допустимо от 1 до ${option.limit} шт.`);
+        problems.push(`Карта Бога «${option.spell.name}»: допустимо от 1 до ${option.limit} шт.`);
       }
       return [{ spellId: option.spellId, quantity: entry.quantity }];
     });
@@ -574,7 +587,7 @@ app.post("/api/rosters", async (req, res) => {
 
     if (spellCount !== SPELLS_PER_ROSTER) {
       problems.push(
-        `Заклинания: ${spellCount} из ${SPELLS_PER_ROSTER} — в ростере должно быть ровно ${SPELLS_PER_ROSTER}.`,
+        `Карты Богов: ${spellCount} из ${SPELLS_PER_ROSTER} — в ростере должно быть ровно ${SPELLS_PER_ROSTER}.`,
       );
     }
 

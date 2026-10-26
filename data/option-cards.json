@@ -1,0 +1,2638 @@
+[
+  {
+    "slug": "punishment",
+    "kind": "spell",
+    "name": "Кара",
+    "points": null,
+    "faithCost": 15,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торгвар"
+    ],
+    "conditionText": "После броска кубиков Вражеской Миниатюрой, совершающей Действие: Атака Ближнего Боя.",
+    "effectText": "Весь урон от совершенной Атаки Ближнего Боя получает Атакующая Миниатюра вместо Защищающейся.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/punishment.webp"
+  },
+  {
+    "slug": "chain_lightning",
+    "kind": "spell",
+    "name": "Цепная Молния",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торгвар"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Провести Атаку: 2 3 Атака по Цепи Большая.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/chain_lightning.webp"
+  },
+  {
+    "slug": "flesh_into_light",
+    "kind": "spell",
+    "name": "Плоть в Свет",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торгвар",
+      "Опсор"
+    ],
+    "conditionText": "Перед получением Урона Союзной Миниатюрой.",
+    "effectText": "Союзник получает «Иммунитет к Физическим источникам» до конца Активации. Не получает Урон и игнорирует любые эффекты от Физических источников.\nНе получает маркер Кровотечение.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/flesh_into_light.webp"
+  },
+  {
+    "slug": "shield_of_faith",
+    "kind": "spell",
+    "name": "Щит Веры",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торгвар",
+      "Опсор"
+    ],
+    "conditionText": "Перед получением Урона Союзной Миниатюрой.",
+    "effectText": "Союзник получает Иммунитет к Огню, Холоду, Электричеству и Яду до конца Активации. Не получает Урон и игнорирует любые эффекты от указанных источников.\nНе получает маркеры Горение, Замедлен, Оглушен и Отравлен.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/shield_of_faith.webp"
+  },
+  {
+    "slug": "inspiration",
+    "kind": "spell",
+    "name": "Воодушевление",
+    "points": null,
+    "faithCost": 7,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торгвар"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "До конца Активации Миниатюра получает: +2 +2 +2 +2 +3/+1 к движению.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/inspiration.webp"
+  },
+  {
+    "slug": "foretell",
+    "kind": "spell",
+    "name": "Предсказать",
+    "points": null,
+    "faithCost": 1,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Торгвар"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Посмотрите верхнюю карту Колоды Богов. Можете положить ее вниз колоды.\nПосмотрите верхнюю карту Колоды Эфирных Явлений. Можете положить ее вниз колоды.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/foretell.webp"
+  },
+  {
+    "slug": "tornado",
+    "kind": "spell",
+    "name": "Смерч",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Торгвар"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Совершить выталкивание всех Пехотных Миниатюр из выбранного Гексона. Вражеские Миниатюры, ставшие целью выталкивания, могут совершить Проверку Уклонения.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/tornado.webp"
+  },
+  {
+    "slug": "teleport",
+    "kind": "spell",
+    "name": "Телепорт",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Торгвар"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Переместить Союзную Пехотную или Большую Миниатюру в пределах 1 Гексона от изначальной позиции. Миниатюра получает Свободные Атаки, если должна. При перемещении Большой Миниатюры выбранный Гексон должен быть без Врагов. Союзные Миниатюры выталкиваются.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/teleport.webp"
+  },
+  {
+    "slug": "accuracy",
+    "kind": "spell",
+    "name": "Точность",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Торгвар"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "При совершении Действия: Дистанционная Атака Миниатюра получает до конца активации: +1 +1 к дальности.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/accuracy.webp"
+  },
+  {
+    "slug": "interference",
+    "kind": "spell",
+    "name": "Помеха",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Торгвар"
+    ],
+    "conditionText": "После совершения броска кубиков для определения успеха Действия: Атаки.",
+    "effectText": "Игрок перебрасывает все успешные Кубики Атаки.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/interference.webp"
+  },
+  {
+    "slug": "luck",
+    "kind": "spell",
+    "name": "Удача",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Торгвар"
+    ],
+    "conditionText": "После совершения броска кубиков для определения успеха любого Действия.",
+    "effectText": "Игрок перебрасывает все не успешные Кубики Атаки.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/luck.webp"
+  },
+  {
+    "slug": "flight",
+    "kind": "spell",
+    "name": "Полет",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Торгвар",
+      "Опсор"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Миниатюра получает Полёт-Уровень 2 и +1 до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/flight.webp"
+  },
+  {
+    "slug": "lightning",
+    "kind": "spell",
+    "name": "Молния",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Торгвар"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Миниатюра получает маркер Оглушен\nПровести Атаку: 1 1",
+    "imageUrl": "https://assets.torn-world.com/images/spells/lightning.webp"
+  },
+  {
+    "slug": "will_of_light",
+    "kind": "spell",
+    "name": "Воля Света",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Торгвар",
+      "Опсор"
+    ],
+    "conditionText": "Перед совершением броска кубиков Защиты.",
+    "effectText": "Миниатюра получает +2 от Атак с Видом Урона: Огонь, Холод, Электричество и Яд до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/will_of_light.webp"
+  },
+  {
+    "slug": "strengthen_the_armor",
+    "kind": "spell",
+    "name": "Укрепить Доспех",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Торгвар",
+      "Опсор"
+    ],
+    "conditionText": "Перед совершением броска кубиков Защиты.",
+    "effectText": "Миниатюра получает +2 от Атак с Видом Урона: Физический до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/strengthen_the_armor.webp"
+  },
+  {
+    "slug": "counterattack",
+    "kind": "spell",
+    "name": "Контрудар",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Торгвар"
+    ],
+    "conditionText": "После совершения бросков кубиков Защиты.",
+    "effectText": "Любые значения Успеха на Кубиках Защиты позволяют нанести урон Атакующей миниатюре, как если бы они были значениями Критического Успеха. При этом значения Успехов на Кубиках Защиты все еще не могут отменять Критические Успехи на Кубиках Атаки.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/counterattack.webp"
+  },
+  {
+    "slug": "shackles_of_light",
+    "kind": "spell",
+    "name": "Оковы Света",
+    "points": null,
+    "faithCost": 4,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торгвар",
+      "Араст"
+    ],
+    "conditionText": "В начале Активации Вражеской Пехотной или Крупной Пехотной Миниатюры.",
+    "effectText": "Миниатюра немедленно заканчивает свою активацию.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/shackles_of_light.webp"
+  },
+  {
+    "slug": "dust_fist",
+    "kind": "spell",
+    "name": "Пылевой Кулак",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торгвар",
+      "Араст"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Провести Атаку: 2 3 Атака по региону.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/dust_fist.webp"
+  },
+  {
+    "slug": "sun_mark",
+    "kind": "spell",
+    "name": "Метка Солнца",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Торгвар",
+      "Араст"
+    ],
+    "conditionText": "Перед совершением броска кубиков Атаки.",
+    "effectText": "До конца активации урон от Дистанционных Атак выбранной Миниатюры увеличивается на 1.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/sun_mark.webp"
+  },
+  {
+    "slug": "arist_hammer",
+    "kind": "spell",
+    "name": "Молот Ариста",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Торгвар",
+      "Араст"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "До конца активации Союзник получает Действие: 1 3 2 2 1",
+    "imageUrl": "https://assets.torn-world.com/images/spells/arist_hammer.webp"
+  },
+  {
+    "slug": "enchant weapon",
+    "kind": "spell",
+    "name": "Зачаровать Оружие",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Торгвар",
+      "Араст"
+    ],
+    "conditionText": "Перед совершением броска кубиков Атаки.",
+    "effectText": "Союзник получает +2 к текущему действию до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/enchant weapon.webp"
+  },
+  {
+    "slug": "searing_beam",
+    "kind": "spell",
+    "name": "searing_beam",
+    "points": null,
+    "faithCost": 4,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торгвар",
+      "Периос"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Цель становится целью атаки: 3 2 Бронебойный Луч\nВраги в пределах 3 Гексов от цели проходят Проверку Уклонения (без перемещения при успехе): если проверка не успешна, то они получают Статус Ослеплен.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/searing_beam.webp"
+  },
+  {
+    "slug": "word_of_power",
+    "kind": "spell",
+    "name": "word_of_power",
+    "points": null,
+    "faithCost": 8,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торгвар",
+      "Периос"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Вы считаетесь контролером активированной миниатюры до конца этой активации, если она является Пехотной или Крупной Пехотной, а также не имеет Ключевого слова Персонаж.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/word_of_power.webp"
+  },
+  {
+    "slug": "light_mirage",
+    "kind": "spell",
+    "name": "light_mirage",
+    "points": null,
+    "faithCost": 4,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Торгвар",
+      "Периос"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Выберите Гексон: миниатюры в нем не могут становиться целями Дистанционных Атак до конца активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/light_mirage.webp"
+  },
+  {
+    "slug": "quicksand",
+    "kind": "spell",
+    "name": "quicksand",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Торгвар",
+      "Периос"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Выберите Регион на поле: Пехотные и Крупные Пехотные враги в нём получают Маркер Замедлен.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/quicksand.webp"
+  },
+  {
+    "slug": "masters_word",
+    "kind": "spell",
+    "name": "masters_word",
+    "points": null,
+    "faithCost": 4,
+    "domains": [
+      "creation"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Торгвар",
+      "Периос"
+    ],
+    "conditionText": "В конце Активации Союзной Миниатюры.",
+    "effectText": "Реактивируйте Пехотного или Крупного Пехотного союзника с Правилом Оптический Контролёр с 1 Маркером Времени по окончании текущей активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/masters_word.webp"
+  },
+  {
+    "slug": "hellfire",
+    "kind": "spell",
+    "name": "Адское Пламя",
+    "points": null,
+    "faithCost": 15,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Отраакс"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Провести Атаку: 2 4 Атака по Региону* *Регион: три смежных между собой Гексона.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/hellfire.webp"
+  },
+  {
+    "slug": "sphere_of_fire",
+    "kind": "spell",
+    "name": "Сфера Огня",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Отраакс"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Провести Атаку: 2 3 Атака по Площади.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/sphere_of_fire.webp"
+  },
+  {
+    "slug": "madness",
+    "kind": "spell",
+    "name": "Безумие",
+    "points": null,
+    "faithCost": 7,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Отраакс",
+      "Беллит"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Враг должен потратить первый Маркер Времени на совершение Действия: Атака Ближнего Боя, выбрав цель ближайшую к ней Миниатюру (вне зависимости враг это или союзник). Если ближайших Миниатюр несколько, выбор делает игрок контролирующий Миниатюру.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/madness.webp"
+  },
+  {
+    "slug": "word_of_war",
+    "kind": "spell",
+    "name": "Слово Войны",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Отраакс",
+      "Беллит"
+    ],
+    "conditionText": "В начале Хода до совершения Бросков Инициативы.",
+    "effectText": "До конца Хода все Миниатюры получают: +2 к любым Действиям: Атака Ближнего Боя и +1 к любым Действиям: Дистанционная Атака.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/word_of_war.webp"
+  },
+  {
+    "slug": "fire_rain",
+    "kind": "spell",
+    "name": "Огненный Дождь",
+    "points": null,
+    "faithCost": 10,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Отраакс"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Провести Атаку: 1 6 Атака по Полю* *Целью атаки становятся все Миниатюры на Игровом Поле (враги и союзники)",
+    "imageUrl": "https://assets.torn-world.com/images/spells/fire_rain.webp"
+  },
+  {
+    "slug": "break_the_armor",
+    "kind": "spell",
+    "name": "Сломать Доспех",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Отраакс",
+      "Беллит"
+    ],
+    "conditionText": "Перед совершением броска кубиков для определения успеха Действия: Атаки.",
+    "effectText": "До конца Активации враг, ставший целью Атаки, не использует Кубики Защиты при совершении Броска Защиты. Кубики Ловкости все еще можно использовать для совершения Уклонения.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/break_the_armor.webp"
+  },
+  {
+    "slug": "shield_of_fire",
+    "kind": "spell",
+    "name": "Щит Огня",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Отраакс"
+    ],
+    "conditionText": "После совершения броска кубиков Атаки для определения успеха Действия: Атака Ближнего Боя, которое совершает Вражеская Миниатюра.",
+    "effectText": "Атакующий Враг становится целью атаки. Провести Атаку: 2 X Х равно количеству успешных Кубиков Атаки (включая Критические успехи) полученных при совершении Броска Атаки.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/shield_of_fire.webp"
+  },
+  {
+    "slug": "blindness",
+    "kind": "spell",
+    "name": "Слепота",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Отраакс"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "До конца Активации дальность всех Действий: Дистанционная Атака выбранной Миниатюры снижается на 1 Гексон, но не может стать ниже 1 Гексона.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/blindness.webp"
+  },
+  {
+    "slug": "rift",
+    "kind": "spell",
+    "name": "Разлом",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Отраакс"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Уничтожить Элемент Ландшафта. Все Миниатюры в пределах 1 Гексона от уничтоженного элемента получают 1 Урон.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/rift.webp"
+  },
+  {
+    "slug": "flaming_earth",
+    "kind": "spell",
+    "name": "Пламенная Земля",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Отраакс"
+    ],
+    "conditionText": "После совершения действия Шаг или Бег Вражеской Миниатюрой без Полета.",
+    "effectText": "Миниатюра совершает бросок 1 за каждый пройденный Гекс. За каждый Кубик Защиты, на котором не выпало значение Успеха или Критического Успеха, Миниатюра получает 1 Урон.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/flaming_earth.webp"
+  },
+  {
+    "slug": "battle_rage",
+    "kind": "spell",
+    "name": "Боевая Ярость",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Отраакс",
+      "Беллит"
+    ],
+    "conditionText": "Перед совершением броска кубиков для определения успеха Действия: Атака Ближнего Боя Союзной Миниатюрой.",
+    "effectText": "Миниатюра получает: +1 +1 +1 к Действию: Атака Ближнего Боя до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/battle_rage.webp"
+  },
+  {
+    "slug": "ignition",
+    "kind": "spell",
+    "name": "Возгорание",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Отраакс"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Миниатюра получает маркер Горение. Если миниатюра уже имеет маркер Горение, то она получает 1 Урон.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/ignition.webp"
+  },
+  {
+    "slug": "current_of_chaos",
+    "kind": "spell",
+    "name": "Течение Хаоса",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Отраакс"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Совершите бросок двух Кубиков Состояний. Миниатюра получает выпавшие значения как Маркеры Состояний.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/current_of_chaos.webp"
+  },
+  {
+    "slug": "blades_of_flame",
+    "kind": "spell",
+    "name": "Клинки Пламени",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Отраакс"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Миниатюра получает маркер Горение. Провести Атаку: 1 5",
+    "imageUrl": "https://assets.torn-world.com/images/spells/blades_of_flame.webp"
+  },
+  {
+    "slug": "ray_of_chaos",
+    "kind": "spell",
+    "name": "Луч Хаоса",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Отраакс"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Совершите бросок Кубика Состояний. Миниатюра получает выпавшее значение, как Маркер Состояния. Провести Атаку: 1 2 Вид урона зависит от выпавшего значения",
+    "imageUrl": "https://assets.torn-world.com/images/spells/ray_of_chaos.webp"
+  },
+  {
+    "slug": "acceleration",
+    "kind": "spell",
+    "name": "Ускорение",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Отраакс",
+      "Беллит"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Пехотная Миниатюра получает +3 к дистанции Шага и Бега до конца Активации. Большая или Огромная Миниатюра получает +1 к дистанции Шага и Бега до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/acceleration.webp"
+  },
+  {
+    "slug": "feast_of_zurbags",
+    "kind": "spell",
+    "name": "feast_of_zurbags",
+    "points": null,
+    "faithCost": 8,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Отраакс",
+      "Варгам"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Все союзники с Ключевым словом Зурбаг на игровом поле получают статус Разгул.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/feast_of_zurbags.webp"
+  },
+  {
+    "slug": "revelry_breakthrough",
+    "kind": "spell",
+    "name": "revelry_breakthrough",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Отраакс",
+      "Варгам"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Выберите врага: он считается исследователем, попавшим в Вихрь с приверженностью Разрушение - немедленно отыграйте эффекты Попадания в Вихрь.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/revelry_breakthrough.webp"
+  },
+  {
+    "slug": "power_of_hooves",
+    "kind": "spell",
+    "name": "power_of_hooves",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Отраакс",
+      "Варгам"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Выберите Пехотного или Крупного Пехотного Союзника: выбранная миниатюра и все другие, выполняющие с ней Совместную активацию, могут совершать Действие Бег, даже если имеют Статус Разгул до конца своей активации в этом ходу. Если выбранная миниатюра не имеет Статуса Разгул, то она получает +1 Гекс к Действиям Движение и Бег.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/power_of_hooves.webp"
+  },
+  {
+    "slug": "thick_skin",
+    "kind": "spell",
+    "name": "thick_skin",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Отраакс",
+      "Варгам"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "До конца активации все союзники с Ключевым Словом Зурбаг игнорируют правила Бронебойность, Пробивание и Сокрушительный Урон.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/thick_skin.webp"
+  },
+  {
+    "slug": "roasting_ritual",
+    "kind": "spell",
+    "name": "roasting_ritual",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Отраакс",
+      "Варгам"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Враг становится целью атаки: 1 3 Если он имеет статус Горячий, то также получает Маркер Горение.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/roasting_ritual.webp"
+  },
+  {
+    "slug": "hungry_twin",
+    "kind": "spell",
+    "name": "Голодный Близнец",
+    "points": null,
+    "faithCost": 6,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Отраакс",
+      "Варгам"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Выберите Союзника [Брумгар], имеющего статус Голод. Создайте его копию в пределах 3 Гексов от выбранной миниатюры и совершите ей Действие: Атака, если это возможно. Копия считается имеющей статус Голод. Затем копия исчезает.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/hungry_twin.webp"
+  },
+  {
+    "slug": "spur",
+    "kind": "spell",
+    "name": "Подстегнуть",
+    "points": null,
+    "faithCost": 4,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Отраакс",
+      "Варгам"
+    ],
+    "conditionText": "В конце Активации Союзной Миниатюры, не являющейся Персонажем.",
+    "effectText": "Совершите бросок 4. Миниатюра, в конце активации которой сыграна карта, получает 1 Урон за каждый успех на брошенных кубиках, после чего Реактивируется.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/spur.webp"
+  },
+  {
+    "slug": "feast",
+    "kind": "spell",
+    "name": "Пир",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Отраакс",
+      "Варгам"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Союзник [Брумгар], не имеющий статуса Разгул, получает статус Разгул и может переместить один Маркер Состояния с себя на Союзника в пределах 3 Гексов.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/feast.webp"
+  },
+  {
+    "slug": "vargat_gift",
+    "kind": "spell",
+    "name": "Дар Варгата",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Отраакс",
+      "Варгам"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Союзник, имеющий статус Голод, получает +1 [красный кубик] +1 [чёрный кубик] +1 [зелёный кубик] к Действию: Атака Ближнего Боя до конца Активации.\nПолучает +1 Гекс к дистанции Шага до конца Активации, если является Пехотной или Крупной миниатюрой.\nЕсли в течение этой Активации миниатюра убивает противника, то она получает статус Разгул в конце Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/vargat_gift.webp"
+  },
+  {
+    "slug": "belly_emptying",
+    "kind": "spell",
+    "name": "Опустошение Брюха",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "destruction"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Отраакс",
+      "Варгам"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Все союзники [Брумгар] в выбранном Гексоне получают статус Голод и могут совершить движение на 1 Гекс, если являются Пехотными или Крупными миниатюрами.\nМиниатюры, совершившие движение, получают Свободные Атаки, если были Связаны в Ближнем Бою.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/belly_emptying.webp"
+  },
+  {
+    "slug": "wave_of_life",
+    "kind": "spell",
+    "name": "Волна Жизни",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "life"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Игрок выбирает одно: Все Союзники [Живой] восстанавливают 1 Жизнь или все Союзники [Живой] могут сбросить по 1 Маркеру Состояния.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/wave_of_life.webp"
+  },
+  {
+    "slug": "recovery",
+    "kind": "spell",
+    "name": "Восстановление",
+    "points": null,
+    "faithCost": 6,
+    "domains": [
+      "life"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Восстановите количество жизней Союзнику [Живой].\n[кубик 5] +2 Жизни за каждый успех\nМиниатюра получает Проводник Жизни-2 до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/recovery.webp"
+  },
+  {
+    "slug": "woody_twin",
+    "kind": "spell",
+    "name": "Древесный Двойник",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "life"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Роуна",
+      "Ампура"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Призвать Миниатюру, которая является копией выбранного Пехотного Союзника [Древесный] в смежный Гекс от выбранной Миниатюры. Копия имеет полный запас Жизней. В начале активации призванной Миниатюры, заплатите 1 Кристалл Веры - Жизнь [кристалл] или Призванная Миниатюра умирает.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/woody_twin.webp"
+  },
+  {
+    "slug": "call_of_the_aether",
+    "kind": "spell",
+    "name": "Призыв Эфира",
+    "points": null,
+    "faithCost": 4,
+    "domains": [
+      "life"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Выберите Гексон на игровом поле, не занятый Объемным Ландшафтом, Эфирным Вихрем и на котором нет врагов. Создайте в выбранном Гексоне Эфирный Вихрь с запасом эфира равным 3 [эфир].",
+    "imageUrl": "https://assets.torn-world.com/images/spells/call_of_the_aether.webp"
+  },
+  {
+    "slug": "dictates_of_life",
+    "kind": "spell",
+    "name": "Веление Жизни",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "life"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Все Пехотные Миниатюры [Живой] получают +2 Жизни. Все Большие и Огромные Миниатюры [Живой] получают +3 Жизни.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/dictates_of_life.webp"
+  },
+  {
+    "slug": "agility",
+    "kind": "spell",
+    "name": "Проворство",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "life"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "Перед совершением броска кубиков для определения успеха Действия или Защиты союзной Миниатюрой.",
+    "effectText": "Миниатюра получает +3 [зелёный кубик] к совершению любого Действия или Броска Защиты. Миниатюра игнорирует урон и эффекты от Встречных Атак до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/agility.webp"
+  },
+  {
+    "slug": "recover",
+    "kind": "spell",
+    "name": "Восстановить",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "life"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Верните одну Карту Бога из сброса в руку.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/recover.webp"
+  },
+  {
+    "slug": "gift_of_life",
+    "kind": "spell",
+    "name": "Дар Жизни",
+    "points": null,
+    "faithCost": "X",
+    "domains": [
+      "life"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Если выбранная Миниатюра [Живой].\n[кубик X] +1 Жизнь\nЕсли выбранная Миниатюра [Нежить].\n[кубик X] -1 Жизнь [иконка урона]",
+    "imageUrl": "https://assets.torn-world.com/images/spells/gift_of_life.webp"
+  },
+  {
+    "slug": "blurred_appearance",
+    "kind": "spell",
+    "name": "Размытый Облик",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "life"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Выберите одну Союзную Миниатюру. До конца Активации выбранная Миниатюра не может стать целью Дистанционных Атак.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/blurred_appearance.webp"
+  },
+  {
+    "slug": "providence",
+    "kind": "spell",
+    "name": "Провидение",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "life"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В начале Хода перед совершением Броска Инициативы.",
+    "effectText": "Получите +3 [красный кубик] при совершении Броска Инициативы, после чего выберите любые три выпавших значения как результат Броска Инициативы.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/providence.webp"
+  },
+  {
+    "slug": "reconnaissance",
+    "kind": "spell",
+    "name": "Разведка",
+    "points": null,
+    "faithCost": 1,
+    "domains": [
+      "life"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В конце Активации Вражеской Миниатюры.",
+    "effectText": "Очередь Активировать Миниатюру переходит опять к оппоненту. Оппонент показывает Вам все Карты Богов у себя в руке.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/reconnaissance.webp"
+  },
+  {
+    "slug": "growth_of_faith",
+    "kind": "spell",
+    "name": "Рост Веры",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "life"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Роуна",
+      "Ампура"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Получите 3 маркера Кристалл Веры - Жизнь [кристалл].",
+    "imageUrl": "https://assets.torn-world.com/images/spells/growth_of_faith.webp"
+  },
+  {
+    "slug": "poison_vine",
+    "kind": "spell",
+    "name": "Ядовитая Лоза",
+    "points": null,
+    "faithCost": 4,
+    "domains": [
+      "life"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Роуна",
+      "Ампура"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Миниатюра не может совершать Действия Шаг и Бег до конца Активации и получает маркер Отравлен.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/poison_vine.webp"
+  },
+  {
+    "slug": "thorn",
+    "kind": "spell",
+    "name": "Колючка",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "life"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Роуна",
+      "Ампура"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Миниатюра получает маркер Отравлен.\nПровести Атаку:\n[иконка яда] 1 [красный кубик] 2",
+    "imageUrl": "https://assets.torn-world.com/images/spells/thorn.webp"
+  },
+  {
+    "slug": "plant_a_seed",
+    "kind": "spell",
+    "name": "Посадить Семя",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "life"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Роуна",
+      "Ампура",
+      "Кельд"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Призвать Миниатюру Альраун, Семя Аэнта в смежный Гекс от любого Союзника на поле.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/plant_a_seed.webp"
+  },
+  {
+    "slug": "healing",
+    "kind": "spell",
+    "name": "Исцеление",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "life"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Восстановите количество жизней Союзнику [Живой].\n[кубик 5] +1 Жизнь",
+    "imageUrl": "https://assets.torn-world.com/images/spells/healing.webp"
+  },
+  {
+    "slug": "back_to_nature",
+    "kind": "spell",
+    "name": "Назад к Природе",
+    "points": null,
+    "faithCost": 4,
+    "domains": [
+      "life"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Выберите одно:\nУничтожить Карту Снаряжения оппонента или вражеская миниатюра с ключевым словом [Машина] получает 2 Урона.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/back_to_nature.webp"
+  },
+  {
+    "slug": "sudden_attack",
+    "kind": "spell",
+    "name": "Внезапная Атака",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "death",
+      "life"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Роуна"
+    ],
+    "conditionText": "В конце Активации Вражеской Миниатюры.",
+    "effectText": "Переместите пехотного союзника с ключевым словом Дриадинта на дистанцию до 3 Гексов, совершите Атаку Ближнего Боя, затем снова переместите до 3 Гексов.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/sudden_attack.webp"
+  },
+  {
+    "slug": "breath_of_death",
+    "kind": "spell",
+    "name": "Дыхание Смерти",
+    "points": null,
+    "faithCost": 11,
+    "domains": [
+      "death"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "В конце Активации Вражеской Миниатюры.",
+    "effectText": "Вражеская Пехотная Миниатюра с ключевым словом [Живой] умирает.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/breath_of_death.webp"
+  },
+  {
+    "slug": "word_of_death",
+    "kind": "spell",
+    "name": "Слово Смерти",
+    "points": null,
+    "faithCost": 22,
+    "domains": [
+      "death"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "В конце Активации Вражеской Миниатюры.",
+    "effectText": "Вражеская Пехотная или Большая Миниатюра с ключевым словом [Живой] умирает.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/word_of_death.webp"
+  },
+  {
+    "slug": "death_march",
+    "kind": "spell",
+    "name": "Марш Смерти",
+    "points": null,
+    "faithCost": 10,
+    "domains": [
+      "death"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Ноктиис",
+      "Деспис",
+      "Кригмарк"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Призыв трех Миниатюр Возвратившийся Мод.1 в смежные Гексы от Союзника.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/death_march.webp"
+  },
+  {
+    "slug": "wave_of_fear",
+    "kind": "spell",
+    "name": "Волна Страха",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "death"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Ноктиис",
+      "Деспис"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Все Миниатюры проходят Тест на Панику. Миниатюры, которые уже имеют Маркер Эффекта Паника, получают 1 Урон [иконка урона].",
+    "imageUrl": "https://assets.torn-world.com/images/spells/wave_of_fear.webp"
+  },
+  {
+    "slug": "ghost_gate",
+    "kind": "spell",
+    "name": "Призрачные Врата",
+    "points": null,
+    "faithCost": 6,
+    "domains": [
+      "death"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "В начале Активации Союзной Миниатюры.",
+    "effectText": "Выберите Гексон на игровом поле. Все Миниатюры в этом Гексоне проходят Проверку Уклонения. Миниатюры, не прошедшие проверку, убираются с Игрового Поля. В конце Хода игроки выставляют убранные Миниатюры в пределах своих Зон Расстановки по одной, начиная с игрока, который первый завершил активацию своих миниатюр.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/ghost_gate.webp"
+  },
+  {
+    "slug": "disease",
+    "kind": "spell",
+    "name": "Болезнь",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "death"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Миниатюра получает Маркеры Эффектов Отравлен, Оглушен и Замедлен.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/disease.webp"
+  },
+  {
+    "slug": "denial",
+    "kind": "spell",
+    "name": "Отказ",
+    "points": null,
+    "faithCost": "X",
+    "domains": [
+      "death"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "После заявления Оппонентом разыгрывания Карты Бога.",
+    "effectText": "Отменить разыгранную Карту Бога, имеющую уникальность Обычная [3 ромба] или Необычная [2 ромба], стоимость которой равна X. Карта отправляется в сброс и ее эффект не срабатывает.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/denial.webp"
+  },
+  {
+    "slug": "despair",
+    "kind": "spell",
+    "name": "Отчаяние",
+    "points": null,
+    "faithCost": 6,
+    "domains": [
+      "death"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Ноктиис",
+      "Деспис"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Провести Атаку: [иконка атаки] [1] [5]. Цель атаки проходит Тест на Панику.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/despair.webp"
+  },
+  {
+    "slug": "decay",
+    "kind": "spell",
+    "name": "Тлен",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "death"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Уничтожить Элемент Ландшафта.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/decay.webp"
+  },
+  {
+    "slug": "return",
+    "kind": "spell",
+    "name": "Возвращение",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "death"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "В конце Хода.",
+    "effectText": "Призыв Пехотного Союзника [Живой] из убитых в этом Ходу. Миниатюра выставляется в любой Гекс Вашей Зоны Расстановки и имеет одну единицу Жизни. Целью Возвращения не может стать убитая Миниатюра, которая была Трансформирована.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/return.webp"
+  },
+  {
+    "slug": "approach_of_doom",
+    "kind": "spell",
+    "name": "Приближение Рока",
+    "points": null,
+    "faithCost": 5,
+    "domains": [
+      "death"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "В конце Активации Вражеской Миниатюры.",
+    "effectText": "Вражеская Пехотная Миниатюра, не являющаяся Крупной Пехотной, с ключевым словом [Живой] и имеющая половину жизней или меньше, умирает.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/approach_of_doom.webp"
+  },
+  {
+    "slug": "extinction",
+    "kind": "spell",
+    "name": "Угасание",
+    "points": null,
+    "faithCost": 3,
+    "domains": [
+      "death"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "В конце Активации Вражеской Миниатюры.",
+    "effectText": "Миниатюра получает 1 Урон. Затем Миниатюра получает еще 1 Урон за каждую Карту Угасание в Вашем сбросе.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/extinction.webp"
+  },
+  {
+    "slug": "spoilage",
+    "kind": "spell",
+    "name": "Порча",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "death"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "В начале или в конце Хода.",
+    "effectText": "Оппонент показывает Вам все Карты Богов в своей руке. Выберите одну и положите ее в Сброс.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/spoilage.webp"
+  },
+  {
+    "slug": "unlife",
+    "kind": "spell",
+    "name": "Не-Жизнь",
+    "points": null,
+    "faithCost": 1,
+    "domains": [
+      "death"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Ноктиис",
+      "Деспис"
+    ],
+    "conditionText": "После совершения броска Кубиков для определения успеха способности Зомби или Сыворотка Не-Жизни.",
+    "effectText": "Бросок для определения успеха способности Зомби или Сыворотка Не-Жизни считается успешным.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/unlife.webp"
+  },
+  {
+    "slug": "slow_down",
+    "kind": "spell",
+    "name": "Замедлить",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "death"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "В начале Активации Вражеской Миниатюры.",
+    "effectText": "Пехотная Миниатюра получает -2 [иконка] к дистанции Шага и Бега до конца Активации. Большая или Огромная Миниатюра получает -1 [иконка] к дистанции Шага и Бега до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/slow_down.webp"
+  },
+  {
+    "slug": "champion_of_death",
+    "kind": "spell",
+    "name": "Чемпион Смерти",
+    "points": null,
+    "faithCost": 1,
+    "domains": [
+      "death"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Ноктиис"
+    ],
+    "conditionText": "Перед совершением броска кубиков Союзной Миниатюрой.",
+    "effectText": "Союзник получает +1 [красный кубик], +1 [черный кубик], +1 [зеленый кубик] до конца Активации. В конце Активации Миниатюра умирает.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/champion_of_death.webp"
+  },
+  {
+    "slug": "restlessness",
+    "kind": "spell",
+    "name": "Неупокоение",
+    "points": null,
+    "faithCost": 2,
+    "domains": [
+      "death"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Ноктиис",
+      "Деспис",
+      "Кригмарк"
+    ],
+    "conditionText": "В момент смерти Союзной Пехотной Миниатюры.",
+    "effectText": "Если Пехотный Союзник [Живой] должен умереть, он Трансформируется в Миниатюру Возвратившийся Мод.1.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/restlessness.webp"
+  },
+  {
+    "slug": "ritual_of_pain",
+    "kind": "spell",
+    "name": "Ритуал Боли",
+    "points": null,
+    "faithCost": 4,
+    "domains": [
+      "death"
+    ],
+    "rarity": "uncommon",
+    "limit": 2,
+    "tags": [
+      "Ноктиис",
+      "Великий Терновник"
+    ],
+    "conditionText": "В конце Активации Союзной Миниатюры.",
+    "effectText": "Выберите Гексон на игровом поле: союзники с ключевым словом Дриадинта в нем получают 1 урон, считающийся уроном от Атаки Ближнего Боя врага.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/ritual_of_pain.webp"
+  },
+  {
+    "slug": "blackthorn_champion",
+    "kind": "spell",
+    "name": "Чемпион Терновника",
+    "points": null,
+    "faithCost": {
+      "life": 2,
+      "death": 2
+    },
+    "domains": [
+      "death",
+      "life"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Роуна",
+      "Ноктиис",
+      "Великий Терновник"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "До конца активации Союзная Миниатюра с Проводником Смерти получает +1 [красный кубик] и Вытягивание Жизни к Действию: Атака Ближнего Боя и увеличивает уровень способности Проводник Смерти на 1, если это возможно.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/blackthorn_champion.webp"
+  },
+  {
+    "slug": "blackthorn_embrace",
+    "kind": "spell",
+    "name": "Объятия Терновника",
+    "points": null,
+    "faithCost": {
+      "life": 3,
+      "death": 2
+    },
+    "domains": [
+      "death",
+      "life"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Роуна",
+      "Ноктиис"
+    ],
+    "conditionText": "В конце Активации Вражеской Миниатюры.",
+    "effectText": "Провести атаку: [иконка атаки] [1] [6]. Вытягивание жизни.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/blackthorn_embrace.webp"
+  },
+  {
+    "slug": "seeds_of_death",
+    "kind": "spell",
+    "name": "Семена Смерти",
+    "points": null,
+    "faithCost": {
+      "life": 1,
+      "death": 1
+    },
+    "domains": [
+      "death",
+      "life"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Роуна",
+      "Ноктиис",
+      "Великий Терновник"
+    ],
+    "conditionText": "В конце Активации Вражеской Миниатюры.",
+    "effectText": "Вражеская минииатюра с ключевым словом [Живой] получает 1 Урон. Если до конца этой активации она умирает, призовите на один из Гексов, который она занимала, союзную миниатюру Альраун, Семя Терновника.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/seeds_of_death.webp"
+  },
+  {
+    "slug": "wrath_of_blackthorn",
+    "kind": "spell",
+    "name": "Гнев Терновника",
+    "points": null,
+    "faithCost": {
+      "life": 2,
+      "death": 3
+    },
+    "domains": [
+      "death",
+      "life"
+    ],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Роуна",
+      "Ноктиис",
+      "Великий Терновник"
+    ],
+    "conditionText": "В начале Активации любой Миниатюры.",
+    "effectText": "Все миниатюры с правилом Проводник Смерти увеличивают его уровень на 1 до конца этой активации. Поменяйте приверженность всех Вихрей, уже имеющих приверженность, на Жизнь.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/wrath_of_blackthorn.webp"
+  },
+  {
+    "slug": "vengeance_of_thorns",
+    "kind": "spell",
+    "name": "Месть Шипов",
+    "points": null,
+    "faithCost": {
+      "life": 2,
+      "death": 2
+    },
+    "domains": [
+      "death",
+      "life"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Роуна",
+      "Ноктиис",
+      "Великий Терновник"
+    ],
+    "conditionText": "В конце Шага 11 «Нанесение Урона» от Атаки Ближнего Боя.",
+    "effectText": "Если пехотный союзник получил смертельный урон от Атаки Ближнего Боя, то он совершает Атаку Ближнего Боя по врагу, убившему его, прежде чем погибает.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/vengeance_of_thorns.webp"
+  },
+  {
+    "slug": "strike_from_the_shadows",
+    "kind": "spell",
+    "name": "Месть Шипов",
+    "points": null,
+    "faithCost": {
+      "life": 2,
+      "death": 1
+    },
+    "domains": [
+      "death",
+      "life"
+    ],
+    "rarity": "common",
+    "limit": 3,
+    "tags": [
+      "Роуна",
+      "Ноктиис",
+      "Великий Терновник"
+    ],
+    "conditionText": "В конце Активации любой Миниатюры.",
+    "effectText": "Выставьте союзника с правилом Лесная Засада, находящегося в резерве, в свободный Гекс, смежный с Объемным Ландшафтом. Этот союзник совершает Атаку Ближнего Боя по общим правилам, после чего считается активированным в этом ходу.",
+    "imageUrl": "https://assets.torn-world.com/images/spells/strike_from_the_shadows.webp"
+  },
+  {
+    "slug": "antidote",
+    "kind": "equipment",
+    "name": "Противоядие",
+    "points": 1,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить эту экипировку: Убрать маркер [Отравление] или +1 [белый кубик] от [ядовитых] атак до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/antidote.webp"
+  },
+  {
+    "slug": "black_lute",
+    "kind": "equipment",
+    "name": "Черная Лютня",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Бойд"
+    ],
+    "conditionText": "",
+    "effectText": "плитка действия: стоимость 1 Маркер Времени, дальность 2, дистанционная атака (стрелы), иконка вихря, урон 1, 2 красных кубика атаки, красный круг с черепом.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/black_lute.webp"
+  },
+  {
+    "slug": "fate_cards",
+    "kind": "equipment",
+    "name": "Карты Судьбы",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить эту экипировку: перебросить любые Кубики Атаки, бросок которых совершал носитель.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/fate_cards.webp"
+  },
+  {
+    "slug": "seal_faith",
+    "kind": "equipment",
+    "name": "Печать Истовой Веры",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Во время активации, носитель может потратить 1 Маркер Времени, чтобы получить 1 маркер любой Веры. После использования сбросьте эту экипировку.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/seal_faith.webp"
+  },
+  {
+    "slug": "lion_shield",
+    "kind": "equipment",
+    "name": "Укрепленный Львиный Щит",
+    "points": 6,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Ричард"
+    ],
+    "conditionText": "",
+    "effectText": "+1 [белый кубик] от [физических] Атак.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/lion_shield.webp"
+  },
+  {
+    "slug": "shroud_ring",
+    "kind": "equipment",
+    "name": "Кольцо Покрова",
+    "points": 4,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Дальность дистанционных атак по носителю снижается на 1 Гексон.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/shroud_ring.webp"
+  },
+  {
+    "slug": "will_potion",
+    "kind": "equipment",
+    "name": "Зелье Воли",
+    "points": 1,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить эту экипировку: Убрать маркер [Паника] или +1 [белый кубик] от [ментальных] атак до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/will_potion.webp"
+  },
+  {
+    "slug": "frost_potion",
+    "kind": "equipment",
+    "name": "Зелье Мороза",
+    "points": 1,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить эту экипировку: Убрать маркер [Горение] или +1 [белый кубик] от [огненных] атак до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/frost_potion.webp"
+  },
+  {
+    "slug": "belt_strength",
+    "kind": "equipment",
+    "name": "Пояс Силы",
+    "points": 4,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Максимальное значение единиц Жизней увеличено на +1.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/belt_strength.webp"
+  },
+  {
+    "slug": "chaos_grenade",
+    "kind": "equipment",
+    "name": "Граната Хаоса",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Атака по Площади. При успехе совершите бросок Кубика Состояний. Все Миниатюры, ставшие целью атаки, получают Маркер Состояния согласно выпавшему значению. После использования сбросьте эту экипировку.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/chaos_grenade.webp"
+  },
+  {
+    "slug": "leather_sling",
+    "kind": "equipment",
+    "name": "Перевязь из шкуры тюленя",
+    "points": 5,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Роб"
+    ],
+    "conditionText": "",
+    "effectText": "При совершении [дистанционной] Атаки тратит на 1 Маркер Времени меньше.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/leather_sling.webp"
+  },
+  {
+    "slug": "aether_compass",
+    "kind": "equipment",
+    "name": "Эфирный Компас Экспедитора",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Один раз за активацию можно перебросить 1 [красный кубик] при совершении Действия Исследовать.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/aether_compass.webp"
+  },
+  {
+    "slug": "clarity_potion",
+    "kind": "equipment",
+    "name": "Зелье Ясности",
+    "points": 1,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить эту экипировку: Убрать маркер [Оглушение] или +1 [белый кубик] от [электрических] атак до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/clarity_potion.webp"
+  },
+  {
+    "slug": "healing_potion",
+    "kind": "equipment",
+    "name": "Зелье Исцеления Ран",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить эту экипировку: Убрать Маркер [Кровотечение] или исцелить 2 Жизни.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/healing_potion.webp"
+  },
+  {
+    "slug": "stasis_pendant",
+    "kind": "equipment",
+    "name": "Кулон Эфирного Стасиса",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить [эту экипировку]: Вихрь в пределах 1 Гексона не совершает движение в Фазу V: Движение Эфирных Вихрей.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/stasis_pendant.webp"
+  },
+  {
+    "slug": "warming_potion",
+    "kind": "equipment",
+    "name": "Согревающее Зелье",
+    "points": 1,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить эту экипировку: Убрать маркер [Замедление] или +1 [белый кубик] от [холодных] атак до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/warming_potion.webp"
+  },
+  {
+    "slug": "sword_lightning",
+    "kind": "equipment",
+    "name": "Меч \"Молниеносец\"",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Ричард, Сердце Леогрифа"
+    ],
+    "conditionText": "",
+    "effectText": "плитка действия: стоимость 1 Маркер Времени, дальность 1, атака ближнего боя (скрещённые мечи), электрический урон (молния), урон 2, кубики 3 красных, 3 чёрных, 3 зелёных, «Парирование», быстрая атака (красный круг с молнией).",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/sword_lightning.webp"
+  },
+  {
+    "slug": "potion_of_purity",
+    "kind": "equipment",
+    "name": "Зелье Чистоты",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить [эту экипировку] в начале активации: убрать Маркер Состояния.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/potion_of_purity.webp"
+  },
+  {
+    "slug": "absorption_sphere",
+    "kind": "equipment",
+    "name": "Сфера Поглощения",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Алдвин"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить [эту экипировку]: отменить один негативный эффект от Эфирного Вихря в пределах 2 Гексонов.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/absorption_sphere.webp"
+  },
+  {
+    "slug": "assassins_pendant",
+    "kind": "equipment",
+    "name": "Кулон Убийцы",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Гатархин"
+    ],
+    "conditionText": "",
+    "effectText": "Враги в смежных Гексах не могут совершать Встречные Атаки.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/assassins_pendant.webp"
+  },
+  {
+    "slug": "amulet_divine_gaze",
+    "kind": "equipment",
+    "name": "Амулет Божественного Взора",
+    "points": 1,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "Стоимость Карт Богов, целью которых становится носитель, уменьшается на 1 [ромб], но не может стать меньше 1 [ромб].",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/amulet_divine_gaze.webp"
+  },
+  {
+    "slug": "ring_of_resistance",
+    "kind": "equipment",
+    "name": "Кольцо Сопротивления",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Персонаж"
+    ],
+    "conditionText": "",
+    "effectText": "+1 [белый кубик] от Атак Карт Богов.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/ring_of_resistance.webp"
+  },
+  {
+    "slug": "wild_force_pendant",
+    "kind": "equipment",
+    "name": "Кулон Дикой Силы",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Таоргас"
+    ],
+    "conditionText": "",
+    "effectText": "Уничтожить Объемный Элемент Ландшафта, все другие миниатюры в пределах дистанции 1 Гекса от него получают 1 [физический] Урон.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/wild_force_pendant.webp"
+  },
+  {
+    "slug": "armor_opsor",
+    "kind": "equipment",
+    "name": "Доспех \"Благословение Опсора\"",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Ричард, Первый Рыцарь"
+    ],
+    "conditionText": "",
+    "effectText": "+1 [белый кубик] от [электрических], [огненных], [ядовитых], [холодных], [ментальных] Атак.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/armor_opsor.webp"
+  },
+  {
+    "slug": "symbol_of_faith",
+    "kind": "equipment",
+    "name": "Изгоняющий Символ Веры",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Брейлон"
+    ],
+    "conditionText": "",
+    "effectText": "Если Брейлон или союзники в пределах 1 Гексона становятся целью атаки Карты Бога, то игрок, разыгравший карту, перебрасывает все успешные Кубики Атаки.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/symbol_of_faith.webp"
+  },
+  {
+    "slug": "captain_symbol",
+    "kind": "equipment",
+    "name": "Символ Капитана",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Хоакин де Эсперандо, Мятежный Капитан"
+    ],
+    "conditionText": "",
+    "effectText": "Действие Концентрация получает +1 [чёрный куб] +1 [зелёный куб].",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/captain_symbol.webp"
+  },
+  {
+    "slug": "flame_stabilizer",
+    "kind": "equipment",
+    "name": "Стабилизатор Пламени",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Рикардо Ферран, Хранитель Маяка"
+    ],
+    "conditionText": "",
+    "effectText": "Не теряет жизнь при использовании Перегрузки.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/flame_stabilizer.webp"
+  },
+  {
+    "slug": "reinforced_plates",
+    "kind": "equipment",
+    "name": "Укрепленные Пластины",
+    "points": 4,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Рикардо Ферран, Рокот Моря"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить [жетон]: Игнорирует Бронебойность и Пробивание от атак до конца активации.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/reinforced_plates.webp"
+  },
+  {
+    "slug": "chasm_minion",
+    "kind": "equipment",
+    "name": "Прислужник из Бездны",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торкемад, Прелат Чистоты"
+    ],
+    "conditionText": "",
+    "effectText": "Максимальное значение единиц Жизней увеличено на +1 [сердце]. +1 [зелёный куб] к Концентрации.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/chasm_minion.webp"
+  },
+  {
+    "slug": "staff_fireheart",
+    "kind": "equipment",
+    "name": "Посох \"Сердце Пламени\"",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торкемад"
+    ],
+    "conditionText": "",
+    "effectText": "+1 [зелёный куб] ко всем Действиям: Атака.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/staff_fireheart.webp"
+  },
+  {
+    "slug": "seal_chasm_wings",
+    "kind": "equipment",
+    "name": "Печать Крыльев Бездны",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Безликий"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить эту экипировку: Дистанция Действий Шаг и Бег увеличивается на 1 Гексон до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/seal_chasm_wings.webp"
+  },
+  {
+    "slug": "inevitable_merger",
+    "kind": "equipment",
+    "name": "Неизбежное Слияние",
+    "points": 5,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Карлос"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить [жетон] в начале 3 Хода: носитель трансформируется в миниатюру Валафар, Кровавый Истязатель.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/inevitable_merger.webp"
+  },
+  {
+    "slug": "seal_fire_defence",
+    "kind": "equipment",
+    "name": "Защитная Печать Пламени",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Торкемад"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить эту экипировку: +2 [белый куб] до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/seal_fire_defence.webp"
+  },
+  {
+    "slug": "seal_of_the_eradication_of_heresy",
+    "kind": "equipment",
+    "name": "Печать Искоренения Ереси",
+    "points": 5,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Йерро"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить [жетон]: отменить эффект действия за веру врага в пределах дистанции 3 Гексонов.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/seal_of_the_eradication_of_heresy.webp"
+  },
+  {
+    "slug": "scions_mask",
+    "kind": "equipment",
+    "name": "Маска Отпрыска",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Чазз"
+    ],
+    "conditionText": "",
+    "effectText": "Если должен умереть, умирает союзный Имп в пределах 3 Гексов, а носитель занимает его место.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/scions_mask.webp"
+  },
+  {
+    "slug": "portal_stone",
+    "kind": "equipment",
+    "name": "Портальный камень",
+    "points": 4,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Абгорр или Чазз"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить [жетон]: носитель меняется местами с союзным Абгорром или Чаззом.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/portal_stone.webp"
+  },
+  {
+    "slug": "garkrand_seal",
+    "kind": "equipment",
+    "name": "Печать Сотника",
+    "points": 5,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Гаркранд"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить [жетон]: если носитель должен получить до 3 урона, нанесите весь урон союзнику в пределах 1 Гекса и игнорируйте урон.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/garkrand_seal.webp"
+  },
+  {
+    "slug": "blades_of_bloodthirst",
+    "kind": "equipment",
+    "name": "Клинки Кровавой Жажды",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Драззгл"
+    ],
+    "conditionText": "",
+    "effectText": "Вихрь Кинжалов имеет Первый Удар. Может совершать свободные атаки, имея Маркеры Состояния.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/blades_of_bloodthirst.webp"
+  },
+  {
+    "slug": "food_supplies",
+    "kind": "equipment",
+    "name": "Запасы Пищи",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Курош Хан"
+    ],
+    "conditionText": "",
+    "effectText": "Начинает игру со статусом Разгул. Сбросить [жетон]: получает статус Разгул.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/food_supplies.webp"
+  },
+  {
+    "slug": "planned_ambush",
+    "kind": "equipment",
+    "name": "Спланированная Засада",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Бибар"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить [жетон]: перебросьте все кубики при совершении броска Инициативы. Можно использовать только если в прошлом ходу носитель использовал Атаку с Фланга.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/planned_ambush.webp"
+  },
+  {
+    "slug": "champions_glove",
+    "kind": "equipment",
+    "name": "Перчатка Чемпиона",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Гррох"
+    ],
+    "conditionText": "",
+    "effectText": "Если ваш лидер убит, то союзники с ключевым словом Зурбаг в пределах 2 Гексонов проходят Тест на Панику автоматически.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/champions_glove.webp"
+  },
+  {
+    "slug": "seed_stock",
+    "kind": "equipment",
+    "name": "Запас Семян",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Брам’мн"
+    ],
+    "conditionText": "",
+    "effectText": "плитка действия (стоимость 1, иконка призыва): Призвать Миниатюру Альраун, Семя Аэнта; стоимость 1 [зелёный ромб], Лимит: 2.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/seed_stock.webp"
+  },
+  {
+    "slug": "thorn_armor",
+    "kind": "equipment",
+    "name": "Терновый Доспех",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Кристоф Келлер"
+    ],
+    "conditionText": "",
+    "effectText": "+1 [белый куб] Проводник Смерти - Ур.1 Уязвимость к огню - Ур.1",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/thorn_armor.webp"
+  },
+  {
+    "slug": "poison_arrows",
+    "kind": "equipment",
+    "name": "Ядовитые Стрелы",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "На'атли"
+    ],
+    "conditionText": "",
+    "effectText": "На'атли и союзники в пределах 1 Гексона получают [значок «белая капля на красном круге»] к действиям [значок Атака] Атака.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/poison_arrows.webp"
+  },
+  {
+    "slug": "axe_harverster",
+    "kind": "equipment",
+    "name": "Секира \"Жатва Леса\"",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Келлантра"
+    ],
+    "conditionText": "",
+    "effectText": "Добавляет Первый Удар и Круговая Атака к Действию Удар Секиры.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/axe_harverster.webp"
+  },
+  {
+    "slug": "amulet_forest_blessing",
+    "kind": "equipment",
+    "name": "Амулет \"Благословение Леса\"",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Келлантра"
+    ],
+    "conditionText": "",
+    "effectText": "Проводник Жизни - 2 Уровень, Регенерация - Уровень 1.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/amulet_forest_blessing.webp"
+  },
+  {
+    "slug": "mark_wild_rage",
+    "kind": "equipment",
+    "name": "Метка Дикой Ярости",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Келлантра, Ярость Леса с Линдвурмом"
+    ],
+    "conditionText": "",
+    "effectText": "Боевое Безумие. Увеличивает дистанцию Действия Выйти на Поверхность на 1 Гексон.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/mark_wild_rage.webp"
+  },
+  {
+    "slug": "ap_shells",
+    "kind": "equipment",
+    "name": "Бронебойные Снаряды",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Готфрид"
+    ],
+    "conditionText": "",
+    "effectText": "плитка действия (стоимость 2, иконки Атака): 1 — 4/2/1 [красный/чёрный/зелёный], Бронебойный.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/ap_shells.webp"
+  },
+  {
+    "slug": "necro_horse",
+    "kind": "equipment",
+    "name": "Укрепленный Некро-конь",
+    "points": 4,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Готфрид «Гёц» фон Криглихинген"
+    ],
+    "conditionText": "",
+    "effectText": "+1 [белый куб] Дистанция Действий Шаг и Бег уменьшается на 1 Гексон.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/necro_horse.webp"
+  },
+  {
+    "slug": "signal_device",
+    "kind": "equipment",
+    "name": "Сигнальный Прибор",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Дальмар Шульц"
+    ],
+    "conditionText": "",
+    "effectText": "плитка действия (стоимость 3): Реактивация союзного Кефера; стоимость 2 [чёрный ромб].",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/signal_device.webp"
+  },
+  {
+    "slug": "improved_serum",
+    "kind": "equipment",
+    "name": "Усиленная Сыворотка",
+    "points": 5,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Вольф или Верена"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить [жетон]: бросок для определения успеха способности Сыворотка не-жизни считается успешным.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/improved_serum.webp"
+  },
+  {
+    "slug": "sword_despis",
+    "kind": "equipment",
+    "name": "Меч \"Чемпион Десписа\"",
+    "points": 2,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Готфрид, Железная Длань"
+    ],
+    "conditionText": "",
+    "effectText": "плитка действия (стоимость 1, иконки Атака): 2 — 3/3/3 [красный/чёрный/зелёный], Парирование [значок].",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/sword_despis.webp"
+  },
+  {
+    "slug": "thorny_mace",
+    "kind": "equipment",
+    "name": "Терновая Булава",
+    "points": 5,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Драго-Морт"
+    ],
+    "conditionText": "",
+    "effectText": "Получает способность Семена Смерти. Действие Удар Булавой получает Вытягивание Жизни.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/thorny_mace.webp"
+  },
+  {
+    "slug": "call_of_the_roots",
+    "kind": "equipment",
+    "name": "Призыв Корней",
+    "points": 3,
+    "faithCost": null,
+    "domains": [],
+    "rarity": "rare",
+    "limit": 1,
+    "tags": [
+      "Дал'Хуар"
+    ],
+    "conditionText": "",
+    "effectText": "Сбросить [жетон]: получает +2 Гекса к действиям Шаг и Бег до конца Активации.",
+    "imageUrl": "https://assets.torn-world.com/images/equipment/call_of_the_roots.webp"
+  }
+]
