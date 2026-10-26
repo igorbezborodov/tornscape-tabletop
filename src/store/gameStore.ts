@@ -383,6 +383,7 @@ type CombatOutcome = {
   units: Unit[];
   stats: Record<PlayerId, PlayerScenarioStats>;
   faithMarkers: Record<PlayerId, number>;
+  faithByDomain?: Record<PlayerId, Record<DomainSlug, number>>;
   logs: string[];
   killed: boolean;
 };
@@ -448,26 +449,33 @@ const resolveFreeAttack = (
   );
   let stats = state.stats;
   let faithMarkers = { ...state.faithMarkers };
+  let faithByDomain = { ...state.faithByDomain };
   const logs: string[] = [
     `Свободная Атака (${reason}): «${freeAttacker.name}» атакует «${target.name}» действием «${tile.name}».`,
   ];
 
   const attackerFaith = creditFaithMarkers(
     faithMarkers,
+    faithByDomain,
     stats,
     freeAttacker.player,
     result.faithToAttacker,
+    freeAttacker.domain,
   );
   faithMarkers = attackerFaith.faithMarkers;
+  faithByDomain = attackerFaith.faithByDomain;
   stats = attackerFaith.stats;
 
   const defenderFaith = creditFaithMarkers(
     faithMarkers,
+    faithByDomain,
     stats,
     target.player,
     result.faithToDefender,
+    target.domain,
   );
   faithMarkers = defenderFaith.faithMarkers;
+  faithByDomain = defenderFaith.faithByDomain;
   stats = defenderFaith.stats;
 
   if (result.damageToDefender > 0) {
@@ -506,6 +514,7 @@ const resolveFreeAttack = (
     units,
     stats,
     faithMarkers,
+    faithByDomain,
     logs,
     killed: !targetAfter || targetAfter.hp <= 0 || Boolean(targetAfter.dead),
   };
@@ -524,6 +533,7 @@ const performFreeAttacks = (
   let units = state.units;
   let stats = state.stats;
   let faithMarkers = { ...state.faithMarkers };
+  let faithByDomain = { ...state.faithByDomain };
   const logs: string[] = [];
 
   const provokingSource = state.units.find(unit => unit.id === provokingUnitId);
@@ -538,7 +548,7 @@ const performFreeAttacks = (
     const provoking = units.find(item => item.id === provokingUnitId);
     if (!provoking || provoking.hp <= 0 || provoking.dead) break;
     const outcome = resolveFreeAttack(
-      { ...state, units, stats, faithMarkers },
+      { ...state, units, stats, faithMarkers, faithByDomain },
       units.find(item => item.id === attacker.id) ?? attacker,
       provoking,
       activeUnitId,
@@ -548,6 +558,7 @@ const performFreeAttacks = (
     units = outcome.units;
     stats = outcome.stats;
     faithMarkers = outcome.faithMarkers;
+    faithByDomain = outcome.faithByDomain ?? faithByDomain;
     logs.push(...outcome.logs);
     if (outcome.killed) break;
   }
@@ -556,6 +567,7 @@ const performFreeAttacks = (
     units,
     stats,
     faithMarkers,
+    faithByDomain,
     logs,
     killed: (units.find(item => item.id === provokingUnitId)?.hp ?? 0) <= 0,
   };
@@ -2075,13 +2087,26 @@ const updateDominationMarkers = (
 /** Начисляет Маркеры Веры игроку за критические успехи его миниатюры. */
 const creditFaithMarkers = (
   faithMarkers: Record<PlayerId, number>,
+  faithByDomain: Record<PlayerId, Record<DomainSlug, number>>,
   stats: Record<PlayerId, PlayerScenarioStats>,
   player: PlayerId,
   amount: number,
-): { faithMarkers: Record<PlayerId, number>; stats: Record<PlayerId, PlayerScenarioStats> } => {
-  if (amount <= 0) return { faithMarkers, stats };
+  domain: DomainSlug = 'torgvar',
+): {
+  faithMarkers: Record<PlayerId, number>;
+  faithByDomain: Record<PlayerId, Record<DomainSlug, number>>;
+  stats: Record<PlayerId, PlayerScenarioStats>;
+} => {
+  if (amount <= 0) return { faithMarkers, faithByDomain, stats };
   return {
     faithMarkers: { ...faithMarkers, [player]: faithMarkers[player] + amount },
+    faithByDomain: {
+      ...faithByDomain,
+      [player]: {
+        ...faithByDomain[player],
+        [domain]: (faithByDomain[player][domain] ?? 0) + amount,
+      },
+    },
     stats: {
       ...stats,
       [player]: {
@@ -2098,6 +2123,51 @@ const godCardCost = (card: GodCardInput): number => {
     return Object.values(card.faithCost).reduce((sum, value) => sum + value, 0);
   }
   return 0;
+};
+
+const DOMAIN_BY_TAG: Record<string, DomainSlug> = {
+  Торгвар: 'torgvar',
+  Отраакс: 'otraaks',
+  Роуна: 'rouna',
+  Ноктиис: 'noktiis',
+};
+
+const godCardDomainCost = (card: GodCardInput): Partial<Record<DomainSlug, number>> => {
+  if (card.faithCost && typeof card.faithCost === 'object') return card.faithCost;
+  if (typeof card.faithCost === 'number') {
+    const domain = card.domains?.[0] ?? card.tags.map(tag => DOMAIN_BY_TAG[tag]).find(Boolean);
+    return domain ? { [domain]: card.faithCost } : {};
+  }
+  return {};
+};
+
+const canPayGodCard = (
+  player: PlayerId,
+  card: GodCardInput,
+  faithByDomain: Record<PlayerId, Record<DomainSlug, number>>,
+): boolean =>
+  Object.entries(godCardDomainCost(card)).every(
+    ([domain, amount]) => (faithByDomain[player][domain as DomainSlug] ?? 0) >= amount,
+  );
+
+const payGodCardDomain = (
+  player: PlayerId,
+  card: GodCardInput,
+  faithByDomain: Record<PlayerId, Record<DomainSlug, number>>,
+): Record<PlayerId, Record<DomainSlug, number>> => {
+  const cost = godCardDomainCost(card);
+  return {
+    ...faithByDomain,
+    [player]: {
+      ...faithByDomain[player],
+      ...Object.fromEntries(
+        Object.entries(cost).map(([domain, amount]) => [
+          domain,
+          (faithByDomain[player][domain as DomainSlug] ?? 0) - amount,
+        ]),
+      ),
+    },
+  };
 };
 
 const NO_TARGET_GOD_CARDS = new Set([
@@ -2255,9 +2325,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     const cost = godCardCost(card);
-    if (cost > state.faithMarkers[player]) {
+    if (!canPayGodCard(player, card, state.faithByDomain)) {
       log(
-        '«' + card.name + '»: нужно ' + cost + ' Веры, есть ' + state.faithMarkers[player] + '.',
+        '«' +
+          card.name +
+          '»: не хватает цветных Маркеров Веры (нужно ' +
+          cost +
+          '). Есть: ' +
+          Object.entries(state.faithByDomain[player])
+            .map(([domain, amount]) => domain + ' ' + amount)
+            .join(', '),
         'Карты Богов',
       );
       return;
@@ -2278,8 +2355,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!card) return;
     const player = state.currentPlayer;
     const cost = godCardCost(card);
-    if (cost > state.faithMarkers[player]) {
-      log('Не хватает Маркеров Веры.', 'Карты Богов');
+    if (!canPayGodCard(player, card, state.faithByDomain)) {
+      log('Не хватает цветных Маркеров Веры.', 'Карты Богов');
       return;
     }
     const target = targetId ? state.units.find(unit => unit.id === targetId) : undefined;
@@ -2301,6 +2378,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     let units = state.units;
     let stats = state.stats;
     let faith = { ...state.faithMarkers };
+    let faithByDomain = { ...state.faithByDomain };
     const entries = ['«' + card.name + '» разыграна за ' + cost + ' Веры.'];
     const applyDamage = (id: string, amount: number) => {
       const result = damageUnit({ ...state, units, stats }, id, amount);
@@ -2403,6 +2481,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         },
       },
       faithMarkers: { ...faith, [player]: faith[player] - cost },
+      faithByDomain: payGodCardDomain(player, card, faithByDomain),
       godHand: {
         ...state.godHand,
         [player]: cardIndex >= 0 ? hand.filter((_, index) => index !== cardIndex) : hand,
@@ -3176,9 +3255,25 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // Критические Успехи броска инициативы дают Маркеры Веры (combat.txt).
     const faith: Record<PlayerId, number> = { ...state.faithMarkers };
-    faith.player1 += rolls.reduce((total, roll) => total + (roll.player === 'player1' ? roll.criticals : 0), 0);
-    faith.player2 += rolls.reduce((total, roll) => total + (roll.player === 'player2' ? roll.criticals : 0), 0);
-    set({ faithMarkers: faith });
+    const faithByDomain = { ...state.faithByDomain };
+    for (const player of ['player1', 'player2'] as PlayerId[]) {
+      const amount = rolls.reduce(
+        (total, roll) => total + (roll.player === player ? roll.criticals : 0),
+        0,
+      );
+      faith[player] += amount;
+      if (amount > 0) {
+        const domain =
+          state.units.find(unit => unit.player === player && unit.isLeader)?.domain ??
+          state.units.find(unit => unit.player === player)?.domain ??
+          'torgvar';
+        faithByDomain[player] = {
+          ...faithByDomain[player],
+          [domain]: faithByDomain[player][domain] + amount,
+        };
+      }
+    }
+    set({ faithMarkers: faith, faithByDomain });
   },
 
   beginActivation: unitId => {
@@ -3314,11 +3409,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (working.scenarioArtifact === 'ringOfFour') {
       const credit = creditFaithMarkers(
         state.faithMarkers,
+        state.faithByDomain,
         state.stats,
         unit.player,
         1,
+        unit.domain,
       );
-      set({ faithMarkers: credit.faithMarkers, stats: credit.stats });
+      set({
+        faithMarkers: credit.faithMarkers,
+        faithByDomain: credit.faithByDomain,
+        stats: credit.stats,
+      });
       logs.push({
         text: `Кольцо Четырех: «${working.name}» в начале Активации приносит 1 Маркер Веры.`,
         step: 'Шаг 3',
@@ -3469,6 +3570,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           units: outcome.units,
           stats: outcome.stats,
           faithMarkers: outcome.faithMarkers,
+          faithByDomain: outcome.faithByDomain,
         });
         addLogs(outcome.logs.map(text => ({ text, step: 'Свободная Атака' })));
         const after = get().units.find(item => item.id === unit.id);
@@ -3983,6 +4085,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     let moveUnits = state.units;
     let moveStats = state.stats;
     let moveFaith = { ...state.faithMarkers };
+    let moveFaithByDomain = { ...state.faithByDomain };
     const freeLogs: string[] = [];
     const profile = movementProfile(state, unit);
     const path =
@@ -4009,7 +4112,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         const moving = moveUnits.find(item => item.id === unit.id);
         if (!moving || moving.hp <= 0 || moving.dead) break;
         const outcome = resolveFreeAttack(
-          { ...state, units: moveUnits, stats: moveStats, faithMarkers: moveFaith },
+          {
+            ...state,
+            units: moveUnits,
+            stats: moveStats,
+            faithMarkers: moveFaith,
+            faithByDomain: moveFaithByDomain,
+          },
           moveUnits.find(item => item.id === enemy.id) ?? enemy,
           moving,
           unit.id,
@@ -4020,6 +4129,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         moveUnits = outcome.units;
         moveStats = outcome.stats;
         moveFaith = outcome.faithMarkers;
+        moveFaithByDomain = outcome.faithByDomain ?? moveFaithByDomain;
         freeLogs.push(...outcome.logs);
         if (outcome.killed) break;
       }
@@ -4033,6 +4143,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         units: moveUnits,
         stats: moveStats,
         faithMarkers: moveFaith,
+        faithByDomain: moveFaithByDomain,
         activation: null,
         activeUnitId: null,
         reachable: [],
@@ -4134,6 +4245,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         units: result.units,
         stats: result.stats,
         faithMarkers: moveFaith,
+        faithByDomain: moveFaithByDomain,
         terrain: terrainAfterMove,
         scenarioMarkers,
         activation: null,
@@ -4165,6 +4277,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       units,
       stats,
       faithMarkers: moveFaith,
+        faithByDomain: moveFaithByDomain,
       terrain: terrainAfterMove,
       scenarioMarkers: syncScenarioMarkers(
         scenarioMarkers,
@@ -4626,25 +4739,32 @@ export const useGameStore = create<GameState>((set, get) => ({
     let units = state.units.map(item => (item.id === attacker.id ? spentAttacker : item));
     let stats = state.stats;
     let faithMarkers: Record<PlayerId, number> = { ...state.faithMarkers };
+    let faithByDomain = { ...state.faithByDomain };
 
     // Маркеры Веры за Критические Успехи: атакующему — за бросок Атаки,
     // защищающемуся — за Бросок Защиты.
     const attackerFaith = creditFaithMarkers(
       faithMarkers,
+      faithByDomain,
       stats,
       attacker.player,
       result.faithToAttacker,
+      attacker.domain,
     );
     faithMarkers = attackerFaith.faithMarkers;
+    faithByDomain = attackerFaith.faithByDomain;
     stats = attackerFaith.stats;
 
     const defenderFaith = creditFaithMarkers(
       faithMarkers,
+      faithByDomain,
       stats,
       target.player,
       result.faithToDefender,
+      target.domain,
     );
     faithMarkers = defenderFaith.faithMarkers;
+    faithByDomain = defenderFaith.faithByDomain;
     stats = defenderFaith.stats;
 
     // Вера за броски Встречных Атак: реакционер — за Атаку, основная
@@ -4652,20 +4772,26 @@ export const useGameStore = create<GameState>((set, get) => ({
     for (const counter of counterResults) {
       const counterAttackerFaith = creditFaithMarkers(
         faithMarkers,
+        faithByDomain,
         stats,
         counter.reactor.player,
         counter.result.faithToAttacker,
+        counter.reactor.domain,
       );
       faithMarkers = counterAttackerFaith.faithMarkers;
+      faithByDomain = counterAttackerFaith.faithByDomain;
       stats = counterAttackerFaith.stats;
 
       const counterDefenderFaith = creditFaithMarkers(
         faithMarkers,
+        faithByDomain,
         stats,
         attacker.player,
         counter.result.faithToDefender,
+        attacker.domain,
       );
       faithMarkers = counterDefenderFaith.faithMarkers;
+      faithByDomain = counterDefenderFaith.faithByDomain;
       stats = counterDefenderFaith.stats;
     }
 
@@ -4831,6 +4957,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       units,
       stats,
       faithMarkers,
+      faithByDomain,
       pendingAttack: {
         attackerId: attacker.id,
         targetId: target.id,
@@ -5457,26 +5584,33 @@ const resolveGroupAttack = (
   let units = state.units;
   let stats = state.stats;
   let faithMarkers = { ...state.faithMarkers };
+  let faithByDomain = { ...state.faithByDomain };
   const logs: string[] = [
     `Групповая Дистанционная Атака: неуспешные Кубики Атаки после Шага 3 (${blanks.length}) переброшены по ближайшей миниатюре «${second.name}» (смежна с изначальной целью).`,
   ];
 
   const attackerFaith = creditFaithMarkers(
     faithMarkers,
+    faithByDomain,
     stats,
     attacker.player,
     result.faithToAttacker,
+    attacker.domain,
   );
   faithMarkers = attackerFaith.faithMarkers;
+  faithByDomain = attackerFaith.faithByDomain;
   stats = attackerFaith.stats;
 
   const defenderFaith = creditFaithMarkers(
     faithMarkers,
+    faithByDomain,
     stats,
     second.player,
     result.faithToDefender,
+    second.domain,
   );
   faithMarkers = defenderFaith.faithMarkers;
+  faithByDomain = defenderFaith.faithByDomain;
   stats = defenderFaith.stats;
 
   if (result.damageToDefender > 0) {
@@ -5515,6 +5649,7 @@ const resolveGroupAttack = (
     units,
     stats,
     faithMarkers,
+    faithByDomain,
     logs,
     killed: !secondAfter || secondAfter.hp <= 0 || Boolean(secondAfter.dead),
   };

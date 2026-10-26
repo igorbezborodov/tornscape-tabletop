@@ -18,19 +18,25 @@ const costLabel = (card: GodCardInput): string => {
   return 'X';
 };
 
-const cardCost = (card: GodCardInput): number => {
-  if (typeof card.faithCost === 'number') return card.faithCost;
-  if (card.faithCost && typeof card.faithCost === 'object') {
-    return Object.values(card.faithCost).reduce((sum, value) => sum + value, 0);
+const DOMAIN_BY_TAG: Record<string, string> = { Торгвар: 'torgvar', Отраакс: 'otraaks', Роуна: 'rouna', Ноктиис: 'noktiis' };
+const domainCost = (card: GodCardInput): Record<string, number> => {
+  if (card.faithCost && typeof card.faithCost === 'object') return card.faithCost;
+  if (typeof card.faithCost === 'number') {
+    const domain = card.domains?.[0] ?? card.tags.map(tag => DOMAIN_BY_TAG[tag]).find(Boolean);
+    return domain ? { [domain]: card.faithCost } : {};
   }
-  return 0;
+  return {};
 };
+
+const canPay = (card: GodCardInput, pools: Record<string, number>): boolean =>
+  Object.entries(domainCost(card)).every(([domain, amount]) => (pools[domain] ?? 0) >= amount);
 
 const GodHandPanel = () => {
   const {
     godHand,
     godDeck,
     faithMarkers,
+    faithByDomain,
     currentPlayer,
     units,
     pendingGodCard,
@@ -66,7 +72,11 @@ const GodHandPanel = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
         <b style={{ fontSize: 17 }}>Карты Богов</b>
         <span style={{ opacity: 0.65, fontSize: 12 }}>
-          рука {hand.length} · колода {godDeck[currentPlayer].length} · Вера {faithMarkers[currentPlayer]}
+          рука {hand.length} · колода {godDeck[currentPlayer].length} · Вера{' '}
+          {Object.entries(faithByDomain[currentPlayer])
+            .filter(([, amount]) => amount > 0)
+            .map(([domain, amount]) => `${domain} ${amount}`)
+            .join(' · ') || faithMarkers[currentPlayer]}
         </span>
       </div>
 
@@ -94,7 +104,7 @@ const GodHandPanel = () => {
           <button
             type="button"
             onClick={() => prepareGodCard(card.slug)}
-            disabled={cardCost(card) > faithMarkers[currentPlayer]}
+            disabled={!canPay(card, faithByDomain[currentPlayer])}
             style={{
               marginTop: 6,
               padding: '5px 10px',
@@ -102,8 +112,8 @@ const GodHandPanel = () => {
               border: '1px solid #55708a',
               background: '#33506d',
               color: '#fff',
-              cursor: cardCost(card) > faithMarkers[currentPlayer] ? 'not-allowed' : 'pointer',
-              opacity: cardCost(card) > faithMarkers[currentPlayer] ? 0.5 : 1,
+              cursor: canPay(card, faithByDomain[currentPlayer]) ? 'pointer' : 'not-allowed',
+              opacity: canPay(card, faithByDomain[currentPlayer]) ? 1 : 0.5,
             }}
           >
             Разыграть

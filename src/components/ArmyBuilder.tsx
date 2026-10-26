@@ -52,7 +52,7 @@ import {
 } from '../lib/rosterRules';
 import { useGameStore } from '../store/gameStore';
 import { SCENARIO_LIST, scenarioById, type ScenarioId } from '../lib/scenarios';
-import type { PlayerId } from '../types/game';
+import type { DomainSlug, PlayerId } from '../types/game';
 import OptionCardModal, { type OptionCardData } from './OptionCardModal';
 import UnitCardModal from './UnitCardModal';
 
@@ -593,6 +593,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
           slug: spell.slug,
           name: spell.name,
           faithCost: spell.faithCost ?? null,
+          domains: spell.domainSlug ? [spell.domainSlug as DomainSlug] : [],
           tags: spell.tags ?? [],
           conditionText: spell.conditionText ?? null,
           effectText: spell.effectText ?? null,

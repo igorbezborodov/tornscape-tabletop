@@ -335,6 +335,7 @@ export type GodCardInput = {
   slug: string;
   name: string;
   faithCost: number | string | Record<DomainSlug, number> | null;
+  domains?: DomainSlug[];
   tags: string[];
   conditionText?: string | null;
   effectText?: string | null;
