@@ -109,8 +109,10 @@ export type AttackResult = {
   damageType: DamageType;
   /** Маркер Состояния от «Урона с эффектом» (только от критического урона). */
   stateMarker: StateMarker | null;
-  /** Полученные Маркеры Веры за Критические Успехи бросков. */
-  faithMarkers: number;
+  /** Маркеры Веры атакующему за Критические Успехи броска Атаки. */
+  faithToAttacker: number;
+  /** Маркеры Веры защищающемуся за Критические Успехи Броска Защиты. */
+  faithToDefender: number;
   /** true, если защищающийся обязан был уклоняться (Сокрушительный Урон). */
   mustEvade: boolean;
   summary: string;
@@ -415,8 +417,8 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       ? action.effectOnCritical
       : null;
 
-  const faithMarkers =
-    countCriticals(attackDice) + countCriticals(defenseDice);
+  const faithToAttacker = countCriticals(attackDice);
+  const faithToDefender = countCriticals(defenseDice);
 
   const mustEvade =
     !ctx.noDefense &&
@@ -438,10 +440,11 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const summary = ctx.noDefense
     ? `${action.name}: без урона по «${defenderName}»` +
       (attackSucceeded ? ' (успех)' : ' (без успеха)') +
-      (faithMarkers > 0 ? `, +${faithMarkers} Маркер(ов) Веры` : '')
+      (faithToAttacker > 0 ? `, +${faithToAttacker} Маркер(ов) Веры атакующему` : '')
     : `${action.name}: ${damageToDefender} урона по «${defenderName}»` +
       (counterDamage > 0 ? `, ответный урон ${counterDamage}` : '') +
-      (faithMarkers > 0 ? `, +${faithMarkers} Маркер(ов) Веры` : '');
+      (faithToAttacker > 0 ? `, +${faithToAttacker} Веры атакующему` : '') +
+      (faithToDefender > 0 ? `, +${faithToDefender} Веры защищающемуся` : '');
 
   return {
     steps,
@@ -455,7 +458,8 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     damageToAttacker: counterDamage,
     damageType: action.damageType ?? 'physical',
     stateMarker,
-    faithMarkers,
+    faithToAttacker,
+    faithToDefender,
     mustEvade,
     summary,
   };
@@ -467,7 +471,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
  * Возвращает дополнительный пул — его разрешают отдельной атакой.
  */
 export const groupAttackDice = (result: AttackResult): DieResult[] =>
-  result.attackDice.filter(die => die.type === 'attack' && die.face === 'blank');
+  result.step3Dice.filter(die => die.type === 'attack' && die.face === 'blank');
 
 /**
  * Тест на Панику: бросок Кубика Защиты; Успех или Критический Успех — успех.

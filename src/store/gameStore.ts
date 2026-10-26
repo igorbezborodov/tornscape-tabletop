@@ -24,6 +24,7 @@ import type {
   SetupStage,
   StateMarker,
   TerrainData,
+  TerrainType,
   TurnPhase,
   Unit,
   Whirlwind,
@@ -134,6 +135,7 @@ const unitFromRoster = (
   statuses: [],
   concentration: 0,
   defenseBonus: 0,
+  slowPenalty: 0,
   freeAttacksUsed: [],
   dead: false,
   deployed: false,
@@ -237,21 +239,28 @@ const resolveFreeAttack = (
       : item,
   );
   let stats = state.stats;
-  const faithMarkers = { ...state.faithMarkers };
+  let faithMarkers = { ...state.faithMarkers };
   const logs: string[] = [
     `Свободная Атака (${reason}): «${freeAttacker.name}» атакует «${target.name}» действием «${tile.name}».`,
   ];
 
-  if (result.faithMarkers > 0) {
-    faithMarkers[freeAttacker.player] += result.faithMarkers;
-    stats = {
-      ...stats,
-      [freeAttacker.player]: {
-        ...stats[freeAttacker.player],
-        faithEtherMarkers: stats[freeAttacker.player].faithEtherMarkers + result.faithMarkers,
-      },
-    };
-  }
+  const attackerFaith = creditFaithMarkers(
+    faithMarkers,
+    stats,
+    freeAttacker.player,
+    result.faithToAttacker,
+  );
+  faithMarkers = attackerFaith.faithMarkers;
+  stats = attackerFaith.stats;
+
+  const defenderFaith = creditFaithMarkers(
+    faithMarkers,
+    stats,
+    target.player,
+    result.faithToDefender,
+  );
+  faithMarkers = defenderFaith.faithMarkers;
+  stats = defenderFaith.stats;
 
   if (result.damageToDefender > 0) {
     const applied = damageUnit({ ...state, units, stats }, target.id, result.damageToDefender);
@@ -582,12 +591,26 @@ export type PendingAttack = {
   result: AttackResult;
 };
 
+type CounterOption = {
+  unitId: string;
+  name: string;
+  tiles: Array<{ id: string; name: string }>;
+};
+
 type ActivationState = {
   unitId: string;
   usage: ActivationUsage;
   selectedActionId: string | null;
   reachable: HexCoord[];
   targetIds: string[];
+  /** Опасный ландшафт, уже сработавший в этой Активации (не более раза). */
+  hazardsTriggered: TerrainType[];
+  /** Выбранная цель ближней атаки до заявления Реакций (Шаг 6). */
+  selectedTargetId: string | null;
+  /** Кто может заявить Встречную Атаку по активной миниатюре. */
+  counterOptions: CounterOption[];
+  /** Заявленные Встречные Атаки — разрешаются одновременно с основной. */
+  pendingCounters: Array<{ unitId: string; tileId: string }>;
 };
 
 type GameState = {
@@ -668,8 +691,11 @@ type GameState = {
   beginActivation: (unitId: string) => void;
   selectAction: (actionId: string) => void;
   moveActiveUnit: (to: HexCoord) => boolean;
-  confirmAttack: (targetId: string, options?: { evasion?: boolean }) => void;
-  declareReaction: (unitId: string, reaction: 'defend' | 'counterAttack') => void;
+  confirmAttack: (
+    targetId: string,
+    options?: { evasion?: boolean; skipReactions?: boolean },
+  ) => void;
+  declareReaction: (unitId: string, reaction: 'defend' | 'counterAttack', tileId?: string) => void;
   finishActivation: () => void;
 
   moveWhirlwinds: () => void;
@@ -706,6 +732,46 @@ const terrainAt = (terrain: Map<string, TerrainData>, position: HexCoord): Terra
 const isCoverCell = (terrain: Map<string, TerrainData>, hex: HexCoord): boolean => {
   const cell = terrain.get(hexKey(hex));
   return cell ? cell.type === 'ruins' || cell.type === 'etherCrystals' : false;
+};
+
+/** Свободный смежный гекс для выхода из Глубокой Воды (правило «сдвиг на 1 Гекс»). */
+const deepWaterShiftHex = (state: GameState, unit: Unit): HexCoord | null => {
+  const occupied = new Set(
+    deployedUnits(state.units)
+      .filter(item => item.id !== unit.id)
+      .map(item => hexKey(item.position)),
+  );
+  return (
+    hexNeighbors(unit.position).find(hex => {
+      if (!inBounds(hex) || occupied.has(hexKey(hex))) return false;
+      const terrain = terrainAt(state.terrain, hex);
+      return !terrain || !isHazardTerrain(terrain.type);
+    }) ?? null
+  );
+};
+
+/** Эффект Опасного Ландшафта с учётом сдвига из Глубокой Воды. */
+const applyHazardEffect = (
+  state: GameState,
+  unit: Unit,
+  terrain: TerrainData,
+): { unit: Unit; logs: string[]; died: boolean } => {
+  const effect = terrainActivationEffect(unit, terrain);
+  let next = effect.unit;
+  const logs = [...effect.logs];
+  if (!effect.died && effect.shiftFromDeepWater) {
+    const shift = deepWaterShiftHex(
+      { ...state, units: state.units.map(item => (item.id === unit.id ? next : item)) },
+      next,
+    );
+    if (shift) {
+      logs.push(`Глубокая Вода: «${next.name}» перемещается на смежный гекс ${hexKey(shift)}.`);
+      next = { ...next, position: shift };
+    } else {
+      logs.push(`Глубокая Вода: «${next.name}» не может сместиться — все смежные гексы заняты.`);
+    }
+  }
+  return { unit: next, logs, died: effect.died };
 };
 
 /** Стоимость потерь погибшей миниатюры и её влияние на сценарий. */
@@ -781,6 +847,63 @@ const damageUnit = (
     units: death.units ?? state.units,
     stats: death.stats ?? state.stats,
     logs: [...logs, ...death.logs],
+  };
+};
+
+/** Все миниатюры одной из сторон убиты — партия переходит к завершению. */
+const isSideWiped = (units: Unit[]): boolean =>
+  (['player1', 'player2'] as PlayerId[]).some(
+    player => !units.some(unit => unit.player === player && unit.hp > 0 && !unit.dead),
+  );
+
+/** Варианты Встречной Атаки по активной миниатюре (Шаг 6). */
+const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
+  deployedUnits(state.units)
+    .filter(candidate => {
+      if (candidate.player === attacker.player) return false;
+      if (candidate.activated || candidate.stateMarkers.length > 0) return false;
+      if (reactionsBlockedInWhirlwind(state.whirlwinds, candidate.position)) return false;
+      const terrain = terrainAt(state.terrain, candidate.position);
+      if (terrain && isHazardTerrain(terrain.type)) return false;
+      const distance = hexDistance(candidate.position, attacker.position);
+      return candidate.attackTiles.some(
+        tile =>
+          (tile.kind === 'meleeAttack' || (tile.kind === 'rangedAttack' && tile.assault)) &&
+          tile.range >= distance,
+      );
+    })
+    .map(candidate => ({
+      unitId: candidate.id,
+      name: candidate.name,
+      tiles: candidate.attackTiles
+        .filter(
+          tile =>
+            (tile.kind === 'meleeAttack' || (tile.kind === 'rangedAttack' && tile.assault)) &&
+            tile.range >= hexDistance(candidate.position, attacker.position),
+        )
+        .map(tile => ({ id: tile.id, name: tile.name })),
+    }));
+
+/** Начисляет Маркеры Веры игроку за критические успехи его миниатюры. */
+const creditFaithMarkers = (
+  faithMarkers: Record<PlayerId, number>,
+  stats: Record<PlayerId, PlayerScenarioStats>,
+  player: PlayerId,
+  amount: number,
+): { faithMarkers: Record<PlayerId, number>; stats: Record<PlayerId, PlayerScenarioStats> } => {
+  if (amount <= 0) return { faithMarkers, stats };
+  return {
+    faithMarkers: {
+      ...faithMarkers,
+      [player]: faithMarkers[player] + amount,
+    },
+    stats: {
+      ...stats,
+      [player]: {
+        ...stats[player],
+        faithEtherMarkers: stats[player].faithEtherMarkers + amount,
+      },
+    },
   };
 };
 
@@ -862,8 +985,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       faithMarkers: { player1: 0, player2: 0 },
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
-      // Шаг 3 «Расстановка»: каждый игрок берёт в руку две Карты Богов.
-      godCards: { player1: 2, player2: 2 },
+      // Рука пуста до завершения Расстановки: Шаг 3 даёт стартовые две карты.
+      godCards: { player1: 0, player2: 0 },
       score: null,
       matchFinished: false,
       setupStage: 'initiative',
@@ -1211,7 +1334,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // Правило Резерва: после выставления Активация продолжается со Шага 2,
     // но с −1 Маркером Времени на эту Активацию.
-    const units = state.units.map(item =>
+    let units = state.units.map(item =>
       item.id === unitId
         ? {
             ...item,
@@ -1223,9 +1346,49 @@ export const useGameStore = create<GameState>((set, get) => ({
           }
         : item,
     );
+    let stats = state.stats;
+    const reserveTerrain = terrainAt(state.terrain, hex);
+    const hazardsTriggered =
+      reserveTerrain && isHazardTerrain(reserveTerrain.type) ? [reserveTerrain.type] : [];
+    const reserveHazardLogs: string[] = [];
+
+    // Шаг 2 для Резерва: выставленная миниатюра сразу попадает на ландшафт.
+    if (reserveTerrain && isHazardTerrain(reserveTerrain.type)) {
+      const entering = units.find(item => item.id === unitId);
+      if (entering) {
+        const effect = applyHazardEffect({ ...state, units }, entering, reserveTerrain);
+        reserveHazardLogs.push(...effect.logs);
+        if (effect.died) {
+          const result = damageUnit(
+            { ...state, units: units.map(item => (item.id === unitId ? effect.unit : item)) },
+            unitId,
+            effect.unit.hp,
+          );
+          set({
+            units: result.units,
+            stats: result.stats,
+            activation: null,
+            activeUnitId: null,
+            reachable: [],
+          });
+          addLogs([
+            {
+              text: `«${unit.name}» выставлена из Резерва в свою Зону Расстановки.`,
+              step: 'Резерв',
+            },
+            ...reserveHazardLogs.map(text => ({ text, step: 'Шаг 2' })),
+            ...result.logs.map(text => ({ text, step: 'Шаг 2' })),
+          ]);
+          if (isSideWiped(result.units)) get().finishMatch();
+          return true;
+        }
+        units = units.map(item => (item.id === unitId ? effect.unit : item));
+      }
+    }
 
     set({
       units,
+      stats,
       activeUnitId: unitId,
       activation: {
         unitId,
@@ -1233,6 +1396,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         selectedActionId: null,
         reachable: [],
         targetIds: [],
+        hazardsTriggered,
+        selectedTargetId: null,
+        counterOptions: [],
+        pendingCounters: [],
       },
       reachable: [],
       pendingAttack: null,
@@ -1243,6 +1410,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         text: `«${unit.name}» выставлена из Резерва в свою Зону Расстановки.`,
         step: 'Резерв',
       },
+      ...reserveHazardLogs.map(text => ({ text, step: 'Шаг 2' })),
       {
         text: `Активация продолжается со Шага 2 с ${ACTIVATION_TIME_MARKERS - 1} Маркером Времени (на один меньше).`,
         step: 'Резерв',
@@ -1270,6 +1438,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             timeMarkers: 0,
             defenseBonus: 0,
             concentration: 0,
+            slowPenalty: 0,
             freeAttacksUsed: [],
           };
         });
@@ -1280,7 +1449,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
 
       case 'drawGodCard': {
-        // Каждый игрок берёт карту Богов; в прототипе это влияет на сценарии.
+        // Фаза II: каждый игрок берёт одну карту Богов. Разыгранные карты
+        // учитываются отдельно в `godCardsPlayed` и здесь не увеличиваются.
         set({
           // Фаза III «Инициатива» начинается только со второго хода
           // (structure_game.txt:313). Первый ход открывает Атакующий Игрок.
@@ -1289,10 +1459,6 @@ export const useGameStore = create<GameState>((set, get) => ({
           godCards: {
             player1: state.godCards.player1 + 1,
             player2: state.godCards.player2 + 1,
-          },
-          stats: {
-            player1: { ...state.stats.player1, godCardsPlayed: state.stats.player1.godCardsPlayed + 1 },
-            player2: { ...state.stats.player2, godCardsPlayed: state.stats.player2.godCardsPlayed + 1 },
           },
         });
         log('Фаза II: оба игрока взяли карту Богов.', 'Фаза II');
@@ -1357,6 +1523,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             timeMarkers: 0,
             defenseBonus: 0,
             concentration: 0,
+            slowPenalty: 0,
             freeAttacksUsed: [],
           })),
         });
@@ -1485,7 +1652,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Шаг 2: срабатывание ландшафта.
     const terrain = terrainAt(state.terrain, unit.position);
     let working = unit;
+    const hazardsTriggered: TerrainType[] = [];
     if (terrain && terrain.type !== 'plain') {
+      if (isHazardTerrain(terrain.type)) hazardsTriggered.push(terrain.type);
       const effect = terrainActivationEffect(unit, terrain);
       logs.push({ text: effect.logs.join(' '), step: 'Шаг 2' });
       working = effect.unit;
@@ -1498,7 +1667,26 @@ export const useGameStore = create<GameState>((set, get) => ({
         logs.push(...result.logs.map(text => ({ text, step: 'Шаг 2' })));
         set({ units: result.units, stats: result.stats, activation: null, activeUnitId: null });
         addLogs(logs);
+        if (isSideWiped(result.units)) get().finishMatch();
         return;
+      }
+      if (effect.shiftFromDeepWater) {
+        const shift = deepWaterShiftHex(
+          { ...state, units: state.units.map(item => (item.id === unit.id ? working : item)) },
+          working,
+        );
+        if (shift) {
+          logs.push({
+            text: `Глубокая Вода: «${working.name}» перемещается на смежный гекс ${hexKey(shift)}.`,
+            step: 'Шаг 2',
+          });
+          working = { ...working, position: shift };
+        } else {
+          logs.push({
+            text: `Глубокая Вода: «${working.name}» не может сместиться — все смежные гексы заняты.`,
+            step: 'Шаг 2',
+          });
+        }
       }
     } else {
       logs.push({ text: 'Шаг 2: ландшафт не оказывает эффекта.', step: 'Шаг 2' });
@@ -1511,6 +1699,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activated: false,
       reactivations: unit.activated ? unit.reactivations + 1 : unit.reactivations,
       freeAttacksUsed: [],
+      slowPenalty: 0,
     };
     logs.push({
       text: `Шаг 3: выдано ${ACTIVATION_TIME_MARKERS} Маркера Времени (всего ${working.timeMarkers}, максимум ${MAX_TIME_MARKERS}).`,
@@ -1548,6 +1737,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         logs.push(...result.logs.map(text => ({ text, step: 'Шаг 4' })));
         set({ units: result.units, stats: result.stats, activation: null, activeUnitId: null });
         addLogs(logs);
+        if (isSideWiped(result.units)) get().finishMatch();
         return;
       }
     } else {
@@ -1563,6 +1753,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         selectedActionId: null,
         reachable: [],
         targetIds: [],
+        hazardsTriggered,
+        selectedTargetId: null,
+        counterOptions: [],
+        pendingCounters: [],
       },
       reachable: [],
       pendingAttack: null,
@@ -1616,6 +1810,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (!after || after.hp <= 0 || after.dead) {
           set({ activation: null, activeUnitId: null, reachable: [] });
           addLogs([{ text: `«${unit.name}» погибает от Свободных Атак.`, step: 'Свободная Атака' }]);
+          if (isSideWiped(get().units)) get().finishMatch();
           return;
         }
         log(
@@ -1645,6 +1840,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           selectedActionId: null,
           reachable: [],
           targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
         },
         reachable: [],
       });
@@ -1682,6 +1880,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           selectedActionId: null,
           reachable: [],
           targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
         },
       });
       log(
@@ -1806,6 +2007,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           selectedActionId: null,
           reachable: [],
           targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
         },
       });
       log(`Шаг 6: ${entries.join(' ')}`, 'Шаг 6');
@@ -1820,7 +2024,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       const reachable = reachableHexes(unit.position, range, blocked, inBounds);
 
       set({
-        activation: { ...activation, selectedActionId: tile.id, reachable, targetIds: [] },
+        activation: {
+          ...activation,
+          selectedActionId: tile.id,
+          reachable,
+          targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
+        },
         reachable,
       });
       log(
@@ -1882,6 +2094,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           selectedActionId: tile.id,
           reachable: [],
           targetIds: targets.map(target => target.id),
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
         },
         reachable: [],
       });
@@ -1991,27 +2206,55 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
     ];
 
-    // Опасный ландшафт срабатывает при входе в гекс.
-    const terrain = terrainAt(state.terrain, to);
-    if (terrain && terrain.type !== 'plain') {
-      const effect = terrainActivationEffect(moved, terrain);
+    // Опасный ландшафт срабатывает при входе в гекс, завершении движения
+    // и при проходе через него с выходом в этой же Активации — не более
+    // одного раза для каждого вида ландшафта за Активацию.
+    const hazardsTriggered = [...activation.hazardsTriggered];
+
+    const triggerHazard = (terrain: TerrainData, label: string): boolean => {
+      if (!isHazardTerrain(terrain.type) || hazardsTriggered.includes(terrain.type)) {
+        return false;
+      }
+      hazardsTriggered.push(terrain.type);
+      const current = units.find(item => item.id === unit.id);
+      if (!current || current.hp <= 0 || current.dead) return false;
+      const effect = applyHazardEffect({ ...state, units }, current, terrain);
       if (effect.logs.length > 0) {
-        entries.push({ text: effect.logs.join(' '), step: 'Шаг 7' });
+        entries.push({
+          text: `${label}: ${effect.logs.join(' ')}`,
+          step: 'Шаг 7',
+        });
       }
       units = units.map(item => (item.id === unit.id ? effect.unit : item));
+      if (!effect.died) return false;
 
-      if (effect.died) {
-        const result = damageUnit({ ...state, units }, unit.id, effect.unit.hp);
-        entries.push(...result.logs.map(text => ({ text, step: 'Шаг 7' })));
-        set({
-          units: result.units,
-          stats: result.stats,
-          faithMarkers: moveFaith,
-          activation: null,
-          activeUnitId: null,
-          reachable: [],
-        });
-        addLogs(entries);
+      const result = damageUnit({ ...state, units }, unit.id, effect.unit.hp);
+      entries.push(...result.logs.map(text => ({ text, step: 'Шаг 7' })));
+      set({
+        units: result.units,
+        stats: result.stats,
+        faithMarkers: moveFaith,
+        activation: null,
+        activeUnitId: null,
+        reachable: [],
+      });
+      addLogs(entries);
+      if (isSideWiped(result.units)) get().finishMatch();
+      return true;
+    };
+
+    const destinationTerrain = terrainAt(state.terrain, to);
+    if (destinationTerrain && triggerHazard(destinationTerrain, 'Опасный ландшафт')) {
+      return true;
+    }
+
+    // Проход через Опасный Ландшафт: эффект откладывается до конца действия.
+    const passedHazards = path
+      .slice(1, -1)
+      .map(hex => terrainAt(state.terrain, hex))
+      .filter((terrain): terrain is TerrainData => Boolean(terrain && isHazardTerrain(terrain.type)));
+    for (const passedTerrain of passedHazards) {
+      if (triggerHazard(passedTerrain, 'Проход через Опасный ландшафт')) {
         return true;
       }
     }
@@ -2030,11 +2273,16 @@ export const useGameStore = create<GameState>((set, get) => ({
         selectedActionId: null,
         reachable: [],
         targetIds: [],
+        hazardsTriggered,
+        selectedTargetId: null,
+        counterOptions: [],
+        pendingCounters: [],
       },
       reachable: [],
     });
 
     addLogs(entries);
+    if (isSideWiped(units)) get().finishMatch();
     return true;
   },
 
@@ -2063,6 +2311,54 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!legality.allowed) {
       log(legality.reason ?? 'Атака недоступна.', 'Шаг 5');
       return;
+    }
+
+    // Шаг 6: перед отыгрышем Ближней Атаки защищающиеся могут заявить
+    // Встречную Атаку. Сначала фиксируем цель и показываем варианты Реакций.
+    const isMeleeAttack = tile.kind === 'meleeAttack';
+    if (isMeleeAttack && !options.skipReactions) {
+      if (activation.selectedTargetId && activation.selectedTargetId !== targetId) {
+        if (activation.pendingCounters.length > 0) {
+          log(
+            'Встречные Атаки уже заявлены — цель Ближней Атаки изменить нельзя. Разрешите атаку по выбранной цели.',
+            'Шаг 6',
+          );
+          return;
+        }
+        const newOptions = counterOptionsFor(state, attacker);
+        set({
+          activation: {
+            ...activation,
+            selectedTargetId: targetId,
+            counterOptions: newOptions,
+            pendingCounters: [],
+          },
+        });
+        log(`Шаг 6: цель Ближней Атаки изменена на «${target.name}».`, 'Шаг 6');
+        return;
+      }
+
+      if (!activation.selectedTargetId) {
+        const counterOptions = counterOptionsFor(state, attacker);
+        if (counterOptions.length > 0) {
+          set({
+            activation: {
+              ...activation,
+              selectedTargetId: targetId,
+              counterOptions,
+              pendingCounters: [],
+            },
+            reachable: [],
+          });
+          log(
+            `Шаг 6: «${attacker.name}» атакует «${target.name}». Защищающиеся могут заявить Встречную Атаку: ${counterOptions
+              .map(option => `«${option.name}»`)
+              .join(', ')}.`,
+            'Шаг 6',
+          );
+          return;
+        }
+      }
     }
 
     const visibility = canSee(attacker, target, state.terrain, state.hexsonCenters);
@@ -2114,6 +2410,66 @@ export const useGameStore = create<GameState>((set, get) => ({
       target.name,
     );
 
+    // Заявленные Встречные Атаки: бросаются одновременно с основной.
+    const declaredCounters = (activation.pendingCounters ?? [])
+      .map(counter => {
+        const reactor = state.units.find(item => item.id === counter.unitId);
+        const counterTile = reactor?.attackTiles.find(item => item.id === counter.tileId);
+        if (
+          !reactor ||
+          reactor.hp <= 0 ||
+          reactor.dead ||
+          !counterTile ||
+          (!counterTile.kind.startsWith('melee') &&
+            !(counterTile.kind === 'rangedAttack' && counterTile.assault)) ||
+          hexDistance(reactor.position, attacker.position) > counterTile.range
+        ) {
+          return null;
+        }
+        return { reactor, tile: counterTile };
+      })
+      .filter(
+        (entry): entry is { reactor: Unit; tile: ActionTile } => entry !== null,
+      );
+
+    const counterResults = declaredCounters.map(({ reactor, tile: counterTile }) => {
+      const counterPoorVisibility = state.whirlwinds.some(
+        whirlwind =>
+          isInWhirlwind(whirlwind, reactor.position) ||
+          isInWhirlwind(whirlwind, attacker.position),
+      );
+      const counterResult = resolveAttack(
+        {
+          action: counterTile,
+          kind: counterTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
+          poorVisibility: counterPoorVisibility,
+          attackerBonuses: {
+            concentration: reactor.concentration,
+            hunger: reactor.statuses.includes('hunger') && counterTile.kind === 'meleeAttack',
+            nearEtherCrystals: false,
+          },
+          defenseBonus:
+            attacker.defenseBonus +
+            statusDefenseBonus(attacker) +
+            bigMiniatureDefenseBonus(attacker, reactor, state.terrain, state.hexsonCenters),
+          defender: {
+            name: attacker.name,
+            size: attacker.size,
+            defensePool: attacker.defensePool,
+            meleeAction: attacker.attackTiles.find(item => item.kind === 'meleeAttack'),
+            maxHp: attacker.maxHp,
+          },
+        },
+        attacker.name,
+      );
+      return { reactor, tile: counterTile, result: counterResult };
+    });
+
+    const counterDamageToAttacker = counterResults.reduce(
+      (sum, counter) => sum + counter.result.damageToDefender,
+      0,
+    );
+
     const entries: BattleLog[] = [
       createNewLog(
         `Шаг 6: «${attacker.name}» атакует «${target.name}» действием «${tile.name}».` +
@@ -2124,6 +2480,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...result.steps.map(stepLog =>
         createNewLog(`Шаг ${stepLog.step}: ${stepLog.title} — ${stepLog.detail}`, `Шаг ${stepLog.step}`),
       ),
+      ...counterResults.flatMap(counter => [
+        createNewLog(
+          `Шаг 6: Встречная Атака «${counter.reactor.name}» действием «${counter.tile.name}» по «${attacker.name}».`,
+          'Шаг 6',
+        ),
+        ...counter.result.steps.map(stepLog =>
+          createNewLog(
+            `Встречная Атака, шаг ${stepLog.step}: ${stepLog.title} — ${stepLog.detail}`,
+            `Шаг ${stepLog.step}`,
+          ),
+        ),
+      ]),
     ];
 
     // Затраты Маркеров Времени и учёт использования Действий.
@@ -2137,19 +2505,46 @@ export const useGameStore = create<GameState>((set, get) => ({
     let stats = state.stats;
     let faithMarkers: Record<PlayerId, number> = { ...state.faithMarkers };
 
-    // Маркеры Веры за Критические Успехи любых бросков.
-    if (result.faithMarkers > 0) {
-      faithMarkers = {
-        ...faithMarkers,
-        [attacker.player]: faithMarkers[attacker.player] + result.faithMarkers,
-      };
-      stats = {
-        ...stats,
-        [attacker.player]: {
-          ...stats[attacker.player],
-          faithEtherMarkers: stats[attacker.player].faithEtherMarkers + result.faithMarkers,
-        },
-      };
+    // Маркеры Веры за Критические Успехи: атакующему — за бросок Атаки,
+    // защищающемуся — за Бросок Защиты.
+    const attackerFaith = creditFaithMarkers(
+      faithMarkers,
+      stats,
+      attacker.player,
+      result.faithToAttacker,
+    );
+    faithMarkers = attackerFaith.faithMarkers;
+    stats = attackerFaith.stats;
+
+    const defenderFaith = creditFaithMarkers(
+      faithMarkers,
+      stats,
+      target.player,
+      result.faithToDefender,
+    );
+    faithMarkers = defenderFaith.faithMarkers;
+    stats = defenderFaith.stats;
+
+    // Вера за броски Встречных Атак: реакционер — за Атаку, основная
+    // миниатюра — за Броски Защиты от этих атак.
+    for (const counter of counterResults) {
+      const counterAttackerFaith = creditFaithMarkers(
+        faithMarkers,
+        stats,
+        counter.reactor.player,
+        counter.result.faithToAttacker,
+      );
+      faithMarkers = counterAttackerFaith.faithMarkers;
+      stats = counterAttackerFaith.stats;
+
+      const counterDefenderFaith = creditFaithMarkers(
+        faithMarkers,
+        stats,
+        attacker.player,
+        counter.result.faithToDefender,
+      );
+      faithMarkers = counterDefenderFaith.faithMarkers;
+      stats = counterDefenderFaith.stats;
     }
 
     // Урон по защищающемуся.
@@ -2169,12 +2564,30 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push(createNewLog('Шаг 11: урон не нанесён — все успехи Атаки отменены.', 'Шаг 11'));
     }
 
-    // Ответный урон от Критического Успеха Защиты в ближнем бою.
-    if (result.damageToAttacker > 0) {
-      const applied = damageUnit({ ...state, units, stats }, attacker.id, result.damageToAttacker);
+    // Ответный урон от Критических Успехов Защиты и Встречных Атак.
+    const totalDamageToAttacker = result.damageToAttacker + counterDamageToAttacker;
+    if (totalDamageToAttacker > 0) {
+      const applied = damageUnit({ ...state, units, stats }, attacker.id, totalDamageToAttacker);
       units = applied.units;
       stats = applied.stats;
       entries.push(...applied.logs.map(text => createNewLog(text, 'Шаг 11')));
+    }
+
+    // Урон, который получают заявившие Встречную Атаку от своей защиты.
+    for (const counter of counterResults) {
+      if (counter.result.damageToAttacker <= 0) continue;
+      const applied = damageUnit(
+        { ...state, units, stats },
+        counter.reactor.id,
+        counter.result.damageToAttacker,
+      );
+      units = applied.units;
+      stats = applied.stats;
+      entries.push(
+        ...applied.logs.map(text =>
+          createNewLog(`Встречная Атака: ${text}`, 'Шаг 11'),
+        ),
+      );
     }
 
     // «Урон с эффектом»: Маркер Состояния при Критическом Уроне.
@@ -2193,6 +2606,29 @@ export const useGameStore = create<GameState>((set, get) => ({
         } else if (applied.reason) {
           entries.push(createNewLog(applied.reason, 'Шаг 11'));
         }
+      }
+    }
+
+    // «Урон с эффектом» от Встречных Атак: Маркеры Состояний атакующему.
+    for (const counter of counterResults) {
+      if (!counter.result.stateMarker || counter.result.damageToDefender <= 0) continue;
+      const attackerNow = units.find(item => item.id === attacker.id);
+      if (!attackerNow || attackerNow.hp <= 0) continue;
+      const applied = addStateMarker(
+        attackerNow,
+        counter.result.stateMarker,
+        counter.reactor.size === 'huge',
+      );
+      if (applied.applied) {
+        units = units.map(item => (item.id === attacker.id ? applied.unit : item));
+        entries.push(
+          createNewLog(
+            `«${attacker.name}» получает Маркер Состояния «${counter.result.stateMarker}» от Встречной Атаки.`,
+            'Шаг 11',
+          ),
+        );
+      } else if (applied.reason) {
+        entries.push(createNewLog(applied.reason, 'Шаг 11'));
       }
     }
 
@@ -2256,13 +2692,18 @@ export const useGameStore = create<GameState>((set, get) => ({
         selectedActionId: null,
         reachable: [],
         targetIds: [],
+        selectedTargetId: null,
+        counterOptions: [],
+        pendingCounters: [],
       },
       reachable: [],
       logs: [...entries, ...state.logs].slice(0, 300),
     });
+
+    if (isSideWiped(units)) get().finishMatch();
   },
 
-  declareReaction: (unitId, reaction) => {
+  declareReaction: (unitId, reaction, tileId) => {
     const state = get();
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || unit.hp <= 0) return;
@@ -2298,7 +2739,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...unit,
         activated: true,
         defenseBonus: unit.defenseBonus + defenseBonus,
-        timeMarkers: Math.max(0, unit.timeMarkers - 1),
+        timeMarkers: Math.max(0, unit.timeMarkers - (defendTile?.timeCost ?? 1)),
       };
       set({
         units: state.units.map(item => (item.id === unit.id ? next : item)),
@@ -2310,53 +2751,59 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    // Встречная Атака: одновременный удар по активной миниатюре.
+    // Встречная Атака: заявка на Шаге 6, отыгрывается одновременно с
+    // основной атакой при её разрешении (combat.txt, «Встречная Атака»).
     const activeId = state.activeUnitId;
     const active = state.units.find(item => item.id === activeId);
-    const meleeTile = unit.attackTiles.find(item => item.kind === 'meleeAttack');
-    if (!active || !meleeTile || hexDistance(unit.position, active.position) !== 1) {
-      log(`Встречная Атака невозможна: нужна смежная вражеская миниатюра и Плитка ближнего боя.`, 'Шаг 6');
+    if (!active || !activeId) {
+      log('Встречная Атака невозможна: нет активной миниатюры.', 'Шаг 6');
+      return;
+    }
+    if (!tileId) {
+      log('Выберите Действие для Встречной Атаки.', 'Шаг 6');
+      return;
+    }
+    const counterTile = unit.attackTiles.find(tile => tile.id === tileId);
+    if (
+      !counterTile ||
+      (counterTile.kind !== 'meleeAttack' &&
+        !(counterTile.kind === 'rangedAttack' && counterTile.assault)) ||
+      hexDistance(unit.position, active.position) > counterTile.range
+    ) {
+      log('Это Действие не подходит для Встречной Атаки по активной миниатюре.', 'Шаг 6');
       return;
     }
 
-    const result = resolveAttack(
-      {
-        action: meleeTile,
-        kind: 'melee',
-        defenseBonus: active.defenseBonus,
-        defender: {
-          name: active.name,
-          size: active.size,
-          defensePool: active.defensePool,
-          meleeAction: active.attackTiles.find(item => item.kind === 'meleeAttack'),
-          maxHp: active.maxHp,
-        },
-      },
-      active.name,
+    const alreadyDeclared = state.activation?.pendingCounters.some(
+      counter => counter.unitId === unit.id,
     );
+    if (alreadyDeclared) {
+      log(`«${unit.name}» уже заявила Встречную Атаку.`, 'Шаг 6');
+      return;
+    }
 
-    const applied = damageUnit(state, active.id, result.damageToDefender);
-    const reactivated: Unit = {
+    const reacting: Unit = {
       ...unit,
       activated: true,
-      timeMarkers: Math.max(0, unit.timeMarkers - meleeTile.timeCost),
+      timeMarkers: Math.max(0, unit.timeMarkers - counterTile.timeCost),
     };
 
     set({
-      units: applied.units.map(item => (item.id === unit.id ? reactivated : item)),
-      stats: applied.stats,
-      logs: [
-        createNewLog(
-          `Шаг 6: «${unit.name}» объявляет Встречную Атаку по «${active.name}» — ${result.damageToDefender} урона.`,
-          'Шаг 6',
-        ),
-        ...result.steps.map(stepLog =>
-          createNewLog(`Шаг ${stepLog.step}: ${stepLog.detail}`, `Шаг ${stepLog.step}`),
-        ),
-        ...applied.logs.map(text => createNewLog(text, 'Шаг 6')),
-        ...state.logs,
-      ].slice(0, 300),
+      units: state.units.map(item => (item.id === unit.id ? reacting : item)),
+      activation: state.activation
+        ? {
+            ...state.activation,
+            pendingCounters: [
+              ...state.activation.pendingCounters,
+              { unitId: unit.id, tileId: counterTile.id },
+            ],
+          }
+        : null,
     });
+    log(
+      `Шаг 6: «${unit.name}» заявляет Встречную Атаку действием «${counterTile.name}» по «${active.name}». Удар будет одновременным с основной атакой.`,
+      'Шаг 6',
+    );
   },
 
   finishActivation: () => {
@@ -2366,12 +2813,52 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const unit = state.units.find(item => item.id === activation.unitId);
 
-    const expire = unit ? expireStatusesAtEndOfActivation(unit) : null;
-    const units = state.units.map(item => {
-      if (item.id !== activation.unitId) return item;
-      const base = expire ? expire.unit : item;
+    // Шаг 8: если миниатюра завершает Активацию на Опасном Ландшафте,
+    // его эффект срабатывает, если ещё не срабатывал в этой Активации.
+    let units = state.units;
+    let stats = state.stats;
+    const hazardLogs: string[] = [];
+    if (unit && unit.hp > 0 && !unit.dead) {
+      const endTerrain = terrainAt(state.terrain, unit.position);
+      if (
+        endTerrain &&
+        isHazardTerrain(endTerrain.type) &&
+        !activation.hazardsTriggered.includes(endTerrain.type)
+      ) {
+        const effect = applyHazardEffect({ ...state, units }, unit, endTerrain);
+        hazardLogs.push(...effect.logs);
+        if (effect.died) {
+          const result = damageUnit(
+            { ...state, units: units.map(item => (item.id === unit.id ? effect.unit : item)) },
+            unit.id,
+            effect.unit.hp,
+          );
+          units = result.units;
+          stats = result.stats;
+          hazardLogs.push(...result.logs);
+        } else {
+          units = units.map(item => (item.id === unit.id ? effect.unit : item));
+        }
+      }
+    }
+
+    const activeUnit = units.find(item => item.id === activation.unitId);
+    const expire = activeUnit ? expireStatusesAtEndOfActivation(activeUnit) : null;
+    units = units.map(item => {
+      const isActive = item.id === activation.unitId;
+      const base = isActive && expire ? expire.unit : item;
+      // Реакция «Защита» и «Замедление» действуют до конца Активации,
+      // поэтому снимаем их со всех миниатюр, а не только с активной.
+      if (!isActive) return { ...base, defenseBonus: 0, slowPenalty: 0 };
       // Шаг 8: после завершения Активации Миниатюра теряет все Маркеры Времени.
-      return { ...base, activated: true, timeMarkers: 0, defenseBonus: 0, concentration: 0 };
+      return {
+        ...base,
+        activated: true,
+        timeMarkers: 0,
+        defenseBonus: 0,
+        concentration: 0,
+        slowPenalty: 0,
+      };
     });
 
     // Учитываются только миниатюры, реально стоящие на поле (Шаг 3).
@@ -2393,6 +2880,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     set({
       units,
+      stats,
       activeUnitId: null,
       activation: null,
       reachable: [],
@@ -2401,12 +2889,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     addLogs([
+      ...hazardLogs.map(text => ({ text, step: 'Шаг 8' })),
       ...(expire?.logs ?? []),
       { text: `Активация завершена.`, step: 'Шаг 8' },
       ...(bothDone
         ? [{ text: 'Все миниатюры активированы — переход к Фазе V.', step: 'Фаза IV' }]
         : [{ text: `Следующая активация: ${playerTitle(nextPlayer)}.`, step: 'Фаза IV' }]),
     ]);
+
+    if (isSideWiped(units)) get().finishMatch();
   },
 
   moveWhirlwinds: () => {
@@ -2552,21 +3043,28 @@ const resolveGroupAttack = (
 
   let units = state.units;
   let stats = state.stats;
-  const faithMarkers = { ...state.faithMarkers };
+  let faithMarkers = { ...state.faithMarkers };
   const logs: string[] = [
-    `Групповая Дистанционная Атака: неуспешные Кубики Атаки (${blanks.length}) переброшены по ближайшей миниатюре «${second.name}» (смежна с изначальной целью).`,
+    `Групповая Дистанционная Атака: неуспешные Кубики Атаки после Шага 3 (${blanks.length}) переброшены по ближайшей миниатюре «${second.name}» (смежна с изначальной целью).`,
   ];
 
-  if (result.faithMarkers > 0) {
-    faithMarkers[attacker.player] += result.faithMarkers;
-    stats = {
-      ...stats,
-      [attacker.player]: {
-        ...stats[attacker.player],
-        faithEtherMarkers: stats[attacker.player].faithEtherMarkers + result.faithMarkers,
-      },
-    };
-  }
+  const attackerFaith = creditFaithMarkers(
+    faithMarkers,
+    stats,
+    attacker.player,
+    result.faithToAttacker,
+  );
+  faithMarkers = attackerFaith.faithMarkers;
+  stats = attackerFaith.stats;
+
+  const defenderFaith = creditFaithMarkers(
+    faithMarkers,
+    stats,
+    second.player,
+    result.faithToDefender,
+  );
+  faithMarkers = defenderFaith.faithMarkers;
+  stats = defenderFaith.stats;
 
   if (result.damageToDefender > 0) {
     const applied = damageUnit({ ...state, units, stats }, second.id, result.damageToDefender);

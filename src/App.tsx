@@ -88,6 +88,8 @@ function App() {
     rollInitiative,
     setScenario,
     selectAction,
+    confirmAttack,
+    declareReaction,
     finishActivation,
     moveWhirlwinds,
     endTurn,
@@ -97,6 +99,13 @@ function App() {
 
   const active = units.find(u => u.id === activeUnitId);
   const tiles = activeActions(state);
+  const selectedTarget = activation?.selectedTargetId
+    ? units.find(unit => unit.id === activation.selectedTargetId)
+    : undefined;
+  const pendingTargetId = activation?.selectedTargetId ?? null;
+  const pendingCounterIds = new Set(
+    (activation?.pendingCounters ?? []).map(counter => counter.unitId),
+  );
 
   const unitsP1 = units.filter(u => u.player === 'player1' && u.hp > 0 && u.deployed).length;
   const unitsP2 = units.filter(u => u.player === 'player2' && u.hp > 0 && u.deployed).length;
@@ -338,6 +347,64 @@ function App() {
               </button>
             </div>
           </div>
+
+          {/* Шаг 6: защищающиеся могут заявить Встречную Атаку */}
+          {pendingTargetId && selectedTarget && (
+            <div style={{ ...panelStyle, border: '1px solid #c9a227' }}>
+              <div style={{ fontSize: 13, opacity: 0.75, marginBottom: 6 }}>
+                Шаг 6 · Реакции защищающихся
+              </div>
+              <div style={{ fontSize: 15, marginBottom: 8 }}>
+                Цель Ближней Атаки: <b>«{selectedTarget.name}»</b>
+              </div>
+              {activation?.counterOptions.length === 0 ? (
+                <div style={{ fontSize: 14, opacity: 0.8, marginBottom: 8 }}>
+                  Встречную Атаку заявить некому.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 8 }}>
+                  {activation?.counterOptions.map(option => (
+                    <div key={option.unitId} style={{ fontSize: 14 }}>
+                      <div style={{ opacity: 0.9, marginBottom: 4 }}>«{option.name}»:</div>
+                      {pendingCounterIds.has(option.unitId) ? (
+                        <div style={{ color: '#c9a227' }}>Встречная Атака заявлена</div>
+                      ) : (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {option.tiles.map(tile => (
+                            <button
+                              key={tile.id}
+                              type="button"
+                              onClick={() =>
+                                declareReaction(option.unitId, 'counterAttack', tile.id)
+                              }
+                              style={{
+                                padding: '6px 8px',
+                                borderRadius: 6,
+                                border: '1px solid #55708a',
+                                background: '#33506d',
+                                color: '#fff',
+                                cursor: 'pointer',
+                                fontSize: 13,
+                              }}
+                            >
+                              {tile.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => confirmAttack(pendingTargetId, { skipReactions: true })}
+                style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px' }}
+              >
+                Разрешить атаку
+              </button>
+            </div>
+          )}
 
           {/* Сценарий и ресурсы */}
           <div style={panelStyle}>

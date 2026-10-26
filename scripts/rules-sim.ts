@@ -250,6 +250,11 @@ if (!targetIds.includes(enemy.id)) throw new Error('цель в радиусе �
 
 store.getState().confirmAttack(enemy.id);
 state = store.getState();
+if (state.activation?.selectedTargetId) {
+  console.log('Шаг 6: цель зафиксирована, Встречные Атаки не заявлены — разрешаем атаку.');
+  store.getState().confirmAttack(enemy.id, { skipReactions: true });
+  state = store.getState();
+}
 const attack = state.pendingAttack;
 if (!attack) throw new Error('атака не разрешилась');
 console.log(`Атака по 11 шагам: шагов ${attack.result.steps.length}`);

@@ -90,9 +90,7 @@ const isInfantryLike = (unit: Unit): boolean =>
 export const effectiveMovement = (unit: Unit, terrain?: TerrainData): number => {
   let total = unit.movement;
 
-  if (unit.stateMarkers.includes('slowed')) {
-    total -= unit.size === 'big' || unit.size === 'huge' ? 1 : 2;
-  }
+  total -= unit.slowPenalty ?? 0;
 
   if (terrain?.type === 'quicksand' && isInfantryLike(unit)) {
     total -= 1;
@@ -174,7 +172,7 @@ export const triggerStateMarkers = (
 
       case 'slowed': {
         const penalty = current.size === 'big' || current.size === 'huge' ? 1 : 2;
-        current = removeStateMarker(current, 'slowed');
+        current = { ...removeStateMarker(current, 'slowed'), slowPenalty: penalty };
         logs.push(
           `Маркер «Замедление» снят: дистанция Шага и Бега уменьшена на ${penalty} гекс(а) до конца Активации.`,
         );
@@ -243,11 +241,12 @@ export const triggerStateMarkers = (
 export const terrainActivationEffect = (
   unit: Unit,
   terrain?: TerrainData,
-): { unit: Unit; logs: string[]; died: boolean } => {
+): { unit: Unit; logs: string[]; died: boolean; shiftFromDeepWater?: boolean } => {
   if (!terrain) return { unit, logs: [], died: false };
 
   const logs: string[] = [];
   let current = unit;
+  let shiftFromDeepWater = false;
 
   if (terrain.type === 'flame') {
     const applied = addStateMarker(current, 'burning');
@@ -294,10 +293,11 @@ export const terrainActivationEffect = (
         logs.push(`«${current.name}» погибает в Глубокой Воде.`);
         return { unit: current, logs, died: true };
       }
+      shiftFromDeepWater = true;
     }
   }
 
-  return { unit: current, logs, died: false };
+  return { unit: current, logs, died: false, shiftFromDeepWater };
 };
 
 /**
