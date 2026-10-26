@@ -268,6 +268,10 @@ if (state.activation?.selectedTargetId) {
   store.getState().confirmAttack(enemy.id, { skipReactions: true });
   state = store.getState();
 }
+while (state.pendingAttackStage) {
+  store.getState().continueAttack();
+  state = store.getState();
+}
 const attack = state.pendingAttack;
 if (!attack) throw new Error('атака не разрешилась');
 console.log(`Атака по 11 шагам: шагов ${attack.result.steps.length}`);

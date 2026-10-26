@@ -69,6 +69,15 @@ export type AttackContext = {
   noDefense?: boolean;
   /** Готовый результат переброса (групповая Дистанционная Атака). */
   initialAttackDice?: DieResult[];
+  /** Остановиться после Броска Атаки и вернуть частичный результат. */
+  stopAfterAttack?: boolean;
+  stopAfterDefense?: boolean;
+  defenseDiceReady?: boolean;
+  initialDefenseDice?: DieResult[];
+  /** Продолжить с уже зафиксированных кубиков Атаки (без Шагов 2–5). */
+  attackDiceReady?: boolean;
+  /** Шаги, уже записанные на предыдущей стадии. */
+  existingSteps?: CombatStepLog[];
   /** Зона Плохой Видимости: дистанционная атака перебрасывает успехи. */
   poorVisibility?: boolean;
   /** Атакующий в Зоне Плохой Видимости (тоже перебрасывает успехи). */
@@ -230,7 +239,7 @@ const rerollFaces = (
  * Полное разрешение атаки по 11 шагам правил.
  */
 export const resolveAttack = (ctx: AttackContext, targetName: string): AttackResult => {
-  const steps: CombatStepLog[] = [];
+  const steps: CombatStepLog[] = [...(ctx.existingSteps ?? [])];
   const action = ctx.action;
   let damageValue = action.damage ?? 0;
   const isMelee = ctx.kind === 'melee';
@@ -270,6 +279,10 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const defenseEffectPools = poolBonusFromOperations(defenseOperations);
   const defenseEffectRerolls = rerollsFromOperations(defenseOperations);
 
+  let attackDice: DieResult[] = [];
+  let step3Dice: DieResult[] = [];
+
+  if (!ctx.attackDiceReady) {
   // --- Шаг 1: Проверка легальности цели -------------------------------------
   steps.push({
     step: 1,
@@ -290,7 +303,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   pool.attack += effectPools.attack;
   pool.mastery += effectPools.mastery;
   pool.agility += effectPools.agility;
-  let attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
+  attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
   steps.push({
     step: 2,
     title: 'Бросок Атаки',
@@ -312,7 +325,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
 
   // --- Шаг 3: Ловкость атакующего -------------------------------------------
   attackDice = applyAgility(attackDice, ['attack', 'mastery']);
-  const step3Dice = [...attackDice];
+  step3Dice = [...attackDice];
   steps.push({
     step: 3,
     title: 'Использование Ловкости (атакующий)',
@@ -365,6 +378,40 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       : 'Эффекты не применялись.',
   });
 
+  } else {
+    attackDice = [...(ctx.initialAttackDice ?? [])];
+    step3Dice = [...attackDice];
+  }
+
+  if (ctx.stopAfterAttack) {
+    return {
+      steps,
+      attackDice,
+      step3Dice,
+      defenseDice: [],
+      remainingAttack: attackDice.filter(die => die.type === 'attack' && die.face !== 'blank'),
+      attackSucceeded: false,
+      masteredDice: 0,
+      damageToDefender: 0,
+      damageToAttacker: 0,
+      damageType: action.damageType ?? 'physical',
+      immune,
+      defenseFromProperties,
+      vulnerabilityMastery,
+      stateMarker: null,
+      effectMarkers: [],
+      effectStatuses: [],
+      faithToAttacker: countCriticals(attackDice),
+      faithToDefender: 0,
+      mustEvade: false,
+      summary: 'Бросок Атаки выполнен; ожидается Бросок Защиты.',
+    };
+  }
+
+  let defenseDice: DieResult[] = [];
+  if (ctx.defenseDiceReady) {
+    defenseDice = [...(ctx.initialDefenseDice ?? [])];
+  } else {
   // --- Шаг 6: Бросок Защиты -------------------------------------------------
   const shield: DefensePool = ctx.defender?.defensePool ?? { defense: 0, agility: 0 };
   const defenseBonus =
@@ -372,7 +419,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const shieldAgility = shield.agility + defenseEffectPools.agility;
 
   // Уклонение: бросаются только Кубики Ловкости из щита (правило «Уклонение»).
-  let defenseDice: DieResult[] = [];
+  defenseDice = [];
   if (ctx.noDefense) {
     steps.push({
       step: 6,
@@ -433,6 +480,33 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
         ? `Переброшено успехов защиты: ${attackerStep9} → ${describeDice(defenseDice)}`
         : 'Эффекты не применялись.',
     });
+  }
+
+  }
+
+  if (ctx.stopAfterDefense) {
+    return {
+      steps,
+      attackDice,
+      step3Dice,
+      defenseDice,
+      remainingAttack: attackDice.filter(die => die.type === 'attack' && die.face !== 'blank'),
+      attackSucceeded: false,
+      masteredDice: 0,
+      damageToDefender: 0,
+      damageToAttacker: 0,
+      damageType: action.damageType ?? 'physical',
+      immune,
+      defenseFromProperties,
+      vulnerabilityMastery,
+      stateMarker: null,
+      effectMarkers: [],
+      effectStatuses: [],
+      faithToAttacker: countCriticals(attackDice),
+      faithToDefender: countCriticals(defenseDice),
+      mustEvade: false,
+      summary: 'Бросок Защиты выполнен; ожидается Шаг 11.',
+    };
   }
 
   // --- Шаг 10: Сравнение значений -------------------------------------------

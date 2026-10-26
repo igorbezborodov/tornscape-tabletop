@@ -74,6 +74,7 @@ function App() {
     activeUnitId,
     activation,
     pendingAttack,
+    pendingAttackStage,
     phase,
     turn,
     currentPlayer,
@@ -90,6 +91,7 @@ function App() {
     rollInitiative,
     selectAction,
     confirmAttack,
+    continueAttack,
     declareReaction,
     finishActivation,
     moveWhirlwinds,
@@ -599,6 +601,17 @@ function App() {
                   </li>
                 ))}
               </ol>
+              {pendingAttackStage && (
+                <button
+                  type="button"
+                  onClick={continueAttack}
+                  style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px', marginTop: 8 }}
+                >
+                  {pendingAttackStage.phase === 'afterAttack'
+                    ? 'Продолжить: Бросок Защиты'
+                    : 'Продолжить: Шаг 11'}
+                </button>
+              )}
               <div style={{ marginTop: 8, fontSize: 14 }}>
                 Урон по цели: <b>{pendingAttack.result.damageToDefender}</b>
                 {pendingAttack.result.damageToAttacker > 0 && (

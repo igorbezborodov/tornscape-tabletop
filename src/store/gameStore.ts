@@ -67,7 +67,13 @@ import {
   unitsOverlap,
 } from '../lib/footprint';
 import { rollPool, describeDice, countAnySuccess, countCriticals, rerollDie } from '../lib/dice';
-import { groupAttackDice, resolveAttack, type AttackResult } from '../lib/combat';
+import {
+  groupAttackDice,
+  resolveAttack,
+  type AttackContext,
+  type AttackResult,
+  type CombatStepLog,
+} from '../lib/combat';
 import {
   ACTIVATION_TIME_MARKERS,
   MAX_TIME_MARKERS,
@@ -1157,6 +1163,16 @@ type GameState = {
   activation: ActivationState | null;
   /** Результат последней атаки — для панели с 11 шагами. */
   pendingAttack: PendingAttack | null;
+  /** Атака приостановлена после Броска Атаки и ждёт окна Карт Богов. */
+  pendingAttackStage: {
+    attackerId: string;
+    targetId: string;
+    phase: 'afterAttack' | 'afterDefense';
+    attackDice: AttackResult['attackDice'];
+    defenseDice?: AttackResult['defenseDice'];
+    steps: CombatStepLog[];
+    ctx: AttackContext;
+  } | null;
   /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
   defenseChoice: 'defend' | 'evasion';
   setDefenseChoice: (choice: 'defend' | 'evasion') => void;
@@ -1248,6 +1264,7 @@ type GameState = {
   selectAction: (actionId: string) => void;
   moveActiveUnit: (to: HexCoord) => boolean;
   selectAttackTarget: (targetId: string) => void;
+  continueAttack: () => void;
   confirmAttack: (
     targetId: string,
     options?: { evasion?: boolean; skipReactions?: boolean },
@@ -2309,6 +2326,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   initiativeRolls: [],
   activation: null,
   pendingAttack: null,
+  pendingAttackStage: null,
   defenseChoice: 'defend',
   stats: { player1: emptyStats(), player2: emptyStats() },
   faithMarkers: { player1: 0, player2: 0 },
@@ -2380,6 +2398,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activation: null,
       reachable: [],
       pendingAttack: null,
+      pendingAttackStage: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -2873,6 +2892,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeWinner: null,
       initiativeRolls: [],
       pendingAttack: null,
+      pendingAttackStage: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -3403,6 +3423,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       reachable: [],
       pendingAttack: null,
+      pendingAttackStage: null,
     });
 
     addLogs([
@@ -3547,6 +3568,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           activation: null,
           reachable: [],
           pendingAttack: null,
+          pendingAttackStage: null,
           stats: scenarioResult.stats,
           scenarioMarkers: scenarioResult.scenarioMarkers,
           units: scenarioResult.units.map(unit => ({
@@ -3866,6 +3888,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       reachable: [],
       pendingAttack: null,
+      pendingAttackStage: null,
     });
 
     addLogs(logs);
@@ -4706,6 +4729,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     return true;
   },
 
+  continueAttack: () => {
+    const stage = get().pendingAttackStage;
+    if (!stage) return;
+    get().confirmAttack(stage.targetId, { skipReactions: true });
+  },
+
   selectAttackTarget: targetId => {
     const state = get();
     const activation = state.activation;
@@ -5040,34 +5069,116 @@ export const useGameStore = create<GameState>((set, get) => ({
     const evasion = !noDamage && (Boolean(options.evasion) || crushing);
     const fearBlocks = blocksConcentration(target, attacker);
 
+    const attackContext: AttackContext = {
+      action: tile,
+      kind: tile.kind === 'meleeAttack' || tile.kind === 'counterAttack' ? 'melee' : 'ranged',
+      evasion,
+      noDefense: noDamage,
+      poorVisibility,
+      attackerEffects: attacker.effects,
+      defenderEffects: target.effects,
+      defenderKeywords: target.keywords,
+      defenderWounded: target.hp < target.maxHp,
+      defenderStatuses: target.statuses,
+      attackerBonuses: {
+        concentration: fearBlocks ? 0 : attacker.concentration,
+        hunger: attacker.statuses.includes('hunger'),
+        nearEtherCrystals,
+      },
+      defenseBonus,
+      defender: {
+        name: target.name,
+        size: target.size,
+        defensePool: scenarioDefensePool(target),
+        meleeAction: meleeTile,
+        maxHp: target.maxHp,
+      },
+    };
+
+    const stage = state.pendingAttackStage;
+    if (!stage) {
+      const preview = resolveAttack(
+        { ...attackContext, stopAfterAttack: true },
+        target.name,
+      );
+      set({
+        pendingAttackStage: {
+          attackerId: attacker.id,
+          targetId: target.id,
+          phase: 'afterAttack',
+          attackDice: preview.attackDice,
+          steps: preview.steps,
+          ctx: attackContext,
+        },
+        pendingAttack: {
+          attackerId: attacker.id,
+          targetId: target.id,
+          attackerName: attacker.name,
+          targetName: target.name,
+          result: preview,
+        },
+      });
+      log(
+        `Бросок Атаки выполнен. Разыграйте Карты Богов или продолжите Бросок Защиты.`,
+        'Шаг 2',
+      );
+      return;
+    }
+
+    const refreshedContext: AttackContext = {
+      ...stage.ctx,
+      defenseBonus,
+      attackerEffects: attacker.effects,
+      defenderEffects: target.effects,
+      defenderWounded: target.hp < target.maxHp,
+      defenderStatuses: target.statuses,
+      defender: {
+        ...stage.ctx.defender!,
+        defensePool: scenarioDefensePool(target),
+        maxHp: target.maxHp,
+      },
+      attackDiceReady: true,
+      initialAttackDice: stage.attackDice,
+      existingSteps: stage.steps,
+    };
+
+    if (stage.phase === 'afterAttack') {
+      const defensePreview = resolveAttack(
+        { ...refreshedContext, stopAfterDefense: true },
+        target.name,
+      );
+      set({
+        pendingAttackStage: {
+          ...stage,
+          phase: 'afterDefense',
+          defenseDice: defensePreview.defenseDice,
+          steps: defensePreview.steps,
+          ctx: refreshedContext,
+        },
+        pendingAttack: {
+          attackerId: attacker.id,
+          targetId: target.id,
+          attackerName: attacker.name,
+          targetName: target.name,
+          result: defensePreview,
+        },
+      });
+      log(
+        'Бросок Защиты выполнен. Разыграйте Карты Богов или продолжите Шаг 11.',
+        'Шаг 6',
+      );
+      return;
+    }
+
     const result = resolveAttack(
       {
-        action: tile,
-        kind: tile.kind === 'meleeAttack' || tile.kind === 'counterAttack' ? 'melee' : 'ranged',
-        evasion,
-        noDefense: noDamage,
-        poorVisibility,
-        attackerEffects: attacker.effects,
-        defenderEffects: target.effects,
-        defenderKeywords: target.keywords,
-        defenderWounded: target.hp < target.maxHp,
-        defenderStatuses: target.statuses,
-        attackerBonuses: {
-          concentration: fearBlocks ? 0 : attacker.concentration,
-          hunger: attacker.statuses.includes('hunger'),
-          nearEtherCrystals,
-        },
-        defenseBonus,
-        defender: {
-          name: target.name,
-          size: target.size,
-          defensePool: scenarioDefensePool(target),
-          meleeAction: meleeTile,
-          maxHp: target.maxHp,
-        },
+        ...refreshedContext,
+        defenseDiceReady: true,
+        initialDefenseDice: stage.defenseDice ?? [],
       },
       target.name,
     );
+    set({ pendingAttackStage: null });
 
     // Заявленные Встречные Атаки: бросаются одновременно с основной.
     const declaredCounters = (activation.pendingCounters ?? [])
