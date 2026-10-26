@@ -2,7 +2,10 @@ import { useMemo, useState } from 'react';
 import { playerTitle, useGameStore } from '../store/gameStore';
 import type { GodCardInput } from '../types/game';
 
-const NO_TARGET = new Set(['growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain']);
+const NO_TARGET = new Set([
+  'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
+  'punishment',
+]);
 
 const needsTarget = (card: GodCardInput): boolean =>
   !NO_TARGET.has(card.slug) &&
@@ -27,6 +30,7 @@ const GodHandPanel = () => {
     currentPlayer,
     units,
     pendingGodCard,
+    pendingStep11,
     godStack,
     godPriority,
     godPasses,
@@ -45,10 +49,14 @@ const GodHandPanel = () => {
     if (!pendingGodCard) return [];
     const ally = /Союзн/i.test(pendingGodCard.effectText ?? '');
     return units.filter(unit => {
-      if (unit.hp <= 0 || unit.dead || !unit.deployed) return false;
+      const dyingTarget =
+        (pendingGodCard.slug === 'restlessness' ||
+          pendingGodCard.slug === 'vengeance_of_thorns') &&
+        Boolean(pendingStep11?.dyingIds.includes(unit.id));
+      if (!dyingTarget && (unit.hp <= 0 || unit.dead || !unit.deployed)) return false;
       return ally ? unit.player === actor : unit.player !== actor;
     });
-  }, [pendingGodCard, units, actor]);
+  }, [pendingGodCard, pendingStep11, units, actor]);
 
   if (setupStage !== 'complete' || matchFinished) return null;
 

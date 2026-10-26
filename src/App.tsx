@@ -76,6 +76,7 @@ function App() {
     activation,
     pendingAttack,
     pendingAttackStage,
+    pendingStep11,
     phase,
     turn,
     currentPlayer,
@@ -93,6 +94,7 @@ function App() {
     selectAction,
     confirmAttack,
     continueAttack,
+    finishStep11,
     spendEtherCrystalReroll,
     setDefenseCriticalStrategy,
     declareReaction,
@@ -625,7 +627,8 @@ function App() {
                   defenseAgility: 'Шаг 7: Ловкость защищающегося',
                   defenderDefenseReroll: 'Шаг 8: перебросы защищающегося',
                   attackerDefenseReroll: 'Шаг 9: перебросы атакующего',
-                  damage: 'Шаги 10–11: сравнение и урон',
+                  comparison: 'Шаги 10–11: сравнение кубиков',
+                  damage: 'Шаг 11: урон рассчитан, но не применён',
                 };
                 const stageAction: Record<string, string> = {
                   attackAgility: 'Выполнить Шаг 3 и продолжить',
@@ -635,7 +638,8 @@ function App() {
                   defenseAgility: 'Выполнить Шаг 7 и продолжить',
                   defenderDefenseReroll: 'Подтвердить Шаг 8 и продолжить',
                   attackerDefenseReroll: 'Подтвердить Шаг 9 и продолжить',
-                  damage: 'Рассчитать урон (Шаги 10–11)',
+                  comparison: 'Рассчитать урон (Шаги 10–11)',
+                  damage: 'Применить урон и завершить Шаг 11',
                 };
                 return (
                   <div
@@ -659,7 +663,7 @@ function App() {
                           Защита: {describeDice(pendingAttackStage.defenseDice)}
                         </div>
                       )}
-                    {pendingAttackStage.phase === 'damage' &&
+                    {pendingAttackStage.phase === 'comparison' &&
                       pendingAttackStage.ctx.kind === 'melee' && (
                         <div
                           style={{
@@ -754,6 +758,32 @@ function App() {
                 )}
                 {pendingAttack.result.mustEvade && ' · цель обязана была уклоняться'}
               </div>
+            </div>
+          )}
+
+          {pendingStep11 && (
+            <div
+              style={{
+                ...panelStyle,
+                border: '2px solid #c9a227',
+                background: '#3a3421',
+              }}
+            >
+              <h3 style={{ marginTop: 0, fontSize: 18 }}>Шаг 11: окно смерти</h3>
+              <div style={{ fontSize: 14, marginBottom: 8 }}>
+                Урон уже применён. Погибающие миниатюры:{' '}
+                {pendingStep11.dyingIds
+                  .map(id => units.find(unit => unit.id === id)?.name ?? id)
+                  .join(', ')}
+                . Разыграйте Карты Богов «в момент смерти» или завершите Шаг 11.
+              </div>
+              <button
+                type="button"
+                onClick={finishStep11}
+                style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px' }}
+              >
+                Обработать смерти и завершить Шаг 11
+              </button>
             </div>
           )}
 

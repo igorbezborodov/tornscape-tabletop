@@ -67,6 +67,8 @@ export type AttackContext = {
   evasion?: boolean;
   /** Шаг 10: Критический Успех Защиты отменяет критическую атаку или бьёт в ответ. */
   defenseCriticalStrategy?: 'cancelCritical' | 'counter';
+  /** «Кара»: весь урон Атаки Ближнего Боя получает атакующий. */
+  redirectDamageToAttacker?: boolean;
   /** Атака без Урона: защищающийся не совершает Бросок Защиты. */
   noDefense?: boolean;
   /** Готовый результат переброса (групповая Дистанционная Атака). */
@@ -707,6 +709,8 @@ export type AttackStage =
   | 'defenseAgility'
   | 'defenderDefenseReroll'
   | 'attackerDefenseReroll'
+  /** Шаги 10–11 рассчитаны, урон ещё не применён: окно Карт Богов. */
+  | 'comparison'
   | 'damage';
 
 /**
@@ -728,6 +732,8 @@ export type StagedAttack = {
   attackerStep9: number;
   attackCrystalUsed: boolean;
   defenseCrystalUsed: boolean;
+  /** Итог Шагов 10–11, ожидающий подтверждения и окна Карт Богов. */
+  pendingResult?: AttackResult;
 };
 
 const effectSetup = (ctx: AttackContext) => {
@@ -835,8 +841,18 @@ export const stagedAttackPreview = (state: StagedAttack): AttackResult => {
       'Шаг 7 выполнен; ожидаются перебросы защищающегося (Шаг 8).',
     attackerDefenseReroll:
       'Шаг 8 выполнен; ожидаются перебросы атакующего (Шаг 9).',
-    damage: 'Шаги 2–9 выполнены; ожидается сравнение кубиков и урон (Шаги 10–11).',
+    comparison:
+      'Шаги 2–9 выполнены; рассчитайте сравнение кубиков и ожидаемый урон.',
+    damage:
+      'Урон рассчитан, но ещё не применён: разыграйте Карты Богов или подтвердите Шаг 11.',
   };
+  if (state.pendingResult) {
+    return {
+      ...state.pendingResult,
+      summary:
+        'Шаги 10–11 рассчитаны. Проверьте урон и разыграйте Карты Богов до применения.',
+    };
+  }
   return {
     steps: state.steps,
     attackDice: state.attackDice,
@@ -1061,10 +1077,10 @@ export const advanceStagedAttack = (
           ? `Переброшено успехов защиты: ${count} → ${describeDice(next.defenseDice)}`
           : 'Эффекты не применялись.',
       });
-      next.phase = 'damage';
+      next.phase = 'comparison';
       break;
     }
-    case 'damage': {
+    case 'comparison': {
       const result = resolveAttack(
         {
           ...next.ctx,
@@ -1076,7 +1092,17 @@ export const advanceStagedAttack = (
         },
         next.targetName,
       );
-      return { state: next, result: { ...result, step3Dice: next.attackAfterAgility } };
+      next.pendingResult = { ...result, step3Dice: next.attackAfterAgility };
+      next.phase = 'damage';
+      break;
+    }
+    case 'damage': {
+      const result = state.pendingResult;
+      if (!result) break;
+      return {
+        state: { ...next, pendingResult: result },
+        result: { ...result, step3Dice: next.attackAfterAgility },
+      };
     }
   }
   return { state: next };

@@ -14,6 +14,7 @@ import { create } from 'zustand';
 import type {
   ActionTile,
   BattleLog,
+  DamageType,
   DeploymentZone,
   DeploymentZoneId,
   DomainSlug,
@@ -1180,6 +1181,14 @@ type GameState = {
     ctx: AttackContext;
     staged: StagedAttack;
   } | null;
+  /** Шаг 11 применён; погибшие ждут окна Карт Богов «в момент смерти». */
+  pendingStep11: {
+    attackerId: string;
+    targetId: string;
+    kind: 'melee' | 'ranged';
+    damageType: DamageType;
+    dyingIds: string[];
+  } | null;
   /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
   defenseChoice: 'defend' | 'evasion';
   setDefenseChoice: (choice: 'defend' | 'evasion') => void;
@@ -1283,6 +1292,8 @@ type GameState = {
   ) => void;
   declareReaction: (unitId: string, reaction: 'defend' | 'counterAttack', tileId?: string) => void;
   finishActivation: () => void;
+  /** Завершить окно Шага 11: обработать смерти и закрыть Активацию. */
+  finishStep11: () => void;
 
   moveWhirlwinds: () => void;
   endTurn: () => void;
@@ -1502,6 +1513,7 @@ const damageUnit = (
   state: GameState,
   unitId: string,
   damage: number,
+  options: { deferDeath?: boolean } = {},
 ): { units: Unit[]; stats: Record<PlayerId, PlayerScenarioStats>; logs: string[] } => {
   const target = state.units.find(unit => unit.id === unitId);
   if (!target || damage <= 0) {
@@ -1542,6 +1554,16 @@ const damageUnit = (
   if (hp > 0) {
     return {
       units: state.units.map(unit => (unit.id === unitId ? damaged : unit)),
+      stats: state.stats,
+      logs,
+    };
+  }
+
+  if (options.deferDeath) {
+    return {
+      units: state.units.map(unit =>
+        unit.id === unitId ? { ...damaged, hp: 0, dead: false } : unit,
+      ),
       stats: state.stats,
       logs,
     };
@@ -2251,7 +2273,7 @@ const payGodCardDomain = (
 
 const NO_TARGET_GOD_CARDS = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
-  'dictates_of_life', 'feast_of_zurbags', 'word_of_war',
+  'dictates_of_life', 'feast_of_zurbags', 'word_of_war', 'punishment',
 ]);
 const godCardNeedsTarget = (card: GodCardInput): boolean =>
   !NO_TARGET_GOD_CARDS.has(card.slug) &&
@@ -2263,6 +2285,12 @@ const godCardWindow = (
 ): { allowed: boolean; reason: string | null } => {
   const text = (card.conditionText ?? '').toLowerCase();
   const activation = state.activation;
+  if (state.pendingStep11 && !/момент смерти|конце шага 11/.test(text)) {
+    return {
+      allowed: false,
+      reason: 'Сейчас открыто только окно смерти Шага 11.',
+    };
+  }
   if (/в начале активации/.test(text)) {
     return activation && activation.usage.actionIds.length === 0
       ? { allowed: true, reason: null }
@@ -2289,7 +2317,9 @@ const godCardWindow = (
       : { allowed: false, reason: 'Только в ответ на уже разыгранную карту.' };
   }
   if (/момент смерти|конце шага 11/.test(text)) {
-    return { allowed: false, reason: 'Окно смерти/Шага 11 пока не автоматизировано.' };
+    return state.pendingStep11
+      ? { allowed: true, reason: null }
+      : { allowed: false, reason: 'Только после применения урона Шага 11.' };
   }
   if (/перед совершением броска/.test(text)) {
     return state.activation &&
@@ -2312,6 +2342,8 @@ const SUPPORTED_GOD_CARDS = new Set([
   'fire_rain', 'blackthorn_embrace', 'inspiration', 'battle_rage',
   'enchant_weapon', 'accuracy', 'will_of_light', 'strengthen_the_armor',
   'agility', 'champion_of_death', 'foretell', 'recover',
+  'flesh_into_light', 'shield_of_faith', 'punishment', 'restlessness',
+  'vengeance_of_thorns',
 ]);
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -2339,6 +2371,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   activation: null,
   pendingAttack: null,
   pendingAttackStage: null,
+  pendingStep11: null,
   defenseChoice: 'defend',
   stats: { player1: emptyStats(), player2: emptyStats() },
   faithMarkers: { player1: 0, player2: 0 },
@@ -2411,6 +2444,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       reachable: [],
       pendingAttack: null,
       pendingAttackStage: null,
+      pendingStep11: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -2495,6 +2529,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             .join(', '),
         'Карты Богов',
       );
+      return;
+    }
+    const window = godCardWindow(card, state);
+    if (!window.allowed) {
+      log('«' + card.name + '»: ' + window.reason, 'Карты Богов');
       return;
     }
     set({ pendingGodCard: card });
@@ -2646,7 +2685,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Выберите цель Карты Бога.', 'Карты Богов');
       return;
     }
-    if (target && (target.hp <= 0 || target.dead)) return;
+    const canTargetDying =
+      (card.slug === 'restlessness' || card.slug === 'vengeance_of_thorns') &&
+      Boolean(target && state.pendingStep11?.dyingIds.includes(target.id));
+    if (target && (target.hp <= 0 || target.dead) && !canTargetDying) return;
     const allyCard = /Союзн/i.test(card.effectText ?? '');
     if (target && allyCard && target.player !== player) {
       log('Карта выбирает целью союзную миниатюру.', 'Карты Богов');
@@ -2718,6 +2760,125 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     switch (card.slug) {
       case 'healing': if (target) heal(target.id, 1); break;
+      case 'flesh_into_light':
+        if (target) {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  damageImmunities: [
+                    ...new Set([...(item.damageImmunities ?? []), 'physical' as const]),
+                  ],
+                }
+              : item,
+          );
+          entries.push('«' + target.name + '» получает Иммунитет к Физическим источникам до конца Активации.');
+        }
+        break;
+      case 'shield_of_faith':
+        if (target) {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  damageImmunities: [
+                    ...new Set([
+                      ...(item.damageImmunities ?? []),
+                      'fire' as const,
+                      'cold' as const,
+                      'electric' as const,
+                      'poison' as const,
+                    ]),
+                  ],
+                }
+              : item,
+          );
+          entries.push('«' + target.name + '» получает Иммунитет к Огню, Холоду, Электричеству и Яду до конца Активации.');
+        }
+        break;
+      case 'punishment':
+        entries.push('Весь урон Атаки Ближнего Боя будет нанесён атакующему.');
+        break;
+      case 'restlessness':
+        if (target) {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  name: 'Возвратившийся Мод.1',
+                  hp: 1,
+                  dead: false,
+                  timeMarkers: 0,
+                  activated: true,
+                }
+              : item,
+          );
+          entries.push(
+            `«${target.name}» не погибает, а Трансформируется в «Возвратившийся Мод.1» с 1 Жизнью.`,
+          );
+        }
+        break;
+      case 'vengeance_of_thorns': {
+        const pending = state.pendingStep11;
+        const killer = pending
+          ? units.find(item => item.id === pending.attackerId)
+          : undefined;
+        const meleeTile = target?.attackTiles.find(
+          item => item.kind === 'meleeAttack',
+        );
+        if (
+          !target ||
+          !pending ||
+          pending.kind !== 'melee' ||
+          target.size !== 'infantry' ||
+          !killer ||
+          !meleeTile
+        ) {
+          entries.push('«Месть Шипов»: нет подходящей погибающей Пехоты или убийцы.');
+          break;
+        }
+        const vengeance = resolveAttack(
+          {
+            action: meleeTile,
+            kind: 'melee',
+            attackerEffects: target.effects,
+            defenderEffects: killer.effects,
+            defenderKeywords: killer.keywords,
+            defenderWounded: killer.hp < killer.maxHp,
+            defenderStatuses: killer.statuses,
+            defenseBonus:
+              killer.defenseBonus +
+              statusDefenseBonus(killer) +
+              bigMiniatureDefenseBonus(killer, target, state.terrain, state.hexsonCenters),
+            defender: {
+              name: killer.name,
+              size: killer.size,
+              defensePool: scenarioDefensePool(killer),
+              meleeAction: killer.attackTiles.find(
+                item => item.kind === 'meleeAttack',
+              ),
+              maxHp: killer.maxHp,
+              properties: unitProperties(killer),
+            },
+          },
+          killer.name,
+        );
+        entries.push(
+          `«${target.name}» перед смертью совершает Атаку Ближнего Боя по «${killer.name}».`,
+        );
+        if (vengeance.damageToDefender > 0) {
+          const applied = damageUnit(
+            { ...state, units, stats },
+            killer.id,
+            vengeance.damageToDefender,
+          );
+          units = applied.units;
+          stats = applied.stats;
+          entries.push(...applied.logs);
+        }
+        entries.push(`Итог: ${vengeance.summary}.`);
+        break;
+      }
       case 'recovery': if (target) heal(target.id, 2); break;
       case 'wave_of_life':
         for (const unit of deployedUnits(units).filter(unit => unit.player === player)) heal(unit.id, 1);
@@ -2854,6 +3015,32 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingGodCard: null,
       resolvingGodCardPlayer: null,
     });
+    if (card.slug === 'punishment') {
+      const current = get();
+      const attackStage = current.pendingAttackStage;
+      if (attackStage && attackStage.ctx.kind === 'melee') {
+        const ctx = { ...attackStage.ctx, redirectDamageToAttacker: true };
+        set({
+          pendingAttackStage: {
+            ...attackStage,
+            ctx,
+            staged: { ...attackStage.staged, ctx },
+          },
+        });
+      }
+    }
+    if (card.slug === 'restlessness' && target) {
+      const current = get();
+      const pending = current.pendingStep11;
+      if (pending) {
+        set({
+          pendingStep11: {
+            ...pending,
+            dyingIds: pending.dyingIds.filter(id => id !== target.id),
+          },
+        });
+      }
+    }
     addLogs(entries.map(text => ({ text, step: 'Карты Богов' })));
     if (isSideWiped(get().units)) get().finishMatch();
   },
@@ -2905,6 +3092,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: [],
       pendingAttack: null,
       pendingAttackStage: null,
+      pendingStep11: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -3436,6 +3624,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       reachable: [],
       pendingAttack: null,
       pendingAttackStage: null,
+      pendingStep11: null,
     });
 
     addLogs([
@@ -3581,6 +3770,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           reachable: [],
           pendingAttack: null,
           pendingAttackStage: null,
+          pendingStep11: null,
           stats: scenarioResult.stats,
           scenarioMarkers: scenarioResult.scenarioMarkers,
           units: scenarioResult.units.map(unit => ({
@@ -3901,6 +4091,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       reachable: [],
       pendingAttack: null,
       pendingAttackStage: null,
+      pendingStep11: null,
     });
 
     addLogs(logs);
@@ -3908,6 +4099,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   selectAction: actionId => {
     const state = get();
+    if (state.pendingStep11) {
+      log('Сначала завершите окно Шага 11.', 'Шаг 11');
+      return;
+    }
     const activation = state.activation;
     if (!activation) {
       log('Сначала выберите миниатюру для Активации.', 'Фаза IV');
@@ -4750,7 +4945,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   setDefenseCriticalStrategy: strategy => {
     const state = get();
     const stage = state.pendingAttackStage;
-    if (!stage || stage.phase !== 'damage') return;
+    if (!stage || stage.phase !== 'comparison') return;
     const staged: StagedAttack = {
       ...stage.staged,
       ctx: { ...stage.staged.ctx, defenseCriticalStrategy: strategy },
@@ -4834,6 +5029,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   confirmAttack: (targetId, options = {}) => {
     const state = get();
+    if (state.pendingStep11) {
+      log('Сначала завершите окно Шага 11.', 'Шаг 11');
+      return;
+    }
     const activation = state.activation;
     if (!activation || !activation.selectedActionId) {
       log('Сначала заявите Действие Атаки.', 'Шаг 5');
@@ -5422,9 +5621,62 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats = counterDefenderFaith.stats;
     }
 
-    // Урон по защищающемуся.
-    if (result.damageToDefender > 0) {
-      const applied = damageUnit({ ...state, units, stats }, target.id, result.damageToDefender);
+    // Иммунитет от Карт Богов и перенаправление «Кары» проверяются до урона.
+    const damageTargetNow = units.find(item => item.id === target.id);
+    let damageToDefender = result.damageToDefender;
+    let damageBlocked = false;
+    if (
+      damageToDefender > 0 &&
+      damageTargetNow?.damageImmunities?.includes(result.damageType)
+    ) {
+      entries.push(
+        createNewLog(
+          `Шаг 11: у «${target.name}» Иммунитет к виду урона «${result.damageType}» — урон и эффекты не применяются.`,
+          'Шаг 11',
+        ),
+      );
+      damageToDefender = 0;
+      damageBlocked = true;
+      result.damageToDefender = 0;
+      result.stateMarker = null;
+      result.effectMarkers = [];
+      result.effectStatuses = [];
+    }
+    if (
+      damageToDefender > 0 &&
+      isMeleeAttack &&
+      refreshedStaged.ctx.redirectDamageToAttacker
+    ) {
+      const applied = damageUnit(
+        { ...state, units, stats },
+        attacker.id,
+        damageToDefender,
+        { deferDeath: true },
+      );
+      units = applied.units;
+      stats = applied.stats;
+      entries.push(
+        createNewLog(
+          `Шаг 11: «Кара» перенаправляет ${damageToDefender} урона с «${target.name}» на «${attacker.name}».`,
+          'Шаг 11',
+        ),
+        ...applied.logs.map(text => createNewLog(text, 'Шаг 11')),
+      );
+      damageBlocked = true;
+      result.damageToDefender = 0;
+      result.stateMarker = null;
+      result.effectMarkers = [];
+      result.effectStatuses = [];
+    }
+    if (damageBlocked) {
+      // Сообщения об иммунитете/перенаправлении уже добавлены выше.
+    } else if (damageToDefender > 0) {
+      const applied = damageUnit(
+        { ...state, units, stats },
+        target.id,
+        damageToDefender,
+        { deferDeath: true },
+      );
       units = applied.units;
       stats = applied.stats;
       entries.push(...applied.logs.map(text => createNewLog(text, 'Шаг 11')));
@@ -5442,7 +5694,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Ответный урон от Критических Успехов Защиты и Встречных Атак.
     const totalDamageToAttacker = result.damageToAttacker + counterDamageToAttacker;
     if (totalDamageToAttacker > 0) {
-      const applied = damageUnit({ ...state, units, stats }, attacker.id, totalDamageToAttacker);
+      const applied = damageUnit(
+        { ...state, units, stats },
+        attacker.id,
+        totalDamageToAttacker,
+        { deferDeath: true },
+      );
       units = applied.units;
       stats = applied.stats;
       entries.push(...applied.logs.map(text => createNewLog(text, 'Шаг 11')));
@@ -5455,6 +5712,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         { ...state, units, stats },
         counter.reactor.id,
         counter.result.damageToAttacker,
+        { deferDeath: true },
       );
       units = applied.units;
       stats = applied.stats;
@@ -5580,6 +5838,85 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push(...group.logs.map(text => createNewLog(text, 'Групповая Атака')));
     }
 
+    const nextActivation: ActivationState = {
+      ...activation,
+      usage: {
+        actionIds: [...activation.usage.actionIds, tile.id],
+        attackUsed: activation.usage.attackUsed || !tile.fastAttack,
+        timeSpent: activation.usage.timeSpent + tile.timeCost,
+      },
+      selectedActionId: null,
+      reachable: [],
+      targetIds: [],
+      selectedTargetId: null,
+      counterOptions: [],
+      pendingCounters: [],
+    };
+
+    // Смерть откладывается до окна «в момент смерти»: миниатюра уже с 0 Жизней,
+    // но ещё не считается убитой, поэтому карта может её спасти.
+    const dyingIds = units
+      .filter(unit => {
+        const before = state.units.find(item => item.id === unit.id);
+        return (
+          unit.hp <= 0 &&
+          !unit.dead &&
+          Boolean(before && before.hp > 0 && !before.dead)
+        );
+      })
+      .map(unit => unit.id);
+    const deathCardPlayer = (['player1', 'player2'] as PlayerId[]).find(player =>
+      state.godHand[player].some(
+        card =>
+          /в момент смерти|в конце Шага 11/i.test(card.conditionText ?? '') &&
+          SUPPORTED_GOD_CARDS.has(card.slug),
+      ),
+    );
+
+    if (dyingIds.length > 0 && deathCardPlayer) {
+      set({
+        units,
+        stats,
+        faithMarkers,
+        faithByDomain,
+        pendingAttack: {
+          attackerId: attacker.id,
+          targetId: target.id,
+          attackerName: attacker.name,
+          targetName: target.name,
+          result,
+        },
+        pendingStep11: {
+          attackerId: attacker.id,
+          targetId: target.id,
+          kind: isMeleeAttack ? 'melee' : 'ranged',
+          damageType: result.damageType,
+          dyingIds,
+        },
+        godPriority: deathCardPlayer,
+        reachable: [],
+        logs: [
+          createNewLog(
+            'Шаг 11: урон применён. Разыграйте Карты Богов «в момент смерти» или завершите Шаг 11.',
+            'Шаг 11',
+          ),
+          ...entries,
+          ...state.logs,
+        ].slice(0, 300),
+      });
+      return;
+    }
+
+    // Если окна смерти нет, отложенные смерти обрабатываются сразу.
+    for (const unitId of dyingIds) {
+      const dying = units.find(item => item.id === unitId);
+      if (!dying || dying.dead || dying.hp > 0) continue;
+      const death = onUnitDeath({ ...state, units, stats }, dying);
+      units = death.units;
+      stats = death.stats;
+      entries.push(...death.logs.map(text => createNewLog(text, 'Шаг 11')));
+    }
+
     set({
       units,
       stats,
@@ -5592,20 +5929,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         targetName: target.name,
         result,
       },
-      activation: {
-        ...activation,
-        usage: {
-          actionIds: [...activation.usage.actionIds, tile.id],
-          attackUsed: activation.usage.attackUsed || !tile.fastAttack,
-          timeSpent: activation.usage.timeSpent + tile.timeCost,
-        },
-        selectedActionId: null,
-        reachable: [],
-        targetIds: [],
-        selectedTargetId: null,
-        counterOptions: [],
-        pendingCounters: [],
-      },
+      pendingStep11: null,
+      activation: nextActivation,
       reachable: [],
       logs: [...entries, ...state.logs].slice(0, 300),
     });
@@ -5726,8 +6051,68 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
   },
 
+  finishStep11: () => {
+    const state = get();
+    const pending = state.pendingStep11;
+    const activation = state.activation;
+    if (!pending) return;
+
+    let units = state.units;
+    let stats = state.stats;
+    const deathLogs: string[] = [];
+    for (const unitId of pending.dyingIds) {
+      const dying = units.find(item => item.id === unitId);
+      if (!dying || dying.dead || dying.hp > 0) continue;
+      const death = onUnitDeath({ ...state, units, stats }, dying);
+      units = death.units;
+      stats = death.stats;
+      deathLogs.push(...death.logs);
+    }
+
+    const attacker = units.find(item => item.id === pending.attackerId);
+    const tile = activation
+      ? attacker?.attackTiles.find(item => item.id === activation.selectedActionId)
+      : undefined;
+    const nextActivation: ActivationState | null = activation
+      ? {
+          ...activation,
+          usage: {
+            actionIds: tile ? [...activation.usage.actionIds, tile.id] : activation.usage.actionIds,
+            attackUsed: tile
+              ? activation.usage.attackUsed || !tile.fastAttack
+              : activation.usage.attackUsed,
+            timeSpent: activation.usage.timeSpent + (tile?.timeCost ?? 0),
+          },
+          selectedActionId: null,
+          reachable: [],
+          targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
+        }
+      : null;
+
+    set({
+      units,
+      stats,
+      pendingStep11: null,
+      godPriority: null,
+      activation: nextActivation,
+      reachable: [],
+      logs: [
+        ...deathLogs.map(text => createNewLog(text, 'Шаг 11')),
+        ...state.logs,
+      ].slice(0, 300),
+    });
+    if (isSideWiped(units)) get().finishMatch();
+  },
+
   finishActivation: () => {
     const state = get();
+    if (state.pendingStep11) {
+      log('Сначала завершите окно Шага 11.', 'Шаг 11');
+      return;
+    }
     const activation = state.activation;
     if (!activation) return;
 
@@ -5779,7 +6164,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       const base = isActive && expire ? expire.unit : item;
       // Реакция «Защита» и «Замедление» действуют до конца Активации,
       // поэтому снимаем их со всех миниатюр, а не только с активной.
-      if (!isActive) return { ...base, defenseBonus: 0, slowPenalty: 0 };
+      if (!isActive) {
+        return { ...base, defenseBonus: 0, slowPenalty: 0, damageImmunities: [] };
+      }
       // Шаг 8: после завершения Активации Миниатюра теряет все Маркеры Времени.
       return {
         ...base,
@@ -5788,6 +6175,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         defenseBonus: 0,
         concentration: 0,
         slowPenalty: 0,
+        damageImmunities: [],
       };
     });
 
