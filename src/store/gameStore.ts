@@ -2759,31 +2759,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     const { rolls, winner, equal } = rollInitiativePair();
     const [p1, p2] = rolls.slice(-2);
 
-    const faith = { ...state.faithMarkers };
-    const faithByDomain = { ...state.faithByDomain };
-    for (const [player, roll] of [
-      ['player1', p1],
-      ['player2', p2],
-    ] as Array<[PlayerId, InitiativeRoll]>) {
-      const amount = roll.criticals;
-      if (amount <= 0) continue;
-      const domain =
-        state.units.find(unit => unit.player === player && unit.isLeader)?.domain ??
-        state.units.find(unit => unit.player === player)?.domain ??
-        'torgvar';
-      faith[player] += amount;
-      faithByDomain[player] = {
-        ...faithByDomain[player],
-        [domain]: faithByDomain[player][domain] + amount,
-      };
-    }
-
     set({
       setupInitiativeWinner: winner,
       setupStage: 'attacker',
       initiativeRolls: rolls,
-      faithMarkers: faith,
-      faithByDomain,
     });
 
     addLogs([
@@ -2801,18 +2780,6 @@ export const useGameStore = create<GameState>((set, get) => ({
         step: 'Шаг 2',
       },
     ]);
-
-    for (const [player, roll] of [
-      ['player1', p1],
-      ['player2', p2],
-    ] as Array<[PlayerId, InitiativeRoll]>) {
-      if (roll.criticals > 0) {
-        log(
-          `${playerTitle(player)}: ${roll.criticals} критических успехов инициативы → +${roll.criticals} Веры.`,
-          'Шаг 2',
-        );
-      }
-    }
   },
 
   chooseAttacker: attacker => {
@@ -3442,33 +3409,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     addLogs(logs);
-
-    // Критические Успехи итогового броска инициативы дают Маркеры Веры.
-    // Перебросы заменяют предыдущий результат и отдельно не оплачиваются.
-    const faith: Record<PlayerId, number> = { ...state.faithMarkers };
-    const faithByDomain = { ...state.faithByDomain };
-    for (const [player, roll] of [
-      ['player1', p1],
-      ['player2', p2],
-    ] as Array<[PlayerId, InitiativeRoll]>) {
-      const amount = roll.criticals;
-      faith[player] += amount;
-      if (amount > 0) {
-        const domain =
-          state.units.find(unit => unit.player === player && unit.isLeader)?.domain ??
-          state.units.find(unit => unit.player === player)?.domain ??
-          'torgvar';
-        faithByDomain[player] = {
-          ...faithByDomain[player],
-          [domain]: faithByDomain[player][domain] + amount,
-        };
-        log(
-          `${playerTitle(player)}: ${amount} критических успехов инициативы → +${amount} Веры (${domain}).`,
-          'Фаза III',
-        );
-      }
-    }
-    set({ faithMarkers: faith, faithByDomain });
   },
 
   beginActivation: unitId => {

@@ -22,8 +22,6 @@ const SetupPanel = () => {
     deploymentZones,
     deployingPlayer,
     units,
-    faithMarkers,
-    faithByDomain,
     rollSetupInitiative,
     chooseAttacker,
     chooseDeploymentZone,
@@ -193,22 +191,6 @@ const SetupPanel = () => {
               ? 'Завершить расстановку и начать Ход 1'
               : 'Сначала выставьте все Миниатюры или отправьте их в Резерв'}
           </button>
-        </div>
-      )}
-
-      {initiativeRolls.length > 0 && (
-        <div style={{ marginTop: 10, fontSize: 14 }}>
-          <b>Вера после инициативы:</b>{' '}
-          {(['player1', 'player2'] as const)
-            .map(player => {
-              const pools = faithByDomain[player];
-              const colors = Object.entries(pools)
-                .filter(([, amount]) => amount > 0)
-                .map(([domain, amount]) => domain + ' ' + amount)
-                .join(', ');
-              return playerTitle(player) + ': ' + faithMarkers[player] + (colors ? ' (' + colors + ')' : '');
-            })
-            .join(' · ')}
         </div>
       )}
 
