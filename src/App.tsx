@@ -19,6 +19,7 @@ import {
   type PlayerId,
 } from './types/game';
 import { hexKey } from './lib/hex';
+import { describeDice } from './lib/dice';
 
 // Краткая сводка по ростеру: лидер, число моделей и затраченные очки.
 const describeRoster = (selection: RosterSelection): string => {
@@ -92,6 +93,8 @@ function App() {
     selectAction,
     confirmAttack,
     continueAttack,
+    spendEtherCrystalReroll,
+    setDefenseCriticalStrategy,
     declareReaction,
     finishActivation,
     moveWhirlwinds,
@@ -601,17 +604,149 @@ function App() {
                   </li>
                 ))}
               </ol>
-              {pendingAttackStage && (
-                <button
-                  type="button"
-                  onClick={continueAttack}
-                  style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px', marginTop: 8 }}
-                >
-                  {pendingAttackStage.phase === 'afterAttack'
-                    ? 'Продолжить: Бросок Защиты'
-                    : 'Продолжить: Шаг 11'}
-                </button>
-              )}
+              {pendingAttackStage && (() => {
+                const actorId =
+                  pendingAttackStage.phase === 'defenderDefenseReroll'
+                    ? pendingAttackStage.targetId
+                    : pendingAttackStage.attackerId;
+                const actor = units.find(unit => unit.id === actorId);
+                const actorCrystals = actor ? (crystals[actor.player] ?? 0) : 0;
+                const canSpendCrystal =
+                  ((pendingAttackStage.phase === 'attackerReroll' &&
+                    !pendingAttackStage.staged.attackCrystalUsed) ||
+                    (pendingAttackStage.phase === 'defenderDefenseReroll' &&
+                      !pendingAttackStage.staged.defenseCrystalUsed)) &&
+                  actorCrystals > 0;
+                const stageTitle: Record<string, string> = {
+                  attackAgility: 'Шаг 3: Ловкость атакующего',
+                  attackerReroll: 'Шаг 4: перебросы атакующего',
+                  defenderReroll: 'Шаг 5: перебросы защищающегося',
+                  defenseRoll: 'Шаг 6: Бросок Защиты',
+                  defenseAgility: 'Шаг 7: Ловкость защищающегося',
+                  defenderDefenseReroll: 'Шаг 8: перебросы защищающегося',
+                  attackerDefenseReroll: 'Шаг 9: перебросы атакующего',
+                  damage: 'Шаги 10–11: сравнение и урон',
+                };
+                const stageAction: Record<string, string> = {
+                  attackAgility: 'Выполнить Шаг 3 и продолжить',
+                  attackerReroll: 'Подтвердить Шаг 4 и продолжить',
+                  defenderReroll: 'Подтвердить Шаг 5 и продолжить',
+                  defenseRoll: 'Выполнить Бросок Защиты',
+                  defenseAgility: 'Выполнить Шаг 7 и продолжить',
+                  defenderDefenseReroll: 'Подтвердить Шаг 8 и продолжить',
+                  attackerDefenseReroll: 'Подтвердить Шаг 9 и продолжить',
+                  damage: 'Рассчитать урон (Шаги 10–11)',
+                };
+                return (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      padding: 10,
+                      borderRadius: 6,
+                      background: '#1f2d3d',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <b>{stageTitle[pendingAttackStage.phase]}</b>
+                    <div style={{ fontSize: 13 }}>
+                      Атака: {describeDice(pendingAttackStage.attackDice)}
+                    </div>
+                    {pendingAttackStage.defenseDice &&
+                      pendingAttackStage.defenseDice.length > 0 && (
+                        <div style={{ fontSize: 13 }}>
+                          Защита: {describeDice(pendingAttackStage.defenseDice)}
+                        </div>
+                      )}
+                    {pendingAttackStage.phase === 'damage' &&
+                      pendingAttackStage.ctx.kind === 'melee' && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: 6,
+                            flexDirection: 'column',
+                            fontSize: 13,
+                          }}
+                        >
+                          <span>Критические Успехи Защиты:</span>
+                          <button
+                            type="button"
+                            onClick={() => setDefenseCriticalStrategy('cancelCritical')}
+                            style={{
+                              ...phaseButtonStyle,
+                              fontSize: 13,
+                              padding: '7px',
+                              background:
+                                (pendingAttackStage.ctx.defenseCriticalStrategy ??
+                                  'cancelCritical') === 'cancelCritical'
+                                  ? '#3f6b4f'
+                                  : '#3a4a5d',
+                              color: '#fff',
+                            }}
+                          >
+                            Отменять критическую атаку
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDefenseCriticalStrategy('counter')}
+                            style={{
+                              ...phaseButtonStyle,
+                              fontSize: 13,
+                              padding: '7px',
+                              background:
+                                pendingAttackStage.ctx.defenseCriticalStrategy ===
+                                'counter'
+                                  ? '#8a4a4a'
+                                  : '#3a4a5d',
+                              color: '#fff',
+                            }}
+                          >
+                            Наносить ответный урон
+                          </button>
+                        </div>
+                      )}
+                    {canSpendCrystal && (
+                      <button
+                        type="button"
+                        onClick={spendEtherCrystalReroll}
+                        style={{
+                          ...phaseButtonStyle,
+                          fontSize: 14,
+                          padding: '8px',
+                          background: '#6b5bb5',
+                          color: '#fff',
+                        }}
+                      >
+                        Перебросить кубик за 1 Кристалл Эфира ({actorCrystals})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => continueAttack()}
+                      style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px' }}
+                    >
+                      {stageAction[pendingAttackStage.phase]}
+                    </button>
+                    {(pendingAttackStage.phase === 'attackAgility' ||
+                      pendingAttackStage.phase === 'defenseAgility') && (
+                      <button
+                        type="button"
+                        onClick={() => continueAttack(true)}
+                        style={{
+                          ...phaseButtonStyle,
+                          fontSize: 14,
+                          padding: '8px',
+                          background: '#3a4a5d',
+                          color: '#fff',
+                        }}
+                      >
+                        Пропустить Ловкость
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
               <div style={{ marginTop: 8, fontSize: 14 }}>
                 Урон по цели: <b>{pendingAttack.result.damageToDefender}</b>
                 {pendingAttack.result.damageToAttacker > 0 && (

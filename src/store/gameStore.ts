@@ -68,11 +68,17 @@ import {
 } from '../lib/footprint';
 import { rollPool, describeDice, countAnySuccess, countCriticals, rerollDie } from '../lib/dice';
 import {
+  advanceStagedAttack,
+  beginStagedAttack,
   groupAttackDice,
   resolveAttack,
+  spendCrystalReroll,
+  stagedAttackPreview,
   type AttackContext,
   type AttackResult,
+  type AttackStage,
   type CombatStepLog,
+  type StagedAttack,
 } from '../lib/combat';
 import {
   ACTIVATION_TIME_MARKERS,
@@ -1163,15 +1169,16 @@ type GameState = {
   activation: ActivationState | null;
   /** Результат последней атаки — для панели с 11 шагами. */
   pendingAttack: PendingAttack | null;
-  /** Атака приостановлена после Броска Атаки и ждёт окна Карт Богов. */
+  /** Пошаговая атака: каждый этап ждёт подтверждения и окна Карт Богов. */
   pendingAttackStage: {
     attackerId: string;
     targetId: string;
-    phase: 'afterAttack' | 'afterDefense';
+    phase: AttackStage;
     attackDice: AttackResult['attackDice'];
     defenseDice?: AttackResult['defenseDice'];
     steps: CombatStepLog[];
     ctx: AttackContext;
+    staged: StagedAttack;
   } | null;
   /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
   defenseChoice: 'defend' | 'evasion';
@@ -1264,10 +1271,15 @@ type GameState = {
   selectAction: (actionId: string) => void;
   moveActiveUnit: (to: HexCoord) => boolean;
   selectAttackTarget: (targetId: string) => void;
-  continueAttack: () => void;
+  /** Подтвердить текущий этап; skipAgility — отказаться от Шага 3/7. */
+  continueAttack: (skipAgility?: boolean) => void;
+  /** Потратить 1 Кристалл Эфира на переброс кубика на Шаге 4 или 8. */
+  spendEtherCrystalReroll: () => void;
+  /** Шаг 10: как защищающийся использует Критические Успехи Защиты. */
+  setDefenseCriticalStrategy: (strategy: 'cancelCritical' | 'counter') => void;
   confirmAttack: (
     targetId: string,
-    options?: { evasion?: boolean; skipReactions?: boolean },
+    options?: { evasion?: boolean; skipReactions?: boolean; skipAgility?: boolean },
   ) => void;
   declareReaction: (unitId: string, reaction: 'defend' | 'counterAttack', tileId?: string) => void;
   finishActivation: () => void;
@@ -4729,10 +4741,75 @@ export const useGameStore = create<GameState>((set, get) => ({
     return true;
   },
 
-  continueAttack: () => {
+  continueAttack: (skipAgility = false) => {
     const stage = get().pendingAttackStage;
     if (!stage) return;
-    get().confirmAttack(stage.targetId, { skipReactions: true });
+    get().confirmAttack(stage.targetId, { skipReactions: true, skipAgility });
+  },
+
+  setDefenseCriticalStrategy: strategy => {
+    const state = get();
+    const stage = state.pendingAttackStage;
+    if (!stage || stage.phase !== 'damage') return;
+    const staged: StagedAttack = {
+      ...stage.staged,
+      ctx: { ...stage.staged.ctx, defenseCriticalStrategy: strategy },
+    };
+    set({
+      pendingAttackStage: {
+        ...stage,
+        ctx: staged.ctx,
+        staged,
+      },
+    });
+  },
+
+  spendEtherCrystalReroll: () => {
+    const state = get();
+    const stage = state.pendingAttackStage;
+    if (!stage) return;
+    const actorId =
+      stage.phase === 'attackerReroll' ? stage.attackerId : stage.targetId;
+    const actor = state.units.find(unit => unit.id === actorId);
+    if (!actor) return;
+    if (stage.phase !== 'attackerReroll' && stage.phase !== 'defenderDefenseReroll') {
+      log('Кристаллы Эфира тратятся только на Шагах 4 и 8.', 'Шаг 4');
+      return;
+    }
+    if ((state.crystals[actor.player] ?? 0) <= 0) {
+      log(`У «${actor.name}» нет Кристаллов Эфира.`, 'Шаг 4');
+      return;
+    }
+    const next = spendCrystalReroll(
+      stage.staged,
+      stage.phase === 'attackerReroll' ? 'attack' : 'defense',
+    );
+    if (next === stage.staged) {
+      log('Нет подходящего кубика для переброса за Кристалл Эфира.', 'Шаг 4');
+      return;
+    }
+    const preview = stagedAttackPreview(next);
+    set({
+      crystals: {
+        ...state.crystals,
+        [actor.player]: state.crystals[actor.player] - 1,
+      },
+      pendingAttackStage: {
+        ...stage,
+        attackDice: next.attackDice,
+        defenseDice: next.defenseDice,
+        steps: next.steps,
+        staged: next,
+        ctx: next.ctx,
+      },
+      pendingAttack: state.pendingAttack
+        ? { ...state.pendingAttack, result: preview }
+        : state.pendingAttack,
+    });
+    log(
+      `«${actor.name}» тратит 1 Кристалл Эфира на переброс. Дальнейшие перебросы этого броска запрещены.`,
+      stage.phase === 'attackerReroll' ? 'Шаг 4' : 'Шаг 8',
+    );
   },
 
   selectAttackTarget: targetId => {
@@ -5092,23 +5169,24 @@ export const useGameStore = create<GameState>((set, get) => ({
         defensePool: scenarioDefensePool(target),
         meleeAction: meleeTile,
         maxHp: target.maxHp,
+        properties: unitProperties(target),
       },
     };
 
     const stage = state.pendingAttackStage;
     if (!stage) {
-      const preview = resolveAttack(
-        { ...attackContext, stopAfterAttack: true },
-        target.name,
-      );
+      const staged = beginStagedAttack(attackContext, target.name);
+      const preview = stagedAttackPreview(staged);
       set({
         pendingAttackStage: {
           attackerId: attacker.id,
           targetId: target.id,
-          phase: 'afterAttack',
-          attackDice: preview.attackDice,
-          steps: preview.steps,
-          ctx: attackContext,
+          phase: staged.phase,
+          attackDice: staged.attackDice,
+          defenseDice: staged.defenseDice,
+          steps: staged.steps,
+          ctx: staged.ctx,
+          staged,
         },
         pendingAttack: {
           attackerId: attacker.id,
@@ -5119,65 +5197,59 @@ export const useGameStore = create<GameState>((set, get) => ({
         },
       });
       log(
-        `Бросок Атаки выполнен. Разыграйте Карты Богов или продолжите Бросок Защиты.`,
+        'Шаг 2: Бросок Атаки выполнен. Подтвердите Шаг 3 — Ловкость атакующего.',
         'Шаг 2',
       );
       return;
     }
 
-    const refreshedContext: AttackContext = {
-      ...stage.ctx,
-      defenseBonus,
-      attackerEffects: attacker.effects,
-      defenderEffects: target.effects,
-      defenderWounded: target.hp < target.maxHp,
-      defenderStatuses: target.statuses,
-      defender: {
-        ...stage.ctx.defender!,
-        defensePool: scenarioDefensePool(target),
-        maxHp: target.maxHp,
+    const refreshedStaged: StagedAttack = {
+      ...stage.staged,
+      ctx: {
+        ...stage.staged.ctx,
+        defenseBonus,
+        attackerEffects: attacker.effects,
+        defenderEffects: target.effects,
+        defenderWounded: target.hp < target.maxHp,
+        defenderStatuses: target.statuses,
+        defender: {
+          ...stage.staged.ctx.defender!,
+          defensePool: scenarioDefensePool(target),
+          maxHp: target.maxHp,
+        },
       },
-      attackDiceReady: true,
-      initialAttackDice: stage.attackDice,
-      existingSteps: stage.steps,
     };
 
-    if (stage.phase === 'afterAttack') {
-      const defensePreview = resolveAttack(
-        { ...refreshedContext, stopAfterDefense: true },
-        target.name,
-      );
+    const advanced = advanceStagedAttack(refreshedStaged, {
+      skipAgility: options.skipAgility,
+    });
+    const nextStage = advanced.state;
+
+    if (!advanced.result) {
+      const preview = stagedAttackPreview(nextStage);
       set({
         pendingAttackStage: {
           ...stage,
-          phase: 'afterDefense',
-          defenseDice: defensePreview.defenseDice,
-          steps: defensePreview.steps,
-          ctx: refreshedContext,
+          phase: nextStage.phase,
+          attackDice: nextStage.attackDice,
+          defenseDice: nextStage.defenseDice,
+          steps: nextStage.steps,
+          ctx: nextStage.ctx,
+          staged: nextStage,
         },
         pendingAttack: {
           attackerId: attacker.id,
           targetId: target.id,
           attackerName: attacker.name,
           targetName: target.name,
-          result: defensePreview,
+          result: preview,
         },
       });
-      log(
-        'Бросок Защиты выполнен. Разыграйте Карты Богов или продолжите Шаг 11.',
-        'Шаг 6',
-      );
+      log(preview.summary, `Шаг ${nextStage.phase === 'damage' ? 9 : 2}`);
       return;
     }
 
-    const result = resolveAttack(
-      {
-        ...refreshedContext,
-        defenseDiceReady: true,
-        initialDefenseDice: stage.defenseDice ?? [],
-      },
-      target.name,
-    );
+    const result = advanced.result;
     set({ pendingAttackStage: null });
 
     // Заявленные Встречные Атаки: бросаются одновременно с основной.

@@ -65,6 +65,8 @@ export type AttackContext = {
   freeAttack?: boolean;
   /** Уклонение: Бросок Защиты совершается только Кубиками Ловкости. */
   evasion?: boolean;
+  /** Шаг 10: Критический Успех Защиты отменяет критическую атаку или бьёт в ответ. */
+  defenseCriticalStrategy?: 'cancelCritical' | 'counter';
   /** Атака без Урона: защищающийся не совершает Бросок Защиты. */
   noDefense?: boolean;
   /** Готовый результат переброса (групповая Дистанционная Атака). */
@@ -535,6 +537,11 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     isMelee && !ctx.freeAttack && Boolean(defenderMelee) && (defenderMelee?.damage ?? 0) > 0;
 
   for (let i = 0; i < defenseCriticals.length; i++) {
+    if (ctx.defenseCriticalStrategy === 'counter' && canCounter) {
+      counterDamage += defenderMelee?.damage ?? 0;
+      continue;
+    }
+
     const critIndex = remaining.findIndex(
       die => die.type === 'attack' && die.face === 'critical',
     );
@@ -690,6 +697,389 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     mustEvade,
     summary,
   };
+};
+
+export type AttackStage =
+  | 'attackAgility'
+  | 'attackerReroll'
+  | 'defenderReroll'
+  | 'defenseRoll'
+  | 'defenseAgility'
+  | 'defenderDefenseReroll'
+  | 'attackerDefenseReroll'
+  | 'damage';
+
+/**
+ * Пошаговая атака. Кубики и журнал фиксируются после каждого шага, поэтому
+ * игрок подтверждает каждый этап, а Карты Богов можно разыграть между ними.
+ */
+export type StagedAttack = {
+  ctx: AttackContext;
+  targetName: string;
+  steps: CombatStepLog[];
+  attackDice: DieResult[];
+  /** Кубики после Шага 3 — для правила групповой атаки. */
+  attackAfterAgility: DieResult[];
+  defenseDice: DieResult[];
+  phase: AttackStage;
+  attackerStep4: number;
+  defenderStep5: number;
+  defenderStep8: number;
+  attackerStep9: number;
+  attackCrystalUsed: boolean;
+  defenseCrystalUsed: boolean;
+};
+
+const effectSetup = (ctx: AttackContext) => {
+  const action = ctx.action;
+  const isMelee = ctx.kind === 'melee';
+  const sources = attackSources(action, isMelee ? 'melee' : 'ranged');
+  const defenderProperties = ctx.defender?.properties;
+  const defenseFromProperties = defenseBonusFromProperties(defenderProperties, sources);
+  const vulnerabilityMastery = vulnerabilityMasteryFromProperties(
+    defenderProperties,
+    sources,
+  );
+  const immune = isImmuneToSources(defenderProperties, sources);
+  const effectContext = {
+    trigger: 'onAttackRoll' as const,
+    attackKind: isMelee ? ('melee' as const) : ('ranged' as const),
+    damageType: action.damageType ?? ('physical' as const),
+    ether: Boolean(action.ether),
+    targetKeywords: ctx.defenderKeywords ?? [],
+    targetWounded: ctx.defenderWounded ?? false,
+    targetStatuses: ctx.defenderStatuses ?? [],
+    range: action.range,
+  };
+  const attackOperations = effectOperationsFor(ctx.attackerEffects, effectContext);
+  const effectPools = poolBonusFromOperations(attackOperations);
+  const effectRerolls = rerollsFromOperations(attackOperations);
+  const defenseOperations = effectOperationsFor(ctx.defenderEffects, {
+    ...effectContext,
+    trigger: 'onDefenseRoll' as const,
+  });
+  const defenseEffectPools = poolBonusFromOperations(defenseOperations);
+  const defenseEffectRerolls = rerollsFromOperations(defenseOperations);
+  return {
+    sources,
+    defenderName: ctx.defender?.name ?? '',
+    defenseFromProperties,
+    vulnerabilityMastery,
+    immune,
+    effectContext,
+    effectPools,
+    effectRerolls,
+    defenseEffectPools,
+    defenseEffectRerolls,
+    damageEffectBonus: damageBonusFromOperations(attackOperations),
+  };
+};
+
+export const beginStagedAttack = (
+  ctx: AttackContext,
+  targetName: string,
+): StagedAttack => {
+  const setup = effectSetup(ctx);
+  const action = ctx.action;
+  const steps: CombatStepLog[] = [];
+  steps.push({
+    step: 1,
+    title: 'Проверка легальности цели',
+    detail: `Цель «${setup.defenderName || targetName}» в пределах дистанции ${action.range} и в пределах видимости.`,
+  });
+  const pool: DicePool = buildAttackPool(action.pool, {
+    concentration: ctx.attackerBonuses?.concentration,
+    hunger: ctx.kind === 'melee' && ctx.attackerBonuses?.hunger,
+    nearEtherCrystals: ctx.attackerBonuses?.nearEtherCrystals,
+    etherAttack: action.ether,
+  });
+  pool.mastery += setup.vulnerabilityMastery + (ctx.attackerBonuses?.conditionalMastery ?? 0);
+  pool.attack += ctx.attackerBonuses?.conditionalAttack ?? 0;
+  pool.attack += setup.effectPools.attack;
+  pool.mastery += setup.effectPools.mastery;
+  pool.agility += setup.effectPools.agility;
+  const attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
+  steps.push({
+    step: 2,
+    title: 'Бросок Атаки',
+    detail: `Пул: ${pool.attack}⚔ ${pool.agility}🌀 ${pool.mastery}✴ → ${describeDice(attackDice)}`,
+  });
+  return {
+    ctx,
+    targetName,
+    steps,
+    attackDice,
+    attackAfterAgility: [...attackDice],
+    defenseDice: [],
+    phase: 'attackAgility',
+    attackerStep4: setup.effectRerolls.attackerStep4,
+    defenderStep5: setup.effectRerolls.defenderStep5,
+    defenderStep8:
+      setup.effectRerolls.defenderStep8 + setup.defenseEffectRerolls.defenderStep8,
+    attackerStep9: setup.effectRerolls.attackerStep9,
+    attackCrystalUsed: false,
+    defenseCrystalUsed: false,
+  };
+};
+
+export const stagedAttackPreview = (state: StagedAttack): AttackResult => {
+  const action = state.ctx.action;
+  const setup = effectSetup(state.ctx);
+  const summaries: Record<AttackStage, string> = {
+    attackAgility: 'Бросок Атаки выполнен; ожидается Шаг 3 — Ловкость атакующего.',
+    attackerReroll: 'Шаг 3 выполнен; ожидаются перебросы атакующего (Шаг 4).',
+    defenderReroll: 'Шаг 4 выполнен; ожидаются перебросы защищающегося (Шаг 5).',
+    defenseRoll: 'Шаги 2–5 выполнены; ожидается Бросок Защиты (Шаг 6).',
+    defenseAgility: 'Бросок Защиты выполнен; ожидается Ловкость защищающегося (Шаг 7).',
+    defenderDefenseReroll:
+      'Шаг 7 выполнен; ожидаются перебросы защищающегося (Шаг 8).',
+    attackerDefenseReroll:
+      'Шаг 8 выполнен; ожидаются перебросы атакующего (Шаг 9).',
+    damage: 'Шаги 2–9 выполнены; ожидается сравнение кубиков и урон (Шаги 10–11).',
+  };
+  return {
+    steps: state.steps,
+    attackDice: state.attackDice,
+    step3Dice: state.attackAfterAgility,
+    defenseDice: state.defenseDice,
+    remainingAttack: state.attackDice.filter(
+      die => die.type === 'attack' && die.face !== 'blank',
+    ),
+    attackSucceeded: false,
+    masteredDice: 0,
+    damageToDefender: 0,
+    damageToAttacker: 0,
+    damageType: action.damageType ?? 'physical',
+    immune: setup.immune,
+    defenseFromProperties: setup.defenseFromProperties,
+    vulnerabilityMastery: setup.vulnerabilityMastery,
+    stateMarker: null,
+    effectMarkers: [],
+    effectStatuses: [],
+    faithToAttacker: countCriticals(state.attackDice),
+    faithToDefender: countCriticals(state.defenseDice),
+    mustEvade: false,
+    summary: summaries[state.phase],
+  };
+};
+
+/** Один Кристалл Эфира перебрасывает один кубик; после этого перебросы запрещены. */
+export const spendCrystalReroll = (
+  state: StagedAttack,
+  side: 'attack' | 'defense',
+): StagedAttack => {
+  if (side === 'attack' && state.phase === 'attackerReroll' && !state.attackCrystalUsed) {
+    const index = state.attackDice.findIndex(
+      die => die.type === 'attack' && die.face === 'blank',
+    );
+    if (index < 0) return state;
+    const attackDice = [...state.attackDice];
+    const before = attackDice[index];
+    attackDice[index] = rerollDie(before);
+    return {
+      ...state,
+      attackDice,
+      attackCrystalUsed: true,
+      steps: [
+        ...state.steps,
+        {
+          step: 4,
+          title: 'Кристалл Эфира',
+          detail: `Переброшен Кубик Атаки за 1 Кристалл Эфира: ${describeDice([before])} → ${describeDice([attackDice[index]])}. Дальнейшие перебросы этого броска запрещены.`,
+        },
+      ],
+    };
+  }
+  if (
+    side === 'defense' &&
+    state.phase === 'defenderDefenseReroll' &&
+    !state.defenseCrystalUsed
+  ) {
+    const index = state.defenseDice.findIndex(
+      die => die.type === 'defense' && die.face === 'blank',
+    );
+    if (index < 0) return state;
+    const defenseDice = [...state.defenseDice];
+    const before = defenseDice[index];
+    defenseDice[index] = rerollDie(before);
+    return {
+      ...state,
+      defenseDice,
+      defenseCrystalUsed: true,
+      steps: [
+        ...state.steps,
+        {
+          step: 8,
+          title: 'Кристалл Эфира',
+          detail: `Переброшен Кубик Защиты за 1 Кристалл Эфира: ${describeDice([before])} → ${describeDice([defenseDice[index]])}. Дальнейшие перебросы этого броска запрещены.`,
+        },
+      ],
+    };
+  }
+  return state;
+};
+
+/**
+ * Переход к следующему этапу. Автоматически применяет Ловкость и перебросы
+ * способностей, но только после подтверждения предыдущего этапа.
+ */
+export const advanceStagedAttack = (
+  state: StagedAttack,
+  options: { skipAgility?: boolean } = {},
+): { state: StagedAttack; result?: AttackResult } => {
+  const next: StagedAttack = { ...state, steps: [...state.steps] };
+  const setup = effectSetup(next.ctx);
+
+  switch (state.phase) {
+    case 'attackAgility': {
+      if (!options.skipAgility) {
+        next.attackDice = applyAgility(state.attackDice, ['attack', 'mastery']);
+      }
+      next.attackAfterAgility = [...next.attackDice];
+      next.steps.push({
+        step: 3,
+        title: 'Использование Ловкости (атакующий)',
+        detail: options.skipAgility
+          ? `Ловкость не использована: ${describeDice(next.attackDice)}`
+          : `После перебросов: ${describeDice(next.attackDice)}`,
+      });
+      // Плохая Видимость перебрасывает успехи дистанционной атаки после Шага 3.
+      if (
+        next.ctx.kind === 'ranged' &&
+        !next.ctx.action.area &&
+        (next.ctx.poorVisibility || next.ctx.attackerInPoorVisibility)
+      ) {
+        const successful = next.attackDice.filter(
+          die => die.type === 'attack' && (die.face === 'success' || die.face === 'critical'),
+        ).length;
+        if (successful > 0) {
+          next.attackDice = rerollFaces(next.attackDice, 'attack', ['success', 'critical'], successful);
+          next.steps.push({
+            step: 3,
+            title: 'Зона Плохой Видимости',
+            detail: `Переброшены все успешные Кубики Атаки (${successful}) → ${describeDice(next.attackDice)}`,
+          });
+        }
+      }
+      next.phase = 'attackerReroll';
+      break;
+    }
+    case 'attackerReroll': {
+      const count = next.attackCrystalUsed ? 0 : next.attackerStep4;
+      if (count > 0) next.attackDice = rerollFaces(next.attackDice, 'attack', ['blank'], count);
+      next.steps.push({
+        step: 4,
+        title: 'Переброс атакующего за способности и эфир',
+        detail: next.attackCrystalUsed
+          ? `Использован Кристалл Эфира; дальнейшие перебросы запрещены → ${describeDice(next.attackDice)}`
+          : count > 0
+            ? `Переброшено кубиков: ${count} → ${describeDice(next.attackDice)}`
+            : 'Способности и Кристаллы Эфира не использовались.',
+      });
+      next.phase = 'defenderReroll';
+      break;
+    }
+    case 'defenderReroll': {
+      const count = next.defenderStep5;
+      if (count > 0) next.attackDice = rerollFaces(next.attackDice, 'attack', ['success'], count);
+      next.steps.push({
+        step: 5,
+        title: 'Переброс защищающегося за способности и эффекты',
+        detail: count > 0
+          ? `Переброшено успехов атаки: ${count} → ${describeDice(next.attackDice)}`
+          : 'Эффекты не применялись.',
+      });
+      next.phase = 'defenseRoll';
+      break;
+    }
+    case 'defenseRoll': {
+      const shield: DefensePool = next.ctx.defender?.defensePool ?? { defense: 0, agility: 0 };
+      const defenseBonus =
+        (next.ctx.defenseBonus ?? 0) + setup.defenseFromProperties + setup.defenseEffectPools.defense;
+      const shieldAgility = shield.agility + setup.defenseEffectPools.agility;
+      if (next.ctx.noDefense) {
+        next.defenseDice = [];
+        next.steps.push({
+          step: 6,
+          title: 'Бросок Защиты',
+          detail: 'Атака без Урона: защищающийся не совершает Бросок Защиты.',
+        });
+      } else {
+        next.defenseDice = next.ctx.evasion
+          ? rollDefensePool({ defense: 0, agility: shieldAgility })
+          : rollDefensePool({ defense: shield.defense + defenseBonus, agility: shieldAgility });
+        next.steps.push({
+          step: 6,
+          title: 'Бросок Защиты',
+          detail: next.ctx.evasion
+            ? `Уклонение: ${shieldAgility}🌀 → ${describeDice(next.defenseDice)}`
+            : `Щит: ${shield.defense + defenseBonus}🛡 ${shieldAgility}🌀 → ${describeDice(next.defenseDice)}`,
+        });
+      }
+      next.phase = 'defenseAgility';
+      break;
+    }
+    case 'defenseAgility': {
+      if (!options.skipAgility) {
+        next.defenseDice = applyAgility(
+          next.defenseDice,
+          next.ctx.evasion ? [] : ['defense'],
+        );
+      }
+      next.steps.push({
+        step: 7,
+        title: 'Использование Ловкости (защищающийся)',
+        detail: options.skipAgility
+          ? `Ловкость не использована: ${describeDice(next.defenseDice)}`
+          : `После перебросов: ${describeDice(next.defenseDice)}`,
+      });
+      next.phase = 'defenderDefenseReroll';
+      break;
+    }
+    case 'defenderDefenseReroll': {
+      const count = next.defenseCrystalUsed ? 0 : next.defenderStep8;
+      if (count > 0) next.defenseDice = rerollFaces(next.defenseDice, 'defense', ['blank'], count);
+      next.steps.push({
+        step: 8,
+        title: 'Переброс защищающегося за способности и эфир',
+        detail: next.defenseCrystalUsed
+          ? `Использован Кристалл Эфира; дальнейшие перебросы запрещены → ${describeDice(next.defenseDice)}`
+          : count > 0
+            ? `Переброшено кубиков: ${count} → ${describeDice(next.defenseDice)}`
+            : 'Способности не использовались.',
+      });
+      next.phase = 'attackerDefenseReroll';
+      break;
+    }
+    case 'attackerDefenseReroll': {
+      const count = next.attackerStep9;
+      if (count > 0) next.defenseDice = rerollFaces(next.defenseDice, 'defense', ['success'], count);
+      next.steps.push({
+        step: 9,
+        title: 'Переброс атакующего за способности и эффекты',
+        detail: count > 0
+          ? `Переброшено успехов защиты: ${count} → ${describeDice(next.defenseDice)}`
+          : 'Эффекты не применялись.',
+      });
+      next.phase = 'damage';
+      break;
+    }
+    case 'damage': {
+      const result = resolveAttack(
+        {
+          ...next.ctx,
+          attackDiceReady: true,
+          initialAttackDice: next.attackDice,
+          defenseDiceReady: true,
+          initialDefenseDice: next.defenseDice,
+          existingSteps: next.steps,
+        },
+        next.targetName,
+      );
+      return { state: next, result: { ...result, step3Dice: next.attackAfterAgility } };
+    }
+  }
+  return { state: next };
 };
 
 /**
