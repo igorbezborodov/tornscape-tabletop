@@ -299,6 +299,46 @@ function App() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '400px', maxWidth: '100%' }}>
           {renderPhaseControls()}
 
+          {/* Выбор защищающегося перед атакой */}
+          <div style={panelStyle}>
+            <div style={{ fontSize: 13, opacity: 0.75, marginBottom: 6 }}>
+              Защищающийся объявляет до броска атакующего:
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                onClick={() => state.setDefenseChoice('defend')}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  color: '#fff',
+                  fontSize: 14,
+                  cursor: 'pointer',
+                  flex: 1,
+                  borderColor: state.defenseChoice === 'defend' ? '#c9a227' : '#55708a',
+                  background: state.defenseChoice === 'defend' ? '#4a5a2f' : '#33506d',
+                }}
+              >
+                Защита
+              </button>
+              <button
+                onClick={() => state.setDefenseChoice('evasion')}
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  color: '#fff',
+                  fontSize: 14,
+                  cursor: 'pointer',
+                  flex: 1,
+                  borderColor: state.defenseChoice === 'evasion' ? '#c9a227' : '#55708a',
+                  background: state.defenseChoice === 'evasion' ? '#4a5a2f' : '#33506d',
+                }}
+                title="Бросок только Кубиками Ловкости; каждый успех отменяет обычный Успех Атаки."
+              >
+                Уклонение
+              </button>
+            </div>
+          </div>
+
           {/* Сценарий и ресурсы */}
           <div style={panelStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>

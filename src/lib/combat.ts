@@ -49,6 +49,10 @@ export type AttackContext = {
   freeAttack?: boolean;
   /** Уклонение: Бросок Защиты совершается только Кубиками Ловкости. */
   evasion?: boolean;
+  /** Атака без Урона: защищающийся не совершает Бросок Защиты. */
+  noDefense?: boolean;
+  /** Готовый результат переброса (групповая Дистанционная Атака). */
+  initialAttackDice?: DieResult[];
   /** Зона Плохой Видимости: дистанционная атака перебрасывает успехи. */
   poorVisibility?: boolean;
   /** Атакующий в Зоне Плохой Видимости (тоже перебрасывает успехи). */
@@ -89,9 +93,13 @@ export type CombatStepLog = {
 export type AttackResult = {
   steps: CombatStepLog[];
   attackDice: DieResult[];
+  /** Результат броска после Шага 3 — для групповой Дистанционной Атаки. */
+  step3Dice: DieResult[];
   defenseDice: DieResult[];
   /** Кубики Атаки, оставшиеся после отмены Защитой. */
   remainingAttack: DieResult[];
+  /** Был ли хотя бы один успешный Кубик Атаки (для эффектов без урона). */
+  attackSucceeded: boolean;
   /** Количество Мастерских Кубиков Атаки (удвоенный урон). */
   masteredDice: number;
   /** Урон, который получает защищающийся. */
@@ -197,24 +205,48 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   // --- Шаг 2: Бросок Атаки ---------------------------------------------------
   const pool: DicePool = buildAttackPool(action.pool, {
     concentration: ctx.attackerBonuses?.concentration,
-    hunger: ctx.attackerBonuses?.hunger,
+    // «Голод» даёт +1 Кубик Атаки только Действию: Атака Ближнего Боя.
+    hunger: isMelee && ctx.attackerBonuses?.hunger,
     nearEtherCrystals: ctx.attackerBonuses?.nearEtherCrystals,
     etherAttack: action.ether,
   });
-  let attackDice = rollPool(pool);
+  let attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
   steps.push({
     step: 2,
     title: 'Бросок Атаки',
-    detail: `Пул: ${pool.attack}⚔ ${pool.agility}🌀 ${pool.mastery}✴ → ${describeDice(attackDice)}`,
+    detail: ctx.initialAttackDice
+      ? `Групповая атака: переброшены неуспешные Кубики Атаки → ${describeDice(attackDice)}`
+      : `Пул: ${pool.attack}⚔ ${pool.agility}🌀 ${pool.mastery}✴ → ${describeDice(attackDice)}`,
   });
 
   // --- Шаг 3: Ловкость атакующего -------------------------------------------
   attackDice = applyAgility(attackDice, ['attack', 'mastery']);
+  const step3Dice = [...attackDice];
   steps.push({
     step: 3,
     title: 'Использование Ловкости (атакующий)',
     detail: `После перебросов: ${describeDice(attackDice)}`,
   });
+
+  // Зона Плохой Видимости: дистанционная атака (кроме площади/региона/поля)
+  // перебрасывает все успешные Кубики Атаки после Шага 3.
+  if (
+    ctx.kind === 'ranged' &&
+    !action.area &&
+    (ctx.poorVisibility || ctx.attackerInPoorVisibility)
+  ) {
+    const successful = attackDice.filter(
+      die => die.type === 'attack' && (die.face === 'success' || die.face === 'critical'),
+    ).length;
+    if (successful > 0) {
+      attackDice = rerollFaces(attackDice, 'attack', ['success', 'critical'], successful);
+      steps.push({
+        step: 3,
+        title: 'Зона Плохой Видимости',
+        detail: `Переброшены все успешные Кубики Атаки (${successful}) → ${describeDice(attackDice)}`,
+      });
+    }
+  }
 
   // --- Шаги 4–5: перебросы за способности и эфир ----------------------------
   const attackerStep4 = ctx.rerolls?.attackerStep4 ?? 0;
@@ -247,57 +279,68 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const defenseBonus = ctx.defenseBonus ?? 0;
 
   // Уклонение: бросаются только Кубики Ловкости из щита (правило «Уклонение»).
-  let defenseDice: DieResult[] = ctx.evasion
-    ? rollDefensePool({ defense: 0, agility: shield.agility })
-    : rollDefensePool({ defense: shield.defense + defenseBonus, agility: shield.agility });
+  let defenseDice: DieResult[] = [];
+  if (ctx.noDefense) {
+    steps.push({
+      step: 6,
+      title: 'Бросок Защиты',
+      detail: 'Атака без Урона: защищающийся не совершает Бросок Защиты.',
+    });
+  } else {
+    defenseDice = ctx.evasion
+      ? rollDefensePool({ defense: 0, agility: shield.agility })
+      : rollDefensePool({ defense: shield.defense + defenseBonus, agility: shield.agility });
 
-  steps.push({
-    step: 6,
-    title: 'Бросок Защиты',
-    detail: ctx.evasion
-      ? `Уклонение: ${shield.agility}🌀 → ${describeDice(defenseDice)}`
-      : `Щит: ${shield.defense + defenseBonus}🛡 ${shield.agility}🌀 → ${describeDice(defenseDice)}`,
-  });
+    steps.push({
+      step: 6,
+      title: 'Бросок Защиты',
+      detail: ctx.evasion
+        ? `Уклонение: ${shield.agility}🌀 → ${describeDice(defenseDice)}`
+        : `Щит: ${shield.defense + defenseBonus}🛡 ${shield.agility}🌀 → ${describeDice(defenseDice)}`,
+    });
 
-  // --- Шаг 7: Ловкость защищающегося ---------------------------------------
-  defenseDice = applyAgility(defenseDice, ctx.evasion ? [] : ['defense']);
-  steps.push({
-    step: 7,
-    title: 'Использование Ловкости (защищающийся)',
-    detail: `После перебросов: ${describeDice(defenseDice)}`,
-  });
+    // --- Шаг 7: Ловкость защищающегося ---------------------------------------
+    defenseDice = applyAgility(defenseDice, ctx.evasion ? [] : ['defense']);
+    steps.push({
+      step: 7,
+      title: 'Использование Ловкости (защищающийся)',
+      detail: `После перебросов: ${describeDice(defenseDice)}`,
+    });
 
-  // --- Шаги 8–9: перебросы --------------------------------------------------
-  const defenderStep8 = ctx.rerolls?.defenderStep8 ?? 0;
-  const attackerStep9 = ctx.rerolls?.attackerStep9 ?? 0;
+    // --- Шаги 8–9: перебросы --------------------------------------------------
+    const defenderStep8 = ctx.rerolls?.defenderStep8 ?? 0;
+    const attackerStep9 = ctx.rerolls?.attackerStep9 ?? 0;
 
-  if (defenderStep8 > 0) {
-    defenseDice = rerollFaces(defenseDice, 'defense', ['blank'], defenderStep8);
+    if (defenderStep8 > 0) {
+      defenseDice = rerollFaces(defenseDice, 'defense', ['blank'], defenderStep8);
+    }
+    if (attackerStep9 > 0) {
+      defenseDice = rerollFaces(defenseDice, 'defense', ['success'], attackerStep9);
+    }
+    steps.push({
+      step: 8,
+      title: 'Переброс защищающегося за способности и эфир',
+      detail: defenderStep8 > 0
+        ? `Переброшено кубиков: ${defenderStep8} → ${describeDice(defenseDice)}`
+        : 'Способности не использовались.',
+    });
+    steps.push({
+      step: 9,
+      title: 'Переброс атакующего за способности и эффекты',
+      detail: attackerStep9 > 0
+        ? `Переброшено успехов защиты: ${attackerStep9} → ${describeDice(defenseDice)}`
+        : 'Эффекты не применялись.',
+    });
   }
-  if (attackerStep9 > 0) {
-    defenseDice = rerollFaces(defenseDice, 'defense', ['success'], attackerStep9);
-  }
-  steps.push({
-    step: 8,
-    title: 'Переброс защищающегося за способности и эфир',
-    detail: defenderStep8 > 0
-      ? `Переброшено кубиков: ${defenderStep8} → ${describeDice(defenseDice)}`
-      : 'Способности не использовались.',
-  });
-  steps.push({
-    step: 9,
-    title: 'Переброс атакующего за способности и эффекты',
-    detail: attackerStep9 > 0
-      ? `Переброшено успехов защиты: ${attackerStep9} → ${describeDice(defenseDice)}`
-      : 'Эффекты не применялись.',
-  });
 
   // --- Шаг 10: Сравнение значений -------------------------------------------
   const remaining = [...attackDice];
-  const defenseCriticals = defenseDice.filter(die => die.face === 'critical');
-  const defenseSuccesses = ctx.evasion
-    ? defenseDice.filter(die => die.face === 'success')
-    : defenseDice.filter(die => die.type === 'defense' && die.face === 'success');
+  const defenseCriticals = ctx.noDefense ? [] : defenseDice.filter(die => die.face === 'critical');
+  const defenseSuccesses = ctx.noDefense
+    ? []
+    : ctx.evasion
+      ? defenseDice.filter(die => die.face === 'success')
+      : defenseDice.filter(die => die.type === 'defense' && die.face === 'success');
 
   // Успех Защиты отменяет только обычный Успех Атаки.
   let cancelBudget = defenseSuccesses.length;
@@ -340,7 +383,10 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   }
 
   const survivingAttacks = remaining.filter(die => die.type === 'attack' && die.face !== 'blank');
-  const masterySuccesses = countAnySuccess(attackDice.filter(die => die.type === 'mastery'));
+  const attackSucceeded = survivingAttacks.length > 0;
+  const masterySuccesses = ctx.noDefense
+    ? 0
+    : countAnySuccess(attackDice.filter(die => die.type === 'mastery'));
 
   // Кубик Мастерства удваивает значение одного Кубика Атаки (не более одного к одному).
   const masteredDice = Math.min(masterySuccesses, survivingAttacks.length);
@@ -348,26 +394,32 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   steps.push({
     step: 10,
     title: 'Сравнение значений кубиков',
-    detail:
-      `Отменено Защитой: ${defenseSuccesses.length + (defenseCriticals.length - counterDamage > 0 ? 0 : 0)}; ` +
-      `осталось Кубиков Атаки: ${survivingAttacks.length}; ` +
-      `Критических Защиты: ${defenseCriticals.length}; ` +
-      `Мастерских Кубиков: ${masteredDice}.`,
+    detail: ctx.noDefense
+      ? `Атака без Урона: Бросок Защиты не совершался; успешных Кубиков Атаки: ${survivingAttacks.length}.`
+      : `Отменено Защитой: ${defenseSuccesses.length}; ` +
+        `осталось Кубиков Атаки: ${survivingAttacks.length}; ` +
+        `Критических Защиты: ${defenseCriticals.length}; ` +
+        `Мастерских Кубиков: ${masteredDice}.`,
   });
 
   // --- Шаг 11: Нанесение урона ---------------------------------------------
   const normalCount = survivingAttacks.length - masteredDice;
-  let damageToDefender = normalCount * damageValue + masteredDice * damageValue * 2;
+  const damageToDefender = ctx.noDefense
+    ? 0
+    : normalCount * damageValue + masteredDice * damageValue * 2;
 
   // Урон с эффектом: срабатывает только от Критического Кубика Атаки.
   const criticalSurvived = survivingAttacks.some(die => die.face === 'critical');
   const stateMarker =
-    criticalSurvived && action.effectOnCritical ? action.effectOnCritical : null;
+    !ctx.noDefense && criticalSurvived && action.effectOnCritical
+      ? action.effectOnCritical
+      : null;
 
   const faithMarkers =
     countCriticals(attackDice) + countCriticals(defenseDice);
 
   const mustEvade =
+    !ctx.noDefense &&
     action.damage !== undefined &&
     ctx.defender?.maxHp !== undefined &&
     action.damage >= ctx.defender.maxHp;
@@ -375,23 +427,29 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   steps.push({
     step: 11,
     title: 'Нанесение урона',
-    detail:
-      `Защищающийся «${defenderName}» получает ${damageToDefender} урона` +
-      (counterDamage > 0 ? `; атакующий получает ${counterDamage} урона от Критического Успеха Защиты` : '') +
-      (stateMarker ? `; цель получает Маркер «${stateMarker}»` : '') +
-      '.',
+    detail: ctx.noDefense
+      ? `Атака без Урона: урон не наносится; успех Атаки: ${attackSucceeded ? 'есть' : 'нет'}.`
+      : `Защищающийся «${defenderName}» получает ${damageToDefender} урона` +
+        (counterDamage > 0 ? `; атакующий получает ${counterDamage} урона от Критического Успеха Защиты` : '') +
+        (stateMarker ? `; цель получает Маркер «${stateMarker}»` : '') +
+        '.',
   });
 
-  const summary =
-    `${action.name}: ${damageToDefender} урона по «${defenderName}»` +
-    (counterDamage > 0 ? `, ответный урон ${counterDamage}` : '') +
-    (faithMarkers > 0 ? `, +${faithMarkers} Маркер(ов) Веры` : '');
+  const summary = ctx.noDefense
+    ? `${action.name}: без урона по «${defenderName}»` +
+      (attackSucceeded ? ' (успех)' : ' (без успеха)') +
+      (faithMarkers > 0 ? `, +${faithMarkers} Маркер(ов) Веры` : '')
+    : `${action.name}: ${damageToDefender} урона по «${defenderName}»` +
+      (counterDamage > 0 ? `, ответный урон ${counterDamage}` : '') +
+      (faithMarkers > 0 ? `, +${faithMarkers} Маркер(ов) Веры` : '');
 
   return {
     steps,
     attackDice,
+    step3Dice,
     defenseDice,
     remainingAttack: survivingAttacks,
+    attackSucceeded,
     masteredDice,
     damageToDefender,
     damageToAttacker: counterDamage,

@@ -20,7 +20,7 @@
 import type { DomainSlug, HexCoord, PlayerId, Whirlwind } from '../types/game';
 import { HOSTILE_DOMAINS } from '../types/game';
 import { HEXSON_DIRS, hexKey, hexsonDistance, hexsonLine, hexsonNeighbors } from './hex';
-import { countAnySuccess, describeDice, rollPool } from './dice';
+import { describeDice, rollPool } from './dice';
 
 /** Сколько Кристаллов Эфира содержит новый Вихрь. */
 export const DEFAULT_ETHER_CRYSTALS = 3;
@@ -64,12 +64,11 @@ export const canTakeEther = (whirlwind: Whirlwind, domain?: DomainSlug): boolean
   allegianceFor(whirlwind, domain) !== 'hostile';
 
 /**
- * Забирает Кристаллы Эфира из Вихря. Приверженность переходит к забравшему,
- * если он внёс в Вихрь Кристаллы (для прототипа — при любом изъятии).
+ * Забирает Кристаллы Эфира из Запаса Вихря. Приверженность Вихря — это
+ * принадлежность к Домену, а не к игроку; изъятие Кристаллов её не меняет.
  */
 export const takeEtherCrystals = (
   whirlwind: Whirlwind,
-  player: PlayerId,
   amount: number,
 ): { whirlwind: Whirlwind; taken: number } => {
   const taken = Math.max(0, Math.min(amount, whirlwind.etherCrystals));
@@ -77,7 +76,6 @@ export const takeEtherCrystals = (
     whirlwind: {
       ...whirlwind,
       etherCrystals: whirlwind.etherCrystals - taken,
-      allegiance: taken > 0 ? player : whirlwind.allegiance,
     },
     taken,
   };
@@ -120,7 +118,6 @@ export const moveWhirlwind = (
   options: { rotateTo?: number; inBounds?: (h: HexCoord) => boolean } = {},
 ): WhirlwindMoveResult => {
   const dice = rollPool({ attack: 2, agility: 0, mastery: 0 });
-  const successes = countAnySuccess(dice);
 
   // Направление: сумма «весов» кубиков по кругу из шести направлений.
   const weighted = dice.reduce((total, die, index) => {
@@ -131,8 +128,8 @@ export const moveWhirlwind = (
   const directionIndex = options.rotateTo ?? (weighted % HEXSON_DIRS.length);
   const direction = HEXSON_DIRS[directionIndex];
 
-  // Вихрь летит на число успехов (минимум 1, чтобы движение было заметным).
-  const distance = Math.max(1, successes);
+  // Официальное правило: перемещение ровно на 1 Гексон.
+  const distance = 1;
   let position = whirlwind.position;
 
   for (let step = 0; step < distance; step++) {

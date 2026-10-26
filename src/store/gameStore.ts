@@ -28,17 +28,19 @@ import type {
   Unit,
   Whirlwind,
 } from '../types/game';
+import { HOSTILE_DOMAINS, isHazardTerrain } from '../types/game';
 import {
   generateBattleTerrain,
   generateHexsonGrid,
   hexDistance,
   hexKey,
   hexNeighbors,
+  hexPathBetween,
   reachableHexes,
 } from '../lib/hex';
 import { fitsInZone, prepareScenarioField } from '../lib/setup';
-import { rollPool, describeDice, countAnySuccess } from '../lib/dice';
-import { resolveAttack, type AttackResult } from '../lib/combat';
+import { rollPool, describeDice, countAnySuccess, rerollDie } from '../lib/dice';
+import { groupAttackDice, resolveAttack, type AttackResult } from '../lib/combat';
 import {
   ACTIVATION_TIME_MARKERS,
   MAX_TIME_MARKERS,
@@ -141,6 +143,366 @@ const unitFromRoster = (
 /** Миниатюры, реально находящиеся на поле (выставлены и живы). */
 const deployedUnits = (units: Unit[]): Unit[] =>
   units.filter(unit => unit.deployed && !unit.dead && unit.hp > 0);
+
+// --- Свободные Атаки, Толчок и вспомогательные проверки движения ---
+
+const adjacentEnemies = (state: GameState, unit: Unit): Unit[] =>
+  deployedUnits(state.units).filter(
+    item => item.player !== unit.player && hexDistance(item.position, unit.position) === 1,
+  );
+
+/** Действие, которым можно совершить Свободную Атаку по цели на данной дистанции. */
+const freeAttackTileFor = (unit: Unit, distance: number): ActionTile | undefined => {
+  const melee = unit.attackTiles.find(
+    tile => tile.kind === 'meleeAttack' && tile.range >= distance,
+  );
+  if (melee) return melee;
+  return unit.attackTiles.find(
+    tile => tile.kind === 'rangedAttack' && tile.assault && tile.range >= distance,
+  );
+};
+
+/** Ограничения Свободной Атаки: нет Маркеров Состояний, Вихря и Опасного Ландшафта. */
+const canPerformFreeAttack = (
+  state: GameState,
+  unit: Unit,
+  activeUnitId: string,
+  distance: number,
+): boolean => {
+  if (unit.hp <= 0 || unit.dead || !unit.deployed) return false;
+  if (unit.stateMarkers.length > 0) return false;
+  if (unit.freeAttacksUsed.includes(activeUnitId)) return false;
+  if (reactionsBlockedInWhirlwind(state.whirlwinds, unit.position)) return false;
+  const terrain = terrainAt(state.terrain, unit.position);
+  if (terrain && isHazardTerrain(terrain.type)) return false;
+  return Boolean(freeAttackTileFor(unit, distance));
+};
+
+type CombatOutcome = {
+  units: Unit[];
+  stats: Record<PlayerId, PlayerScenarioStats>;
+  faithMarkers: Record<PlayerId, number>;
+  logs: string[];
+  killed: boolean;
+};
+
+/** Одна Свободная Атака: freeAttacker бьёт target. */
+const resolveFreeAttack = (
+  state: GameState,
+  freeAttacker: Unit,
+  targetUnit: Unit,
+  activeUnitId: string,
+  reason: string,
+  passHex?: HexCoord,
+): CombatOutcome | null => {
+  const distance = hexDistance(freeAttacker.position, passHex ?? targetUnit.position);
+  const tile = freeAttackTileFor(freeAttacker, distance);
+  if (!tile || !canPerformFreeAttack(state, freeAttacker, activeUnitId, distance)) {
+    return null;
+  }
+
+  const target = state.units.find(item => item.id === targetUnit.id);
+  if (!target || target.hp <= 0 || target.dead) return null;
+
+  const defenseBonus =
+    target.defenseBonus +
+    statusDefenseBonus(target) +
+    bigMiniatureDefenseBonus(target, freeAttacker, state.terrain, state.hexsonCenters);
+  const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
+  const result = resolveAttack(
+    {
+      action: tile,
+      kind: tile.kind === 'meleeAttack' ? 'melee' : 'ranged',
+      freeAttack: true,
+      defenseBonus,
+      attackerBonuses: {
+        concentration: freeAttacker.concentration,
+        hunger: freeAttacker.statuses.includes('hunger'),
+        nearEtherCrystals: false,
+      },
+      defender: {
+        name: target.name,
+        size: target.size,
+        defensePool: target.defensePool,
+        meleeAction: meleeTile,
+        maxHp: target.maxHp,
+      },
+    },
+    target.name,
+  );
+
+  let units = state.units.map(item =>
+    item.id === freeAttacker.id
+      ? { ...item, freeAttacksUsed: [...item.freeAttacksUsed, activeUnitId] }
+      : item,
+  );
+  let stats = state.stats;
+  const faithMarkers = { ...state.faithMarkers };
+  const logs: string[] = [
+    `Свободная Атака (${reason}): «${freeAttacker.name}» атакует «${target.name}» действием «${tile.name}».`,
+  ];
+
+  if (result.faithMarkers > 0) {
+    faithMarkers[freeAttacker.player] += result.faithMarkers;
+    stats = {
+      ...stats,
+      [freeAttacker.player]: {
+        ...stats[freeAttacker.player],
+        faithEtherMarkers: stats[freeAttacker.player].faithEtherMarkers + result.faithMarkers,
+      },
+    };
+  }
+
+  if (result.damageToDefender > 0) {
+    const applied = damageUnit({ ...state, units, stats }, target.id, result.damageToDefender);
+    units = applied.units;
+    stats = applied.stats;
+    logs.push(...applied.logs);
+  }
+
+  if (result.stateMarker && result.damageToDefender > 0) {
+    const targetNow = units.find(item => item.id === target.id);
+    if (targetNow && targetNow.hp > 0) {
+      const applied = addStateMarker(targetNow, result.stateMarker, freeAttacker.size === 'huge');
+      if (applied.applied) {
+        units = units.map(item => (item.id === target.id ? applied.unit : item));
+        logs.push(`Цель получает Маркер Состояния «${result.stateMarker}».`);
+      }
+    }
+  }
+
+  logs.push(`Итог: ${result.summary}.`);
+  const targetAfter = units.find(item => item.id === target.id);
+  return {
+    units,
+    stats,
+    faithMarkers,
+    logs,
+    killed: !targetAfter || targetAfter.hp <= 0 || Boolean(targetAfter.dead),
+  };
+};
+
+/**
+ * Все враги, смежные с миниатюрой, могут совершить по ней Свободную Атаку.
+ * Каждый враг — не более одного раза за активацию provokingUnit.
+ */
+const performFreeAttacks = (
+  state: GameState,
+  provokingUnitId: string,
+  activeUnitId: string,
+  reason: string,
+): CombatOutcome => {
+  let units = state.units;
+  let stats = state.stats;
+  let faithMarkers = { ...state.faithMarkers };
+  const logs: string[] = [];
+
+  const attackers = deployedUnits(state.units).filter(
+    item =>
+      item.player !==
+        (state.units.find(unit => unit.id === provokingUnitId)?.player ?? 'player1') &&
+      hexDistance(
+        item.position,
+        state.units.find(unit => unit.id === provokingUnitId)?.position ?? item.position,
+      ) === 1,
+  );
+
+  for (const attacker of attackers) {
+    const provoking = units.find(item => item.id === provokingUnitId);
+    if (!provoking || provoking.hp <= 0 || provoking.dead) break;
+    const outcome = resolveFreeAttack(
+      { ...state, units, stats, faithMarkers },
+      units.find(item => item.id === attacker.id) ?? attacker,
+      provoking,
+      activeUnitId,
+      reason,
+    );
+    if (!outcome) continue;
+    units = outcome.units;
+    stats = outcome.stats;
+    faithMarkers = outcome.faithMarkers;
+    logs.push(...outcome.logs);
+    if (outcome.killed) break;
+  }
+
+  return {
+    units,
+    stats,
+    faithMarkers,
+    logs,
+    killed: (units.find(item => item.id === provokingUnitId)?.hp ?? 0) <= 0,
+  };
+};
+
+/** Проходимые клетки для Движения (для построения пути и Свободных Атак). */
+const movementBlockedSet = (state: GameState, unit: Unit): Set<string> => {
+  const blocked = new Set<string>();
+  for (const item of deployedUnits(state.units)) {
+    if (item.id === unit.id) continue;
+    blocked.add(hexKey(item.position));
+  }
+  for (const hex of state.grid) {
+    if (isCoverCell(state.terrain, hex)) blocked.add(hexKey(hex));
+  }
+  for (const whirlwind of state.whirlwinds) {
+    for (const hex of [whirlwind.position, ...hexNeighbors(whirlwind.position)]) {
+      blocked.add(hexKey(hex));
+    }
+  }
+  return blocked;
+};
+
+/**
+ * Толчок: цель смещается на N гексов от источника; может пройти проверку
+ * Уклонения. Большая/Огромная миниатюра при успешном Уклонении остаётся.
+ * Перед смещением цель-враг может совершить Свободную Атаку по толкающему.
+ */
+
+/**
+ * Перемещение по Маркеру «Паника»: на дистанцию Шага в сторону своей
+ * Зоны Расстановки, обходя Опасный Ландшафт и занятые гексы.
+ */
+const panicMovePosition = (state: GameState, unit: Unit): HexCoord => {
+  const zone = state.deploymentZones.find(item => item.player === unit.player);
+  if (!zone || zone.hexsons.length === 0) return unit.position;
+
+  const targetCenter = zone.hexsons.reduce(
+    (best, center) =>
+      hexDistance(center, unit.position) < hexDistance(best, unit.position) ? center : best,
+    zone.hexsons[0],
+  );
+  const step = effectiveMovement(unit, terrainAt(state.terrain, unit.position));
+  let current = unit.position;
+
+  for (let index = 0; index < step; index++) {
+    const options = hexNeighbors(current).filter(candidate => {
+      if (!inBounds(candidate)) return false;
+      if (isCoverCell(state.terrain, candidate)) return false;
+      const terrain = terrainAt(state.terrain, candidate);
+      if (terrain && isHazardTerrain(terrain.type)) return false;
+      return !deployedUnits(state.units).some(
+        item => item.id !== unit.id && hexKey(item.position) === hexKey(candidate),
+      );
+    });
+
+    const best = options.sort(
+      (a, b) => hexDistance(a, targetCenter) - hexDistance(b, targetCenter),
+    )[0];
+    if (!best || hexDistance(best, targetCenter) >= hexDistance(current, targetCenter)) break;
+    current = best;
+  }
+
+  return current;
+};
+
+const resolvePush = (
+  state: GameState,
+  targetId: string,
+  pusher: Unit,
+  distance: number,
+  activeUnitId: string,
+  reason: string,
+): CombatOutcome => {
+  let units = state.units;
+  let stats = state.stats;
+  let faithMarkers = { ...state.faithMarkers };
+  const logs: string[] = [];
+  const target = units.find(item => item.id === targetId);
+  if (!target || target.hp <= 0 || target.dead || distance <= 0) {
+    return { units, stats, faithMarkers, logs, killed: false };
+  }
+
+  // Свободная Атака цели по толкающему (если цель — враг).
+  if (target.player !== pusher.player) {
+    const pusherNow = units.find(item => item.id === pusher.id);
+    if (pusherNow) {
+      const outcome = resolveFreeAttack(
+        { ...state, units, stats, faithMarkers },
+        target,
+        pusherNow,
+        activeUnitId,
+        `Толчок: ${reason}`,
+      );
+      if (outcome) {
+        units = outcome.units;
+        stats = outcome.stats;
+        faithMarkers = outcome.faithMarkers;
+        logs.push(...outcome.logs);
+      }
+    }
+  }
+
+  const targetNow = units.find(item => item.id === targetId);
+  if (!targetNow || targetNow.hp <= 0 || targetNow.dead) {
+    return { units, stats, faithMarkers, logs, killed: true };
+  }
+
+  const freeHex = (hex: HexCoord, unit: Unit): boolean => {
+    if (!inBounds(hex)) return false;
+    if (isCoverCell(state.terrain, hex)) return false;
+    return !deployedUnits(units).some(
+      item => item.id !== unit.id && hexKey(item.position) === hexKey(hex),
+    );
+  };
+
+  let current = targetNow.position;
+  let moved = 0;
+  const dodgeDice = rollPool({ attack: 0, agility: targetNow.defensePool.agility, mastery: 0 });
+  const dodged = countAnySuccess(dodgeDice) > 0;
+
+  const candidates = (from: HexCoord, unit: Unit): HexCoord[] =>
+    hexNeighbors(from)
+      .filter(hex => freeHex(hex, unit))
+      .filter(hex => hexDistance(hex, pusher.position) > hexDistance(from, pusher.position))
+      .sort(
+        (a, b) =>
+          hexDistance(b, pusher.position) - hexDistance(a, pusher.position),
+      );
+
+  if (dodged) {
+    logs.push(
+      `«${targetNow.name}» проходит проверку Уклонения от Толчка → ${describeDice(dodgeDice)}.`,
+    );
+    if (targetNow.size === 'big' || targetNow.size === 'huge') {
+      logs.push(`«${targetNow.name}» — ${targetNow.size === 'big' ? 'Большая' : 'Огромная'} миниатюра: успешное Уклонение оставляет её на месте.`);
+    } else {
+      const choice = candidates(current, targetNow)[0];
+      if (choice) {
+        current = choice;
+        moved = 1;
+      }
+    }
+  } else {
+    logs.push(
+      `«${targetNow.name}» не проходит проверку Уклонения от Толчка → ${describeDice(dodgeDice)}.`,
+    );
+    for (let step = 0; step < distance; step++) {
+      const candidate = candidates(current, targetNow)[0];
+      if (!candidate) break;
+      current = candidate;
+      moved += 1;
+    }
+  }
+
+  if (moved > 0) {
+    units = units.map(item =>
+      item.id === targetNow.id ? { ...item, position: current } : item,
+    );
+    logs.push(
+      `Толчок (${reason}): «${targetNow.name}» смещена на ${moved} гекс(а) в ${hexKey(current)}.`,
+    );
+  } else {
+    logs.push(`Толчок (${reason}): «${targetNow.name}» осталась на месте.`);
+  }
+
+  return {
+    units,
+    stats,
+    faithMarkers,
+    logs,
+    killed: (units.find(item => item.id === targetNow.id)?.hp ?? 0) <= 0,
+  };
+};
 
 /**
  * Шаг 3 «Расстановка»: чей ход выставлять Миниатюру.
@@ -251,6 +613,9 @@ type GameState = {
   activation: ActivationState | null;
   /** Результат последней атаки — для панели с 11 шагами. */
   pendingAttack: PendingAttack | null;
+  /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
+  defenseChoice: 'defend' | 'evasion';
+  setDefenseChoice: (choice: 'defend' | 'evasion') => void;
   /** Победные Очки и статистика сценария. */
   stats: Record<PlayerId, PlayerScenarioStats>;
   faithMarkers: Record<PlayerId, number>;
@@ -442,6 +807,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   initiativeRolls: [],
   activation: null,
   pendingAttack: null,
+  defenseChoice: 'defend',
   stats: { player1: emptyStats(), player2: emptyStats() },
   faithMarkers: { player1: 0, player2: 0 },
   etherMarkers: { player1: 0, player2: 0 },
@@ -496,7 +862,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       faithMarkers: { player1: 0, player2: 0 },
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
-      godCards: { player1: 0, player2: 0 },
+      // Шаг 3 «Расстановка»: каждый игрок берёт в руку две Карты Богов.
+      godCards: { player1: 2, player2: 2 },
       score: null,
       matchFinished: false,
       setupStage: 'initiative',
@@ -517,6 +884,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       ],
     });
   },
+
+  setDefenseChoice: choice => set({ defenseChoice: choice }),
 
   resetGame: () =>
     set({
@@ -1154,6 +1523,22 @@ export const useGameStore = create<GameState>((set, get) => ({
       logs.push({ text: markers.logs.join(' '), step: 'Шаг 4' });
       working = markers.unit;
 
+      if (markers.panicMove) {
+        const panicPosition = panicMovePosition(state, working);
+        if (hexKey(panicPosition) !== hexKey(working.position)) {
+          logs.push({
+            text: `Паника: «${working.name}» перемещается к своей Зоне Расстановки (${hexKey(working.position)} → ${hexKey(panicPosition)}).`,
+            step: 'Шаг 4',
+          });
+          working = { ...working, position: panicPosition };
+        } else {
+          logs.push({
+            text: `Паника: «${working.name}» уже у края своей Зоны Расстановки и остаётся на месте.`,
+            step: 'Шаг 4',
+          });
+        }
+      }
+
       if (markers.died) {
         const result = damageUnit(
           { ...state, units: state.units.map(item => (item.id === unit.id ? working : item)) },
@@ -1208,6 +1593,37 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!legality.allowed) {
       log(legality.reason ?? 'Действие недоступно.', 'Шаг 5');
       return;
+    }
+
+    // Связан в Ближнем Бою: заявление любого действия, кроме Атаки или
+    // Концентрации, провоцирует Свободные Атаки до его отыгрыша.
+    const engaged = adjacentEnemies(state, unit).length > 0;
+    if (engaged && !isAttackAction(tile) && tile.kind !== 'concentrate') {
+      const outcome = performFreeAttacks(
+        state,
+        unit.id,
+        unit.id,
+        `заявлено «${tile.name}»`,
+      );
+      if (outcome.logs.length > 0) {
+        set({
+          units: outcome.units,
+          stats: outcome.stats,
+          faithMarkers: outcome.faithMarkers,
+        });
+        addLogs(outcome.logs.map(text => ({ text, step: 'Свободная Атака' })));
+        const after = get().units.find(item => item.id === unit.id);
+        if (!after || after.hp <= 0 || after.dead) {
+          set({ activation: null, activeUnitId: null, reachable: [] });
+          addLogs([{ text: `«${unit.name}» погибает от Свободных Атак.`, step: 'Свободная Атака' }]);
+          return;
+        }
+        log(
+          `Свободные Атаки отыграны. Заявите «${tile.name}» повторно, чтобы продолжить.`,
+          'Шаг 6',
+        );
+        return;
+      }
     }
 
     if (tile.kind === 'concentrate') {
@@ -1291,19 +1707,58 @@ export const useGameStore = create<GameState>((set, get) => ({
       const entries: string[] = [];
 
       if (whirlwind && tile.kind === 'investigate') {
-        const taken = takeEtherCrystals(whirlwind, unit.player, 2);
-        whirlwinds = state.whirlwinds.map(item => (item.id === whirlwind.id ? taken.whirlwind : item));
-        crystals = { ...state.crystals, [unit.player]: state.crystals[unit.player] + taken.taken };
-        stats = {
-          ...state.stats,
-          [unit.player]: {
-            ...state.stats[unit.player],
-            crystals: state.stats[unit.player].crystals + taken.taken,
-          },
-        };
-        entries.push(
-          `«${unit.name}» исследует Вихрь и забирает ${taken.taken} Кристалл(ов) Эфира (Приверженность переходит к ${playerTitle(unit.player)}).`,
-        );
+        const pool = tile.pool ?? { attack: 1, agility: 0, mastery: 0 };
+        const dice = rollPool(pool);
+        const attackSuccesses = dice.filter(
+          die => die.type === 'attack' && die.face !== 'blank',
+        ).length;
+        const masterySuccesses = dice.filter(
+          die => die.type === 'mastery' && die.face !== 'blank',
+        ).length;
+        const doubled = Math.min(attackSuccesses, masterySuccesses);
+        const requested = attackSuccesses + doubled;
+
+        let currentWhirlwind = whirlwind;
+        if (!whirlwind.domain && unit.domain) {
+          const stab = rollPool({ attack: 1, agility: 0, mastery: 0 });
+          const face = stab[0]?.face ?? 'blank';
+          const domain =
+            face === 'critical'
+              ? HOSTILE_DOMAINS[unit.domain] ?? null
+              : face === 'blank'
+                ? unit.domain
+                : null;
+          currentWhirlwind = { ...currentWhirlwind, domain };
+          entries.push(
+            `Стабилизация Вихря: бросок 1 Кубика Атаки → ${describeDice(stab)}; Приверженность Вихря — ${domain ?? 'без приверженности'}.`,
+          );
+        }
+
+        const taken = takeEtherCrystals(currentWhirlwind, requested);
+        whirlwinds = state.whirlwinds
+          .map(item => (item.id === whirlwind.id ? taken.whirlwind : item))
+          .filter(item => item.etherCrystals > 0);
+        if (taken.taken > 0) {
+          crystals = {
+            ...state.crystals,
+            [unit.player]: state.crystals[unit.player] + taken.taken,
+          };
+          stats = {
+            ...state.stats,
+            [unit.player]: {
+              ...state.stats[unit.player],
+              crystals: state.stats[unit.player].crystals + taken.taken,
+            },
+          };
+          entries.push(
+            `«${unit.name}» исследует Вихрь: бросок ${describeDice(dice)} → успехов ${attackSuccesses}${doubled > 0 ? ` (Мастерство удваивает ${doubled})` : ''}; забрано ${taken.taken} Кристалл(ов) Эфира.`,
+          );
+        } else {
+          entries.push(`«${unit.name}» исследует Вихрь, но успехов нет — Кристаллы не получены.`);
+        }
+        if (taken.whirlwind.etherCrystals <= 0) {
+          entries.push('Запас Эфира Вихря исчерпан — плитка Вихря убрана с поля.');
+        }
       }
 
       if (marker) {
@@ -1359,20 +1814,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // Движение и Атаки: показываем доступные гексы и цели.
     if (tile.kind === 'step' || tile.kind === 'run') {
-      const blocked = new Set<string>();
-      for (const item of deployedUnits(state.units)) {
-        if (item.id === unit.id) continue;
-        blocked.add(hexKey(item.position));
-      }
-      // Объёмный ландшафт и Вихри непроходимы.
-      for (const hex of state.grid) {
-        if (isCoverCell(state.terrain, hex)) blocked.add(hexKey(hex));
-      }
-      for (const whirlwind of state.whirlwinds) {
-        for (const hex of [whirlwind.position, ...hexNeighbors(whirlwind.position)]) {
-          blocked.add(hexKey(hex));
-        }
-      }
+      const blocked = movementBlockedSet(state, unit);
 
       const range = effectiveMovement(unit, terrain) * (tile.kind === 'run' ? 2 : 1);
       const reachable = reachableHexes(unit.position, range, blocked, inBounds);
@@ -1389,24 +1831,42 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     if (isAttackAction(tile)) {
+      const noDamage = Boolean(tile.noDamageAttack);
+      const enemies = deployedUnits(state.units).filter(
+        target => target.player !== unit.player,
+      );
+      const visibleEnemies = enemies.filter(
+        target =>
+          hexDistance(unit.position, target.position) <= tile.range &&
+          canSee(unit, target, state.terrain, state.hexsonCenters).visible,
+      );
+
+      // Ближний бой с дистанцией больше 1: целью могут быть только ближайшие враги.
+      const nearestMeleeDistance =
+        tile.kind === 'meleeAttack' && visibleEnemies.length > 0
+          ? Math.min(...visibleEnemies.map(target => hexDistance(unit.position, target.position)))
+          : 0;
+
       const targets = deployedUnits(state.units).filter(target => {
-        if (target.player === unit.player) return false;
+        const isEnemy = target.player !== unit.player;
+        if (!isEnemy && !noDamage) return false;
 
         const distance = hexDistance(unit.position, target.position);
-        if (tile.kind === 'meleeAttack') return distance === 1;
-        if (tile.kind === 'counterAttack') return distance === 1;
+        const visibility = canSee(unit, target, state.terrain, state.hexsonCenters);
+        if (!visibility.visible) return false;
+
+        if (tile.kind === 'meleeAttack' || tile.kind === 'counterAttack') {
+          if (distance > tile.range) return false;
+          // Для Атаки Ближнего Боя выбираются только ближайшие враги.
+          return isEnemy ? distance === nearestMeleeDistance : true;
+        }
 
         // Дистанционная Атака запрещена, если в смежном гексе есть враг.
-        const adjacentEnemy = deployedUnits(state.units).some(
-          enemy =>
-            enemy.player !== unit.player &&
-            hexDistance(unit.position, enemy.position) === 1,
+        const adjacentEnemy = enemies.some(
+          enemy => hexDistance(unit.position, enemy.position) === 1,
         );
-        if (adjacentEnemy) return false;
-        if (distance > tile.range) return false;
-
-        const visibility = canSee(unit, target, state.terrain, state.hexsonCenters);
-        return visibility.visible;
+        if (adjacentEnemy && !tile.assault) return false;
+        return distance <= tile.range;
       });
 
       if (targets.length === 0) {
@@ -1459,16 +1919,72 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
 
+    // Провокация Свободных Атак при проходе через гексы, смежные с врагом.
+    let moveUnits = state.units;
+    let moveStats = state.stats;
+    let moveFaith = { ...state.faithMarkers };
+    const freeLogs: string[] = [];
+    const blocked = movementBlockedSet(state, unit);
+    const path = hexPathBetween(unit.position, to, blocked, inBounds) ?? [unit.position, to];
+
+    for (let stepIndex = 1; stepIndex < path.length; stepIndex++) {
+      const passHex = path[stepIndex];
+      const enemies = deployedUnits(moveUnits).filter(
+        enemy =>
+          enemy.player !== unit.player &&
+          hexDistance(enemy.position, passHex) === 1 &&
+          !enemy.freeAttacksUsed.includes(unit.id),
+      );
+      for (const enemy of enemies) {
+        const moving = moveUnits.find(item => item.id === unit.id);
+        if (!moving || moving.hp <= 0 || moving.dead) break;
+        const outcome = resolveFreeAttack(
+          { ...state, units: moveUnits, stats: moveStats, faithMarkers: moveFaith },
+          moveUnits.find(item => item.id === enemy.id) ?? enemy,
+          moving,
+          unit.id,
+          `проход через ${hexKey(passHex)}`,
+          passHex,
+        );
+        if (!outcome) continue;
+        moveUnits = outcome.units;
+        moveStats = outcome.stats;
+        moveFaith = outcome.faithMarkers;
+        freeLogs.push(...outcome.logs);
+        if (outcome.killed) break;
+      }
+      const moving = moveUnits.find(item => item.id === unit.id);
+      if (!moving || moving.hp <= 0 || moving.dead) break;
+    }
+
+    const movingAfterFreeAttacks = moveUnits.find(item => item.id === unit.id);
+    if (!movingAfterFreeAttacks || movingAfterFreeAttacks.hp <= 0 || movingAfterFreeAttacks.dead) {
+      set({
+        units: moveUnits,
+        stats: moveStats,
+        faithMarkers: moveFaith,
+        activation: null,
+        activeUnitId: null,
+        reachable: [],
+      });
+      addLogs([
+        ...freeLogs.map(text => ({ text, step: 'Свободная Атака' })),
+        { text: `«${unit.name}» погибает при перемещении от Свободных Атак.`, step: 'Свободная Атака' },
+      ]);
+      return true;
+    }
+
     const moved: Unit = {
-      ...unit,
+      ...movingAfterFreeAttacks,
       position: to,
-      timeMarkers: unit.timeMarkers - tile.timeCost,
+      timeMarkers: movingAfterFreeAttacks.timeMarkers - tile.timeCost,
       concentration: 0,
     };
 
-    let units = state.units.map(item => (item.id === unit.id ? moved : item));
-    let stats = state.stats;
+    let units = moveUnits.map(item => (item.id === unit.id ? moved : item));
+    let stats = moveStats;
     const entries: Array<{ text: string; step?: string }> = [
+      ...freeLogs.map(text => ({ text, step: 'Свободная Атака' })),
       {
         text: `Шаг 7: «${unit.name}» перемещается на ${hexKey(to)} (${tile.name}, потрачено ${tile.timeCost} Маркер(ов) Времени).`,
         step: 'Шаг 7',
@@ -1490,6 +2006,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         set({
           units: result.units,
           stats: result.stats,
+          faithMarkers: moveFaith,
           activation: null,
           activeUnitId: null,
           reachable: [],
@@ -1502,6 +2019,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       units,
       stats,
+      faithMarkers: moveFaith,
       activation: {
         ...activation,
         usage: {
@@ -1547,12 +2065,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    const targetTerrain = terrainAt(state.terrain, target.position);
     const visibility = canSee(attacker, target, state.terrain, state.hexsonCenters);
     const poorVisibility = state.whirlwinds.some(
       whirlwind =>
         isInWhirlwind(whirlwind, attacker.position) || isInWhirlwind(whirlwind, target.position),
     );
+    // Кристаллы Эфирита: +1 Кубик Мастерства и +1 Кубик Ловкости к Эфирным Атакам.
+    const nearEtherCrystals =
+      state.terrain.get(hexKey(attacker.position))?.type === 'etherCrystals' ||
+      hexNeighbors(attacker.position).some(
+        hex => state.terrain.get(hexKey(hex))?.type === 'etherCrystals',
+      );
 
     const defenseBonus =
       target.defenseBonus +
@@ -1560,22 +2083,24 @@ export const useGameStore = create<GameState>((set, get) => ({
       bigMiniatureDefenseBonus(target, attacker, state.terrain, state.hexsonCenters);
 
     const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
+    const noDamage = Boolean(tile.noDamageAttack);
 
     // «Сокрушительный Урон»: при уроне не меньше максимума Жизней работает
     // только Уклонение, поэтому оно применяется принудительно.
-    const crushing = (tile.damage ?? 0) >= target.maxHp;
-    const evasion = Boolean(options.evasion) || crushing;
+    const crushing = !noDamage && (tile.damage ?? 0) >= target.maxHp;
+    const evasion = !noDamage && (Boolean(options.evasion) || crushing);
 
     const result = resolveAttack(
       {
         action: tile,
         kind: tile.kind === 'meleeAttack' || tile.kind === 'counterAttack' ? 'melee' : 'ranged',
         evasion,
+        noDefense: noDamage,
         poorVisibility,
         attackerBonuses: {
           concentration: attacker.concentration,
           hunger: attacker.statuses.includes('hunger'),
-          nearEtherCrystals: targetTerrain?.type === 'etherCrystals',
+          nearEtherCrystals,
         },
         defenseBonus,
         defender: {
@@ -1633,6 +2158,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       units = applied.units;
       stats = applied.stats;
       entries.push(...applied.logs.map(text => createNewLog(text, 'Шаг 11')));
+    } else if (noDamage) {
+      entries.push(
+        createNewLog(
+          `Шаг 11: Атака без Урона — Бросок Защиты не совершается; успех Атаки: ${result.attackSucceeded ? 'есть' : 'нет'}.`,
+          'Шаг 11',
+        ),
+      );
     } else {
       entries.push(createNewLog('Шаг 11: урон не нанесён — все успехи Атаки отменены.', 'Шаг 11'));
     }
@@ -1664,6 +2196,45 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    // Свойство «Толчок»: цель смещается, если Атака получила успех.
+    const targetBeforePush = units.find(item => item.id === target.id);
+    if (
+      tile.push &&
+      result.attackSucceeded &&
+      targetBeforePush &&
+      targetBeforePush.hp > 0 &&
+      !targetBeforePush.dead
+    ) {
+      const pusher = units.find(item => item.id === attacker.id) ?? attacker;
+      const pushed = resolvePush(
+        { ...state, units, stats, faithMarkers },
+        target.id,
+        pusher,
+        tile.push,
+        attacker.id,
+        tile.name,
+      );
+      units = pushed.units;
+      stats = pushed.stats;
+      faithMarkers = pushed.faithMarkers;
+      entries.push(...pushed.logs.map(text => createNewLog(text, 'Шаг 11')));
+    }
+
+    // «Атака в Группу Миниатюр» для Дистанционной Атаки.
+    const group = resolveGroupAttack(
+      { ...state, units, stats, faithMarkers },
+      units.find(item => item.id === attacker.id) ?? attacker,
+      target,
+      tile,
+      result,
+    );
+    if (group) {
+      units = group.units;
+      stats = group.stats;
+      faithMarkers = group.faithMarkers;
+      entries.push(...group.logs.map(text => createNewLog(text, 'Групповая Атака')));
+    }
+
     set({
       units,
       stats,
@@ -1679,7 +2250,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...activation,
         usage: {
           actionIds: [...activation.usage.actionIds, tile.id],
-          attackUsed: true,
+          attackUsed: activation.usage.attackUsed || !tile.fastAttack,
           timeSpent: activation.usage.timeSpent + tile.timeCost,
         },
         selectedActionId: null,
@@ -1919,3 +2490,109 @@ export const playerLosses = (units: Unit[], player: PlayerId): number =>
   lossesPoints(deadUnitsOf(units, player));
 
 export type { AttackResult, StateMarker };
+
+/**
+ * «Атака в Группу Миниатюр»: после Шага 3 неуспешные Кубики Атаки бросаются
+ * вновь по ближайшей к атакующему миниатюре, смежной с изначальной целью.
+ * Дополнительная цель проходит все шаги Броска Защиты.
+ */
+const resolveGroupAttack = (
+  state: GameState,
+  attacker: Unit,
+  primaryTarget: Unit,
+  tile: ActionTile,
+  primaryResult: AttackResult,
+): CombatOutcome | null => {
+  if (tile.kind !== 'rangedAttack' || tile.area || tile.noDamageAttack) return null;
+  const blanks = groupAttackDice(primaryResult);
+  if (blanks.length === 0) return null;
+
+  const candidates = deployedUnits(state.units).filter(
+    target =>
+      target.id !== primaryTarget.id &&
+      target.id !== attacker.id &&
+      hexDistance(target.position, primaryTarget.position) === 1 &&
+      hexDistance(attacker.position, target.position) <= tile.range &&
+      canSee(attacker, target, state.terrain, state.hexsonCenters).visible,
+  );
+  if (candidates.length === 0) return null;
+
+  const second = candidates.sort(
+    (a, b) =>
+      hexDistance(attacker.position, a.position) - hexDistance(attacker.position, b.position),
+  )[0];
+
+  const defenseBonus =
+    second.defenseBonus +
+    statusDefenseBonus(second) +
+    bigMiniatureDefenseBonus(second, attacker, state.terrain, state.hexsonCenters);
+  const meleeTile = second.attackTiles.find(item => item.kind === 'meleeAttack');
+  const groupDice = blanks.map(rerollDie);
+  const result = resolveAttack(
+    {
+      action: tile,
+      kind: 'ranged',
+      initialAttackDice: groupDice,
+      defenseBonus,
+      attackerBonuses: {
+        concentration: attacker.concentration,
+        hunger: false,
+        nearEtherCrystals: false,
+      },
+      defender: {
+        name: second.name,
+        size: second.size,
+        defensePool: second.defensePool,
+        meleeAction: meleeTile,
+        maxHp: second.maxHp,
+      },
+    },
+    second.name,
+  );
+
+  let units = state.units;
+  let stats = state.stats;
+  const faithMarkers = { ...state.faithMarkers };
+  const logs: string[] = [
+    `Групповая Дистанционная Атака: неуспешные Кубики Атаки (${blanks.length}) переброшены по ближайшей миниатюре «${second.name}» (смежна с изначальной целью).`,
+  ];
+
+  if (result.faithMarkers > 0) {
+    faithMarkers[attacker.player] += result.faithMarkers;
+    stats = {
+      ...stats,
+      [attacker.player]: {
+        ...stats[attacker.player],
+        faithEtherMarkers: stats[attacker.player].faithEtherMarkers + result.faithMarkers,
+      },
+    };
+  }
+
+  if (result.damageToDefender > 0) {
+    const applied = damageUnit({ ...state, units, stats }, second.id, result.damageToDefender);
+    units = applied.units;
+    stats = applied.stats;
+    logs.push(...applied.logs);
+  }
+
+  if (result.stateMarker && result.damageToDefender > 0) {
+    const targetNow = units.find(item => item.id === second.id);
+    if (targetNow && targetNow.hp > 0) {
+      const applied = addStateMarker(targetNow, result.stateMarker, attacker.size === 'huge');
+      if (applied.applied) {
+        units = units.map(item => (item.id === second.id ? applied.unit : item));
+        logs.push(`Цель получает Маркер Состояния «${result.stateMarker}».`);
+      }
+    }
+  }
+
+  logs.push(`Итог групповой атаки: ${result.summary}.`);
+  const secondAfter = units.find(item => item.id === second.id);
+  return {
+    units,
+    stats,
+    faithMarkers,
+    logs,
+    killed: !secondAfter || secondAfter.hp <= 0 || Boolean(secondAfter.dead),
+  };
+};

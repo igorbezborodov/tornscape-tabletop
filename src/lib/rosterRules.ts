@@ -855,6 +855,15 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
   const description = [...action.properties, action.text].filter(Boolean).join(' · ');
   const damage = action.damage ?? 0;
   const isAttack = kind === 'meleeAttack' || kind === 'rangedAttack';
+  const pushMatch = description.match(/Толчок\s*:\s*(\d+)/i);
+  const areaMatch = description.match(/Атака\s+по\s+(площади|региону|полю)/i);
+  const area = areaMatch
+    ? areaMatch[1].toLowerCase().startsWith('площ')
+      ? 'area'
+      : areaMatch[1].toLowerCase().startsWith('регион')
+        ? 'region'
+        : 'field'
+    : undefined;
 
   return {
     id: action.id,
@@ -873,6 +882,9 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     effectOnCritical: stateMarkerOf(description),
     noDamageAttack: isAttack && damage === 0,
     assault: /штурмов/i.test(description),
+    fastAttack: /быстр\S*\s+атак/i.test(description),
+    push: pushMatch ? Number(pushMatch[1]) : undefined,
+    area,
     description: description || undefined,
   };
 };

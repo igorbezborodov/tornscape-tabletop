@@ -363,3 +363,47 @@ export const reachableHexes = (
   }
   return result;
 };
+/**
+ * Кратчайший путь между двумя гексами по проходимым клеткам (BFS).
+ * Возвращает путь включая старт и цель, либо null, если пути нет.
+ */
+export const hexPathBetween = (
+  start: HexCoord,
+  goal: HexCoord,
+  blocked: Set<string>,
+  inBounds: (h: HexCoord) => boolean,
+): HexCoord[] | null => {
+  const startKey = hexKey(start);
+  const goalKey = hexKey(goal);
+  if (startKey === goalKey) return [start];
+
+  const parents = new Map<string, HexCoord>();
+  const visited = new Set<string>([startKey]);
+  const queue: HexCoord[] = [start];
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    for (const next of hexNeighbors(current)) {
+      const key = hexKey(next);
+      if (visited.has(key) || !inBounds(next)) continue;
+      if (blocked.has(key) && key !== goalKey) continue;
+      visited.add(key);
+      parents.set(key, current);
+      if (key === goalKey) {
+        const path: HexCoord[] = [next];
+        let cursor = current;
+        while (hexKey(cursor) !== startKey) {
+          path.push(cursor);
+          const parent = parents.get(hexKey(cursor));
+          if (!parent) return null;
+          cursor = parent;
+        }
+        path.push(start);
+        return path.reverse();
+      }
+      queue.push(next);
+    }
+  }
+
+  return null;
+};

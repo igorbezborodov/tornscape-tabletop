@@ -177,11 +177,12 @@ export const canSee = (
 };
 
 /**
- * «Преимущество Больших Миниатюр»: +1 Кубик Защиты при нахождении в смежном
- * Гексоне от Укрывающего Ландшафта — но только от атак из «Защитной Зоны».
+ * «Преимущество Больших Миниатюр»: Большая миниатюра получает +1 Кубик Защиты
+ * от атак из своей «Защитной Зоны», а миниатюры в этой зоне получают +1 Кубик
+ * Защиты от атак этой Большой миниатюры. Не более +1 суммарно.
  *
- * Для прототипа: Большая миниатюра рядом с укрытием получает +1 Кубик Защиты
- * от дистанционных атак, если атакующий находится с той же стороны укрытия.
+ * Защитная Зона — сектор укрытия: направления, совпадающие с направлением на
+ * укрытие или соседние с ним (±1 сектор).
  */
 export const bigMiniatureDefenseBonus = (
   defender: Unit,
@@ -189,21 +190,26 @@ export const bigMiniatureDefenseBonus = (
   terrain: Map<string, { type: TerrainType }>,
   hexsonCenters: Set<string>,
 ): number => {
-  if (defender.size !== 'big') return 0;
-
   const covers = coverHexsons(terrain, hexsonCenters);
-  const cover = coverSourceFor(defender, hexsonCenters, covers);
-  if (!cover) return 0;
 
-  const attackerCenter = hexsonOf(attacker.position, hexsonCenters);
-  const defenderCenter = hexsonOf(defender.position, hexsonCenters);
+  const inDefensiveZone = (big: Unit, other: Unit): boolean => {
+    if (big.size !== 'big') return false;
+    const cover = coverSourceFor(big, hexsonCenters, covers);
+    if (!cover) return false;
 
-  // Атакующий должен быть в том же секторе, что и укрытие — тогда он
-  // стреляет «из-за» укрытия, и Большая миниатюра получает преимущество.
-  const toCover = hexsonDirectionIndex(defenderCenter, cover);
-  const toAttacker = hexsonDirectionIndex(defenderCenter, attackerCenter);
+    const bigCenter = hexsonOf(big.position, hexsonCenters);
+    const otherCenter = hexsonOf(other.position, hexsonCenters);
+    const toCover = hexsonDirectionIndex(bigCenter, cover);
+    const toOther = hexsonDirectionIndex(bigCenter, otherCenter);
+    if (toCover < 0 || toOther < 0) return false;
 
-  return toCover >= 0 && toCover === toAttacker ? 1 : 0;
+    const diff = Math.abs(toCover - toOther);
+    return Math.min(diff, 6 - diff) <= 1;
+  };
+
+  if (inDefensiveZone(defender, attacker)) return 1;
+  if (inDefensiveZone(attacker, defender)) return 1;
+  return 0;
 };
 
 /** Расстояние между миниатюрами в Гексонах (для дистанционных атак). */

@@ -11,7 +11,7 @@
       "agilityDice": 2,
       "moveStep": 2,
       "moveRun": 3,
-      "size": null,
+      "size": "big",
       "faith": [
         "creation"
       ],
@@ -197,7 +197,7 @@
       "agilityDice": 2,
       "moveStep": 3,
       "moveRun": 6,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "creation"
       ],
@@ -378,7 +378,7 @@
       "agilityDice": 1,
       "moveStep": 3,
       "moveRun": 5,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "creation"
       ],
@@ -583,7 +583,7 @@
       "agilityDice": 1,
       "moveStep": 5,
       "moveRun": 8,
-      "size": null,
+      "size": "largeInfantry",
       "faith": [
         "creation"
       ],
@@ -809,7 +809,7 @@
       "agilityDice": 2,
       "moveStep": 4,
       "moveRun": 6,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "creation"
       ],
@@ -1016,7 +1016,7 @@
       "agilityDice": 1,
       "moveStep": 3,
       "moveRun": 5,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "creation"
       ],
@@ -1210,7 +1210,7 @@
       "agilityDice": 1,
       "moveStep": 2,
       "moveRun": 3,
-      "size": null,
+      "size": "big",
       "faith": [
         "creation"
       ],
@@ -1400,7 +1400,7 @@
       "agilityDice": 2,
       "moveStep": 3,
       "moveRun": 7,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "creation"
       ],
@@ -1586,7 +1586,7 @@
       "agilityDice": 2,
       "moveStep": 4,
       "moveRun": 7,
-      "size": null,
+      "size": "largeInfantry",
       "faith": [
         "creation"
       ],
@@ -1762,7 +1762,7 @@
       "agilityDice": 1,
       "moveStep": 1,
       "moveRun": 2,
-      "size": null,
+      "size": "big",
       "faith": [
         "destruction"
       ],
@@ -1961,7 +1961,7 @@
       "agilityDice": 1,
       "moveStep": 3,
       "moveRun": 6,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "destruction"
       ],
@@ -2166,7 +2166,7 @@
       "agilityDice": 1,
       "moveStep": 3,
       "moveRun": 6,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "destruction"
       ],
@@ -2319,7 +2319,7 @@
       "agilityDice": 1,
       "moveStep": 3,
       "moveRun": 6,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "destruction"
       ],
@@ -2516,7 +2516,7 @@
       "agilityDice": 1,
       "moveStep": 2,
       "moveRun": 3,
-      "size": null,
+      "size": "big",
       "faith": [
         "destruction"
       ],
@@ -2706,7 +2706,7 @@
       "agilityDice": 1,
       "moveStep": 4,
       "moveRun": 6,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "destruction"
       ],
@@ -2901,7 +2901,7 @@
       "agilityDice": 3,
       "moveStep": 6,
       "moveRun": 9,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "destruction"
       ],
@@ -3044,7 +3044,7 @@
       "agilityDice": 1,
       "moveStep": 4,
       "moveRun": 6,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "destruction"
       ],
@@ -3220,7 +3220,7 @@
       "agilityDice": 1,
       "moveStep": 3,
       "moveRun": 6,
-      "size": null,
+      "size": "largeInfantry",
       "faith": [
         "destruction"
       ],
@@ -3427,7 +3427,7 @@
       "agilityDice": 1,
       "moveStep": 3,
       "moveRun": 5,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "creation",
         "destruction"
@@ -3594,7 +3594,7 @@
       "agilityDice": 2,
       "moveStep": 4,
       "moveRun": 7,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "life"
       ],
@@ -3765,7 +3765,7 @@
       "agilityDice": 1,
       "moveStep": 2,
       "moveRun": 3,
-      "size": null,
+      "size": "big",
       "faith": [
         "life"
       ],
@@ -3962,7 +3962,7 @@
       "agilityDice": null,
       "moveStep": 3,
       "moveRun": 5,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "life"
       ],
@@ -4143,7 +4143,7 @@
       "agilityDice": 2,
       "moveStep": 4,
       "moveRun": 7,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "life"
       ],
@@ -4286,7 +4286,7 @@
       "agilityDice": 2,
       "moveStep": 3,
       "moveRun": 4,
-      "size": null,
+      "size": "big",
       "faith": [
         "death"
       ],
@@ -4463,7 +4463,7 @@
       "agilityDice": 1,
       "moveStep": 3,
       "moveRun": 6,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "death"
       ],
@@ -4639,7 +4639,7 @@
       "agilityDice": 1,
       "moveStep": 3,
       "moveRun": 6,
-      "size": null,
+      "size": "infantry",
       "faith": [
         "death"
       ],
@@ -4838,7 +4838,7 @@
       "agilityDice": null,
       "moveStep": 4,
       "moveRun": 7,
-      "size": null,
+      "size": "largeInfantry",
       "faith": [
         "life",
         "death"
@@ -5025,7 +5025,7 @@
       "agilityDice": 2,
       "moveStep": 2,
       "moveRun": 3,
-      "size": null,
+      "size": "big",
       "faith": [
         "life",
         "death"

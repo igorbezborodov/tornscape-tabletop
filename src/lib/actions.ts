@@ -149,8 +149,11 @@ export const checkActionLegality = (
     return { allowed: false, reason: 'Реакцией можно заявить только Реакцию.' };
   }
 
-  if (isAttackAction(tile) && usage.attackUsed) {
-    return { allowed: false, reason: 'За Активацию можно совершить только одну Атаку.' };
+  if (isAttackAction(tile) && usage.attackUsed && !tile.fastAttack) {
+    return {
+      allowed: false,
+      reason: 'За Активацию можно совершить только одну обычную Атаку (Быстрая Атака не считается).',
+    };
   }
 
   if (usage.actionIds.includes(tile.id)) {

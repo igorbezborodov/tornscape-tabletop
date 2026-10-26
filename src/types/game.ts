@@ -217,6 +217,12 @@ export type ActionTile = {
   faithCost?: { domain: DomainSlug; amount: number };
   /** Действие доступно только как Свободная Атака (например, «Штурмовое»). */
   assault?: boolean;
+  /** Быстрая Атака: не учитывается в лимите одной Атаки за Активацию. */
+  fastAttack?: boolean;
+  /** Толчок: на сколько гексов цель смещается при успехе. */
+  push?: number;
+  /** Атака по площади / региону / полю: особая зона поражения. */
+  area?: 'area' | 'region' | 'field';
   description?: string;
 };
 
