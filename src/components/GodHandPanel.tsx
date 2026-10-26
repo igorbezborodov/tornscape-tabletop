@@ -18,19 +18,6 @@ const costLabel = (card: GodCardInput): string => {
   return 'X';
 };
 
-const DOMAIN_BY_TAG: Record<string, string> = { Торгвар: 'torgvar', Отраакс: 'otraaks', Роуна: 'rouna', Ноктиис: 'noktiis' };
-const domainCost = (card: GodCardInput): Record<string, number> => {
-  if (card.faithCost && typeof card.faithCost === 'object') return card.faithCost;
-  if (typeof card.faithCost === 'number') {
-    const domain = card.domains?.[0] ?? card.tags.map(tag => DOMAIN_BY_TAG[tag]).find(Boolean);
-    return domain ? { [domain]: card.faithCost } : {};
-  }
-  return {};
-};
-
-const canPay = (card: GodCardInput, pools: Record<string, number>): boolean =>
-  Object.entries(domainCost(card)).every(([domain, amount]) => (pools[domain] ?? 0) >= amount);
-
 const GodHandPanel = () => {
   const {
     godHand,
@@ -47,6 +34,7 @@ const GodHandPanel = () => {
     setupStage,
     matchFinished,
     prepareGodCard,
+    godCardStatus,
     playGodCard,
     cancelGodCard,
   } = useGameStore();
@@ -106,7 +94,9 @@ const GodHandPanel = () => {
 
       {hand.length === 0 && <div style={{ opacity: 0.65 }}>Рука пуста.</div>}
 
-      {!pendingGodCard && hand.map(card => (
+      {!pendingGodCard && hand.map(card => {
+        const status = godCardStatus(card.slug);
+        return (
         <div
           key={card.slug}
           style={{
@@ -128,7 +118,7 @@ const GodHandPanel = () => {
           <button
             type="button"
             onClick={() => prepareGodCard(card.slug)}
-            disabled={!canPay(card, faithByDomain[actor])}
+            disabled={!status.allowed}
             style={{
               marginTop: 6,
               padding: '5px 10px',
@@ -136,14 +126,17 @@ const GodHandPanel = () => {
               border: '1px solid #55708a',
               background: '#33506d',
               color: '#fff',
-              cursor: canPay(card, faithByDomain[actor]) ? 'pointer' : 'not-allowed',
-              opacity: canPay(card, faithByDomain[actor]) ? 1 : 0.5,
+              cursor: status.allowed ? 'pointer' : 'not-allowed',
+              opacity: status.allowed ? 1 : 0.5,
             }}
           >
             Разыграть
           </button>
+          {!status.allowed && status.reason && (
+            <div style={{ marginTop: 4, fontSize: 11, color: '#e0a0a0' }}>{status.reason}</div>
+          )}
         </div>
-      ))}
+      );})}
 
       {pendingGodCard && (
         <div

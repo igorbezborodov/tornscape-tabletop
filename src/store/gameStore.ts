@@ -1159,6 +1159,7 @@ type GameState = {
   defenseChoice: 'defend' | 'evasion';
   setDefenseChoice: (choice: 'defend' | 'evasion') => void;
   prepareGodCard: (slug: string) => void;
+  godCardStatus: (slug: string) => { allowed: boolean; reason: string | null };
   playGodCard: (targetId?: string) => void;
   cancelGodCard: () => void;
   resolveFaithChoice: (id: string, domain: DomainSlug) => void;
@@ -2224,6 +2225,48 @@ const godCardNeedsTarget = (card: GodCardInput): boolean =>
   !NO_TARGET_GOD_CARDS.has(card.slug) &&
   !/все Миниатюры|все Союзники|все Пехотные|все Большие/i.test(card.effectText ?? '');
 
+const godCardWindow = (
+  card: GodCardInput,
+  state: GameState,
+): { allowed: boolean; reason: string | null } => {
+  const text = (card.conditionText ?? '').toLowerCase();
+  const activation = state.activation;
+  if (/в начале активации/.test(text)) {
+    return activation && activation.usage.actionIds.length === 0
+      ? { allowed: true, reason: null }
+      : { allowed: false, reason: 'Только в начале Активации, до первого Действия.' };
+  }
+  if (/в конце активации/.test(text)) {
+    return activation
+      ? { allowed: true, reason: null }
+      : { allowed: false, reason: 'Только во время Активации.' };
+  }
+  if (/в начале хода/.test(text)) {
+    return state.phase === 'startOfTurn' || state.phase === 'drawGodCard'
+      ? { allowed: true, reason: null }
+      : { allowed: false, reason: 'Только в начале Хода.' };
+  }
+  if (/в конце хода/.test(text)) {
+    return state.phase === 'endOfTurn'
+      ? { allowed: true, reason: null }
+      : { allowed: false, reason: 'Только в конце Хода.' };
+  }
+  if (/после заявления/.test(text)) {
+    return state.godStack.length > 0
+      ? { allowed: true, reason: null }
+      : { allowed: false, reason: 'Только в ответ на уже разыгранную карту.' };
+  }
+  if (/момент смерти|конце шага 11/.test(text)) {
+    return { allowed: false, reason: 'Окно смерти/Шага 11 пока не автоматизировано.' };
+  }
+  if (/после броска|перед совершением броска|перед получением урона|после получения урона/.test(text)) {
+    return state.pendingAttack
+      ? { allowed: true, reason: null }
+      : { allowed: false, reason: 'Только после/перед соответствующим броском или уроном.' };
+  }
+  return { allowed: true, reason: null };
+};
+
 const SUPPORTED_GOD_CARDS = new Set([
   'healing', 'recovery', 'wave_of_life', 'growth_of_faith',
   'lightning', 'disease', 'ignition', 'poison_vine', 'slow_down', 'blindness',
@@ -2369,6 +2412,20 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   setDefenseChoice: choice => set({ defenseChoice: choice }),
+
+  godCardStatus: slug => {
+    const state = get();
+    const player = state.godPriority ?? state.currentPlayer;
+    const card = state.godHand[player].find(item => item.slug === slug);
+    if (!card) return { allowed: false, reason: 'Этой Карты Бога нет в руке.' };
+    if (!SUPPORTED_GOD_CARDS.has(card.slug)) {
+      return { allowed: false, reason: 'Эффект этой карты пока не автоматизирован.' };
+    }
+    if (!canPayGodCard(player, card, state.faithByDomain)) {
+      return { allowed: false, reason: 'Не хватает цветных Маркеров Веры.' };
+    }
+    return godCardWindow(card, state);
+  },
 
   prepareGodCard: slug => {
     const state = get();
