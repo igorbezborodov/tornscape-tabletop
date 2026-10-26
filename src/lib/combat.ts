@@ -55,7 +55,7 @@ import {
   poolBonusFromOperations,
   rerollsFromOperations,
 } from './effectRuntime';
-import type { EffectDefinition, UnitProperties } from '../types/effects';
+import type { EffectDefinition, EffectOperation, UnitProperties } from '../types/effects';
 
 export type AttackContext = {
   action: ActionTile;
@@ -93,6 +93,8 @@ export type AttackContext = {
   };
   /** Эффекты атакующего, скомпилированные из способностей/карт. */
   attackerEffects?: EffectDefinition[];
+  /** Эффекты защищающегося: Защита, получение урона. */
+  defenderEffects?: EffectDefinition[];
   /** Ключевые слова, ранение и статусы цели — условия эффектов. */
   defenderKeywords?: string[];
   defenderWounded?: boolean;
@@ -142,6 +144,10 @@ export type AttackResult = {
   vulnerabilityMastery: number;
   /** Маркер Состояния от «Урона с эффектом» (только от критического урона). */
   stateMarker: StateMarker | null;
+  /** Дополнительные Маркеры от эффектов атакующего/защищающегося. */
+  effectMarkers: StateMarker[];
+  /** Статусы, которые эффекты накладывают на цель. */
+  effectStatuses: MiniStatus[];
   /** Маркеры Веры атакующему за Критические Успехи броска Атаки. */
   faithToAttacker: number;
   /** Маркеры Веры защищающемуся за Критические Успехи Броска Защиты. */
@@ -253,6 +259,17 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const effectDamageBonus = damageBonusFromOperations(attackOperations);
   damageValue += effectDamageBonus;
 
+  const defenseEffectContext = {
+    ...effectContext,
+    trigger: 'onDefenseRoll' as const,
+  };
+  const defenseOperations = effectOperationsFor(
+    ctx.defenderEffects,
+    defenseEffectContext,
+  );
+  const defenseEffectPools = poolBonusFromOperations(defenseOperations);
+  const defenseEffectRerolls = rerollsFromOperations(defenseOperations);
+
   // --- Шаг 1: Проверка легальности цели -------------------------------------
   steps.push({
     step: 1,
@@ -350,7 +367,9 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
 
   // --- Шаг 6: Бросок Защиты -------------------------------------------------
   const shield: DefensePool = ctx.defender?.defensePool ?? { defense: 0, agility: 0 };
-  const defenseBonus = (ctx.defenseBonus ?? 0) + defenseFromProperties;
+  const defenseBonus =
+    (ctx.defenseBonus ?? 0) + defenseFromProperties + defenseEffectPools.defense;
+  const shieldAgility = shield.agility + defenseEffectPools.agility;
 
   // Уклонение: бросаются только Кубики Ловкости из щита (правило «Уклонение»).
   let defenseDice: DieResult[] = [];
@@ -362,17 +381,20 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     });
   } else {
     defenseDice = ctx.evasion
-      ? rollDefensePool({ defense: 0, agility: shield.agility })
-      : rollDefensePool({ defense: shield.defense + defenseBonus, agility: shield.agility });
+      ? rollDefensePool({ defense: 0, agility: shieldAgility })
+      : rollDefensePool({ defense: shield.defense + defenseBonus, agility: shieldAgility });
 
     steps.push({
       step: 6,
       title: 'Бросок Защиты',
       detail: ctx.evasion
-        ? `Уклонение: ${shield.agility}🌀 → ${describeDice(defenseDice)}`
-        : `Щит: ${shield.defense + defenseBonus}🛡 ${shield.agility}🌀 → ${describeDice(defenseDice)}` +
+        ? `Уклонение: ${shieldAgility}🌀 → ${describeDice(defenseDice)}`
+        : `Щит: ${shield.defense + defenseBonus}🛡 ${shieldAgility}🌀 → ${describeDice(defenseDice)}` +
           (defenseFromProperties > 0
             ? ` (включая +${defenseFromProperties}🛡 от Защиты карты)`
+            : '') +
+          (defenseEffectPools.defense + defenseEffectPools.agility > 0
+            ? ` (+${defenseEffectPools.defense}🛡 +${defenseEffectPools.agility}🌀 от способностей)`
             : ''),
     });
 
@@ -385,7 +407,10 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     });
 
     // --- Шаги 8–9: перебросы --------------------------------------------------
-    const defenderStep8 = (ctx.rerolls?.defenderStep8 ?? 0) + effectRerolls.defenderStep8;
+    const defenderStep8 =
+      (ctx.rerolls?.defenderStep8 ?? 0) +
+      effectRerolls.defenderStep8 +
+      defenseEffectRerolls.defenderStep8;
     const attackerStep9 = (ctx.rerolls?.attackerStep9 ?? 0) + effectRerolls.attackerStep9;
 
     if (defenderStep8 > 0) {
@@ -501,6 +526,40 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       ? null
       : actionMarker ?? vulnerabilityStateMarker;
 
+  const damageEffectOperations =
+    damageToDefender > 0 && !immune
+      ? [
+          ...effectOperationsFor(ctx.attackerEffects, {
+            ...effectContext,
+            trigger: 'onDamageDealt' as const,
+          }),
+          ...effectOperationsFor(ctx.defenderEffects, {
+            ...effectContext,
+            trigger: 'onDamageTaken' as const,
+          }),
+        ]
+      : [];
+  const effectMarkers = [
+    ...new Set(
+      damageEffectOperations
+        .filter(
+          (operation): operation is Extract<EffectOperation, { op: 'stateMarker' }> =>
+            operation.op === 'stateMarker',
+        )
+        .map(operation => operation.marker),
+    ),
+  ];
+  const effectStatuses = [
+    ...new Set(
+      damageEffectOperations
+        .filter(
+          (operation): operation is Extract<EffectOperation, { op: 'status' }> =>
+            operation.op === 'status',
+        )
+        .map(operation => operation.status),
+    ),
+  ];
+
   const mustEvade =
     !immune &&
     !ctx.noDefense &&
@@ -550,6 +609,8 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     defenseFromProperties,
     vulnerabilityMastery,
     stateMarker,
+    effectMarkers,
+    effectStatuses,
     faithToAttacker,
     faithToDefender,
     mustEvade,

@@ -18,6 +18,7 @@ import type {
   DeploymentZoneId,
   HexCoord,
   InitiativeRoll,
+  MiniStatus,
   PlayerId,
   RosterUnitInput,
   ScenarioMarker,
@@ -250,6 +251,7 @@ const resolveFreeAttack = (
       freeAttack: true,
       defenseBonus,
       attackerEffects: freeAttacker.effects,
+      defenderEffects: target.effects,
       defenderKeywords: target.keywords,
       defenderWounded: target.hp < target.maxHp,
       defenderStatuses: target.statuses,
@@ -317,6 +319,18 @@ const resolveFreeAttack = (
         logs.push(`Цель получает Маркер Состояния «${result.stateMarker}».`);
       }
     }
+  }
+
+  if (result.effectMarkers.length > 0 || result.effectStatuses.length > 0) {
+    const applied = applyCombatEffectConditions(
+      units,
+      target.id,
+      result.effectMarkers,
+      result.effectStatuses,
+      'Свободная Атака',
+    );
+    units = applied.units;
+    logs.push(...applied.logs);
   }
 
   logs.push(`Итог: ${result.summary}.`);
@@ -1168,6 +1182,40 @@ const damageUnit = (
     stats: death.stats ?? state.stats,
     logs: [...logs, ...death.logs],
   };
+};
+
+/** Применяет Маркеры и Статусы, полученные из эффектов атаки. */
+const applyCombatEffectConditions = (
+  units: Unit[],
+  targetId: string,
+  markers: StateMarker[],
+  statuses: MiniStatus[],
+  sourceLabel: string,
+): { units: Unit[]; logs: string[] } => {
+  let current = units;
+  const logs: string[] = [];
+
+  for (const marker of markers) {
+    const target = current.find(unit => unit.id === targetId);
+    if (!target || target.hp <= 0 || target.dead) break;
+    const applied = addStateMarker(target, marker);
+    if (applied.applied) {
+      current = current.map(unit => (unit.id === targetId ? applied.unit : unit));
+      logs.push(`«${target.name}» получает Маркер «${marker}» от эффекта (${sourceLabel}).`);
+    } else if (applied.reason) {
+      logs.push(applied.reason);
+    }
+  }
+
+  for (const status of statuses) {
+    const target = current.find(unit => unit.id === targetId);
+    if (!target || target.hp <= 0 || target.dead) break;
+    const gained = gainStatus(target, status);
+    current = current.map(unit => (unit.id === targetId ? gained.unit : unit));
+    logs.push(gained.log);
+  }
+
+  return { units: current, logs };
 };
 
 /** Все миниатюры одной из сторон убиты — партия переходит к завершению. */
@@ -2869,6 +2917,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         noDefense: noDamage,
         poorVisibility,
         attackerEffects: attacker.effects,
+        defenderEffects: target.effects,
         defenderKeywords: target.keywords,
         defenderWounded: target.hp < target.maxHp,
         defenderStatuses: target.statuses,
@@ -2923,6 +2972,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           kind: counterTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
           poorVisibility: counterPoorVisibility,
           attackerEffects: reactor.effects,
+          defenderEffects: attacker.effects,
           defenderKeywords: attacker.keywords,
           defenderWounded: attacker.hp < attacker.maxHp,
           defenderStatuses: attacker.statuses,
@@ -3103,6 +3153,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    // Маркеры и Статусы из EffectDefinition основной атаки.
+    if (result.effectMarkers.length > 0 || result.effectStatuses.length > 0) {
+      const applied = applyCombatEffectConditions(
+        units,
+        target.id,
+        result.effectMarkers,
+        result.effectStatuses,
+        tile.name,
+      );
+      units = applied.units;
+      entries.push(...applied.logs.map(text => createNewLog(text, 'Шаг 11')));
+    }
+
     // «Урон с эффектом» от Встречных Атак: Маркеры Состояний атакующему.
     for (const counter of counterResults) {
       if (!counter.result.stateMarker || counter.result.damageToDefender <= 0) continue;
@@ -3124,6 +3187,26 @@ export const useGameStore = create<GameState>((set, get) => ({
       } else if (applied.reason) {
         entries.push(createNewLog(applied.reason, 'Шаг 11'));
       }
+    }
+
+    // Маркеры и Статусы из EffectDefinition Встречных Атак.
+    for (const counter of counterResults) {
+      if (counter.result.effectMarkers.length === 0 && counter.result.effectStatuses.length === 0) {
+        continue;
+      }
+      const applied = applyCombatEffectConditions(
+        units,
+        attacker.id,
+        counter.result.effectMarkers,
+        counter.result.effectStatuses,
+        counter.tile.name,
+      );
+      units = applied.units;
+      entries.push(
+        ...applied.logs.map(text =>
+          createNewLog(`Встречная Атака: ${text}`, 'Шаг 11'),
+        ),
+      );
     }
 
     // Свойство «Толчок»: цель смещается, если Атака получила успех.
@@ -3533,6 +3616,7 @@ const resolveGroupAttack = (
       initialAttackDice: groupDice,
       defenseBonus,
       attackerEffects: attacker.effects,
+      defenderEffects: second.effects,
       defenderKeywords: second.keywords,
       defenderWounded: second.hp < second.maxHp,
       defenderStatuses: second.statuses,
@@ -3594,6 +3678,18 @@ const resolveGroupAttack = (
         logs.push(`Цель получает Маркер Состояния «${result.stateMarker}».`);
       }
     }
+  }
+
+  if (result.effectMarkers.length > 0 || result.effectStatuses.length > 0) {
+    const applied = applyCombatEffectConditions(
+      units,
+      second.id,
+      result.effectMarkers,
+      result.effectStatuses,
+      'Групповая Атака',
+    );
+    units = applied.units;
+    logs.push(...applied.logs);
   }
 
   logs.push(`Итог групповой атаки: ${result.summary}.`);
