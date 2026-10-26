@@ -1148,6 +1148,8 @@ type GameState = {
   /** Победные Очки и статистика сценария. */
   stats: Record<PlayerId, PlayerScenarioStats>;
   faithMarkers: Record<PlayerId, number>;
+  /** Цветные Маркеры Веры по доменам. */
+  faithByDomain: Record<PlayerId, Record<DomainSlug, number>>;
   etherMarkers: Record<PlayerId, number>;
   crystals: Record<PlayerId, number>;
   godCards: Record<PlayerId, number>;
@@ -2079,10 +2081,7 @@ const creditFaithMarkers = (
 ): { faithMarkers: Record<PlayerId, number>; stats: Record<PlayerId, PlayerScenarioStats> } => {
   if (amount <= 0) return { faithMarkers, stats };
   return {
-    faithMarkers: {
-      ...faithMarkers,
-      [player]: faithMarkers[player] + amount,
-    },
+    faithMarkers: { ...faithMarkers, [player]: faithMarkers[player] + amount },
     stats: {
       ...stats,
       [player]: {
@@ -2144,6 +2143,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   defenseChoice: 'defend',
   stats: { player1: emptyStats(), player2: emptyStats() },
   faithMarkers: { player1: 0, player2: 0 },
+  faithByDomain: {
+    player1: { torgvar: 0, otraaks: 0, rouna: 0, noktiis: 0 },
+    player2: { torgvar: 0, otraaks: 0, rouna: 0, noktiis: 0 },
+  },
   etherMarkers: { player1: 0, player2: 0 },
   crystals: { player1: 0, player2: 0 },
   godCards: { player1: 0, player2: 0 },
@@ -2203,6 +2206,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
+      faithByDomain: {
+        player1: { torgvar: 0, otraaks: 0, rouna: 0, noktiis: 0 },
+        player2: { torgvar: 0, otraaks: 0, rouna: 0, noktiis: 0 },
+      },
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
       godCards: { player1: hand1.length, player2: hand2.length },
@@ -2424,6 +2431,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
+      faithByDomain: {
+        player1: { torgvar: 0, otraaks: 0, rouna: 0, noktiis: 0 },
+        player2: { torgvar: 0, otraaks: 0, rouna: 0, noktiis: 0 },
+      },
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
       godCards: { player1: 0, player2: 0 },
