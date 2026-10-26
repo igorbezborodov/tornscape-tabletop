@@ -5,7 +5,7 @@ import SetupPanel from './components/SetupPanel';
 import ArmyBuilder, { type RosterMap } from './components/ArmyBuilder';
 import { activeActions, playerTitle, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
-import { SCENARIO_LIST, scenarioById, type ScenarioId } from './lib/scenarios';
+import { scenarioById } from './lib/scenarios';
 import {
   ACTION_LABEL,
   MINI_STATUS_LABEL,
@@ -86,7 +86,6 @@ function App() {
     logs,
     advancePhase,
     rollInitiative,
-    setScenario,
     selectAction,
     confirmAttack,
     declareReaction,
@@ -248,6 +247,7 @@ function App() {
     return (
       <ArmyBuilder
         initialRosters={rosters}
+        initialScenario={scenario}
         onStart={selectedRosters => {
           setRosters(selectedRosters);
           setIsGameStarted(true);
@@ -409,26 +409,11 @@ function App() {
           {/* Сценарий и ресурсы */}
           <div style={panelStyle}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <b>Сценарий {scenarioInfo.number}:</b>
-              <select
-                value={scenario}
-                onChange={event => setScenario(event.target.value as ScenarioId)}
-                disabled={setupStage === 'deployment'}
-                title={
-                  setupStage === 'deployment'
-                    ? 'После начала Расстановки сценарий изменить нельзя'
-                    : 'Смена сценария пересобирает поле по его Схеме Расстановки'
-                }
-                style={{ flex: 1, padding: '6px 8px', fontSize: 15, borderRadius: 6 }}
-              >
-                {SCENARIO_LIST.map(item => (
-                  <option key={item.id} value={item.id}>
-                    {item.number}. {item.name}
-                  </option>
-                ))}
-              </select>
+              <b>Сценарий {scenarioInfo.number}: {scenarioInfo.name}</b>
             </div>
-            <div style={{ fontSize: 14, opacity: 0.8, marginBottom: 8 }}>{scenarioInfo.summary}</div>
+            <div style={{ fontSize: 14, opacity: 0.8, marginBottom: 8 }}>
+              Условия победы:
+            </div>
             <ul style={{ margin: '0 0 10px 0', paddingLeft: 18, fontSize: 14, opacity: 0.85 }}>
               {scenarioInfo.conditions.map(condition => (
                 <li key={condition}>{condition}</li>

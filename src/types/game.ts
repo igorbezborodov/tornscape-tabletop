@@ -257,8 +257,14 @@ export type Unit = {
   size: MiniSize;
   hp: number;
   maxHp: number;
-  /** Дистанция действий «Шаг» и «Бег», в гексах. */
+  /** Дистанция действия «Шаг» в гексах (у Больших/Огромных — в гексонах). */
   movement: number;
+  /** Дистанция действия «Бег» с карты; если нет — удвоенный Шаг. */
+  runMovement?: number;
+  /** Карта разрешает действие «Шаг». */
+  canStep?: boolean;
+  /** Карта разрешает действие «Бег». */
+  canRun?: boolean;
   /** Пул Кубиков Защиты (пиктограмма щита). */
   defensePool: DefensePool;
   /** Доступные Плитки Действий (атаки + стандартные). */
@@ -330,6 +336,11 @@ export type RosterUnitInput = {
   size: MiniSize;
   maxHp: number;
   movement: number;
+  /** Дистанция «Бега» с карты; по умолчанию — удвоенный Шаг. */
+  runMovement?: number;
+  /** Карта разрешает «Шаг»/«Бег» (по умолчанию — да). */
+  canStep?: boolean;
+  canRun?: boolean;
   defensePool: DefensePool;
   attackTiles: ActionTile[];
   /** Плитки взяты с карты (см. Unit.cardActions). */
@@ -419,6 +430,8 @@ export type DeploymentZone = {
   player: PlayerId | null;
   /** Гексоны (центры) зоны расстановки согласно схеме сценария. */
   hexsons: HexCoord[];
+  /** Подпись стороны света по схеме: Верхняя/Нижняя/Западная/Восточная. */
+  label?: string;
 };
 
 /**

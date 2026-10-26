@@ -70,8 +70,8 @@ const SetupPanel = () => {
 
   const zoneCaption = (zoneId: DeploymentZoneId): string => {
     const zone = deploymentZones.find(item => item.id === zoneId);
-    if (!zone) return zoneId === 'west' ? 'Западная зона' : 'Восточная зона';
-    return `${zoneId === 'west' ? 'Западная' : 'Восточная'} зона · ${zone.hexsons.length} гексон(ов)`;
+    if (!zone) return zoneId === 'west' ? 'Первая зона' : 'Вторая зона';
+    return `${zone.label ?? (zoneId === 'west' ? 'Первая зона' : 'Вторая зона')} · ${zone.hexsons.length} гексон(ов)`;
   };
 
   return (

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { useGameStore } from '../store/gameStore';
-import { HEX_SIZE, hexKey, hexPath, hexToPixel, getHexsonOutlinePaths } from '../lib/hex';
+import { HEX_SIZE, hexKey, hexPath, hexToPixel, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
 import { footprintAt, orientationCount, unitFootprint } from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
 import {
@@ -19,6 +19,8 @@ type ViewBox = { x: number; y: number; w: number; h: number };
 
 const BORDER_BACKDROP = '#0a1220';
 const BORDER_COLOR = '#88bbee';
+/** Поле повёрнуто на -40°, иконки и подписи возвращаем в вертикаль. */
+const ICON_COUNTER_ROTATION = 40;
 
 const MIN_ZOOM = 0.7;
 const MAX_ZOOM = 8;
@@ -144,23 +146,6 @@ const HexGrid = () => {
       for (const key of zoneHexKeys(zone)) map.set(key, zone.player);
     }
     return map;
-  }, [deploymentZones, setupStage]);
-
-  /** Подписи зон — по центру масс гексонов зоны. */
-  const zoneLabels = useMemo(() => {
-    if (setupStage === 'complete') return [];
-    return deploymentZones.map((zone, index) => {
-      const points = zone.hexsons.map(hexToPixel);
-      const cx = points.reduce((total, point) => total + point.x, 0) / Math.max(1, points.length);
-      const cy = points.reduce((total, point) => total + point.y, 0) / Math.max(1, points.length);
-      const caption =
-        zone.player === 'player1'
-          ? `ЗОНА 1 (Синие)`
-          : zone.player === 'player2'
-            ? `ЗОНА 2 (Красные)`
-            : `ЗОНА ${index + 1}`;
-      return { key: zone.id, x: cx, y: cy, caption, player: zone.player };
-    });
   }, [deploymentZones, setupStage]);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -512,8 +497,6 @@ const HexGrid = () => {
               marker => marker.carrierUnitId && marker.carrierUnitId === unit?.id,
             );
 
-            // Портрет круглый: clipPath обрезает изображение по границе жетона.
-            const clipId = unit ? `unit-clip-${unit.id}` : '';
             const isUnitAnchor = Boolean(unit && hexKey(unit.position) === key);
 
             return (
@@ -525,6 +508,7 @@ const HexGrid = () => {
                     textAnchor="middle"
                     fontSize={TERRAIN_FONT}
                     opacity={unit ? 0.35 : 0.85}
+                    transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y + TERRAIN_FONT * 0.35})`}
                   >
                     {terrainIcon}
                   </text>
@@ -551,102 +535,147 @@ const HexGrid = () => {
                       y={y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.11}
                       textAnchor="middle"
                       fontSize={HEX_SIZE * 0.3}
+                      transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.11})`}
                     >
                       {SCENARIO_MARKER_ICON[markerHere.kind]}
                     </text>
                   </g>
                 )}
-                {unit && isUnitAnchor && (
-                  <g>
-                    {unit.imageUrl && (
-                      <defs>
-                        <clipPath id={clipId}>
-                          <circle cx={x} cy={y} r={UNIT_RADIUS} />
-                        </clipPath>
-                      </defs>
-                    )}
-                    <circle cx={x} cy={y} r={UNIT_RADIUS}
-                            fill={unit.player === 'player1' ? '#a0c0e0' : '#e0b0b0'}
-                            stroke={unit.player === 'player1' ? '#1d3a5c' : '#6b2020'}
-                            strokeWidth={HEX_SIZE * 0.04} />
-                    {unit.imageUrl ? (
-                      // Портрет вместо инициалов: он один и тот же у всех копий
-                      // юнита, поэтому привязываем картинку к ключу гекса.
-                      <image
-                        href={unit.imageUrl}
-                        x={x - UNIT_RADIUS}
-                        y={y - UNIT_RADIUS}
-                        width={UNIT_RADIUS * 2}
-                        height={UNIT_RADIUS * 2}
-                        clipPath={`url(#${clipId})`}
-                        preserveAspectRatio="xMidYMid slice"
+                {unit && isUnitAnchor && (() => {
+                  const isFootprintIcon =
+                    unit.size === 'big' ||
+                    unit.size === 'largeInfantry' ||
+                    unit.size === 'huge';
+                  const footprint = isFootprintIcon
+                    ? unitFootprint(unit, hexsonCenters)
+                    : null;
+                  const circle = footprint
+                    ? getInscribedCircleForHexes(footprint.hexes, HEX_SIZE)
+                    : null;
+                  const iconRadius = circle?.radius ?? UNIT_RADIUS;
+                  const centerX = circle?.center.x ?? x;
+                  const centerY = circle?.center.y ?? y;
+                  const clip = `unit-clip-${unit.id}-${key}`;
+                  const fill =
+                    unit.player === 'player1' ? '#a0c0e0' : '#e0b0b0';
+                  const stroke =
+                    unit.player === 'player1' ? '#1d3a5c' : '#6b2020';
+                  return (
+                    <g transform={`rotate(${ICON_COUNTER_ROTATION} ${centerX} ${centerY})`}>
+                      {unit.imageUrl && (
+                        <defs>
+                          <clipPath id={clip}>
+                            <circle cx={centerX} cy={centerY} r={iconRadius} />
+                          </clipPath>
+                        </defs>
+                      )}
+                      <circle
+                        cx={centerX}
+                        cy={centerY}
+                        r={iconRadius}
+                        fill={fill}
+                        stroke={stroke}
+                        strokeWidth={HEX_SIZE * 0.04}
                       />
-                    ) : (
-                      <text x={x} y={y + UNIT_NAME_FONT * 0.36} textAnchor="middle" fontSize={UNIT_NAME_FONT} fontWeight="bold" fill="#000">
-                        {unit.name.slice(0, 2)}
-                      </text>
-                    )}
-                    <circle cx={x} cy={y} r={UNIT_RADIUS}
-                            fill="none"
-                            stroke={unit.player === 'player1' ? '#1d3a5c' : '#6b2020'}
-                            strokeWidth={HEX_SIZE * 0.04} />
-                    {/* Ободок цвета игрока: активированные миниатюры тускнеют. */}
-                    {unit.activated && (
-                      <circle cx={x} cy={y} r={UNIT_RADIUS * 1.08}
-                              fill="none" stroke="#8899aa" strokeWidth={HEX_SIZE * 0.03}
-                              strokeDasharray={`${HEX_SIZE * 0.12} ${HEX_SIZE * 0.1}`} />
-                    )}
-                    {/* Маркеры Времени: каждый — маленький ромб снизу слева. */}
-                    {Array.from({ length: unit.timeMarkers }).map((_, index) => (
-                      <rect
-                        key={`tm-${key}-${index}`}
-                        x={x - UNIT_RADIUS + index * HEX_SIZE * 0.22}
-                        y={y + UNIT_RADIUS * 0.55}
-                        width={HEX_SIZE * 0.15}
-                        height={HEX_SIZE * 0.15}
-                        fill="#c9a227"
-                        stroke="#0a1220"
-                        strokeWidth={HEX_SIZE * 0.02}
-                        transform={`rotate(45 ${x - UNIT_RADIUS + index * HEX_SIZE * 0.22 + HEX_SIZE * 0.075} ${y + UNIT_RADIUS * 0.55 + HEX_SIZE * 0.075})`}
-                      />
-                    ))}
-                    {/* Маркеры Состояний: иконки справа сверху от жетона. */}
-                    {unit.stateMarkers.map((marker, index) => (
-                      <text
-                        key={`sm-${key}-${marker}-${index}`}
-                        x={x + UNIT_RADIUS * 0.9}
-                        y={y - UNIT_RADIUS * 0.6 + index * MARKER_FONT * 0.9}
-                        fontSize={MARKER_FONT}
-                        textAnchor="middle"
-                      >
-                        {STATE_MARKER_ICON[marker]}
-                      </text>
-                    ))}
-                    {markerOnUnit && (
-                      <g>
-                        <circle
-                          cx={x - UNIT_RADIUS * 0.85}
-                          cy={y - UNIT_RADIUS * 0.85}
-                          r={HEX_SIZE * 0.26}
-                          fill={markerOnUnit.owner === 'player2' ? '#8a4a4a' : '#4a6a8a'}
-                          stroke="#0a1220"
-                          strokeWidth={HEX_SIZE * 0.03}
+                      {unit.imageUrl ? (
+                        <image
+                          href={unit.imageUrl}
+                          x={centerX - iconRadius}
+                          y={centerY - iconRadius}
+                          width={iconRadius * 2}
+                          height={iconRadius * 2}
+                          clipPath={`url(#${clip})`}
+                          preserveAspectRatio="xMidYMid slice"
                         />
+                      ) : (
                         <text
-                          x={x - UNIT_RADIUS * 0.85}
-                          y={y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.1}
+                          x={centerX}
+                          y={centerY + (isFootprintIcon ? iconRadius * 0.45 : UNIT_NAME_FONT * 0.36)}
                           textAnchor="middle"
-                          fontSize={HEX_SIZE * 0.26}
+                          fontSize={isFootprintIcon ? UNIT_NAME_FONT * 1.5 : UNIT_NAME_FONT}
+                          fontWeight="bold"
+                          fill="#000"
                         >
-                          {SCENARIO_MARKER_ICON[markerOnUnit.kind]}
+                          {unit.name.slice(0, 2)}
                         </text>
-                      </g>
-                    )}
-                    <text x={x} y={y + HEX_SIZE * 0.92} textAnchor="middle" fontSize={UNIT_HP_FONT} fill="#fff">
-                      {unit.hp}/{unit.maxHp}
-                    </text>
-                  </g>
-                )}
+                      )}
+                      <circle
+                        cx={centerX}
+                        cy={centerY}
+                        r={iconRadius}
+                        fill="none"
+                        stroke={stroke}
+                        strokeWidth={HEX_SIZE * 0.04}
+                      />
+                      {unit.activated && (
+                        <circle
+                          cx={centerX}
+                          cy={centerY}
+                          r={iconRadius * 1.08}
+                          fill="none"
+                          stroke="#8899aa"
+                          strokeWidth={HEX_SIZE * 0.03}
+                          strokeDasharray={`${HEX_SIZE * 0.12} ${HEX_SIZE * 0.1}`}
+                        />
+                      )}
+                      {Array.from({ length: unit.timeMarkers }).map((_, index) => (
+                        <rect
+                          key={`tm-${key}-${index}`}
+                          x={centerX - iconRadius + index * HEX_SIZE * 0.22}
+                          y={centerY + iconRadius * 0.55}
+                          width={HEX_SIZE * 0.15}
+                          height={HEX_SIZE * 0.15}
+                          fill="#c9a227"
+                          stroke="#0a1220"
+                          strokeWidth={HEX_SIZE * 0.02}
+                          transform={`rotate(${45 - ICON_COUNTER_ROTATION} ${centerX - iconRadius + index * HEX_SIZE * 0.22 + HEX_SIZE * 0.075} ${centerY + iconRadius * 0.55 + HEX_SIZE * 0.075})`}
+                        />
+                      ))}
+                      {unit.stateMarkers.map((marker, index) => (
+                        <text
+                          key={`sm-${key}-${marker}-${index}`}
+                          x={centerX + iconRadius * 0.9}
+                          y={centerY - iconRadius * 0.6 + index * MARKER_FONT * 0.9}
+                          fontSize={MARKER_FONT}
+                          textAnchor="middle"
+                        >
+                          {STATE_MARKER_ICON[marker]}
+                        </text>
+                      ))}
+                      {markerOnUnit && (
+                        <g>
+                          <circle
+                            cx={centerX - iconRadius * 0.75}
+                            cy={centerY - iconRadius * 0.75}
+                            r={HEX_SIZE * 0.26}
+                            fill={markerOnUnit.owner === 'player2' ? '#8a4a4a' : '#4a6a8a'}
+                            stroke="#0a1220"
+                            strokeWidth={HEX_SIZE * 0.03}
+                          />
+                          <text
+                            x={centerX - iconRadius * 0.75}
+                            y={centerY - iconRadius * 0.75 + HEX_SIZE * 0.1}
+                            textAnchor="middle"
+                            fontSize={HEX_SIZE * 0.26}
+                          >
+                            {SCENARIO_MARKER_ICON[markerOnUnit.kind]}
+                          </text>
+                        </g>
+                      )}
+                      <text
+                        x={centerX}
+                        y={centerY + iconRadius * 0.95}
+                        textAnchor="middle"
+                        fontSize={UNIT_HP_FONT}
+                        fill="#fff"
+                      >
+                        {unit.hp}/{unit.maxHp}
+                      </text>
+                    </g>
+                  );
+                })()}
+
+
               </g>
             );
           })}
@@ -680,6 +709,7 @@ const HexGrid = () => {
                     y={y - WHIRLWIND_RADIUS * 0.82}
                     textAnchor="middle"
                     fontSize={HEX_SIZE * 0.62}
+                    transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - WHIRLWIND_RADIUS * 0.82})`}
                   >
                     {whirlwind.isMaelstrom ? '🌪️' : '🌀'}
                   </text>
@@ -689,6 +719,7 @@ const HexGrid = () => {
                     textAnchor="middle"
                     fontSize={HEX_SIZE * 0.34}
                     fill="#d8ccff"
+                    transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y + WHIRLWIND_RADIUS * 0.95})`}
                   >
                     💎 {whirlwind.etherCrystals}
                   </text>
@@ -696,34 +727,6 @@ const HexGrid = () => {
               );
             })}
           </g>
-
-          {/* СЛОЙ 5: Подписи Зон Расстановки (Шаг 3). */}
-          {zoneLabels.length > 0 && (
-            <g style={{ pointerEvents: 'none' }}>
-              {zoneLabels.map(label => (
-                <text
-                  key={`zone-label-${label.key}`}
-                  x={label.x}
-                  y={label.y}
-                  textAnchor="middle"
-                  fontSize={HEX_SIZE * 0.9}
-                  fontWeight="bold"
-                  fill={
-                    label.player === 'player1'
-                      ? 'rgba(150, 200, 255, 0.75)'
-                      : label.player === 'player2'
-                        ? 'rgba(255, 170, 170, 0.75)'
-                        : 'rgba(220, 220, 240, 0.6)'
-                  }
-                  stroke="#0a1220"
-                  strokeWidth={HEX_SIZE * 0.06}
-                  paintOrder="stroke"
-                >
-                  {label.caption}
-                </text>
-              ))}
-            </g>
-          )}
 
         </g>
       </svg>

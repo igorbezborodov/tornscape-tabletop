@@ -33,6 +33,7 @@ import { HEXSON_DIRS, hexKey, hexToPixel, hexesOfHexson } from './hex';
 import { footprintFor } from './footprint';
 import { createWhirlwind } from './whirlwinds';
 import type { ScenarioId } from './scenarios';
+import { SCENARIO_LAYOUTS, type ScenarioZoneAxis } from './scenarioLayouts';
 
 /** Где именно схема сценария размещает группу маркеров. */
 export type MarkerPlacement =
@@ -472,6 +473,167 @@ const centralHexsonOf = (centers: HexCoord[]): HexCoord => {
   return best;
 };
 
+const FIELD_ROTATION_DEG = -40;
+const rotateAround = (
+  point: { x: number; y: number },
+  center: { x: number; y: number },
+  degrees = FIELD_ROTATION_DEG,
+): { x: number; y: number } => {
+  const rad = (degrees * Math.PI) / 180;
+  const dx = point.x - center.x;
+  const dy = point.y - center.y;
+  return {
+    x: center.x + dx * Math.cos(rad) - dy * Math.sin(rad),
+    y: center.y + dx * Math.sin(rad) + dy * Math.cos(rad),
+  };
+};
+
+const rotationCenterFor = (centers: HexCoord[]): { x: number; y: number } => {
+  const points = centers.map(hexToPixel);
+  const xs = points.map(point => point.x);
+  const ys = points.map(point => point.y);
+  return {
+    x: (Math.min(...xs) + Math.max(...xs)) / 2,
+    y: (Math.min(...ys) + Math.max(...ys)) / 2,
+  };
+};
+
+type ScenarioZones = {
+  west: HexCoord[];
+  east: HexCoord[];
+  labels: Record<DeploymentZoneId, string>;
+  screen: Array<{ center: HexCoord; x: number; y: number }>;
+  bounds: { minX: number; maxX: number; minY: number; maxY: number };
+};
+
+/** Зоны по схеме: сверху/снизу, слева/справа или по диагонали. */
+const buildScenarioZones = (
+  centers: HexCoord[],
+  axis: ScenarioZoneAxis,
+): ScenarioZones => {
+  const rotationCenter = rotationCenterFor(centers);
+  const screen = centers.map(center => {
+    const point = rotateAround(hexToPixel(center), rotationCenter);
+    return { center, x: point.x, y: point.y };
+  });
+  const xs = screen.map(item => item.x);
+  const ys = screen.map(item => item.y);
+  const bounds = {
+    minX: Math.min(...xs),
+    maxX: Math.max(...xs),
+    minY: Math.min(...ys),
+    maxY: Math.max(...ys),
+  };
+  const spanX = bounds.maxX - bounds.minX || 1;
+  const spanY = bounds.maxY - bounds.minY || 1;
+
+  const score = (item: { x: number; y: number }): number => {
+    if (axis === 'topBottom') return item.y;
+    if (axis === 'leftRight') return item.x;
+    return (item.x - bounds.minX) / spanX + (item.y - bounds.minY) / spanY;
+  };
+  const sorted = [...screen].sort((a, b) => score(a) - score(b));
+
+  let firstCenters: HexCoord[] = [];
+  let secondCenters: HexCoord[] = [];
+
+  if (axis === 'topBottom') {
+    // Верхняя и нижняя зоны — ровно по одному ряду Гексонов.
+    const rows = new Map<number, HexCoord[]>();
+    for (const center of centers) {
+      const row = 2 * center.q - center.r;
+      const list = rows.get(row);
+      if (list) list.push(center);
+      else rows.set(row, [center]);
+    }
+    const rowKeys = [...rows.keys()].sort((a, b) => a - b);
+    // rowKey растёт снизу вверх по экрану: верхняя зона — последний ряд.
+    firstCenters = rows.get(rowKeys[rowKeys.length - 1]) ?? [];
+    secondCenters = rows.get(rowKeys[0]) ?? [];
+  } else if (axis === 'diagonal') {
+    // Диагональные зоны — ровно 2 ряда по 3 Гексона в верхнем-левом
+    // и нижнем-правом углах.
+    const rows = new Map<number, HexCoord[]>();
+    for (const center of centers) {
+      const row = 2 * center.q - center.r;
+      const list = rows.get(row);
+      if (list) list.push(center);
+      else rows.set(row, [center]);
+    }
+    const rowKeys = [...rows.keys()].sort((a, b) => a - b);
+    const byKey = new Map(screen.map(item => [hexKey(item.center), item]));
+    const rowItems = (rowKey: number) =>
+      (rows.get(rowKey) ?? [])
+        .map(center => byKey.get(hexKey(center))!)
+        .sort((a, b) => a.x - b.x);
+    const topFirst = rowItems(rowKeys[rowKeys.length - 1]);
+    const topSecond = rowItems(rowKeys[rowKeys.length - 2]);
+    const bottomFirst = rowItems(rowKeys[0]);
+    const bottomSecond = rowItems(rowKeys[1]);
+    firstCenters = [
+      ...topFirst.slice(0, 3),
+      ...topSecond.slice(0, 3),
+    ].map(item => item.center);
+    secondCenters = [
+      ...bottomFirst.slice(-3),
+      ...bottomSecond.slice(-3),
+    ].map(item => item.center);
+  } else {
+    // Боковые зоны — одна линия вдоль края, а не широкая полоса.
+    const lineSize = Math.max(3, Math.ceil(centers.length / 7));
+    firstCenters = sorted.slice(0, lineSize).map(item => item.center);
+    secondCenters = sorted.slice(sorted.length - lineSize).map(item => item.center);
+  }
+
+  const minimum = Math.min(3, Math.floor(centers.length / 4));
+  if (firstCenters.length < minimum) firstCenters = sorted.slice(0, minimum).map(item => item.center);
+  if (secondCenters.length < minimum) {
+    secondCenters = sorted.slice(sorted.length - minimum).map(item => item.center);
+  }
+
+  const labelPair: Record<ScenarioZoneAxis, [string, string]> = {
+    topBottom: ['Верхняя зона', 'Нижняя зона'],
+    leftRight: ['Западная зона', 'Восточная зона'],
+    diagonal: ['Верхняя-левая зона', 'Нижняя-правая зона'],
+  };
+
+  return {
+    west: firstCenters,
+    east: secondCenters,
+    labels: {
+      west: labelPair[axis][0],
+      east: labelPair[axis][1],
+    },
+    screen,
+    bounds,
+  };
+};
+
+/** Точка нормализованной схемы → ближайший свободный Гексон. */
+const nearestFreeCenter = (
+  point: { x: number; y: number },
+  zones: ScenarioZones,
+  occupied: Set<string>,
+  forbidden: Set<string>,
+): HexCoord | null => {
+  const target = {
+    x: zones.bounds.minX + point.x * (zones.bounds.maxX - zones.bounds.minX),
+    y: zones.bounds.minY + point.y * (zones.bounds.maxY - zones.bounds.minY),
+  };
+  const candidates = [...zones.screen].sort(
+    (a, b) =>
+      (a.x - target.x) ** 2 + (a.y - target.y) ** 2 -
+      ((b.x - target.x) ** 2 + (b.y - target.y) ** 2),
+  );
+  for (const candidate of candidates) {
+    const key = hexKey(candidate.center);
+    if (occupied.has(key) || forbidden.has(key)) continue;
+    occupied.add(key);
+    return candidate.center;
+  }
+  return null;
+};
+
 export type PreparedField = {
   terrain: Map<string, TerrainData>;
   whirlwinds: Whirlwind[];
@@ -494,13 +656,14 @@ export const prepareScenarioField = (
   centers: HexCoord[],
 ): PreparedField => {
   const scheme = scenarioScheme(scenarioId);
+  const layout = SCENARIO_LAYOUTS[scenarioId];
   const random = mulberry32(hashSeed(`tornscape:${scenarioId}`));
 
   const center = centralHexsonOf(centers);
-  const zoneSplit = buildDeploymentZones(centers, scheme.zoneShare);
+  const zones = buildScenarioZones(centers, layout.zones);
   const zoneCenterKeys = new Set<string>([
-    ...zoneSplit.west.map(hexKey),
-    ...zoneSplit.east.map(hexKey),
+    ...zones.west.map(hexKey),
+    ...zones.east.map(hexKey),
   ]);
 
   const gridKeys = new Set(hexes.map(hexKey));
@@ -508,73 +671,37 @@ export const prepareScenarioField = (
   const inGrid = (hex: HexCoord) => gridKeys.has(hexKey(hex));
 
   const terrain = new Map<string, TerrainData>();
+  const occupied = new Set<string>();
 
-  // Объёмный Ландшафт занимает целый Гексон и не ставится в зонах расстановки.
-  const coverCandidates = shuffle(
-    centers.filter(item => !zoneCenterKeys.has(hexKey(item))),
-    random,
-  ).slice(0, scheme.coverCount);
-
-  for (const cover of coverCandidates) {
+  // Объёмный Ландшафт: фиксированные Гексоны со схемы сценария.
+  for (const point of layout.covers) {
+    const cover = nearestFreeCenter(point, zones, occupied, zoneCenterKeys);
+    if (!cover) continue;
     for (const hex of hexesOfHexson(cover)) {
       if (!inGrid(hex)) continue;
       terrain.set(hexKey(hex), { type: scheme.coverKind, coverBonus: 0 });
     }
   }
 
-  // Опасный Ландшафт — отдельные гексы, не поверх Объёмного и не в зонах.
-  if (scheme.hazard && scheme.hazard.count > 0) {
-    const zoneHexes = new Set<string>();
-    for (const key of zoneCenterKeys) {
-      const [q, r] = key.split(',').map(Number);
-      for (const hex of hexesOfHexson({ q, r })) zoneHexes.add(hexKey(hex));
-    }
-
-    const hazardCandidates = shuffle(
-      hexes.filter(hex => !terrain.has(hexKey(hex)) && !zoneHexes.has(hexKey(hex))),
-      random,
-    ).slice(0, scheme.hazard.count);
-
-    for (const hex of hazardCandidates) {
-      terrain.set(hexKey(hex), { type: scheme.hazard.kind, coverBonus: 0 });
-    }
-  }
-
-  // Эфирные Вихри: вне зон расстановки, ближе к центру поля.
-  const whirlwindPool = centers
-    .filter(item => !zoneCenterKeys.has(hexKey(item)) && !terrain.has(hexKey(item)))
-    .sort(
-      (a, b) =>
-        (hexToPixel(a).x - hexToPixel(center).x) ** 2 +
-        (hexToPixel(a).y - hexToPixel(center).y) ** 2 -
-        ((hexToPixel(b).x - hexToPixel(center).x) ** 2 +
-          (hexToPixel(b).y - hexToPixel(center).y) ** 2),
-    );
-
-  const whirlwindPositions: HexCoord[] = [];
-  if (whirlwindPool.length > 0) {
-    if (scheme.whirlwinds.maelstrom) whirlwindPositions.push(center);
-    for (const candidate of whirlwindPool) {
-      if (whirlwindPositions.length >= scheme.whirlwinds.count) break;
-      if (whirlwindPositions.some(item => item.q === candidate.q && item.r === candidate.r)) continue;
-      whirlwindPositions.push(candidate);
-    }
-  }
-
-  const whirlwinds: Whirlwind[] = whirlwindPositions.map(position => {
+  // Эфирные Вихри: фиксированные позиции и запас Эфира со схемы.
+  const whirlwinds: Whirlwind[] = [];
+  for (const point of layout.whirlwinds) {
+    const position = nearestFreeCenter(point, zones, occupied, zoneCenterKeys);
+    if (!position) continue;
     const whirlwind = createWhirlwind(position, {
-      etherCrystals: scheme.whirlwinds.ether,
-      isMaelstrom: Boolean(scheme.whirlwinds.maelstrom && hexKey(position) === hexKey(center)),
+      etherCrystals: point.ether,
+      isMaelstrom: Boolean(
+        scheme.whirlwinds.maelstrom && hexKey(position) === hexKey(center),
+      ),
     });
-    return scheme.whirlwinds.special ? { ...whirlwind, special: true } : whirlwind;
-  });
+    whirlwinds.push(scheme.whirlwinds.special ? { ...whirlwind, special: true } : whirlwind);
+  }
 
   // Маркеры Сценария по схеме.
   const ring = HEXSON_DIRS.map(dir => ({ q: center.q + dir.q, r: center.r + dir.r })).filter(item =>
     centerKeys.has(hexKey(item)),
   );
 
-  const occupied = new Set<string>();
   const markers: ScenarioMarker[] = [];
 
   const medianX = (() => {
@@ -594,7 +721,7 @@ export const prepareScenarioField = (
     );
 
   const zonePool = (side: DeploymentZoneId): HexCoord[] =>
-    shuffle(zoneSplit[side].filter(item => !occupied.has(hexKey(item))), random);
+    shuffle(zones[side].filter(item => !occupied.has(hexKey(item))), random);
 
   const takeNext = (pool: HexCoord[]): HexCoord | null => {
     for (const candidate of pool) {
@@ -652,8 +779,8 @@ export const prepareScenarioField = (
     markers,
     center,
     zones: [
-      { id: 'west', player: null, hexsons: zoneSplit.west },
-      { id: 'east', player: null, hexsons: zoneSplit.east },
+      { id: 'west', player: null, hexsons: zones.west, label: zones.labels.west },
+      { id: 'east', player: null, hexsons: zones.east, label: zones.labels.east },
     ],
   };
 };

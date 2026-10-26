@@ -72,18 +72,33 @@ const UnitCardModal = ({
   const health = unit.health ?? derived.maxHp;
   const defenseDice = unit.defenseDice ?? derived.defensePool.defense;
   const agilityDice = unit.agilityDice ?? derived.defensePool.agility;
-  const moveStep = unit.moveStep ?? derived.movement;
-  const moveRun = unit.moveRun ?? derived.movement + 2;
-  const size = (unit.size as MiniSize | null) ?? derived.size;
   const actions = unit.actions ?? [];
   const abilities = unit.abilities ?? [];
+  const hasCardProfile =
+    unit.health != null ||
+    unit.defenseDice != null ||
+    unit.moveStep != null ||
+    unit.moveRun != null ||
+    actions.length > 0 ||
+    abilities.length > 0;
+  const moveStep = hasCardProfile
+    ? unit.moveStep != null
+      ? String(unit.moveStep)
+      : '—'
+    : String(derived.movement);
+  const moveRun = hasCardProfile
+    ? unit.moveRun != null
+      ? String(unit.moveRun)
+      : '—'
+    : String(derived.movement * 2);
+  const size = (unit.size as MiniSize | null) ?? derived.size;
   const faith = unit.faith ?? [];
   const tags = unit.keywords ?? [];
   const profile = [
     { label: 'Жизни', value: String(health) },
     { label: 'Защита', value: `${defenseDice}🛡 + ${agilityDice}🌀` },
-    { label: 'Шаг', value: String(moveStep) },
-    { label: 'Бег', value: String(moveRun) },
+    { label: 'Шаг', value: moveStep },
+    { label: 'Бег', value: moveRun },
     { label: 'Размер', value: MINI_SIZE_LABEL[size] },
   ];
   const frontImage = unit.cardImageUrl ?? unit.imageUrl;

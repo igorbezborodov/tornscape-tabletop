@@ -51,6 +51,7 @@ import {
   type RosterUnitOption,
 } from '../lib/rosterRules';
 import { useGameStore } from '../store/gameStore';
+import { SCENARIO_LIST, scenarioById, type ScenarioId } from '../lib/scenarios';
 import type { PlayerId } from '../types/game';
 import OptionCardModal, { type OptionCardData } from './OptionCardModal';
 import UnitCardModal from './UnitCardModal';
@@ -115,6 +116,8 @@ type ArmyBuilderProps = {
   onStart: (rosters: RosterMap) => void;
   /** Позволяет вернуться к сборке, не теряя уже выбранных юнитов. */
   initialRosters?: RosterMap;
+  /** Сценарий, выбранный до начала партии. */
+  initialScenario?: ScenarioId;
 };
 
 /**
@@ -135,8 +138,11 @@ type PreviewTarget = {
   add: () => void;
 };
 
-const ArmyBuilder = ({ onStart, initialRosters }: ArmyBuilderProps) => {
+const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderProps) => {
   const [activePlayer, setActivePlayer] = useState<PlayerId>('player1');
+  const [scenario, setScenario] = useState<ScenarioId>(
+    () => initialScenario ?? useGameStore.getState().scenario,
+  );
   const [formats, setFormats] = useState<RosterFormatDto[]>([]);
   const [domains, setDomains] = useState<DomainDto[]>([]);
   const [factions, setFactions] = useState<FactionDto[]>([]);
@@ -577,6 +583,7 @@ const ArmyBuilder = ({ onStart, initialRosters }: ArmyBuilderProps) => {
     startGameWithRosters(
       expandUnitsForBattle(rosters.player1),
       expandUnitsForBattle(rosters.player2),
+      { scenario },
     );
     onStart(rosters);
   };
@@ -1544,6 +1551,42 @@ const ArmyBuilder = ({ onStart, initialRosters }: ArmyBuilderProps) => {
           >
             <span>Синие: {selectionPoints(rosters.player1)} очк.</span>
             <span>Красные: {selectionPoints(rosters.player2)} очк.</span>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              padding: 12,
+              background: '#1d2a38',
+              borderRadius: 8,
+              border: '1px solid #3a5068',
+            }}
+          >
+            <div style={{ fontWeight: 'bold', fontSize: 15 }}>Сценарий сражения</div>
+            <select
+              value={scenario}
+              onChange={event => setScenario(event.target.value as ScenarioId)}
+              style={{ padding: '8px 10px', fontSize: 15, borderRadius: 6 }}
+            >
+              {SCENARIO_LIST.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.number}. {item.name}
+                </option>
+              ))}
+            </select>
+            <div style={{ fontSize: 13, opacity: 0.8 }}>
+              {scenarioById(scenario).summary}
+            </div>
+            <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, opacity: 0.8 }}>
+              {scenarioById(scenario).conditions.map(condition => (
+                <li key={condition}>{condition}</li>
+              ))}
+            </ul>
+            <div style={{ fontSize: 12, opacity: 0.55 }}>
+              После начала партии сценарий изменить нельзя.
+            </div>
           </div>
 
           <button

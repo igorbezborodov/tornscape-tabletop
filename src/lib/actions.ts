@@ -3,7 +3,7 @@
  *
  * Глава «Структура игры → Действия» перечисляет стандартные Действия:
  *  - Шаг            — 1 Маркер Времени, движение на дистанцию «Шага»;
- *  - Бег            — 1 Маркер Времени, движение на удвоенную дистанцию, но
+ *  - Бег            — 2 Маркера Времени, движение на дистанцию «Бега», но
  *                     запрещён при Статусе «Разгул»;
  *  - Концентрация   — 1 Маркер Времени, +1 Кубик Атаки к следующему Действию;
  *  - Защита         — Реакция, +2 Кубика Защиты до конца Активации;
@@ -21,29 +21,37 @@
  */
 
 import type { ActionKind, ActionTile, TerrainData, Unit } from '../types/game';
-import { effectiveMovement } from './stateMarkers';
+import { effectiveMovement, effectiveRunMovement } from './stateMarkers';
 
 /** Стандартные Действия, не привязанные к Плиткам конкретной миниатюры. */
 export const standardActionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
   const stepRange = effectiveMovement(unit, terrain);
+  const runRange = effectiveRunMovement(unit, terrain);
+  const hexLabel = unit.size === 'big' || unit.size === 'huge' ? 'гексон(ов)' : 'гекс(а)';
+  const canStep = unit.canStep ?? true;
+  const canRun = unit.canRun ?? true;
 
   return [
-    {
-      id: 'step',
-      name: 'Шаг',
-      kind: 'step',
-      timeCost: 1,
-      range: stepRange,
-      description: `Перемещение на ${stepRange} гекс(а).`,
-    },
-    {
-      id: 'run',
-      name: 'Бег',
-      kind: 'run',
-      timeCost: 1,
-      range: stepRange * 2,
-      description: `Перемещение на ${stepRange * 2} гекс(а); запрещён при «Разгуле».`,
-    },
+    ...(canStep
+      ? [{
+          id: 'step',
+          name: 'Шаг',
+          kind: 'step' as const,
+          timeCost: 1,
+          range: stepRange,
+          description: `Перемещение на ${stepRange} ${hexLabel}.`,
+        }]
+      : []),
+    ...(canRun
+      ? [{
+          id: 'run',
+          name: 'Бег',
+          kind: 'run' as const,
+          timeCost: 2,
+          range: runRange,
+          description: `Перемещение на ${runRange} ${hexLabel}; стоит 2 Маркера Времени; запрещён при «Разгуле».`,
+        }]
+      : []),
     {
       id: 'concentrate',
       name: 'Концентрация',

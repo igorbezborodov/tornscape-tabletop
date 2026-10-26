@@ -96,8 +96,12 @@ const isInfantryLike = (unit: Unit): boolean =>
  *  - Зыбучие Пески: Пехотная/Крупная теряет 1 гекс;
  *  - Голод: +1 гекс для Пехотной/Крупной.
  */
-export const effectiveMovement = (unit: Unit, terrain?: TerrainData): number => {
-  let total = unit.movement;
+const movementWithModifiers = (
+  base: number,
+  unit: Unit,
+  terrain?: TerrainData,
+): number => {
+  let total = base;
 
   total -= unit.slowPenalty ?? 0;
 
@@ -111,6 +115,13 @@ export const effectiveMovement = (unit: Unit, terrain?: TerrainData): number => 
 
   return Math.max(MIN_MOVEMENT, total);
 };
+
+export const effectiveMovement = (unit: Unit, terrain?: TerrainData): number =>
+  movementWithModifiers(unit.movement, unit, terrain);
+
+/** Дистанция «Бега»: карточное значение, иначе удвоенный Шаг. */
+export const effectiveRunMovement = (unit: Unit, terrain?: TerrainData): number =>
+  movementWithModifiers(unit.runMovement ?? unit.movement * 2, unit, terrain);
 
 /** Разрешены ли Кубики Ловкости на Зыбучих Песках (для Пехотной/Крупной — нет). */
 export const agilityDiceAllowed = (unit: Unit, terrain?: TerrainData): boolean =>

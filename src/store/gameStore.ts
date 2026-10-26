@@ -60,6 +60,7 @@ import {
   MAX_TIME_MARKERS,
   addStateMarker,
   effectiveMovement,
+  effectiveRunMovement,
   expireStatusesAtEndOfActivation,
   expireStatusesAtStartOfTurn,
   gainStatus,
@@ -164,6 +165,9 @@ const unitFromRoster = (
   hp: template.maxHp,
   maxHp: template.maxHp,
   movement: template.movement,
+  runMovement: template.runMovement ?? template.movement * 2,
+  canStep: template.canStep ?? true,
+  canRun: template.canRun ?? true,
   defensePool: template.defensePool,
   attackTiles: template.attackTiles,
   cardActions: template.cardActions ?? false,
@@ -2558,7 +2562,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Движение и Атаки: показываем доступные гексы и цели.
     if (tile.kind === 'step' || tile.kind === 'run') {
       const profile = movementProfile(state, unit);
-      const range = effectiveMovement(unit, terrain) * (tile.kind === 'run' ? 2 : 1);
+      const range =
+        tile.kind === 'run'
+          ? effectiveRunMovement(unit, terrain)
+          : effectiveMovement(unit, terrain);
       const reachable = reachableAnchors(
         unit.position,
         range,

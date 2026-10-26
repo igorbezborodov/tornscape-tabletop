@@ -797,6 +797,9 @@ export const deriveCombatStats = (points: number) => {
   return {
     maxHp,
     movement: size === 'big' ? 3 : 4,
+    runMovement: (size === 'big' ? 3 : 4) * 2,
+    canStep: true,
+    canRun: true,
     size,
     defensePool,
     attackTiles,
@@ -896,7 +899,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
 export const cardCombatStats = (
   unit: Pick<
     RosterUnitOption,
-    'health' | 'defenseDice' | 'agilityDice' | 'moveStep' | 'size' | 'actions'
+    'health' | 'defenseDice' | 'agilityDice' | 'moveStep' | 'moveRun' | 'size' | 'actions'
   >,
   derived: ReturnType<typeof deriveCombatStats>,
 ) => {
@@ -905,6 +908,7 @@ export const cardCombatStats = (
     unit.health !== null && unit.health !== undefined ||
     unit.defenseDice !== null && unit.defenseDice !== undefined ||
     unit.moveStep !== null && unit.moveStep !== undefined ||
+    unit.moveRun !== null && unit.moveRun !== undefined ||
     actions.length > 0;
 
   if (!hasCardData) return null;
@@ -913,6 +917,9 @@ export const cardCombatStats = (
     size: (unit.size as MiniSize | null | undefined) ?? derived.size,
     maxHp: unit.health ?? derived.maxHp,
     movement: unit.moveStep ?? derived.movement,
+    runMovement: unit.moveRun ?? (unit.moveStep ?? derived.movement) * 2,
+    canStep: unit.moveStep !== null && unit.moveStep !== undefined,
+    canRun: unit.moveRun !== null && unit.moveRun !== undefined,
     defensePool:
       unit.defenseDice !== null && unit.defenseDice !== undefined
         ? { defense: unit.defenseDice, agility: unit.agilityDice ?? 0 }
@@ -943,6 +950,9 @@ export const expandUnitsForBattle = (
       size: stats.size,
       maxHp: stats.maxHp,
       movement: stats.movement,
+      runMovement: stats.runMovement,
+      canStep: stats.canStep,
+      canRun: stats.canRun,
       defensePool: stats.defensePool,
       attackTiles: stats.attackTiles,
       cardActions: stats.cardActions ?? false,
@@ -968,6 +978,9 @@ export const expandUnitsForBattle = (
       size: stats.size,
       maxHp: stats.maxHp,
       movement: stats.movement,
+      runMovement: stats.runMovement,
+      canStep: stats.canStep,
+      canRun: stats.canRun,
       defensePool: stats.defensePool,
       attackTiles: stats.attackTiles,
       cardActions: stats.cardActions ?? false,
@@ -997,6 +1010,9 @@ export const expandUnitsForBattle = (
       size: stats.size,
       maxHp: stats.maxHp,
       movement: stats.movement,
+      runMovement: stats.runMovement,
+      canStep: stats.canStep,
+      canRun: stats.canRun,
       defensePool: stats.defensePool,
       attackTiles: stats.attackTiles,
       cardActions: stats.cardActions ?? false,

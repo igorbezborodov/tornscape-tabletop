@@ -1,4 +1,4 @@
-import type { HexCoord, TerrainData, TerrainType } from '../types/game';
+import type { HexCoord, TerrainData } from '../types/game';
 
 export const HEX_SIZE = 60;
 
@@ -88,8 +88,20 @@ export const getHexsonOutlinePaths = (
   center: HexCoord,
   isInGrid: (h: HexCoord) => boolean,
   size = HEX_SIZE,
-): string[] => {
-  const tiles = [center, ...hexNeighbors(center)].filter(isInGrid);
+): string[] =>
+  getHexesOutlinePaths(
+    [center, ...hexNeighbors(center)].filter(isInGrid),
+    size,
+  );
+
+/**
+ * Внешний контур произвольного набора Гексов. Внутренние рёбра отбрасываются,
+ * поэтому три смежных Гексона Огромной Миниатюры дают один общий контур.
+ */
+export const getHexesOutlineRings = (
+  tiles: HexCoord[],
+  size = HEX_SIZE,
+): Point[][] => {
   const edges = new Map<string, Edge>();
 
   for (const tile of tiles) {
@@ -118,7 +130,7 @@ export const getHexsonOutlinePaths = (
   });
 
   const used = new Array<boolean>(boundary.length).fill(false);
-  const paths: string[] = [];
+  const rings: Point[][] = [];
 
   for (let startIdx = 0; startIdx < boundary.length; startIdx++) {
     if (used[startIdx]) continue;
@@ -143,12 +155,78 @@ export const getHexsonOutlinePaths = (
       ring.push(fromA ? edge.b : edge.a);
     }
 
-    if (ring.length >= 3) {
-      paths.push(`M${ring.map(p => `${p.x},${p.y}`).join(' L')} Z`);
-    }
+    if (ring.length >= 3) rings.push(ring);
   }
 
-  return paths;
+  return rings;
+};
+
+export const getHexesOutlinePaths = (
+  tiles: HexCoord[],
+  size = HEX_SIZE,
+): string[] =>
+  getHexesOutlineRings(tiles, size).map(
+    ring => `M${ring.map(point => `${point.x},${point.y}`).join(' L')} Z`,
+  );
+
+/**
+ * Максимальная окружность, вписанная в объединение Гексов.
+ * Центр — центроид внешнего контура, радиус — минимальное расстояние
+ * от центра до его рёбер.
+ */
+export const getInscribedCircleForHexes = (
+  tiles: HexCoord[],
+  size = HEX_SIZE,
+): { center: Point; radius: number } => {
+  const rings = getHexesOutlineRings(tiles, size);
+  if (rings.length === 0) return { center: { x: 0, y: 0 }, radius: 0 };
+
+  const ringArea = (ring: Point[]): number => {
+    let area = 0;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % ring.length];
+      area += a.x * b.y - b.x * a.y;
+    }
+    return area / 2;
+  };
+  const ring = rings.reduce((best, item) =>
+    Math.abs(ringArea(item)) > Math.abs(ringArea(best)) ? item : best,
+  );
+  const area = ringArea(ring);
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    const cross = a.x * b.y - b.x * a.y;
+    cx += (a.x + b.x) * cross;
+    cy += (a.y + b.y) * cross;
+  }
+  const center = {
+    x: area !== 0 ? cx / (6 * area) : 0,
+    y: area !== 0 ? cy / (6 * area) : 0,
+  };
+
+  const distanceToSegment = (point: Point, a: Point, b: Point): number => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const lengthSq = dx * dx + dy * dy;
+    const t = lengthSq
+      ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq))
+      : 0;
+    return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+  };
+
+  let radius = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < ring.length; i++) {
+    radius = Math.min(
+      radius,
+      distanceToSegment(center, ring[i], ring[(i + 1) % ring.length]),
+    );
+  }
+
+  return { center, radius };
 };
 
 export const generateHexsonGrid = (hexsonRows: number) => {
@@ -295,8 +373,8 @@ export const hexesInsideHexson = (center: HexCoord, inBounds: (h: HexCoord) => b
   hexesOfHexson(center).filter(inBounds);
 
 /**
- * Генерация ландшафта по правилам: Объёмный Ландшафт занимает целый Гексон
- * (1 Гексон = 7 гексов), Опасный Ландшафт — отдельные гексы.
+ * Генерация ландшафта: Объёмный Ландшафт занимает целый Гексон
+ * (1 Гексон = 7 гексов). Опасный Ландшафт задаётся схемой сценария.
  *
  * Руины Весторна и Кристаллы Эфирита взаимоисключающие в рамках сценария
  * (правило «все элементы Объёмного Ландшафта должны быть одного вида»).
@@ -327,16 +405,8 @@ export const generateBattleTerrain = (
     }
   }
 
-  // Опасный Ландшафт: отдельные гексы (не поверх Объёмного)
-  const hazardKinds: TerrainType[] = ['flame', 'swamp', 'quicksand', 'deepWater'];
-  for (const hex of hexes) {
-    const key = hexKey(hex);
-    if (terrain.has(key)) continue;
-    if (Math.random() >= 0.06) continue;
-    const kind = hazardKinds[Math.floor(Math.random() * hazardKinds.length)];
-    terrain.set(key, { type: kind, coverBonus: 0 });
-  }
-
+  // Опасный Ландшафт задаётся схемой сценария на уровне Гексонов,
+  // а не случайными одиночными гексами.
   return terrain;
 };
 

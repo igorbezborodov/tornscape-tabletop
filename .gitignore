@@ -40,3 +40,6 @@ screenshots
 
 # Рабочие артефакты разбора armybuilder (bundles, скриншоты flow, шаги браузера)
 tmp/
+
+# OCR language data (tesseract.js)
+eng.traineddata
