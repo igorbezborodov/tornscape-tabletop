@@ -2801,6 +2801,18 @@ export const useGameStore = create<GameState>((set, get) => ({
         step: 'Шаг 2',
       },
     ]);
+
+    for (const [player, roll] of [
+      ['player1', p1],
+      ['player2', p2],
+    ] as Array<[PlayerId, InitiativeRoll]>) {
+      if (roll.criticals > 0) {
+        log(
+          `${playerTitle(player)}: ${roll.criticals} критических успехов инициативы → +${roll.criticals} Веры.`,
+          'Шаг 2',
+        );
+      }
+    }
   },
 
   chooseAttacker: attacker => {
