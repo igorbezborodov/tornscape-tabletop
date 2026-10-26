@@ -61,6 +61,7 @@ import {
   effectiveMovement,
   expireStatusesAtEndOfActivation,
   expireStatusesAtStartOfTurn,
+  gainStatus,
   statusDefenseBonus,
   terrainActivationEffect,
   triggerStateMarkers,
@@ -73,6 +74,15 @@ import {
   type ActivationUsage,
 } from '../lib/actions';
 import { bigMiniatureDefenseBonus, canSee } from '../lib/visibility';
+import {
+  blocksConcentration,
+  cursedEnemyBonus,
+  defendReactionBonus,
+  hasAbility,
+  panicDefenseDice,
+  targetMaxRange,
+} from '../lib/abilities';
+import { parseUnitProperties, unitProperties } from '../lib/effects';
 import {
   isInWhirlwind,
   moveWhirlwind,
@@ -131,6 +141,12 @@ const unitFromRoster = (
   imageUrl: template.imageUrl ?? null,
   position,
   orientation: 0,
+  keywords: template.keywords ?? [],
+  abilities: template.abilities ?? [],
+  properties: parseUnitProperties([
+    ...(template.keywords ?? []),
+    ...(template.abilities ?? []).map(ability => ability.name),
+  ]),
   size: template.size,
   hp: template.maxHp,
   maxHp: template.maxHp,
@@ -226,6 +242,7 @@ const resolveFreeAttack = (
     statusDefenseBonus(target) +
     bigMiniatureDefenseBonus(target, freeAttacker, state.terrain, state.hexsonCenters);
   const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
+  const cursed = cursedEnemyBonus(freeAttacker, target);
   const result = resolveAttack(
     {
       action: tile,
@@ -233,8 +250,12 @@ const resolveFreeAttack = (
       freeAttack: true,
       defenseBonus,
       attackerBonuses: {
-        concentration: freeAttacker.concentration,
+        concentration: blocksConcentration(target, freeAttacker)
+          ? 0
+          : freeAttacker.concentration,
         hunger: freeAttacker.statuses.includes('hunger'),
+        conditionalAttack: cursed.attack,
+        conditionalMastery: cursed.mastery,
         nearEtherCrystals: false,
       },
       defender: {
@@ -243,6 +264,7 @@ const resolveFreeAttack = (
         defensePool: target.defensePool,
         meleeAction: meleeTile,
         maxHp: target.maxHp,
+        properties: unitProperties(target),
       },
     },
     target.name,
@@ -693,6 +715,14 @@ const resolvePush = (
     return { units, stats, faithMarkers, logs, killed: false };
   }
 
+  // «Твёрдая Стойка»: Миниатюру нельзя сдвинуть с занимаемого Гекса/Гексона.
+  if (hasAbility(target, 'ТВЁРДАЯ СТОЙКА')) {
+    logs.push(
+      `«${target.name}» имеет «Твёрдую Стойку» и не смещается от Толчка.`,
+    );
+    return { units, stats, faithMarkers, logs, killed: false };
+  }
+
   // Свободная Атака цели по толкающему (если цель — враг).
   if (target.player !== pusher.player) {
     const pusherNow = units.find(item => item.id === pusher.id);
@@ -1088,7 +1118,12 @@ const onUnitDeath = (
     );
     units = units.map(item => {
       if (item.player !== unit.player || item.dead || item.hp <= 0) return item;
-      const dice = rollPool({ attack: 0, agility: 0, mastery: 0, defense: 1 });
+      const dice = rollPool({
+        attack: 0,
+        agility: 0,
+        mastery: 0,
+        defense: panicDefenseDice(item),
+      });
       const passed = countAnySuccess(dice) > 0;
       if (passed) {
         logs.push(`«${item.name}»: Тест на Панику → ${describeDice(dice)} — пройден.`);
@@ -1152,7 +1187,8 @@ const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
       return candidate.attackTiles.some(
         tile =>
           (tile.kind === 'meleeAttack' || (tile.kind === 'rangedAttack' && tile.assault)) &&
-          tile.range >= distance,
+          targetMaxRange(attacker, tile.range, tile.kind === 'rangedAttack' ? 'ranged' : 'melee') >=
+            distance,
       );
     })
     .map(candidate => ({
@@ -1162,7 +1198,11 @@ const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
         .filter(
           tile =>
             (tile.kind === 'meleeAttack' || (tile.kind === 'rangedAttack' && tile.assault)) &&
-            tile.range >= unitDistance(candidate, attacker, state.hexsonCenters),
+            targetMaxRange(
+              attacker,
+              tile.range,
+              tile.kind === 'rangedAttack' ? 'ranged' : 'melee',
+            ) >= unitDistance(candidate, attacker, state.hexsonCenters),
         )
         .map(tile => ({ id: tile.id, name: tile.name })),
     }));
@@ -1781,8 +1821,20 @@ export const useGameStore = create<GameState>((set, get) => ({
           if (unit.dead || unit.hp <= 0) return unit;
           const expired = expireStatusesAtStartOfTurn(unit);
           logs.push(...expired.logs);
+          let next = expired.unit;
+          // «Лютый Голод»: со второго Хода получает Голод, если не был в Разгуле.
+          if (
+            state.turn >= 2 &&
+            hasAbility(next, 'ЛЮТЫЙ ГОЛОД') &&
+            !next.statuses.includes('rampage') &&
+            !next.statuses.includes('hunger')
+          ) {
+            const gained = gainStatus(next, 'hunger');
+            next = gained.unit;
+            logs.push(gained.log);
+          }
           return {
-            ...expired.unit,
+            ...next,
             activated: false,
             reactivations: 0,
             timeMarkers: 0,
@@ -2403,9 +2455,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       const enemies = deployedUnits(state.units).filter(
         target => target.player !== unit.player,
       );
+      const attackKind =
+        tile.kind === 'meleeAttack' || tile.kind === 'counterAttack' ? 'melee' : 'ranged';
       const visibleEnemies = enemies.filter(
         target =>
-          unitDistance(unit, target, state.hexsonCenters) <= tile.range &&
+          unitDistance(unit, target, state.hexsonCenters) <=
+            targetMaxRange(target, tile.range, attackKind) &&
           canSee(unit, target, state.terrain, state.hexsonCenters).visible,
       );
 
@@ -2424,9 +2479,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         const distance = unitDistance(unit, target, state.hexsonCenters);
         const visibility = canSee(unit, target, state.terrain, state.hexsonCenters);
         if (!visibility.visible) return false;
+        const effectiveRange = targetMaxRange(target, tile.range, attackKind);
 
         if (tile.kind === 'meleeAttack' || tile.kind === 'counterAttack') {
-          if (distance > tile.range) return false;
+          if (distance > effectiveRange) return false;
           // Для Атаки Ближнего Боя выбираются только ближайшие враги.
           return isEnemy ? distance === nearestMeleeDistance : true;
         }
@@ -2436,7 +2492,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           enemy => unitsAdjacent(unit, enemy, state.hexsonCenters),
         );
         if (adjacentEnemy && !tile.assault) return false;
-        return distance <= tile.range;
+        return distance <= effectiveRange;
       });
 
       if (targets.length === 0) {
@@ -2801,6 +2857,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // только Уклонение, поэтому оно применяется принудительно.
     const crushing = !noDamage && (tile.damage ?? 0) >= target.maxHp;
     const evasion = !noDamage && (Boolean(options.evasion) || crushing);
+    const fearBlocks = blocksConcentration(target, attacker);
+    const cursed = cursedEnemyBonus(attacker, target);
 
     const result = resolveAttack(
       {
@@ -2810,8 +2868,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         noDefense: noDamage,
         poorVisibility,
         attackerBonuses: {
-          concentration: attacker.concentration,
+          concentration: fearBlocks ? 0 : attacker.concentration,
           hunger: attacker.statuses.includes('hunger'),
+          conditionalAttack: cursed.attack,
+          conditionalMastery: cursed.mastery,
           nearEtherCrystals,
         },
         defenseBonus,
@@ -2859,11 +2919,18 @@ export const useGameStore = create<GameState>((set, get) => ({
           action: counterTile,
           kind: counterTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
           poorVisibility: counterPoorVisibility,
-          attackerBonuses: {
-            concentration: reactor.concentration,
-            hunger: reactor.statuses.includes('hunger') && counterTile.kind === 'meleeAttack',
-            nearEtherCrystals: false,
-          },
+          attackerBonuses: (() => {
+            const cursed = cursedEnemyBonus(reactor, attacker);
+            return {
+              concentration: blocksConcentration(attacker, reactor)
+                ? 0
+                : reactor.concentration,
+              hunger: reactor.statuses.includes('hunger') && counterTile.kind === 'meleeAttack',
+              conditionalAttack: cursed.attack,
+              conditionalMastery: cursed.mastery,
+              nearEtherCrystals: false,
+            };
+          })(),
           defenseBonus:
             attacker.defenseBonus +
             statusDefenseBonus(attacker) +
@@ -2874,6 +2941,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             defensePool: attacker.defensePool,
             meleeAction: attacker.attackTiles.find(item => item.kind === 'meleeAttack'),
             maxHp: attacker.maxHp,
+            properties: unitProperties(attacker),
           },
         },
         attacker.name,
@@ -2896,6 +2964,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...result.steps.map(stepLog =>
         createNewLog(`Шаг ${stepLog.step}: ${stepLog.title} — ${stepLog.detail}`, `Шаг ${stepLog.step}`),
       ),
+      ...(fearBlocks
+        ? [
+            createNewLog(
+              `«${target.name}» обладает Страхом: Концентрация атакующего не добавляет Кубики Атаки.`,
+              'Шаг 2',
+            ),
+          ]
+        : []),
       ...counterResults.flatMap(counter => [
         createNewLog(
           `Шаг 6: Встречная Атака «${counter.reactor.name}» действием «${counter.tile.name}» по «${attacker.name}».`,
@@ -3053,6 +3129,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (
       tile.push &&
       result.attackSucceeded &&
+      !result.immune &&
       targetBeforePush &&
       targetBeforePush.hp > 0 &&
       !targetBeforePush.dead
@@ -3150,7 +3227,15 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     if (reaction === 'defend') {
       const defendTile = actionsFor(unit).find(tile => tile.kind === 'defend');
-      const defenseBonus = Number(`${defendTile?.description ?? ''}`.match(/\+(\d+)\s*Кубик/i)?.[1] ?? 2);
+      const baseBonus = Number(
+        `${defendTile?.description ?? ''}`.match(/\+(\d+)\s*Кубик/i)?.[1] ?? 2,
+      );
+      const shieldWallBonus = defendReactionBonus(
+        unit,
+        state.units,
+        state.hexsonCenters,
+      );
+      const defenseBonus = baseBonus + shieldWallBonus;
       const next: Unit = {
         ...unit,
         activated: true,
@@ -3161,7 +3246,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         units: state.units.map(item => (item.id === unit.id ? next : item)),
       });
       log(
-        `Шаг 6: «${unit.name}» объявляет Реакцию «Защита» (+${defenseBonus} Кубика Защиты до конца Активации). Реакция расходует её Активацию.`,
+        `Шаг 6: «${unit.name}» объявляет Реакцию «Защита» (+${defenseBonus} Кубика Защиты до конца Активации).` +
+          (shieldWallBonus > 0 ? ' «Стена Щитов»: +1 за союзника со Щитом.' : '') +
+          ' Реакция расходует её Активацию.',
         'Шаг 6',
       );
       return;
@@ -3419,7 +3506,8 @@ const resolveGroupAttack = (
       target.id !== primaryTarget.id &&
       target.id !== attacker.id &&
       unitsAdjacent(target, primaryTarget, state.hexsonCenters) &&
-      unitDistance(attacker, target, state.hexsonCenters) <= tile.range &&
+      unitDistance(attacker, target, state.hexsonCenters) <=
+        targetMaxRange(target, tile.range, 'ranged') &&
       canSee(attacker, target, state.terrain, state.hexsonCenters).visible,
   );
   if (candidates.length === 0) return null;
@@ -3436,6 +3524,7 @@ const resolveGroupAttack = (
     bigMiniatureDefenseBonus(second, attacker, state.terrain, state.hexsonCenters);
   const meleeTile = second.attackTiles.find(item => item.kind === 'meleeAttack');
   const groupDice = blanks.map(rerollDie);
+  const cursed = cursedEnemyBonus(attacker, second);
   const result = resolveAttack(
     {
       action: tile,
@@ -3443,8 +3532,10 @@ const resolveGroupAttack = (
       initialAttackDice: groupDice,
       defenseBonus,
       attackerBonuses: {
-        concentration: attacker.concentration,
+        concentration: blocksConcentration(second, attacker) ? 0 : attacker.concentration,
         hunger: false,
+        conditionalAttack: cursed.attack,
+        conditionalMastery: cursed.mastery,
         nearEtherCrystals: false,
       },
       defender: {
@@ -3453,6 +3544,7 @@ const resolveGroupAttack = (
         defensePool: second.defensePool,
         meleeAction: meleeTile,
         maxHp: second.maxHp,
+        properties: unitProperties(second),
       },
     },
     second.name,

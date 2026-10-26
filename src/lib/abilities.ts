@@ -1,0 +1,129 @@
+import type { Unit } from '../types/game';
+import { unitProperties } from './effects';
+import { unitsAdjacent } from './footprint';
+
+const normalize = (value: string): string =>
+  value
+    .toUpperCase()
+    .replace(/Ё/g, 'Е')
+    .replace(/[—–-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Есть ли у Миниатюры именованная способность карты. */
+export const hasAbility = (unit: Unit, name: string): boolean => {
+  const target = normalize(name);
+  return (unit.abilities ?? []).some(ability => normalize(ability.name) === target);
+};
+
+/** Есть ли ключевое слово (без учёта регистра и тире). */
+export const hasKeyword = (unit: Unit, keyword: string): boolean => {
+  const target = normalize(keyword);
+  return (unit.keywords ?? []).some(item => normalize(item) === target);
+};
+
+/** «Ветеран» — 2 кубика; «Осторожный» — автоматический провал (0 кубиков). */
+export const panicDefenseDice = (unit: Unit): number => {
+  if (hasAbility(unit, 'ОСТОРОЖНЫЙ')) return 0;
+  return hasAbility(unit, 'ВЕТЕРАН') ? 2 : 1;
+};
+
+/**
+ * «Стена Щитов»: при Реакции «Защита» +1 Кубик Защиты, если в смежном
+ * Гексе/Гексоне есть союзник с ключевым словом «Щит».
+ */
+export const defendReactionBonus = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): number => {
+  if (!hasAbility(unit, 'СТЕНА ЩИТОВ')) return 0;
+  const hasShieldAlly = units.some(
+    other =>
+      other.id !== unit.id &&
+      other.player === unit.player &&
+      other.hp > 0 &&
+      !other.dead &&
+      hasKeyword(other, 'ЩИТ') &&
+      unitsAdjacent(unit, other, hexsonCenters),
+  );
+  return hasShieldAlly ? 1 : 0;
+};
+
+/** «Страх»/«Ужас»: враг не может применять Концентрацию против такой цели. */
+export const blocksConcentration = (target: Unit, attacker: Unit): boolean => {
+  const targetHasFear = hasAbility(target, 'СТРАХ') || hasAbility(target, 'УЖАС');
+  if (!targetHasFear) return false;
+  if (hasAbility(attacker, 'СТРАХ') || hasAbility(attacker, 'УЖАС')) return false;
+  return !unitProperties(attacker).immunities.includes('mental');
+};
+
+/**
+ * Максимальная дистанция дистанционной атаки по конкретной цели с учётом
+ * «Скрытности» (−1 Гексон) и «Покрова теней» (не дальше 1 Гексона).
+ */
+export const targetMaxRange = (
+  target: Unit,
+  baseRange: number,
+  kind: 'melee' | 'ranged',
+): number => {
+  if (kind !== 'ranged') return baseRange;
+  let range = baseRange;
+  if (hasAbility(target, 'СКРЫТНОСТЬ')) range -= 1;
+  if (hasAbility(target, 'ПОКРОВ ТЕНЕЙ')) range = Math.min(range, 1);
+  return Math.max(0, range);
+};
+
+/** «Защитник Слабых»: цель-союзник в том же Гексоне защищена от выбора. */
+export const isProtectedByDefenderOfWeak = (
+  target: Unit,
+  attacker: Unit,
+  units: Unit[],
+): boolean =>
+  units.some(
+    other =>
+      other.player !== attacker.player &&
+      other.hp > 0 &&
+      !other.dead &&
+      other.id !== target.id &&
+      hasAbility(other, 'ЗАЩИТНИК СЛАБЫХ') &&
+      other.position.q === target.position.q &&
+      other.position.r === target.position.r,
+  );
+
+/** Список активных именованных способностей — для панели и отладки. */
+export const abilityNames = (unit: Unit): string[] =>
+  (unit.abilities ?? []).map(ability => ability.name);
+
+/**
+ * «Заклятый Враг: X»: атакующий получает кубики против цели с указанным
+ * ключевым словом или состоянием (Раненый, не-Человек и т. п.).
+ */
+export const cursedEnemyBonus = (
+  attacker: Unit,
+  target: Unit,
+): { attack: number; mastery: number } => {
+  const result = { attack: 0, mastery: 0 };
+  for (const ability of attacker.abilities ?? []) {
+    const name = normalize(ability.name);
+    if (!name.startsWith('ЗАКЛЯТЫЙ ВРАГ')) continue;
+    const marker = name.includes(':') ? name.split(':').slice(1).join(':').trim() : '';
+    if (!marker) continue;
+
+    const matches =
+      marker.includes('РАНЕН')
+        ? target.hp < target.maxHp
+        : marker.includes('НЕ ЧЕЛОВЕК')
+          ? !hasKeyword(target, 'Человек')
+          : marker.includes('УБИЙЦА')
+            ? false
+            : hasKeyword(target, marker);
+    if (!matches) continue;
+
+    const text = normalize(ability.text ?? '');
+    const amount = Number(text.match(/\+(\d+)/)?.[1] ?? 1);
+    if (text.includes('КРАСН')) result.attack += amount;
+    if (text.includes('ЧЕРН')) result.mastery += amount;
+  }
+  return result;
+};

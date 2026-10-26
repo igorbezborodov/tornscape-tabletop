@@ -946,6 +946,8 @@ export const expandUnitsForBattle = (
       defensePool: stats.defensePool,
       attackTiles: stats.attackTiles,
       cardActions: stats.cardActions ?? false,
+      keywords: unit.keywords ?? [],
+      abilities: unit.abilities ?? [],
       isLeader: false,
       points: unit.points,
     }));
@@ -969,6 +971,8 @@ export const expandUnitsForBattle = (
       defensePool: stats.defensePool,
       attackTiles: stats.attackTiles,
       cardActions: stats.cardActions ?? false,
+      keywords: companion.keywords ?? [],
+      abilities: companion.abilities ?? [],
       isLeader: false,
       points: companion.points,
     }));
@@ -996,6 +1000,8 @@ export const expandUnitsForBattle = (
       defensePool: stats.defensePool,
       attackTiles: stats.attackTiles,
       cardActions: stats.cardActions ?? false,
+      keywords: selection.heroCard?.keywords ?? [],
+      abilities: selection.heroCard?.abilities ?? [],
       isLeader: true,
       points: selection.heroPoints,
     };

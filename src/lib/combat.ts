@@ -40,6 +40,15 @@ import {
   rollDefensePool,
   rollPool,
 } from './dice';
+import {
+  attackSources,
+  defenseBonusFromProperties,
+  isImmuneToSources,
+  isMarkerBlockedByDefense,
+  vulnerabilityMarker,
+  vulnerabilityMasteryFromProperties,
+} from './effects';
+import type { UnitProperties } from '../types/effects';
 
 export type AttackContext = {
   action: ActionTile;
@@ -62,6 +71,9 @@ export type AttackContext = {
     concentration?: number;
     hunger?: boolean;
     nearEtherCrystals?: boolean;
+    /** «Заклятый Враг»: кубики Атаки/Мастерства против конкретной цели. */
+    conditionalAttack?: number;
+    conditionalMastery?: number;
   };
   /** Бонус Кубиков Защиты: Реакция «Защита», Преимущество Больших миниатюр. */
   defenseBonus?: number;
@@ -81,6 +93,8 @@ export type AttackContext = {
     meleeAction?: ActionTile;
     /** Максимальное количество Жизней — для правила «Сокрушительный Урон». */
     maxHp?: number;
+    /** Разобранные свойства карты: Защиты, Уязвимости, Иммунитеты. */
+    properties?: UnitProperties;
   };
 };
 
@@ -107,6 +121,12 @@ export type AttackResult = {
   /** Урон, который получает атакующий (Критические Успехи Защиты). */
   damageToAttacker: number;
   damageType: DamageType;
+  /** Иммунитет цели к виду урона/атаки: урон и эффекты не применяются. */
+  immune: boolean;
+  /** Бонус Кубиков Защиты от свойств карты. */
+  defenseFromProperties: number;
+  /** Кубики Мастерства, полученные за Уязвимость цели. */
+  vulnerabilityMastery: number;
   /** Маркер Состояния от «Урона с эффектом» (только от критического урона). */
   stateMarker: StateMarker | null;
   /** Маркеры Веры атакующему за Критические Успехи броска Атаки. */
@@ -196,6 +216,14 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const damageValue = action.damage ?? 0;
   const isMelee = ctx.kind === 'melee';
   const defenderName = ctx.defender?.name ?? targetName;
+  const sources = attackSources(action, isMelee ? 'melee' : 'ranged');
+  const defenderProperties = ctx.defender?.properties;
+  const defenseFromProperties = defenseBonusFromProperties(defenderProperties, sources);
+  const vulnerabilityMastery = vulnerabilityMasteryFromProperties(
+    defenderProperties,
+    sources,
+  );
+  const immune = isImmuneToSources(defenderProperties, sources);
 
   // --- Шаг 1: Проверка легальности цели -------------------------------------
   steps.push({
@@ -212,13 +240,23 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     nearEtherCrystals: ctx.attackerBonuses?.nearEtherCrystals,
     etherAttack: action.ether,
   });
+  pool.mastery += vulnerabilityMastery + (ctx.attackerBonuses?.conditionalMastery ?? 0);
+  pool.attack += ctx.attackerBonuses?.conditionalAttack ?? 0;
   let attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
   steps.push({
     step: 2,
     title: 'Бросок Атаки',
-    detail: ctx.initialAttackDice
-      ? `Групповая атака: переброшены неуспешные Кубики Атаки → ${describeDice(attackDice)}`
-      : `Пул: ${pool.attack}⚔ ${pool.agility}🌀 ${pool.mastery}✴ → ${describeDice(attackDice)}`,
+    detail:
+      (ctx.initialAttackDice
+        ? `Групповая атака: переброшены неуспешные Кубики Атаки → ${describeDice(attackDice)}`
+        : `Пул: ${pool.attack}⚔ ${pool.agility}🌀 ${pool.mastery}✴ → ${describeDice(attackDice)}`) +
+      (vulnerabilityMastery > 0 ? ` (+${vulnerabilityMastery}✴ за Уязвимость цели)` : '') +
+      ((ctx.attackerBonuses?.conditionalAttack ?? 0) +
+        (ctx.attackerBonuses?.conditionalMastery ?? 0) >
+      0
+        ? ` (+${ctx.attackerBonuses?.conditionalAttack ?? 0}⚔ +${ctx.attackerBonuses?.conditionalMastery ?? 0}✴ за «Заклятого Врага»)`
+        : '') +
+      (immune ? ' Иммунитет цели: урон и эффекты не будут применены.' : ''),
   });
 
   // --- Шаг 3: Ловкость атакующего -------------------------------------------
@@ -278,7 +316,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
 
   // --- Шаг 6: Бросок Защиты -------------------------------------------------
   const shield: DefensePool = ctx.defender?.defensePool ?? { defense: 0, agility: 0 };
-  const defenseBonus = ctx.defenseBonus ?? 0;
+  const defenseBonus = (ctx.defenseBonus ?? 0) + defenseFromProperties;
 
   // Уклонение: бросаются только Кубики Ловкости из щита (правило «Уклонение»).
   let defenseDice: DieResult[] = [];
@@ -298,7 +336,10 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       title: 'Бросок Защиты',
       detail: ctx.evasion
         ? `Уклонение: ${shield.agility}🌀 → ${describeDice(defenseDice)}`
-        : `Щит: ${shield.defense + defenseBonus}🛡 ${shield.agility}🌀 → ${describeDice(defenseDice)}`,
+        : `Щит: ${shield.defense + defenseBonus}🛡 ${shield.agility}🌀 → ${describeDice(defenseDice)}` +
+          (defenseFromProperties > 0
+            ? ` (включая +${defenseFromProperties}🛡 от Защиты карты)`
+            : ''),
     });
 
     // --- Шаг 7: Ловкость защищающегося ---------------------------------------
@@ -406,45 +447,59 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
 
   // --- Шаг 11: Нанесение урона ---------------------------------------------
   const normalCount = survivingAttacks.length - masteredDice;
-  const damageToDefender = ctx.noDefense
+  const rawDamage = ctx.noDefense
     ? 0
     : normalCount * damageValue + masteredDice * damageValue * 2;
+  const damageToDefender = immune ? 0 : rawDamage;
 
   // Урон с эффектом: срабатывает только от Критического Кубика Атаки.
   const criticalSurvived = survivingAttacks.some(die => die.face === 'critical');
-  const stateMarker =
-    !ctx.noDefense && criticalSurvived && action.effectOnCritical
+  const actionMarker =
+    !ctx.noDefense &&
+    criticalSurvived &&
+    action.effectOnCritical &&
+    !isMarkerBlockedByDefense(defenderProperties, action.effectOnCritical)
       ? action.effectOnCritical
       : null;
-
-  const faithToAttacker = countCriticals(attackDice);
-  const faithToDefender = countCriticals(defenseDice);
+  const vulnerabilityStateMarker = vulnerabilityMarker(defenderProperties, sources);
+  const stateMarker =
+    immune || damageToDefender <= 0
+      ? null
+      : actionMarker ?? vulnerabilityStateMarker;
 
   const mustEvade =
+    !immune &&
     !ctx.noDefense &&
     action.damage !== undefined &&
     ctx.defender?.maxHp !== undefined &&
     action.damage >= ctx.defender.maxHp;
 
+  const faithToAttacker = countCriticals(attackDice);
+  const faithToDefender = countCriticals(defenseDice);
+
   steps.push({
     step: 11,
     title: 'Нанесение урона',
-    detail: ctx.noDefense
-      ? `Атака без Урона: урон не наносится; успех Атаки: ${attackSucceeded ? 'есть' : 'нет'}.`
-      : `Защищающийся «${defenderName}» получает ${damageToDefender} урона` +
-        (counterDamage > 0 ? `; атакующий получает ${counterDamage} урона от Критического Успеха Защиты` : '') +
-        (stateMarker ? `; цель получает Маркер «${stateMarker}»` : '') +
-        '.',
+    detail: immune
+      ? `Иммунитет цели к источнику атаки: урон, Маркеры и эффекты не применяются.`
+      : ctx.noDefense
+        ? `Атака без Урона: урон не наносится; успех Атаки: ${attackSucceeded ? 'есть' : 'нет'}.`
+        : `Защищающийся «${defenderName}» получает ${damageToDefender} урона` +
+          (counterDamage > 0 ? `; атакующий получает ${counterDamage} урона от Критического Успеха Защиты` : '') +
+          (stateMarker ? `; цель получает Маркер «${stateMarker}»` : '') +
+          '.',
   });
 
-  const summary = ctx.noDefense
-    ? `${action.name}: без урона по «${defenderName}»` +
-      (attackSucceeded ? ' (успех)' : ' (без успеха)') +
-      (faithToAttacker > 0 ? `, +${faithToAttacker} Маркер(ов) Веры атакующему` : '')
-    : `${action.name}: ${damageToDefender} урона по «${defenderName}»` +
-      (counterDamage > 0 ? `, ответный урон ${counterDamage}` : '') +
-      (faithToAttacker > 0 ? `, +${faithToAttacker} Веры атакующему` : '') +
-      (faithToDefender > 0 ? `, +${faithToDefender} Веры защищающемуся` : '');
+  const summary = immune
+    ? `${action.name}: иммунитет «${defenderName}» — урон и эффекты не применены`
+    : ctx.noDefense
+      ? `${action.name}: без урона по «${defenderName}»` +
+        (attackSucceeded ? ' (успех)' : ' (без успеха)') +
+        (faithToAttacker > 0 ? `, +${faithToAttacker} Маркер(ов) Веры атакующему` : '')
+      : `${action.name}: ${damageToDefender} урона по «${defenderName}»` +
+        (counterDamage > 0 ? `, ответный урон ${counterDamage}` : '') +
+        (faithToAttacker > 0 ? `, +${faithToAttacker} Веры атакующему` : '') +
+        (faithToDefender > 0 ? `, +${faithToDefender} Веры защищающемуся` : '');
 
   return {
     steps,
@@ -457,6 +512,9 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     damageToDefender,
     damageToAttacker: counterDamage,
     damageType: action.damageType ?? 'physical',
+    immune,
+    defenseFromProperties,
+    vulnerabilityMastery,
     stateMarker,
     faithToAttacker,
     faithToDefender,

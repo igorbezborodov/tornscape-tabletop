@@ -1,0 +1,73 @@
+import type { DamageType, MiniStatus, StateMarker } from './game';
+
+/** Источник атаки: вид урона, вид боя или Эфирная Атака. */
+export type AttackSource = DamageType | 'melee' | 'ranged' | 'ether';
+
+export type DamageDefense = {
+  source: AttackSource;
+  level: number;
+  /** Маркер, который Защита не даёт наложить. */
+  blocksMarker: StateMarker | null;
+};
+
+export type DamageVulnerability = {
+  source: AttackSource;
+  level: number;
+  /** Маркер, который накладывает Уязвимость при получении урона. */
+  marker: StateMarker | null;
+};
+
+/** Свойства Миниатюры, разобранные из ключевых слов карты. */
+export type UnitProperties = {
+  defenses: DamageDefense[];
+  vulnerabilities: DamageVulnerability[];
+  immunities: AttackSource[];
+};
+
+/**
+ * Триггеры эффектов карт. Пока используется только разбор пассивных
+ * свойств; тип задаёт единый формат для способностей, снаряжения,
+ * заклинаний и Карт Богов в следующих шагах.
+ */
+export type EffectTrigger =
+  | 'passive'
+  | 'activationStart'
+  | 'activationEnd'
+  | 'onAttackRoll'
+  | 'onDefenseRoll'
+  | 'onDamageDealt'
+  | 'onDamageTaken'
+  | 'cast';
+
+export type EffectCondition = {
+  attackKind?: 'melee' | 'ranged';
+  damageType?: DamageType;
+  ether?: boolean;
+  stateMarker?: StateMarker;
+  status?: MiniStatus;
+  keyword?: string;
+  maxRange?: number;
+};
+
+export type EffectOperation =
+  | { op: 'pool'; pool: 'attack' | 'mastery' | 'defense' | 'agility'; amount: number }
+  | { op: 'reroll'; step: 4 | 5 | 8 | 9; count: number; face: 'blank' | 'success' | 'critical' }
+  | { op: 'damage'; amount: number; damageType?: DamageType }
+  | { op: 'stateMarker'; marker: StateMarker }
+  | { op: 'status'; status: MiniStatus }
+  | { op: 'immunity'; sources: AttackSource[] }
+  | { op: 'defense'; sources: AttackSource[]; level: number }
+  | { op: 'vulnerability'; sources: AttackSource[]; level: number }
+  | { op: 'redirectDamage' }
+  | { op: 'move'; distance: number }
+  | { op: 'note'; text: string };
+
+export type EffectDefinition = {
+  id: string;
+  name: string;
+  trigger: EffectTrigger;
+  condition?: EffectCondition;
+  operations: EffectOperation[];
+  /** Исходный текст карты для отображения игроку. */
+  text?: string;
+};

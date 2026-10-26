@@ -1,3 +1,5 @@
+import type { UnitProperties } from './effects';
+
 /**
  * Типы данных настольной игры Tornscape: Эфирные Экспедиции.
  *
@@ -243,6 +245,12 @@ export type Unit = {
   position: HexCoord;
   /** Ориентация треугольника следа Крупной Пехоты/Огромной: 0–5. */
   orientation: number;
+  /** Ключевые слова карты: из них разбираются Защиты, Уязвимости, Иммунитеты. */
+  keywords?: string[];
+  /** Именованные способности карты. */
+  abilities?: UnitAbilityInfo[];
+  /** Разобранные свойства карты (кэш `parseUnitProperties`). */
+  properties?: UnitProperties;
 
   size: MiniSize;
   hp: number;
@@ -300,6 +308,12 @@ export type Unit = {
   reserve: boolean;
 };
 
+/** Именованная способность с карты: имя и текст для реестра эффектов. */
+export type UnitAbilityInfo = {
+  name: string;
+  text: string;
+};
+
 /**
  * Запись ростера, приходящая из ArmyBuilder: шаблон юнита из БД
  * плюс слаг его фракции. Координат здесь нет — их выдаёт `gameStore`.
@@ -318,6 +332,10 @@ export type RosterUnitInput = {
   attackTiles: ActionTile[];
   /** Плитки взяты с карты (см. Unit.cardActions). */
   cardActions?: boolean;
+  /** Ключевые слова карты для разбора свойств. */
+  keywords?: string[];
+  /** Именованные способности карты для реестра эффектов. */
+  abilities?: UnitAbilityInfo[];
   isLeader?: boolean;
   points: number;
 };
