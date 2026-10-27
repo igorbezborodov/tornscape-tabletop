@@ -283,6 +283,10 @@ export type Unit = {
   faction: string;
   /** Портрет юнита из каталога: на поле заменяет подпись из первых букв. */
   imageUrl: string | null;
+  /** Лицевая сторона двусторонней карты юнита (для карточки в бою). */
+  cardImageUrl?: string | null;
+  /** Обратная сторона двусторонней карты (рубашка с текстом умений). */
+  cardBackImageUrl?: string | null;
   position: HexCoord;
   /** Ориентация треугольника следа Крупной Пехоты/Огромной: 0–5. */
   orientation: number;
@@ -469,6 +473,10 @@ export type RosterUnitInput = {
   factionSlug?: string;
   /** Портрет юнита (image_path из каталога armybuilder). */
   imageUrl?: string;
+  /** Лицевая сторона двусторонней карты юнита. */
+  cardImageUrl?: string;
+  /** Обратная сторона двусторонней карты (рубашка с текстом умений). */
+  cardBackImageUrl?: string;
   domain?: DomainSlug;
   faithDomains?: DomainSlug[];
   size: MiniSize;

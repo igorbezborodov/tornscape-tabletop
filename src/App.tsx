@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import HexGrid from './components/HexGrid';
-import DiceRoller from './components/DiceRoller';
 import SetupPanel from './components/SetupPanel';
 import ArmyBuilder, { type RosterMap } from './components/ArmyBuilder';
 import GodHandPanel from './components/GodHandPanel';
@@ -8,6 +7,7 @@ import FaithChoicePanel from './components/FaithChoicePanel';
 import EtherealPanel from './components/EtherealPanel';
 import SealCancellationPanel from './components/SealCancellationPanel';
 import SurfacePanel from './components/SurfacePanel';
+import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, playerTitle, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
 import { scenarioById } from './lib/scenarios';
@@ -68,6 +68,8 @@ function App() {
   const [isGameStarted, setIsGameStarted] = useState(false);
   // Ростеры держим в App, чтобы при возврате на экран сборки выбор не терялся.
   const [rosters, setRosters] = useState<RosterMap | undefined>(undefined);
+  // Журнал партии открывается popup-ом из левого нижнего угла.
+  const [logOpen, setLogOpen] = useState(false);
 
   const state = useGameStore();
   const {
@@ -117,7 +119,9 @@ function App() {
   } = state;
 
   const active = units.find(u => u.id === activeUnitId);
-  const tiles = activeActions(state);
+  // Реакции (Защита, Встречная Атака) заявляются в ход оппонента,
+  // поэтому в списке Действий активной миниатюры не показываются.
+  const tiles = activeActions(state).filter(tile => !tile.reaction);
   const selectedTarget = activation?.selectedTargetId
     ? units.find(unit => unit.id === activation.selectedTargetId)
     : undefined;
@@ -316,6 +320,179 @@ function App() {
     }
   };
 
+  // Информация о миниатюре: здоровья, защита, маркеры и ландшафт.
+  const renderUnitStateInfo = (unit: NonNullable<typeof active>) => (
+    <div style={{ fontSize: 15, lineHeight: 1.55 }}>
+      <div><b>{unit.name}</b> {unit.isLeader ? '· Лидер' : ''}</div>
+      <div>Жизни: {unit.hp}/{unit.maxHp} · Движение: {unit.movement}</div>
+      <div>
+        Защита: {unit.defensePool.defense} щит + {unit.defensePool.agility} ловк.
+        {unit.id === activeUnitId && unit.defenseBonus > 0 ? ` (+${unit.defenseBonus} от Реакции)` : ''}
+      </div>
+      <div>
+        Маркеры Времени: {'◆'.repeat(unit.timeMarkers) || '—'} ({unit.timeMarkers}/3)
+      </div>
+      {unit.stateMarkers.length > 0 && (
+        <div>
+          Маркеры Состояний:{' '}
+          {unit.stateMarkers
+            .map(marker => `${STATE_MARKER_ICON[marker]} ${STATE_MARKER_LABEL[marker]}`)
+            .join(', ')}
+        </div>
+      )}
+      {unit.statuses.length > 0 && (
+        <div>
+          Статусы: {unit.statuses.map(status => MINI_STATUS_LABEL[status]).join(', ')}
+        </div>
+      )}
+      {terrain.get(hexKey(unit.position)) && (
+        <div style={{ opacity: 0.8 }}>
+          Ландшафт: {TERRAIN_LABEL[terrain.get(hexKey(unit.position))!.type]}
+        </div>
+      )}
+    </div>
+  );
+
+  // Панель активной миниатюры: карточка с переворотом, состояние и Действия.
+  const renderActiveUnitPanel = () => {
+    if (setupStage !== 'complete') return null;
+
+    return (
+      <div
+        style={{
+          width: 340,
+          maxWidth: '100%',
+          flexShrink: 0,
+          alignSelf: 'flex-start',
+          position: 'sticky',
+          top: 16,
+          maxHeight: 'calc(100vh - 32px)',
+          overflowY: 'auto',
+        }}
+      >
+        <div style={panelStyle}>
+          <h3 style={{ marginTop: 0, fontSize: 20 }}>Активная миниатюра</h3>
+          {active ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <UnitBattleCard key={active.id} unit={active} maxWidth={280} />
+
+              {renderUnitStateInfo(active)}
+
+              {active.defenseArcs && (
+                <button
+                  type="button"
+                  onClick={() => rotateUnit(active.id)}
+                  style={{
+                    padding: '5px 9px',
+                    borderRadius: 5,
+                    border: '1px solid #55708a',
+                    background: '#33506d',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    fontSize: 12,
+                  }}
+                >
+                  Повернуть: арка {(active.orientation ?? 0) + 1}/6
+                </button>
+              )}
+
+              {(active.equipment ?? []).some(item => !item.discarded) && (
+                <div>
+                  <div style={{ opacity: 0.8 }}>Снаряжение:</div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {(active.equipment ?? [])
+                      .filter(item => !item.discarded)
+                      .map(item => (
+                        <div
+                          key={item.slug}
+                          style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+                        >
+                          <span style={{ flex: 1 }}>{item.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => discardEquipment(active.id, item.slug)}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: 4,
+                              border: '1px solid #8a6a3a',
+                              background: '#3a2e1e',
+                              color: '#f0d9a0',
+                              cursor: 'pointer',
+                              fontSize: 11,
+                            }}
+                          >
+                            Сбросить
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              {active.abilities?.some(ability => /ПЕРЕГРУЗ/i.test(ability.name)) && (
+                <button
+                  type="button"
+                  onClick={toggleOverload}
+                  style={{
+                    ...actionButtonStyle(true),
+                    borderColor: activation?.overload ? '#c9a227' : '#55708a',
+                    background: activation?.overload ? '#5a4a1f' : '#33506d',
+                  }}
+                >
+                  {activation?.overload
+                    ? 'Перегрузка объявлена — отменить'
+                    : 'Объявить Перегрузку'}
+                </button>
+              )}
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {tiles.map(tile => {
+                  const isSelected = activation?.selectedActionId === tile.id;
+                  const affordable = active.timeMarkers >= tile.timeCost;
+                  return (
+                    <button
+                      key={tile.id}
+                      type="button"
+                      disabled={!affordable}
+                      onClick={() => selectAction(tile.id)}
+                      style={{
+                        ...actionButtonStyle(affordable),
+                        borderColor: isSelected ? '#c9a227' : '#55708a',
+                      }}
+                      title={tile.description ?? ACTION_LABEL[tile.kind]}
+                    >
+                      <b>{tile.name}</b> · {ACTION_LABEL[tile.kind]}
+                      <span style={{ opacity: 0.8 }}>
+                        {' '}
+                        · ◆{tile.timeCost}
+                        {tile.range > 0 ? ` · дист. ${tile.range}` : ''}
+                        {tile.damage ? ` · урон ${tile.damage}` : ''}
+                      </span>
+                    </button>
+                  );
+                })}
+                {tiles.length === 0 && <div style={{ opacity: 0.6 }}>Нет доступных Действий</div>}
+              </div>
+
+              {activation && activation.targetIds.length > 0 && (
+                <div style={{ fontSize: 14, color: '#ffb4a2' }}>
+                  Выберите цель на поле: клик по подсвеченной вражеской миниатюре разрешает атаку.
+                </div>
+              )}
+              {activation && activation.reachable.length > 0 && (
+                <div style={{ fontSize: 14, color: '#9ecbff' }}>
+                  Клик по синему гексу перемещает миниатюру ({activation.reachable.length} вариантов).
+                </div>
+              )}
+            </div>
+          ) : (
+            <div style={{ opacity: 0.6 }}>Миниатюра не выбрана</div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   if (!isGameStarted) {
     return (
       <ArmyBuilder
@@ -333,48 +510,88 @@ function App() {
 
   return (
     <div style={{ padding: 20, fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', minHeight: '100vh', color: '#fff' }}>
-      <h1 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 16, fontSize: 30, flexWrap: 'wrap' }}>
-        Tornscape — Прототип
-        <span style={{ fontSize: '20px', background: currentPlayer === 'player1' ? '#4a6a8a' : '#8a4a4a', padding: '6px 16px', borderRadius: '22px' }}>
-          Ход {turn}/6 · {playerTitle(currentPlayer)}
-        </span>
-        <span style={{ fontSize: 16, opacity: 0.85 }}>
-          {setupStage === 'complete'
-            ? TURN_PHASE_LABEL[phase]
-            : `Подготовка · ${SETUP_STAGE_LABEL[setupStage]}`}
-        </span>
-        <button
-          onClick={backToBuilder}
-          style={{ marginLeft: 'auto', fontSize: 15, padding: '8px 16px', background: 'transparent', color: '#fff', border: '1px solid #55708a', borderRadius: 8, cursor: 'pointer' }}
-        >
-          Изменить ростер
-        </button>
-      </h1>
+      {/* Шапка: слева заголовок и описание поля, справа — сценарий и ресурсы. */}
+      <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+        <div style={{ flex: '1 1 560px', minWidth: 320 }}>
+          <h1 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 16, fontSize: 30, flexWrap: 'wrap' }}>
+            Tornscape — Прототип
+            <span style={{ fontSize: '20px', background: currentPlayer === 'player1' ? '#4a6a8a' : '#8a4a4a', padding: '6px 16px', borderRadius: '22px' }}>
+              Ход {turn}/6 · {playerTitle(currentPlayer)}
+            </span>
+            <span style={{ fontSize: 16, opacity: 0.85 }}>
+              {setupStage === 'complete'
+                ? TURN_PHASE_LABEL[phase]
+                : `Подготовка · ${SETUP_STAGE_LABEL[setupStage]}`}
+            </span>
+          </h1>
 
-      <p style={{ opacity: 0.75, fontSize: 16, lineHeight: 1.5, marginTop: 0 }}>
-        Поле из гексонов: гексон — «цветок» из 7 гексов в светлом контуре. 🛡️ руины и 💎 кристаллы дают Укрытие,
-        🔥☠️🌀🌊 — Опасный Ландшафт. Клик по миниатюре начинает Активацию, затем выберите Действие справа.
-        Активированные миниатюры обведены пунктиром.
-        {setupStage !== 'complete' && (
-          <>
-            {' '}
-            <b style={{ color: '#c9a227' }}>
-              Партия на этапе подготовки (Шаги 1–3): сценарий, инициатива, атакующий, зоны и расстановка.
-            </b>
-          </>
-        )}
-      </p>
+          <p style={{ opacity: 0.75, fontSize: 16, lineHeight: 1.5, marginTop: 0, maxWidth: 640 }}>
+            Поле из гексонов: гексон — «цветок» из 7 гексов в светлом контуре. 🛡️ руины и 💎 кристаллы
+            дают Укрытие, 🔥☠️🌀🌊 — Опасный Ландшафт. Клик по своей миниатюре начинает Активацию:
+            карточка, состояние и Действия — слева, цель атаки — справа. Активированные миниатюры
+            обведены серым пунктиром.
+            {setupStage !== 'complete' && (
+              <>
+                {' '}
+                <b style={{ color: '#c9a227' }}>
+                  Партия на этапе подготовки (Шаги 1–3): сценарий, инициатива, атакующий, зоны и расстановка.
+                </b>
+              </>
+            )}
+          </p>
 
-      <p style={{ opacity: 0.65, fontSize: 15, marginTop: -6 }}>
-        В строю Игрока 1: {unitsP1} юн.{reserveP1 > 0 ? ` (+${reserveP1} в Резерве)` : ''} · Игрока 2:{' '}
-        {unitsP2} юн.{reserveP2 > 0 ? ` (+${reserveP2} в Резерве)` : ''}
-        {rosters
-          ? ` · Ростеры: ${describeRoster(rosters.player1)} / ${describeRoster(rosters.player2)}`
-          : ''}
-      </p>
+          <p style={{ opacity: 0.65, fontSize: 15, marginTop: -6, maxWidth: 640 }}>
+            В строю Игрока 1: {unitsP1} юн.{reserveP1 > 0 ? ` (+${reserveP1} в Резерве)` : ''} · Игрока 2:{' '}
+            {unitsP2} юн.{reserveP2 > 0 ? ` (+${reserveP2} в Резерве)` : ''}
+            {rosters
+              ? ` · Ростеры: ${describeRoster(rosters.player1)} / ${describeRoster(rosters.player2)}`
+              : ''}
+          </p>
+        </div>
 
-      <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginTop: 16 }}>
-        <div style={{ flex: '1 1 620px', minWidth: 320 }}>
+        {/* Сценарий и ресурсы — правый верхний угол */}
+        <div style={{ ...panelStyle, width: 400, maxWidth: '100%', fontSize: 15 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <b>Сценарий {scenarioInfo.number}: {scenarioInfo.name}</b>
+          </div>
+          <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 6 }}>
+            Условия победы:
+          </div>
+          <ul style={{ margin: '0 0 10px 0', paddingLeft: 18, fontSize: 13, opacity: 0.85 }}>
+            {scenarioInfo.conditions.map(condition => (
+              <li key={condition}>{condition}</li>
+            ))}
+          </ul>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 13 }}>
+            <div>
+              {playerChip('player1')} 💎 {crystals.player1} · ✨ {faithMarkers.player1}
+            </div>
+            <div>
+              {playerChip('player2')} 💎 {crystals.player2} · ✨ {faithMarkers.player2}
+            </div>
+            <div style={{ opacity: 0.8 }}>Потери: {stats.player1.lossesPoints} оч.</div>
+            <div style={{ opacity: 0.8 }}>Потери: {stats.player2.lossesPoints} оч.</div>
+            <div style={{ opacity: 0.8 }}>Вихри: {whirlwinds.length}</div>
+            <div style={{ opacity: 0.8 }}>
+              Лидер: {stats.player1.leaderAlive ? 'жив' : 'погиб'}
+            </div>
+          </div>
+
+          {score && (
+            <div style={{ marginTop: 10, padding: 8, background: '#1f2c3a', borderRadius: 6, fontSize: 14 }}>
+              Победные Очки — Игрок 1: <b>{score.player1}</b>, Игрок 2: <b>{score.player2}</b> ·{' '}
+              {score.winner === 'draw' ? 'ничья' : `победа ${playerTitle(score.winner)}`}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginTop: 16, alignItems: 'flex-start' }}>
+        {/* Левая колонка: активная миниатюра */}
+        {renderActiveUnitPanel()}
+
+        <div style={{ flex: '1 1 560px', minWidth: 320 }}>
           <HexGrid />
         </div>
 
@@ -421,57 +638,64 @@ function App() {
             </div>
           </div>
 
-          {/* Шаг 6: защищающиеся могут заявить Встречную Атаку */}
+          {/* Шаг 6: цель атаки — карточка, состояние и заявление Встречных Атак */}
           {pendingTargetId && selectedTarget && (
-            <div style={{ ...panelStyle, border: '1px solid #c9a227' }}>
+            <div style={{ ...panelStyle, border: '1px solid #c9a227', maxHeight: '80vh', overflowY: 'auto' }}>
               <div style={{ fontSize: 13, opacity: 0.75, marginBottom: 6 }}>
                 Шаг 6 · Цель атаки
               </div>
-              <div style={{ fontSize: 15, marginBottom: 8 }}>
-                Цель Ближней Атаки: <b>«{selectedTarget.name}»</b>
+              <UnitBattleCard key={selectedTarget.id} unit={selectedTarget} maxWidth={220} />
+              <div style={{ marginTop: 10 }}>
+                {renderUnitStateInfo(selectedTarget)}
               </div>
-              {!targetConfirmed ? (
-                <div style={{ fontSize: 14, opacity: 0.85, marginBottom: 8 }}>
-                  Цель можно изменить, кликнув другую миниатюру. Для начала атаки подтвердите цель.
+              {!targetConfirmed && (
+                <div style={{ fontSize: 14, opacity: 0.85, marginTop: 8 }}>
+                  Цель Ближней Атаки: <b>«{selectedTarget.name}»</b>. Цель можно изменить, кликнув
+                  другую миниатюру. Для начала атаки подтвердите цель.
                 </div>
-              ) : activation?.counterOptions.length === 0 ? (
-                <div style={{ fontSize: 14, opacity: 0.8, marginBottom: 8 }}>
-                  Встречную Атаку заявить некому.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 8 }}>
-                  {activation?.counterOptions.map(option => (
-                    <div key={option.unitId} style={{ fontSize: 14 }}>
-                      <div style={{ opacity: 0.9, marginBottom: 4 }}>«{option.name}»:</div>
-                      {pendingCounterIds.has(option.unitId) ? (
-                        <div style={{ color: '#c9a227' }}>Встречная Атака заявлена</div>
-                      ) : (
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          {option.tiles.map(tile => (
-                            <button
-                              key={tile.id}
-                              type="button"
-                              onClick={() =>
-                                declareReaction(option.unitId, 'counterAttack', tile.id)
-                              }
-                              style={{
-                                padding: '6px 8px',
-                                borderRadius: 6,
-                                border: '1px solid #55708a',
-                                background: '#33506d',
-                                color: '#fff',
-                                cursor: 'pointer',
-                                fontSize: 13,
-                              }}
-                            >
-                              {tile.name}
-                            </button>
-                          ))}
-                        </div>
-                      )}
+              )}
+              {targetConfirmed && (
+                <>
+                  {activation?.counterOptions.length === 0 ? (
+                    <div style={{ fontSize: 14, opacity: 0.8, marginTop: 8 }}>
+                      Встречную Атаку заявить некому.
                     </div>
-                  ))}
-                </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                      {activation?.counterOptions.map(option => (
+                        <div key={option.unitId} style={{ fontSize: 14 }}>
+                          <div style={{ opacity: 0.9, marginBottom: 4 }}>«{option.name}»:</div>
+                          {pendingCounterIds.has(option.unitId) ? (
+                            <div style={{ color: '#c9a227' }}>Встречная Атака заявлена</div>
+                          ) : (
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              {option.tiles.map(tile => (
+                                <button
+                                  key={tile.id}
+                                  type="button"
+                                  onClick={() =>
+                                    declareReaction(option.unitId, 'counterAttack', tile.id)
+                                  }
+                                  style={{
+                                    padding: '6px 8px',
+                                    borderRadius: 6,
+                                    border: '1px solid #55708a',
+                                    background: '#33506d',
+                                    color: '#fff',
+                                    cursor: 'pointer',
+                                    fontSize: 13,
+                                  }}
+                                >
+                                  {tile.name}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
               <button
                 type="button"
@@ -480,55 +704,17 @@ function App() {
                     ? confirmAttack(pendingTargetId, { skipReactions: true })
                     : confirmAttack(pendingTargetId)
                 }
-                style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px' }}
+                style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px', marginTop: 10 }}
               >
                 {targetConfirmed ? 'Разрешить атаку' : 'Подтвердить цель'}
               </button>
             </div>
           )}
 
-          {/* Сценарий и ресурсы */}
-          <div style={panelStyle}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <b>Сценарий {scenarioInfo.number}: {scenarioInfo.name}</b>
-            </div>
-            <div style={{ fontSize: 14, opacity: 0.8, marginBottom: 8 }}>
-              Условия победы:
-            </div>
-            <ul style={{ margin: '0 0 10px 0', paddingLeft: 18, fontSize: 14, opacity: 0.85 }}>
-              {scenarioInfo.conditions.map(condition => (
-                <li key={condition}>{condition}</li>
-              ))}
-            </ul>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 14 }}>
-              <div>
-                {playerChip('player1')} 💎 {crystals.player1} · ✨ {faithMarkers.player1}
-              </div>
-              <div>
-                {playerChip('player2')} 💎 {crystals.player2} · ✨ {faithMarkers.player2}
-              </div>
-              <div style={{ opacity: 0.8 }}>Потери: {stats.player1.lossesPoints} оч.</div>
-              <div style={{ opacity: 0.8 }}>Потери: {stats.player2.lossesPoints} оч.</div>
-              <div style={{ opacity: 0.8 }}>Вихри: {whirlwinds.length}</div>
-              <div style={{ opacity: 0.8 }}>
-                Лидер: {stats.player1.leaderAlive ? 'жив' : 'погиб'}
-              </div>
-            </div>
-
-            {score && (
-              <div style={{ marginTop: 10, padding: 8, background: '#1f2c3a', borderRadius: 6, fontSize: 15 }}>
-                Победные Очки — Игрок 1: <b>{score.player1}</b>, Игрок 2: <b>{score.player2}</b> ·{' '}
-                {score.winner === 'draw' ? 'ничья' : `победа ${playerTitle(score.winner)}`}
-              </div>
-            )}
-          </div>
-
           <FaithChoicePanel />
           <SealCancellationPanel />
           <SurfacePanel />
           <EtherealPanel />
-          <GodHandPanel />
 
           {/* Инициатива */}
           {setupStage === 'complete' && initiativeRolls.length > 0 && (
@@ -540,153 +726,6 @@ function App() {
                 </div>
               ))}
             </div>
-          )}
-
-          {/* Активная миниатюра и её Действия */}
-          {setupStage === 'complete' && (
-          <div style={{ ...panelStyle, maxHeight: '420px', overflowY: 'auto' }}>
-            <h3 style={{ marginTop: 0, fontSize: 20 }}>Активная миниатюра</h3>
-            {active ? (
-              <div style={{ fontSize: 15, lineHeight: 1.55 }}>
-                <div><b>{active.name}</b> {active.isLeader ? '· Лидер' : ''}</div>
-                <div>Жизни: {active.hp}/{active.maxHp} · Движение: {active.movement}</div>
-                <div>
-                  Защита: {active.defensePool.defense} щит + {active.defensePool.agility} ловк.
-                  {active.defenseBonus > 0 ? ` (+${active.defenseBonus} от Реакции)` : ''}
-                </div>
-                <div>
-                  Маркеры Времени: {'◆'.repeat(active.timeMarkers) || '—'} ({active.timeMarkers}/3)
-                </div>
-                {active.defenseArcs && (
-                  <button
-                    type="button"
-                    onClick={() => rotateUnit(active.id)}
-                    style={{
-                      marginTop: 6,
-                      padding: '5px 9px',
-                      borderRadius: 5,
-                      border: '1px solid #55708a',
-                      background: '#33506d',
-                      color: '#fff',
-                      cursor: 'pointer',
-                      fontSize: 12,
-                    }}
-                  >
-                    Повернуть: арка {(active.orientation ?? 0) + 1}/6
-                  </button>
-                )}
-                {active.stateMarkers.length > 0 && (
-                  <div>
-                    Маркеры Состояний:{' '}
-                    {active.stateMarkers
-                      .map(marker => `${STATE_MARKER_ICON[marker]} ${STATE_MARKER_LABEL[marker]}`)
-                      .join(', ')}
-                  </div>
-                )}
-                {(active.equipment ?? []).some(item => !item.discarded) && (
-                  <div style={{ marginTop: 6 }}>
-                    <div style={{ opacity: 0.8 }}>Снаряжение:</div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      {(active.equipment ?? [])
-                        .filter(item => !item.discarded)
-                        .map(item => (
-                          <div
-                            key={item.slug}
-                            style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
-                          >
-                            <span style={{ flex: 1 }}>{item.name}</span>
-                            <button
-                              type="button"
-                              onClick={() => discardEquipment(active.id, item.slug)}
-                              style={{
-                                padding: '3px 8px',
-                                borderRadius: 4,
-                                border: '1px solid #8a6a3a',
-                                background: '#3a2e1e',
-                                color: '#f0d9a0',
-                                cursor: 'pointer',
-                                fontSize: 11,
-                              }}
-                            >
-                              Сбросить
-                            </button>
-                          </div>
-                        ))}
-                    </div>
-                  </div>
-                )}
-                {active.statuses.length > 0 && (
-                  <div>
-                    Статусы: {active.statuses.map(status => MINI_STATUS_LABEL[status]).join(', ')}
-                  </div>
-                )}
-                {terrain.get(hexKey(active.position)) && (
-                  <div style={{ opacity: 0.8 }}>
-                    Ландшафт: {TERRAIN_LABEL[terrain.get(hexKey(active.position))!.type]}
-                  </div>
-                )}
-
-                {active.abilities?.some(ability => /ПЕРЕГРУЗ/i.test(ability.name)) && (
-                  <button
-                    type="button"
-                    onClick={toggleOverload}
-                    style={{
-                      ...actionButtonStyle(true),
-                      marginTop: 10,
-                      borderColor: activation?.overload ? '#c9a227' : '#55708a',
-                      background: activation?.overload ? '#5a4a1f' : '#33506d',
-                    }}
-                  >
-                    {activation?.overload
-                      ? 'Перегрузка объявлена — отменить'
-                      : 'Объявить Перегрузку'}
-                  </button>
-                )}
-
-                <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {tiles.map(tile => {
-                    const isSelected = activation?.selectedActionId === tile.id;
-                    const affordable = active.timeMarkers >= tile.timeCost;
-                    return (
-                      <button
-                        key={tile.id}
-                        type="button"
-                        disabled={!affordable}
-                        onClick={() => selectAction(tile.id)}
-                        style={{
-                          ...actionButtonStyle(affordable),
-                          borderColor: isSelected ? '#c9a227' : '#55708a',
-                        }}
-                        title={tile.description ?? ACTION_LABEL[tile.kind]}
-                      >
-                        <b>{tile.name}</b> · {ACTION_LABEL[tile.kind]}
-                        <span style={{ opacity: 0.8 }}>
-                          {' '}
-                          · ◆{tile.timeCost}
-                          {tile.range > 0 ? ` · дист. ${tile.range}` : ''}
-                          {tile.damage ? ` · урон ${tile.damage}` : ''}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {tiles.length === 0 && <div style={{ opacity: 0.6 }}>Нет доступных Действий</div>}
-                </div>
-
-                {activation && activation.targetIds.length > 0 && (
-                  <div style={{ marginTop: 10, fontSize: 14, color: '#ffb4a2' }}>
-                    Выберите цель на поле: клик по подсвеченной вражеской миниатюре разрешает атаку.
-                  </div>
-                )}
-                {activation && activation.reachable.length > 0 && (
-                  <div style={{ marginTop: 10, fontSize: 14, color: '#9ecbff' }}>
-                    Клик по синему гексу перемещает миниатюру ({activation.reachable.length} вариантов).
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div style={{ opacity: 0.6 }}>Миниатюра не выбрана</div>
-            )}
-          </div>
           )}
 
           {/* Результат атаки: 11 шагов */}
@@ -907,37 +946,98 @@ function App() {
               </button>
             </div>
           )}
-
-          {/* Журнал */}
-          <div style={{ ...panelStyle, flex: 1, maxHeight: '420px', overflowY: 'auto' }}>
-            <h3 style={{ marginTop: 0, fontSize: 20 }}>Журнал партии</h3>
-            <div style={{ fontSize: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {logs.map(entry => (
-                <div key={entry.id} style={{ borderBottom: '1px solid #3a4a5d', paddingBottom: 4 }}>
-                  {entry.step && (
-                    <span
-                      style={{
-                        display: 'inline-block',
-                        marginRight: 6,
-                        padding: '1px 6px',
-                        borderRadius: 4,
-                        background: '#3a5a80',
-                        fontSize: 12,
-                      }}
-                    >
-                      {entry.step}
-                    </span>
-                  )}
-                  <span style={{ opacity: 0.9 }}>{entry.text}</span>
-                </div>
-              ))}
-              {logs.length === 0 && <div style={{ opacity: 0.6 }}>Журнал пуст</div>}
-            </div>
-          </div>
-
-          <DiceRoller />
         </div>
       </div>
+
+      {/* Карты Богов — нижняя часть экрана, на всю ширину */}
+      <GodHandPanel />
+
+      {/* Журнал партии: кнопка в левом нижнем углу открывает popup */}
+      <button
+        type="button"
+        onClick={() => setLogOpen(open => !open)}
+        title="Журнал партии"
+        style={{
+          position: 'fixed',
+          left: 20,
+          bottom: 20,
+          zIndex: 950,
+          padding: '10px 16px',
+          borderRadius: 10,
+          border: '1px solid #55708a',
+          background: '#2a3a4d',
+          color: '#fff',
+          fontSize: 14,
+          cursor: 'pointer',
+          boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45)',
+        }}
+      >
+        📜 Журнал партии{logs.length > 0 ? ` · ${logs.length}` : ''}
+      </button>
+
+      {logOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            left: 20,
+            bottom: 72,
+            zIndex: 940,
+            width: 'min(480px, calc(100vw - 40px))',
+            maxHeight: '55vh',
+            display: 'flex',
+            flexDirection: 'column',
+            padding: 14,
+            background: '#2a3a4d',
+            border: '1px solid #55708a',
+            borderRadius: 10,
+            boxShadow: '0 12px 34px rgba(0, 0, 0, 0.55)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <h3 style={{ margin: 0, fontSize: 17 }}>Журнал партии</h3>
+            <button
+              type="button"
+              onClick={() => setLogOpen(false)}
+              aria-label="Закрыть журнал"
+              style={{
+                width: 28,
+                height: 28,
+                border: 'none',
+                borderRadius: 6,
+                background: '#3a4a5d',
+                color: '#fff',
+                fontSize: 16,
+                lineHeight: 1,
+                cursor: 'pointer',
+              }}
+            >
+              ×
+            </button>
+          </div>
+          <div style={{ overflowY: 'auto', fontSize: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {logs.map(entry => (
+              <div key={entry.id} style={{ borderBottom: '1px solid #3a4a5d', paddingBottom: 4 }}>
+                {entry.step && (
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      marginRight: 6,
+                      padding: '1px 6px',
+                      borderRadius: 4,
+                      background: '#3a5a80',
+                      fontSize: 12,
+                    }}
+                  >
+                    {entry.step}
+                  </span>
+                )}
+                <span style={{ opacity: 0.9 }}>{entry.text}</span>
+              </div>
+            ))}
+            {logs.length === 0 && <div style={{ opacity: 0.6 }}>Журнал пуст</div>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

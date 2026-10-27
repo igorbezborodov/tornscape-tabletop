@@ -165,6 +165,15 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // Кнопка «наверх» появляется, когда каталог прокручен вниз.
+  const [showScrollTop, setShowScrollTop] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 300);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const selection = rosters[activePlayer];
 
@@ -319,6 +328,9 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
                 ...current,
                 heroCard,
                 heroImageUrl: detail.hero.imageUrl ?? current.heroImageUrl,
+                heroCardImageUrl: detail.hero.cardImageUrl ?? current.heroCardImageUrl,
+                heroCardBackImageUrl:
+                  detail.hero.cardBackImageUrl ?? current.heroCardBackImageUrl,
               }
             : current,
         );
@@ -375,6 +387,8 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       heroName: null,
       heroPoints: 0,
       heroImageUrl: null,
+      heroCardImageUrl: null,
+      heroCardBackImageUrl: null,
       heroCard: null,
       units: [],
       // Спутники привязаны к юнитам прошлого лидера — сбрасываем вместе с ними.
@@ -401,6 +415,8 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       heroName: hero?.name ?? null,
       heroPoints: hero?.points ?? 0,
       heroImageUrl: hero?.imageUrl ?? null,
+      heroCardImageUrl: hero?.cardImageUrl ?? null,
+      heroCardBackImageUrl: hero?.cardBackImageUrl ?? null,
       heroCard: null,
       // У каждого лидера свой набор юнитов, спутников, заклинаний и
       // снаряжения, поэтому при смене лидера ростер начинается заново.
@@ -1557,8 +1573,21 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
           </div>
         </div>
 
-        {/* Ростеры */}
-        <div style={{ flex: '1 1 340px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {/* Ростеры: панель закреплена при прокрутке каталога. */}
+        <div
+          style={{
+            flex: '1 1 340px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 16,
+            position: 'sticky',
+            top: 16,
+            alignSelf: 'flex-start',
+            maxHeight: 'calc(100vh - 32px)',
+            overflowY: 'auto',
+            paddingBottom: 4,
+          }}
+        >
           {renderSelectionSummary()}
 
           <div
@@ -1644,6 +1673,33 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
           </div>
         </div>
       </div>
+
+      {showScrollTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          title="Прокрутить наверх"
+          aria-label="Прокрутить наверх"
+          style={{
+            position: 'fixed',
+            right: 24,
+            bottom: 24,
+            zIndex: 900,
+            width: 48,
+            height: 48,
+            borderRadius: '50%',
+            border: '1px solid #55708a',
+            background: '#2a3a4d',
+            color: '#fff',
+            fontSize: 22,
+            lineHeight: 1,
+            cursor: 'pointer',
+            boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45)',
+          }}
+        >
+          ↑
+        </button>
+      )}
 
       {previewTarget && (
         <UnitCardModal

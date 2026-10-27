@@ -209,6 +209,10 @@ export type RosterSelection = {
   heroPoints: number;
   /** Портрет лидера для поля боя. */
   heroImageUrl: string | null;
+  /** Лицевая сторона карты лидера (для карточки в бою). */
+  heroCardImageUrl: string | null;
+  /** Обратная сторона карты лидера (рубашка с текстом умений). */
+  heroCardBackImageUrl: string | null;
   /** Карта лидера (загружается вместе с карточкой лидера). */
   heroCard: RosterHeroCard | null;
   formatPoints: number;
@@ -230,6 +234,8 @@ export const createEmptySelection = (formatPoints: number): RosterSelection => (
   heroName: null,
   heroPoints: 0,
   heroImageUrl: null,
+  heroCardImageUrl: null,
+  heroCardBackImageUrl: null,
   heroCard: null,
   formatPoints,
   units: [],
@@ -1273,6 +1279,8 @@ export const expandUnitsForBattle = (
         faithDomains: faithDomainsOf(unit.faith),
         // Портрет берём из каталога: на поле он заменяет инициалы юнита.
         imageUrl: unit.imageUrl ?? undefined,
+        cardImageUrl: unit.cardImageUrl ?? undefined,
+        cardBackImageUrl: unit.cardBackImageUrl ?? undefined,
         size: stats.size,
         maxHp: stats.maxHp + modifiers.maxHp,
         movement: Math.max(1, stats.movement + modifiers.movement),
@@ -1317,6 +1325,8 @@ export const expandUnitsForBattle = (
       domain: toDomainSlug(selection.domainSlug),
       faithDomains: faithDomainsOf(companion.faith),
       imageUrl: companion.imageUrl ?? undefined,
+      cardImageUrl: companion.cardImageUrl ?? undefined,
+      cardBackImageUrl: companion.cardBackImageUrl ?? undefined,
       size: stats.size,
       maxHp: stats.maxHp,
       movement: stats.movement,
@@ -1355,6 +1365,8 @@ export const expandUnitsForBattle = (
       domain: toDomainSlug(selection.domainSlug),
       faithDomains: faithDomainsOf(selection.heroCard?.faith),
       imageUrl: selection.heroImageUrl ?? undefined,
+      cardImageUrl: selection.heroCardImageUrl ?? undefined,
+      cardBackImageUrl: selection.heroCardBackImageUrl ?? undefined,
       size: stats.size,
       maxHp: stats.maxHp + modifiers.maxHp,
       movement: Math.max(1, stats.movement + modifiers.movement),

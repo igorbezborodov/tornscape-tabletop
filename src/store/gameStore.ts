@@ -317,6 +317,8 @@ const unitFromRoster = (
   player,
   faction: template.factionSlug ?? 'unknown',
   imageUrl: template.imageUrl ?? null,
+  cardImageUrl: template.cardImageUrl ?? null,
+  cardBackImageUrl: template.cardBackImageUrl ?? null,
   position,
   orientation: 0,
   keywords: template.keywords ?? [],

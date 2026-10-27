@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { canReturnUnit, playerTitle, useGameStore } from '../store/gameStore';
-import type { GodCardInput } from '../types/game';
+import { DOMAIN_LABEL } from '../types/game';
+import type { DomainSlug, GodCardInput } from '../types/game';
 
 const NO_TARGET = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
@@ -25,12 +26,18 @@ const costLabel = (card: GodCardInput): string => {
   return 'X';
 };
 
+/**
+ * Панель Карт Богов: выводится в нижней части экрана на всю ширину.
+ * Рядом с рукой показаны ресурсы действующего игрока — Маркеры Веры
+ * по приверженностям и Кристаллы Эфира.
+ */
 const GodHandPanel = () => {
   const {
     godHand,
     godDeck,
     faithMarkers,
     faithByDomain,
+    crystals,
     currentPlayer,
     turn,
     units,
@@ -133,6 +140,30 @@ const GodHandPanel = () => {
 
   if (setupStage !== 'complete' || matchFinished) return null;
 
+  // Ресурсы действующего игрока: цветная Вера по приверженностям и Эфир.
+  const faithDomains = (Object.entries(faithByDomain[actor]) as [DomainSlug, number][]).filter(
+    ([, amount]) => amount > 0,
+  );
+
+  const requestBlockStyle = {
+    padding: 10,
+    borderRadius: 6,
+    background: '#2f2a1e',
+    border: '1px solid #c9a227',
+    flex: '1 1 220px',
+    minWidth: 220,
+  } as const;
+
+  const requestButtonStyle = {
+    padding: '6px 8px',
+    borderRadius: 5,
+    border: '1px solid #8a6a3a',
+    background: '#4a3f1f',
+    color: '#fff',
+    cursor: 'pointer',
+    textAlign: 'left' as const,
+  } as const;
+
   return (
     <div
       style={{
@@ -141,277 +172,302 @@ const GodHandPanel = () => {
         borderRadius: 8,
         padding: 14,
         fontSize: 13,
+        marginTop: 16,
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-        <b style={{ fontSize: 17 }}>Карты Богов</b>
-        <span style={{ opacity: 0.65, fontSize: 12 }}>
-          {godStack.length > 0 ? `ответ: ${playerTitle(actor)}` : `ход: ${playerTitle(actor)}`} · рука {hand.length} · колода {godDeck[actor].length} · Вера{' '}
-          {Object.entries(faithByDomain[actor])
-            .filter(([, amount]) => amount > 0)
-            .map(([domain, amount]) => `${domain} ${amount}`)
-            .join(' · ') || faithMarkers[actor]}
-        </span>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+          flexWrap: 'wrap',
+          marginBottom: 10,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+          <b style={{ fontSize: 17 }}>Карты Богов</b>
+          <span style={{ opacity: 0.65, fontSize: 12 }}>
+            {godStack.length > 0 ? `ответ: ${playerTitle(actor)}` : `ход: ${playerTitle(actor)}`} ·
+            рука {hand.length} · колода {godDeck[actor].length}
+          </span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13 }}>
+          <span style={{ opacity: 0.7 }}>Ресурсы {playerTitle(actor)}:</span>
+          {faithDomains.length > 0 ? (
+            faithDomains.map(([domain, amount]) => (
+              <span
+                key={domain}
+                style={{
+                  padding: '3px 10px',
+                  borderRadius: 999,
+                  background: '#26384a',
+                  border: '1px solid #3a5068',
+                }}
+                title={`Маркеры Веры приверженности ${DOMAIN_LABEL[domain] ?? domain}`}
+              >
+                ✨ {DOMAIN_LABEL[domain] ?? domain}: <b>{amount}</b>
+              </span>
+            ))
+          ) : (
+            <span
+              style={{
+                padding: '3px 10px',
+                borderRadius: 999,
+                background: '#26384a',
+                border: '1px solid #3a5068',
+                opacity: 0.7,
+              }}
+              title="Всего Маркеров Веры (без приверженности)"
+            >
+              ✨ Вера: <b>{faithMarkers[actor]}</b>
+            </span>
+          )}
+          <span
+            style={{
+              padding: '3px 10px',
+              borderRadius: 999,
+              background: '#26384a',
+              border: '1px solid #3a5068',
+            }}
+            title="Кристаллы Эфира: тратятся на перебросы кубиков"
+          >
+            💎 Кристаллы Эфира: <b>{crystals[actor] ?? 0}</b>
+          </span>
+        </div>
       </div>
 
-      {godStack.length > 0 && (
-        <div style={{ marginBottom: 8, padding: 8, borderRadius: 6, background: '#2f2a1e', border: '1px solid #c9a227' }}>
-          <div style={{ fontWeight: 'bold', marginBottom: 4 }}>Ожидают срабатывания</div>
-          {godStack.map((entry, index) => (
-            <div key={entry.id} style={{ fontSize: 12, opacity: index === godStack.length - 1 ? 1 : 0.65 }}>
-              {index === godStack.length - 1 ? '▸ ' : '· '}
-              {entry.card.name} · {playerTitle(entry.player)}
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+        {/* Срочные запросы: стек ответов и выбор целей карт */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            flex: '1 1 240px',
+            minWidth: 240,
+          }}
+        >
+          {godStack.length > 0 && (
+            <div style={{ ...requestBlockStyle, flex: 'none' }}>
+              <div style={{ fontWeight: 'bold', marginBottom: 4 }}>Ожидают срабатывания</div>
+              {godStack.map((entry, index) => (
+                <div key={entry.id} style={{ fontSize: 12, opacity: index === godStack.length - 1 ? 1 : 0.65 }}>
+                  {index === godStack.length - 1 ? '▸ ' : '· '}
+                  {entry.card.name} · {playerTitle(entry.player)}
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={passGodPriority}
+                style={{ marginTop: 6, padding: '5px 10px', borderRadius: 5, border: '1px solid #55708a', background: '#33506d', color: '#fff', cursor: 'pointer' }}
+              >
+                {godPasses === 0 ? 'Пропустить ответ' : 'Разрешить верхнюю карту'}
+              </button>
             </div>
-          ))}
-          <button
-            type="button"
-            onClick={passGodPriority}
-            style={{ marginTop: 6, padding: '5px 10px', borderRadius: 5, border: '1px solid #55708a', background: '#33506d', color: '#fff', cursor: 'pointer' }}
-          >
-            {godPasses === 0 ? 'Пропустить ответ' : 'Разрешить верхнюю карту'}
-          </button>
-        </div>
-      )}
+          )}
 
-      {denialRequest && (
-        <div
-          style={{
-            marginBottom: 8,
-            padding: 10,
-            borderRadius: 6,
-            background: '#2f2a1e',
-            border: '1px solid #c9a227',
-          }}
-        >
-          <div style={{ fontWeight: 'bold', marginBottom: 4 }}>
-            {denialRequest.title}
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {denialRequest.options.map(option => (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => chooseDenialTarget(option.id)}
-                style={{
-                  padding: '6px 8px',
-                  borderRadius: 5,
-                  border: '1px solid #8a6a3a',
-                  background: '#4a3f1f',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+          {denialRequest && (
+            <div style={requestBlockStyle}>
+              <div style={{ fontWeight: 'bold', marginBottom: 4 }}>
+                {denialRequest.title}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {denialRequest.options.map(option => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => chooseDenialTarget(option.id)}
+                    style={requestButtonStyle}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-      {madnessRequest && (
-        <div
-          style={{
-            marginBottom: 8,
-            padding: 10,
-            borderRadius: 6,
-            background: '#2f2a1e',
-            border: '1px solid #c9a227',
-          }}
-        >
-          <div style={{ fontWeight: 'bold', marginBottom: 4 }}>
-            {madnessRequest.title}
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {madnessRequest.options.map(option => (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => chooseForcedActionTarget(option.id)}
-                style={{
-                  padding: '6px 8px',
-                  borderRadius: 5,
-                  border: '1px solid #8a6a3a',
-                  background: '#4a3f1f',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+          {madnessRequest && (
+            <div style={requestBlockStyle}>
+              <div style={{ fontWeight: 'bold', marginBottom: 4 }}>
+                {madnessRequest.title}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {madnessRequest.options.map(option => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => chooseForcedActionTarget(option.id)}
+                    style={requestButtonStyle}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-      {godChoiceRequest && (
-        <div
-          style={{
-            marginBottom: 8,
-            padding: 10,
-            borderRadius: 6,
-            background: '#2f2a1e',
-            border: '1px solid #c9a227',
-          }}
-        >
-          <div style={{ fontWeight: 'bold', marginBottom: 4 }}>
-            {godChoiceRequest.title}
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {godChoiceRequest.options.map(option => (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => chooseGodChoice(option.id)}
-                style={{
-                  padding: '6px 8px',
-                  borderRadius: 5,
-                  border: '1px solid #8a6a3a',
-                  background: '#4a3f1f',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+          {godChoiceRequest && (
+            <div style={requestBlockStyle}>
+              <div style={{ fontWeight: 'bold', marginBottom: 4 }}>
+                {godChoiceRequest.title}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {godChoiceRequest.options.map(option => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => chooseGodChoice(option.id)}
+                    style={requestButtonStyle}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-      {hand.length === 0 && <div style={{ opacity: 0.65 }}>Рука пуста.</div>}
+          {pendingGodCard && (
+            <div style={{ ...requestBlockStyle, flex: 'none' }}>
+              <b>{pendingGodCard.name}</b>
+              <div style={{ fontSize: 12, opacity: 0.8, margin: '4px 0 8px' }}>
+                {pendingGodCard.effectText}
+              </div>
+              {needsTarget(pendingGodCard) ? (
+                <select
+                  value={activeSelection?.selectedId ?? ''}
+                  onChange={event => selectSelectionOption(event.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: 6,
+                    marginBottom: 8,
+                    background: '#243243',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: 4,
+                  }}
+                >
+                  <option value="">— выберите цель —</option>
+                  {(activeSelection?.options ?? []).map(option => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playGodCard(
+                      needsTarget(pendingGodCard)
+                        ? activeSelection?.selectedId || undefined
+                        : undefined,
+                    );
+                    closeSelection();
+                  }}
+                  disabled={needsTarget(pendingGodCard) && !activeSelection?.selectedId}
+                  style={{
+                    flex: 1,
+                    padding: 7,
+                    borderRadius: 5,
+                    border: '1px solid #8a6a3a',
+                    background: '#4a3f1f',
+                    color: '#fff',
+                    cursor:
+                      needsTarget(pendingGodCard) && !activeSelection?.selectedId
+                        ? 'not-allowed'
+                        : 'pointer',
+                    opacity:
+                      needsTarget(pendingGodCard) && !activeSelection?.selectedId ? 0.5 : 1,
+                  }}
+                >
+                  Применить
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelGodCard();
+                    closeSelection();
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: 7,
+                    borderRadius: 5,
+                    border: '1px solid #55708a',
+                    background: '#243243',
+                    color: '#fff',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Отмена
+                </button>
+              </div>
+            </div>
+          )}
 
-      {!pendingGodCard && hand.map(card => {
-        const status = godCardStatus(card.slug);
-        return (
-        <div
-          key={card.slug}
-          style={{
-            padding: 8,
-            marginBottom: 6,
-            borderRadius: 6,
-            background: '#26384a',
-            border: '1px solid #3a5068',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-            <b>{card.name}</b>
-            <span style={{ color: '#c9a227' }}>{costLabel(card)}</span>
-          </div>
-          <div style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>
-            {card.conditionText || 'Условие не указано'} · {card.tags.join(', ')}
-          </div>
-          <div style={{ fontSize: 12, opacity: 0.9, marginTop: 4 }}>{card.effectText}</div>
-          <button
-            type="button"
-            onClick={() => prepareGodCard(card.slug)}
-            disabled={!status.allowed}
-            style={{
-              marginTop: 6,
-              padding: '5px 10px',
-              borderRadius: 5,
-              border: '1px solid #55708a',
-              background: '#33506d',
-              color: '#fff',
-              cursor: status.allowed ? 'pointer' : 'not-allowed',
-              opacity: status.allowed ? 1 : 0.5,
-            }}
-          >
-            Разыграть
-          </button>
-          {!status.allowed && status.reason && (
-            <div style={{ marginTop: 4, fontSize: 11, color: '#e0a0a0' }}>{status.reason}</div>
+          {godStack.length === 0 && !denialRequest && !madnessRequest && !godChoiceRequest && !pendingGodCard && (
+            <div style={{ opacity: 0.5, fontSize: 12, padding: '4px 0' }}>
+              Нет карт, ожидающих срабатывания.
+            </div>
           )}
         </div>
-      );})}
 
-      {pendingGodCard && (
+        {/* Рука действующего игрока */}
         <div
           style={{
-            padding: 10,
-            borderRadius: 6,
-            background: '#2f2a1e',
-            border: '1px solid #c9a227',
+            flex: '3 1 560px',
+            display: 'grid',
+            gap: 8,
+            gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
           }}
         >
-          <b>{pendingGodCard.name}</b>
-          <div style={{ fontSize: 12, opacity: 0.8, margin: '4px 0 8px' }}>
-            {pendingGodCard.effectText}
-          </div>
-          {needsTarget(pendingGodCard) ? (
-            <select
-              value={activeSelection?.selectedId ?? ''}
-              onChange={event => selectSelectionOption(event.target.value)}
+          {hand.length === 0 && <div style={{ opacity: 0.65 }}>Рука пуста.</div>}
+
+          {!pendingGodCard && hand.map(card => {
+            const status = godCardStatus(card.slug);
+            return (
+            <div
+              key={card.slug}
               style={{
-                width: '100%',
-                padding: 6,
-                marginBottom: 8,
-                background: '#243243',
-                color: '#fff',
-                border: 'none',
-                borderRadius: 4,
+                padding: 8,
+                borderRadius: 6,
+                background: '#26384a',
+                border: '1px solid #3a5068',
               }}
             >
-              <option value="">— выберите цель —</option>
-              {(activeSelection?.options ?? []).map(option => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          ) : null}
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button
-              type="button"
-              onClick={() => {
-                playGodCard(
-                  needsTarget(pendingGodCard)
-                    ? activeSelection?.selectedId || undefined
-                    : undefined,
-                );
-                closeSelection();
-              }}
-              disabled={needsTarget(pendingGodCard) && !activeSelection?.selectedId}
-              style={{
-                flex: 1,
-                padding: 7,
-                borderRadius: 5,
-                border: '1px solid #8a6a3a',
-                background: '#4a3f1f',
-                color: '#fff',
-                cursor:
-                  needsTarget(pendingGodCard) && !activeSelection?.selectedId
-                    ? 'not-allowed'
-                    : 'pointer',
-                opacity:
-                  needsTarget(pendingGodCard) && !activeSelection?.selectedId ? 0.5 : 1,
-              }}
-            >
-              Применить
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                cancelGodCard();
-                closeSelection();
-              }}
-              style={{
-                flex: 1,
-                padding: 7,
-                borderRadius: 5,
-                border: '1px solid #55708a',
-                background: '#243243',
-                color: '#fff',
-                cursor: 'pointer',
-              }}
-            >
-              Отмена
-            </button>
-          </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <b>{card.name}</b>
+                <span style={{ color: '#c9a227' }}>{costLabel(card)}</span>
+              </div>
+              <div style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>
+                {card.conditionText || 'Условие не указано'} · {card.tags.join(', ')}
+              </div>
+              <div style={{ fontSize: 12, opacity: 0.9, marginTop: 4 }}>{card.effectText}</div>
+              <button
+                type="button"
+                onClick={() => prepareGodCard(card.slug)}
+                disabled={!status.allowed}
+                style={{
+                  marginTop: 6,
+                  padding: '5px 10px',
+                  borderRadius: 5,
+                  border: '1px solid #55708a',
+                  background: '#33506d',
+                  color: '#fff',
+                  cursor: status.allowed ? 'pointer' : 'not-allowed',
+                  opacity: status.allowed ? 1 : 0.5,
+                }}
+              >
+                Разыграть
+              </button>
+              {!status.allowed && status.reason && (
+                <div style={{ marginTop: 4, fontSize: 11, color: '#e0a0a0' }}>{status.reason}</div>
+              )}
+            </div>
+          );})}
         </div>
-      )}
+      </div>
     </div>
   );
 };
