@@ -97,6 +97,7 @@ function App() {
     advancePhase,
     rollInitiative,
     selectAction,
+    toggleOverload,
     confirmAttack,
     continueAttack,
     finishStep11,
@@ -598,6 +599,23 @@ function App() {
                   <div style={{ opacity: 0.8 }}>
                     Ландшафт: {TERRAIN_LABEL[terrain.get(hexKey(active.position))!.type]}
                   </div>
+                )}
+
+                {active.abilities?.some(ability => /ПЕРЕГРУЗ/i.test(ability.name)) && (
+                  <button
+                    type="button"
+                    onClick={toggleOverload}
+                    style={{
+                      ...actionButtonStyle(true),
+                      marginTop: 10,
+                      borderColor: activation?.overload ? '#c9a227' : '#55708a',
+                      background: activation?.overload ? '#5a4a1f' : '#33506d',
+                    }}
+                  >
+                    {activation?.overload
+                      ? 'Перегрузка объявлена — отменить'
+                      : 'Объявить Перегрузку'}
+                  </button>
                 )}
 
                 <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>

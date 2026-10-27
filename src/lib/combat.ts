@@ -80,6 +80,10 @@ export type AttackContext = {
   godCardAttack?: boolean;
   /** «Изгоняющий Символ Веры»: перебросить успешные Кубики Атаки. */
   rerollSuccessfulAttackDice?: boolean;
+  /** «Перегрузка»: бонусы к урону, кубикам и Пробиванию. */
+  overloadDamage?: number;
+  overloadAttack?: number;
+  overloadBreaching?: boolean;
   /** Атака без Урона: защищающийся не совершает Бросок Защиты. */
   noDefense?: boolean;
   /** Готовый результат переброса (групповая Дистанционная Атака). */
@@ -273,7 +277,10 @@ const rerollFaces = (
 export const resolveAttack = (ctx: AttackContext, targetName: string): AttackResult => {
   const steps: CombatStepLog[] = [...(ctx.existingSteps ?? [])];
   const action = ctx.action;
-  let damageValue = (action.damage ?? 0) + (ctx.damageBonus ?? 0);
+  let damageValue =
+    (action.damage ?? 0) +
+    (ctx.damageBonus ?? 0) +
+    (ctx.overloadDamage ?? 0);
   const isMelee = ctx.kind === 'melee';
   const defenderName = ctx.defender?.name ?? targetName;
   const sources = attackSources(action, isMelee ? 'melee' : 'ranged');
@@ -336,7 +343,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     isMelee
       ? (ctx.attackerBonuses?.meleeAttackBonus ?? 0)
       : (ctx.attackerBonuses?.rangedAttackBonus ?? 0);
-  pool.attack += effectPools.attack;
+  pool.attack += effectPools.attack + (ctx.overloadAttack ?? 0);
   pool.mastery += effectPools.mastery;
   pool.agility +=
     effectPools.agility + (ctx.attackerBonuses?.equipmentAgility ?? 0);
@@ -524,7 +531,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       detail: `После перебросов: ${describeDice(defenseDice)}`,
     });
     if (
-      action.breaching &&
+      (action.breaching || ctx.overloadBreaching) &&
       !ctx.defender?.ignoreArmorRules &&
       attackDice.some(die => die.type === 'attack' && die.face === 'critical')
     ) {
@@ -890,7 +897,7 @@ export const beginStagedAttack = (
     ctx.kind === 'melee'
       ? (ctx.attackerBonuses?.meleeAttackBonus ?? 0)
       : (ctx.attackerBonuses?.rangedAttackBonus ?? 0);
-  pool.attack += setup.effectPools.attack;
+  pool.attack += setup.effectPools.attack + (ctx.overloadAttack ?? 0);
   pool.mastery += setup.effectPools.mastery;
   pool.agility +=
     setup.effectPools.agility + (ctx.attackerBonuses?.equipmentAgility ?? 0);
@@ -1154,7 +1161,7 @@ export const advanceStagedAttack = (
           : `После перебросов: ${describeDice(next.defenseDice)}`,
       });
       if (
-        next.ctx.action.breaching &&
+        (next.ctx.action.breaching || next.ctx.overloadBreaching) &&
         !next.ctx.defender?.ignoreArmorRules &&
         next.attackDice.some(die => die.type === 'attack' && die.face === 'critical')
       ) {

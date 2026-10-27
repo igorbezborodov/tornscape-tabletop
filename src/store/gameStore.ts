@@ -330,6 +330,20 @@ const deployedUnits = (units: Unit[]): Unit[] =>
 const hasEquipmentSlug = (unit: Unit, slug: string): boolean =>
   Boolean(unit.equipment?.some(item => item.slug === slug && !item.discarded));
 
+const overloadProfile = (unit: Unit) => {
+  const ability = unit.abilities?.find(item => /ПЕРЕГРУЗ/i.test(item.name));
+  if (!ability) return null;
+  const text = `${ability.name} ${ability.text}`;
+  return {
+    damage: /урон[^.]*увеличивается на 1/i.test(text) ? 1 : 0,
+    attack: /\+1[^.]*кубик/i.test(text) ? 1 : 0,
+    breaching: /Бронебойн/i.test(text) && /Пробиван/i.test(text),
+    selfDamage: /теряет 2 жизн/i.test(text) ? 2 : /теряет 1 жизн/i.test(text) ? 1 : 0,
+    selfDamagePerCritical: /за каждый[^.]*крит/i.test(text),
+    faithCost: /^2\b/.test(ability.text.trim()) ? 2 : 0,
+  };
+};
+
 const symbolOfFaithProtects = (state: GameState, target: Unit): boolean =>
   state.units.some(
     unit =>
@@ -1312,6 +1326,8 @@ type ActivationState = {
   counterOptions: CounterOption[];
   /** Заявленные Встречные Атаки — разрешаются одновременно с основной. */
   pendingCounters: Array<{ unitId: string; tileId: string }>;
+  /** «Перегрузка» объявлена для следующей Атаки Ближнего Боя. */
+  overload?: boolean;
   /** «Безумие»: обязательная атака по выбранной цели. */
   forcedAction?: {
     kind: 'meleeAttack';
@@ -1490,6 +1506,8 @@ type GameState = {
 
   beginActivation: (unitId: string) => void;
   selectAction: (actionId: string) => void;
+  /** Объявить/отменить «Перегрузку» перед Атакой Ближнего Боя. */
+  toggleOverload: () => void;
   moveActiveUnit: (to: HexCoord) => boolean;
   selectAttackTarget: (targetId: string) => void;
   /** Подтвердить текущий этап; skipAgility — отказаться от Шага 3/7. */
@@ -6486,6 +6504,49 @@ export const useGameStore = create<GameState>((set, get) => ({
     addLogs(logs);
   },
 
+  toggleOverload: () => {
+    const state = get();
+    const activation = state.activation;
+    if (!activation) return;
+    const unit = state.units.find(item => item.id === activation.unitId);
+    const profile = unit ? overloadProfile(unit) : null;
+    if (!unit || !profile) {
+      log('«Перегрузка» недоступна этой миниатюре.', 'Снаряжение');
+      return;
+    }
+    if (activation.overload) {
+      set({ activation: { ...activation, overload: false } });
+      log('«Перегрузка» отменена.', 'Шаг 5');
+      return;
+    }
+    const domain = unit.domain ?? 'otraaks';
+    if (
+      profile.faithCost > 0 &&
+      (state.faithByDomain[unit.player][domain] ?? 0) < profile.faithCost
+    ) {
+      log(
+        `«Перегрузка»: нужно ${profile.faithCost} Маркера Веры домена ${domain}.`,
+        'Снаряжение',
+      );
+      return;
+    }
+    set({
+      activation: { ...activation, overload: true },
+      faithByDomain:
+        profile.faithCost > 0
+          ? {
+              ...state.faithByDomain,
+              [unit.player]: {
+                ...state.faithByDomain[unit.player],
+                [domain]:
+                  state.faithByDomain[unit.player][domain] - profile.faithCost,
+              },
+            }
+          : state.faithByDomain,
+    });
+    log('«Перегрузка» объявлена для следующей Атаки Ближнего Боя.', 'Шаг 5');
+  },
+
   selectAction: actionId => {
     const state = get();
     if (state.pendingStep11) {
@@ -8060,6 +8121,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       (tile.damage ?? 0) >= target.maxHp;
     const evasion = !noDamage && (Boolean(options.evasion) || crushing);
     const fearBlocks = blocksConcentration(target, attacker);
+    const overload =
+      activation.overload && tile.kind === 'meleeAttack'
+        ? overloadProfile(attacker)
+        : null;
 
     const attackContext: AttackContext = {
       action: tile,
@@ -8068,7 +8133,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       noDefense: noDamage,
       ignoreDefenseDice: Boolean(target.noShieldDiceUntilActivation),
       damageBonus:
-        tile.kind === 'rangedAttack' ? (attacker.rangedDamageBonus ?? 0) : 0,
+        (tile.kind === 'rangedAttack' ? (attacker.rangedDamageBonus ?? 0) : 0) +
+        (overload?.damage ?? 0),
+      overloadAttack: overload?.attack ?? 0,
+      overloadBreaching: overload?.breaching ?? false,
       poorVisibility,
       attackerEffects: attacker.effects,
       defenderEffects: target.effects,
@@ -8458,6 +8526,39 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    if (overload && overload.selfDamage > 0) {
+      const criticals = countCriticals(result.attackDice);
+      const selfDamage = hasEquipmentSlug(attacker, 'flame_stabilizer')
+        ? 0
+        : criticals > 0
+          ? overload.selfDamage *
+            (overload.selfDamagePerCritical ? criticals : 1)
+          : 0;
+      if (selfDamage > 0) {
+        const applied = damageUnit(
+          { ...state, units, stats },
+          attacker.id,
+          selfDamage,
+        );
+        units = applied.units;
+        stats = applied.stats;
+        entries.push(
+          createNewLog(
+            `«Перегрузка»: ${criticals} крит. — «${attacker.name}» теряет ${selfDamage} Жизней.`,
+            'Шаг 11',
+          ),
+          ...applied.logs.map(text => createNewLog(text, 'Шаг 11')),
+        );
+      } else if (criticals > 0) {
+        entries.push(
+          createNewLog(
+            '«Стабилизатор Пламени»: Перегрузка не отнимает Жизни.',
+            'Шаг 11',
+          ),
+        );
+      }
+    }
+
     // Ответный урон от Критических Успехов Защиты и Встречных Атак.
     const totalDamageToAttacker = result.damageToAttacker + counterDamageToAttacker;
     if (totalDamageToAttacker > 0) {
@@ -8607,6 +8708,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const nextActivation: ActivationState = {
       ...activation,
+      overload: false,
       usage: {
         actionIds: [...activation.usage.actionIds, tile.id],
         attackUsed: activation.usage.attackUsed || !tile.fastAttack,
