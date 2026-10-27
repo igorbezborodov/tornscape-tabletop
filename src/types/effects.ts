@@ -22,6 +22,8 @@ export type UnitProperties = {
   defenses: DamageDefense[];
   vulnerabilities: DamageVulnerability[];
   immunities: AttackSource[];
+  /** «Техника»: машина с особыми защитными правилами. */
+  technique?: boolean;
 };
 
 /**

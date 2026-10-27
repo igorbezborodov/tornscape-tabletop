@@ -149,6 +149,18 @@ export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
       }
     }
     if (
+      tile.kind === 'surface' &&
+      unit.equipment?.some(
+        item => item.slug === 'mark_wild_rage' && !item.discarded,
+      )
+    ) {
+      next = {
+        ...next,
+        range: next.range + 1,
+        description: `${next.description ?? ''} +1 Гексон от «Метки Дикой Ярости».`.trim(),
+      };
+    }
+    if (
       tile.kind === 'meleeAttack' &&
       /Булав/i.test(tile.name) &&
       unit.equipment?.some(

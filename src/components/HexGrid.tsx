@@ -323,7 +323,7 @@ const HexGrid = () => {
     const m = new Map<string, Unit>();
     // Не выставленные миниатюры (Шаг 3) и Резерв на поле не показываются.
     for (const u of units) {
-      if (u.hp <= 0 || !u.deployed) continue;
+      if (u.hp <= 0 || !u.deployed || u.underground) continue;
       for (const hex of unitFootprint(u, hexsonCenters).hexes) m.set(hexKey(hex), u);
     }
     return m;

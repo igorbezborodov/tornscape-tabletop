@@ -69,6 +69,10 @@ export type DefensePool = {
   agility: number;
 };
 
+/** Арки защиты «Техники»: передняя, две боковые и задняя. */
+export type DefenseArc = 'front' | 'left' | 'right' | 'rear';
+export type DefenseArcs = Record<DefenseArc, number>;
+
 /** Виды Урона (глава «Бой → Виды урона»). */
 export type DamageType =
   | 'physical'
@@ -175,7 +179,9 @@ export type ActionKind =
   | 'rangedAttack'
   | 'healWounds'
   | 'counterAttack'
-  | 'equipment';
+  | 'equipment'
+  | 'burrow'
+  | 'surface';
 
 export const ACTION_LABEL: Record<ActionKind, string> = {
   step: 'Шаг',
@@ -189,6 +195,8 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   healWounds: 'Перевязать раны',
   counterAttack: 'Встречная атака',
   equipment: 'Снаряжение',
+  burrow: 'Уйти под землю',
+  surface: 'Выйти на поверхность',
 };
 
 /**
@@ -302,6 +310,10 @@ export type Unit = {
   canRun?: boolean;
   /** Пул Кубиков Защиты (пиктограмма щита). */
   defensePool: DefensePool;
+  /** «Техника»: особые правила машин и арки защиты. */
+  technique?: boolean;
+  /** Кубики Защиты по аркам; для «Техники» задаётся картой. */
+  defenseArcs?: DefenseArcs;
   /** Доступные Плитки Действий (атаки + стандартные). */
   attackTiles: ActionTile[];
   /**
@@ -390,6 +402,12 @@ export type Unit = {
    * и не может быть активирована.
    */
   deployed: boolean;
+  /** «Уйти под землю»: миниатюра вне поля до действия «Выйти на поверхность». */
+  underground?: boolean;
+  /** Гекс/Гексон, где миниатюра ушла под землю. */
+  burrowOrigin?: HexCoord;
+  /** Ориентация следа на момент ухода под землю. */
+  burrowOriginOrientation?: number;
   /**
    * Резерв: миниатюра не поместилась в зону расстановки (или игрок сам
    * отправил её туда). Активируется из Резерва по правилам scenario.txt.
@@ -462,6 +480,9 @@ export type RosterUnitInput = {
   canStep?: boolean;
   canRun?: boolean;
   defensePool: DefensePool;
+  /** «Техника»: особые правила машин и арки защиты. */
+  technique?: boolean;
+  defenseArcs?: DefenseArcs;
   attackTiles: ActionTile[];
   /** Плитки взяты с карты (см. Unit.cardActions). */
   cardActions?: boolean;

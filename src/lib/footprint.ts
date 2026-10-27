@@ -197,6 +197,26 @@ export const unitDistance = (
   return minHexDistanceBetween(fa, fb);
 };
 
+/**
+ * Дистанция для проверки дальности Атаки.
+ * Дистанционные Атаки всегда измеряются в Гексонах; Атаки Ближнего Боя —
+ * по обычному правилу размера (Большие/Огромные — в Гексонах).
+ */
+export const attackDistance = (
+  attacker: Unit,
+  target: Unit,
+  hexsonCenters: Set<string>,
+  kind: 'melee' | 'ranged',
+): number => {
+  if (kind === 'ranged') {
+    return minHexsonDistanceBetween(
+      unitFootprint(attacker, hexsonCenters),
+      unitFootprint(target, hexsonCenters),
+    );
+  }
+  return unitDistance(attacker, target, hexsonCenters);
+};
+
 /** Смежные Миниатюры: их следы соприкасаются (дистанция 1). */
 export const unitsAdjacent = (
   a: Unit,

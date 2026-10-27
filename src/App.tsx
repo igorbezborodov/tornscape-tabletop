@@ -7,6 +7,7 @@ import GodHandPanel from './components/GodHandPanel';
 import FaithChoicePanel from './components/FaithChoicePanel';
 import EtherealPanel from './components/EtherealPanel';
 import SealCancellationPanel from './components/SealCancellationPanel';
+import SurfacePanel from './components/SurfacePanel';
 import { activeActions, playerTitle, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
 import { scenarioById } from './lib/scenarios';
@@ -111,6 +112,7 @@ function App() {
     endTurn,
     finishMatch,
     discardEquipment,
+    rotateUnit,
     resetGame,
   } = state;
 
@@ -524,6 +526,7 @@ function App() {
 
           <FaithChoicePanel />
           <SealCancellationPanel />
+          <SurfacePanel />
           <EtherealPanel />
           <GodHandPanel />
 
@@ -554,6 +557,24 @@ function App() {
                 <div>
                   Маркеры Времени: {'◆'.repeat(active.timeMarkers) || '—'} ({active.timeMarkers}/3)
                 </div>
+                {active.defenseArcs && (
+                  <button
+                    type="button"
+                    onClick={() => rotateUnit(active.id)}
+                    style={{
+                      marginTop: 6,
+                      padding: '5px 9px',
+                      borderRadius: 5,
+                      border: '1px solid #55708a',
+                      background: '#33506d',
+                      color: '#fff',
+                      cursor: 'pointer',
+                      fontSize: 12,
+                    }}
+                  >
+                    Повернуть: арка {(active.orientation ?? 0) + 1}/6
+                  </button>
+                )}
                 {active.stateMarkers.length > 0 && (
                   <div>
                     Маркеры Состояний:{' '}

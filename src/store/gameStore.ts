@@ -16,6 +16,7 @@ import type {
   BattleLog,
   DamageType,
   DeploymentZone,
+  DefenseArc,
   DeploymentZoneId,
   DomainSlug,
   GodCardInput,
@@ -58,6 +59,7 @@ import {
 import { fitsInZone, prepareScenarioField } from '../lib/setup';
 import {
   anchorPathBetween,
+  attackDistance,
   footprintAt,
   footprintsOverlap,
   isHexsonMover,
@@ -144,6 +146,11 @@ import {
   markersFromOperations,
   statusesFromOperations,
 } from '../lib/effectRuntime';
+import {
+  defenseArcFor,
+  defenseDiceForArc,
+  nextTechniqueOrientation,
+} from '../lib/technique';
 import {
   allegianceFor,
   createWhirlwind,
@@ -329,6 +336,8 @@ const unitFromRoster = (
   canStep: template.canStep ?? true,
   canRun: template.canRun ?? true,
   defensePool: template.defensePool,
+  technique: template.technique,
+  defenseArcs: template.defenseArcs,
   attackTiles: template.attackTiles,
   cardActions: template.cardActions ?? false,
   isLeader: template.isLeader ?? false,
@@ -351,7 +360,9 @@ const unitFromRoster = (
 
 /** Миниатюры, реально находящиеся на поле (выставлены и живы). */
 const deployedUnits = (units: Unit[]): Unit[] =>
-  units.filter(unit => unit.deployed && !unit.dead && unit.hp > 0);
+  units.filter(
+    unit => unit.deployed && !unit.underground && !unit.dead && unit.hp > 0,
+  );
 
 /** Бонус Защиты от Карт Богов, зависящий от вида урона. */
 const hasEquipmentSlug = (unit: Unit, slug: string): boolean =>
@@ -552,15 +563,56 @@ const adjacentEnemies = (state: GameState, unit: Unit): Unit[] =>
       item.player !== unit.player && unitsAdjacent(item, unit, state.hexsonCenters),
   );
 
-/** Действие, которым можно совершить Свободную Атаку по цели на данной дистанции. */
-const freeAttackTileFor = (unit: Unit, distance: number): ActionTile | undefined => {
+type FreeAttackChoice = {
+  tile: ActionTile;
+  distance: number;
+  kind: 'melee' | 'ranged';
+};
+
+/** Действие, которым можно совершить Свободную Атаку по цели. */
+const freeAttackChoiceFor = (
+  state: GameState,
+  unit: Unit,
+  target: Unit,
+  passHex?: HexCoord,
+): FreeAttackChoice | null => {
+  const targetAtPass = passHex ? { ...target, position: passHex } : target;
+  if (
+    unit.defenseArcs &&
+    defenseArcFor(unit, targetAtPass, state.hexsonCenters) !== 'front'
+  ) {
+    return null;
+  }
+  const meleeDistance = attackDistance(
+    unit,
+    targetAtPass,
+    state.hexsonCenters,
+    'melee',
+  );
   const melee = unit.attackTiles.find(
-    tile => tile.kind === 'meleeAttack' && tile.range >= distance,
+    tile =>
+      tile.kind === 'meleeAttack' &&
+      targetMaxRange(targetAtPass, tile.range, 'melee') >= meleeDistance,
   );
-  if (melee) return melee;
-  return unit.attackTiles.find(
-    tile => tile.kind === 'rangedAttack' && tile.assault && tile.range >= distance,
+  if (melee) {
+    return { tile: melee, distance: meleeDistance, kind: 'melee' };
+  }
+
+  const rangedDistance = attackDistance(
+    unit,
+    targetAtPass,
+    state.hexsonCenters,
+    'ranged',
   );
+  const ranged = unit.attackTiles.find(
+    tile =>
+      tile.kind === 'rangedAttack' &&
+      tile.assault &&
+      targetMaxRange(targetAtPass, tile.range, 'ranged') >= rangedDistance,
+  );
+  return ranged
+    ? { tile: ranged, distance: rangedDistance, kind: 'ranged' }
+    : null;
 };
 
 /** Ограничения Свободной Атаки: нет Маркеров Состояний, Вихря и Опасного Ландшафта. */
@@ -568,7 +620,8 @@ const canPerformFreeAttack = (
   state: GameState,
   unit: Unit,
   activeUnitId: string,
-  distance: number,
+  target: Unit,
+  passHex?: HexCoord,
 ): boolean => {
   if (unit.hp <= 0 || unit.dead || !unit.deployed) return false;
   if (
@@ -581,7 +634,7 @@ const canPerformFreeAttack = (
   if (reactionsBlockedInWhirlwind(state.whirlwinds, unit.position)) return false;
   const terrain = terrainAt(state.terrain, unit.position);
   if (terrain && isHazardTerrain(terrain.type)) return false;
-  return Boolean(freeAttackTileFor(unit, distance));
+  return Boolean(freeAttackChoiceFor(state, unit, target, passHex));
 };
 
 type CombatOutcome = {
@@ -602,12 +655,20 @@ const resolveFreeAttack = (
   reason: string,
   passHex?: HexCoord,
 ): CombatOutcome | null => {
-  const targetAtPass = passHex ? { ...targetUnit, position: passHex } : targetUnit;
-  const distance = unitDistance(freeAttacker, targetAtPass, state.hexsonCenters);
-  let tile = freeAttackTileFor(freeAttacker, distance);
-  if (!tile || !canPerformFreeAttack(state, freeAttacker, activeUnitId, distance)) {
+  if (
+    !canPerformFreeAttack(
+      state,
+      freeAttacker,
+      activeUnitId,
+      targetUnit,
+      passHex,
+    )
+  ) {
     return null;
   }
+  const choice = freeAttackChoiceFor(state, freeAttacker, targetUnit, passHex);
+  if (!choice) return null;
+  let tile = choice.tile;
   if (
     tile.kind === 'rangedAttack' &&
     !tile.effectOnCritical &&
@@ -624,6 +685,7 @@ const resolveFreeAttack = (
     statusDefenseBonus(target) +
     typedDefenseBonus(target, tile.damageType) +
     bigMiniatureDefenseBonus(target, freeAttacker, state.terrain, state.hexsonCenters);
+  const defenseArc = defenseArcFor(target, freeAttacker, state.hexsonCenters);
   const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
   const result = resolveAttack(
     {
@@ -654,12 +716,14 @@ const resolveFreeAttack = (
       defender: {
         name: target.name,
         size: target.size,
-        defensePool: scenarioDefensePool(target),
+        defensePool: scenarioDefensePool(target, defenseArc),
         meleeAction: meleeTile,
         maxHp: target.maxHp,
         properties: unitProperties(target),
         ignoreArmorRules: target.ignoreArmorRules,
         equipmentBonuses: target.equipmentBonuses,
+        technique: target.technique,
+        frontArc: defenseArc === 'front',
       },
     },
     target.name,
@@ -867,6 +931,9 @@ const resolveEtherealMelee = (
         properties: unitProperties(target),
         ignoreArmorRules: target.ignoreArmorRules,
         equipmentBonuses: target.equipmentBonuses,
+        technique: target.technique,
+        frontArc:
+          defenseArcFor(target, attacker, state.hexsonCenters) === 'front',
       },
     },
     target.name,
@@ -945,6 +1012,52 @@ const sealBearersFor = (state: GameState, actor: Unit): Unit[] =>
         unitFootprint(actor, state.hexsonCenters),
       ) <= 3,
   );
+
+/** Есть ли у миниатюры доступная Атака Ближнего Боя по цели. */
+const meleeAttackAvailable = (state: GameState, unit: Unit): boolean => {
+  const activation = state.activation;
+  if (!activation) return false;
+  const enemies = deployedUnits(state.units).filter(
+    enemy => enemy.player !== unit.player,
+  );
+  return unit.attackTiles
+    .filter(tile => tile.kind === 'meleeAttack')
+    .some(melee => {
+      if (!checkActionLegality(unit, melee, activation.usage).allowed) {
+        return false;
+      }
+      return enemies.some(enemy => {
+        if (unitDistance(unit, enemy, state.hexsonCenters) > melee.range) {
+          return false;
+        }
+        if (!canSee(unit, enemy, state.terrain, state.hexsonCenters).visible) {
+          return false;
+        }
+        return !isProtectedByDefenderOfWeak(
+          enemy,
+          unit,
+          state.units,
+          state.hexsonCenters,
+          false,
+        );
+      });
+    });
+};
+
+/** Машина с арками: цель должна находиться в передней арке атакующего. */
+const inTechniqueFrontArc = (
+  attacker: Unit,
+  target: Unit,
+  hexsonCenters: Set<string>,
+): boolean =>
+  !attacker.defenseArcs ||
+  defenseArcFor(attacker, target, hexsonCenters) === 'front';
+
+/** «Боевое Безумие»: есть ли доступная цель для обязательной Атаки Ближнего Боя. */
+const battleMadnessForced = (state: GameState, unit: Unit): boolean =>
+  hasEquipmentSlug(unit, 'mark_wild_rage') &&
+  !unit.underground &&
+  meleeAttackAvailable(state, unit);
 
 /** Маркер блокируется Защитой от соответствующего источника. */
 const etherealMarkerBlocked = (unit: Unit, marker: StateMarker): boolean =>
@@ -1350,6 +1463,12 @@ const resolvePush = (
   if (!target || target.hp <= 0 || target.dead || distance <= 0) {
     return { units, stats, faithMarkers, logs, killed: false };
   }
+  if (target.player === pusher.player) {
+    logs.push(
+      `Толчок (${reason}): целью действия с правилом «Толчок» может быть только враг — «${target.name}» не смещается.`,
+    );
+    return { units, stats, faithMarkers, logs, killed: false };
+  }
 
   // «Твёрдая Стойка»: Миниатюру нельзя сдвинуть с занимаемого Гекса/Гексона.
   if (hasAbility(target, 'ТВЁРДАЯ СТОЙКА')) {
@@ -1683,6 +1802,8 @@ type GameState = {
   discardEquipment: (unitId: string, slug: string) => void;
   /** Применить или отклонить «Печать Искоренения Ереси». */
   resolveFaithActionCancellation: (optionId: string) => void;
+  /** Выставить миниатюру после действия «Выйти на поверхность». */
+  resolveSurfacePlacement: (hex: HexCoord) => boolean;
   /** Победные Очки и статистика сценария. */
   stats: Record<PlayerId, PlayerScenarioStats>;
   faithMarkers: Record<PlayerId, number>;
@@ -1703,6 +1824,12 @@ type GameState = {
   } | null;
   /** После отказа от Печати действие продолжается без повторных Свободных Атак. */
   sealResumeKey: string | null;
+  /** «Выйти на поверхность»: доступные Гексы для выставления. */
+  pendingSurface: {
+    unitId: string;
+    actionId: string;
+    options: HexCoord[];
+  } | null;
   /** Выбор Приверженности перед взаимодействием с Вихрем. */
   godStack: Array<{ id: string; card: GodCardInput; player: PlayerId; targetId?: string }>;
   godPriority: PlayerId | null;
@@ -1866,8 +1993,11 @@ const isCoverCell = (terrain: Map<string, TerrainData>, hex: HexCoord): boolean 
 };
 
 /** Пул Защиты с учётом артефактов сценария. */
-const scenarioDefensePool = (unit: Unit): { defense: number; agility: number } => {
-  let defense = unit.defensePool.defense;
+const scenarioDefensePool = (
+  unit: Unit,
+  arc: DefenseArc = 'front',
+): { defense: number; agility: number } => {
+  let defense = defenseDiceForArc(unit, arc);
   let agility = unit.defensePool.agility;
   if (unit.scenarioArtifact === 'blackStone') defense = 0;
   if (unit.scenarioArtifact === 'livingMetalShield') {
@@ -2512,29 +2642,45 @@ const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
       if (candidate.player === attacker.player) return false;
       if (candidate.activated || candidate.stateMarkers.length > 0) return false;
       if (reactionsBlockedInWhirlwind(state.whirlwinds, candidate.position)) return false;
+      if (
+        candidate.defenseArcs &&
+        defenseArcFor(candidate, attacker, state.hexsonCenters) !== 'front'
+      ) {
+        return false;
+      }
       const terrain = terrainAt(state.terrain, candidate.position);
       if (terrain && isHazardTerrain(terrain.type)) return false;
-      const distance = unitDistance(candidate, attacker, state.hexsonCenters);
-      return candidate.attackTiles.some(
-        tile =>
-          (tile.kind === 'meleeAttack' || (tile.kind === 'rangedAttack' && tile.assault)) &&
-          targetMaxRange(attacker, tile.range, tile.kind === 'rangedAttack' ? 'ranged' : 'melee') >=
-            distance,
-      );
+      return candidate.attackTiles.some(tile => {
+        if (
+          tile.kind !== 'meleeAttack' &&
+          !(tile.kind === 'rangedAttack' && tile.assault)
+        ) {
+          return false;
+        }
+        const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+        return (
+          targetMaxRange(attacker, tile.range, kind) >=
+          attackDistance(candidate, attacker, state.hexsonCenters, kind)
+        );
+      });
     })
     .map(candidate => ({
       unitId: candidate.id,
       name: candidate.name,
       tiles: candidate.attackTiles
-        .filter(
-          tile =>
-            (tile.kind === 'meleeAttack' || (tile.kind === 'rangedAttack' && tile.assault)) &&
-            targetMaxRange(
-              attacker,
-              tile.range,
-              tile.kind === 'rangedAttack' ? 'ranged' : 'melee',
-            ) >= unitDistance(candidate, attacker, state.hexsonCenters),
-        )
+        .filter(tile => {
+          if (
+            tile.kind !== 'meleeAttack' &&
+            !(tile.kind === 'rangedAttack' && tile.assault)
+          ) {
+            return false;
+          }
+          const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+          return (
+            targetMaxRange(attacker, tile.range, kind) >=
+            attackDistance(candidate, attacker, state.hexsonCenters, kind)
+          );
+        })
         .map(tile => ({ id: tile.id, name: tile.name })),
     }));
 
@@ -3124,6 +3270,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingFaithChoices: [],
   pendingFaithAction: null,
   sealResumeKey: null,
+  pendingSurface: null,
   godStack: [],
   godPriority: null,
   godPasses: 0,
@@ -3209,6 +3356,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingFaithChoices: [],
   pendingFaithAction: null,
   sealResumeKey: null,
+  pendingSurface: null,
       godStack: [],
       godPriority: null,
       godPasses: 0,
@@ -3745,6 +3893,78 @@ export const useGameStore = create<GameState>((set, get) => ({
       `«Печать Искоренения Ереси»: «${bearer.name}» сбрасывает печать и отменяет эффект действия «${pending.actionName}» у «${actor.name}». Стоимость действия оплачена.`,
       'Снаряжение',
     );
+  },
+
+  resolveSurfacePlacement: hex => {
+    const state = get();
+    const pending = state.pendingSurface;
+    if (!pending) return false;
+    if (!pending.options.some(option => hexKey(option) === hexKey(hex))) {
+      return false;
+    }
+    const unit = state.units.find(item => item.id === pending.unitId);
+    const activation = state.activation;
+    if (!unit || !activation) return false;
+    const tile = unit.attackTiles.find(item => item.id === pending.actionId);
+    if (!tile) return false;
+    if (unit.timeMarkers < tile.timeCost) {
+      log('«Выйти на поверхность»: недостаточно Маркеров Времени.', 'Снаряжение');
+      return false;
+    }
+    const orientation = unit.burrowOriginOrientation ?? unit.orientation;
+    const footprint = footprintAt(
+      unit,
+      hex,
+      state.hexsonCenters,
+      orientation,
+    );
+    if (!footprint.hexes.every(inBounds)) return false;
+    const occupied = occupiedHexKeys(
+      deployedUnits(state.units),
+      state.hexsonCenters,
+    );
+    if (footprint.hexes.some(cell => occupied.has(hexKey(cell)))) return false;
+    if (footprint.hexes.some(cell => isCoverCell(state.terrain, cell))) {
+      return false;
+    }
+
+    const units = state.units.map(item =>
+      item.id === unit.id
+        ? {
+            ...item,
+            position: hex,
+            orientation,
+            underground: false,
+            burrowOrigin: undefined,
+            burrowOriginOrientation: undefined,
+            timeMarkers: item.timeMarkers - tile.timeCost,
+          }
+        : item,
+    );
+    set({
+      units,
+      pendingSurface: null,
+      activation: {
+        ...activation,
+        usage: {
+          actionIds: [...activation.usage.actionIds, tile.id],
+          attackUsed: activation.usage.attackUsed,
+          timeSpent: activation.usage.timeSpent + tile.timeCost,
+        },
+        selectedActionId: null,
+        reachable: [],
+        targetIds: [],
+        selectedTargetId: null,
+        counterOptions: [],
+        pendingCounters: [],
+      },
+      reachable: [],
+    });
+    log(
+      `«${unit.name}» выходит на поверхность в ${hexKey(hex)}.`,
+      'Снаряжение',
+    );
+    return true;
   },
 
   resolveFaithChoice: (id, domain) => {
@@ -5838,6 +6058,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingFaithChoices: [],
   pendingFaithAction: null,
   sealResumeKey: null,
+  pendingSurface: null,
       godStack: [],
       godPriority: null,
       godPasses: 0,
@@ -6079,23 +6300,30 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const unit = state.units.find(item => item.id === unitId);
     if (!unit) return;
-    if (unit.size !== 'largeInfantry' && unit.size !== 'huge') {
+    if (
+      !unit.defenseArcs &&
+      unit.size !== 'largeInfantry' &&
+      unit.size !== 'huge'
+    ) {
       log('Поворот доступен только Крупной Пехоте и Огромным Миниатюрам.', 'Шаг 3');
       return;
     }
-    if (unit.deployed && state.setupStage !== 'deployment') {
+    if (unit.deployed && state.setupStage !== 'deployment' && !unit.defenseArcs) {
       log('Поворот следа доступен при расстановке.', 'Шаг 3');
       return;
     }
 
-    const orientation = (unit.orientation + 1) % orientationCount(unit.size);
+    const orientations = unit.defenseArcs ? 6 : orientationCount(unit.size);
+    const orientation = unit.defenseArcs
+      ? nextTechniqueOrientation(unit)
+      : (unit.orientation + 1) % orientations;
     const rotated: Unit = { ...unit, orientation };
     if (!unit.deployed && state.setupStage === 'deployment') {
       set({
         units: state.units.map(item => (item.id === unit.id ? rotated : item)),
       });
       log(
-        `«${unit.name}»: ориентация следа ${orientation + 1}/${orientationCount(unit.size)}.`,
+        `«${unit.name}»: ориентация ${orientation + 1}/${orientations}.`,
         'Шаг 3',
       );
       return;
@@ -6265,7 +6493,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (
       state.ethereal.context ||
       state.pendingWhirlwindDomain ||
-      state.pendingFaithAction
+      state.pendingFaithAction ||
+      state.pendingSurface
     ) {
       log('Сначала разрешите текущий выбор.', 'Снаряжение');
       return false;
@@ -6455,6 +6684,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingFaithAction) {
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingSurface) {
+      log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
     }
 
@@ -6811,6 +7044,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
       return;
     }
+    if (state.pendingSurface) {
+      log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
+      return;
+    }
 
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || unit.hp <= 0) return;
@@ -6859,7 +7096,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const terrain = terrainAt(state.terrain, unit.position);
     let working = unit;
     const hazardsTriggered: TerrainType[] = [];
-    if (terrain && terrain.type !== 'plain' && flightLevel(unit) === 0) {
+    if (terrain && terrain.type !== 'plain' && flightLevel(unit) === 0 && !unit.underground) {
       if (isHazardTerrain(terrain.type)) hazardsTriggered.push(terrain.type);
       const effect = terrainActivationEffect(unit, terrain);
       logs.push({ text: effect.logs.join(' '), step: 'Шаг 2' });
@@ -6900,7 +7137,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // «Регенерация»: в начале Активации лечит по успехам.
     const regenLevel = regenerationLevel(working);
-    if (regenLevel > 0 && working.hp > 0 && !working.dead) {
+    if (regenLevel > 0 && working.hp > 0 && !working.dead && !working.underground) {
       const regenDice = rollPool({ attack: regenLevel, agility: 0, mastery: 0 });
       const successes = countAnySuccess(regenDice);
       const healed = Math.min(successes, working.maxHp - working.hp);
@@ -6922,7 +7159,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Эффекты способностей «в начале Активации».
-    const activationStart = applyActivationEffectWindow(working, 'activationStart');
+    const activationStart = working.underground
+      ? { unit: working, logs: [] as string[] }
+      : applyActivationEffectWindow(working, 'activationStart');
     working = activationStart.unit;
     logs.push(...activationStart.logs.map(text => ({ text, step: 'Шаг 3' })));
 
@@ -6998,7 +7237,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     // Шаг 4: срабатывание Маркеров Состояний.
-    if (working.stateMarkers.length > 0) {
+    if (!working.underground && working.stateMarkers.length > 0) {
       const markers = triggerStateMarkers(working);
       logs.push({ text: markers.logs.join(' '), step: 'Шаг 4' });
       working = markers.unit;
@@ -7063,11 +7302,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     addLogs(logs);
+    if (working.underground) {
+      log(
+        `«${working.name}» находится под землёй: первым действием должна быть «Выйти на поверхность».`,
+        'Снаряжение',
+      );
+    }
 
     // Попадание в Вихрь: начало Активации внутри Вихря (Шаг 2).
-    const startWhirlwind = get().whirlwinds.find(item =>
-      isInWhirlwind(item, working.position),
-    );
+    const startWhirlwind = working.underground
+      ? undefined
+      : get().whirlwinds.find(item =>
+          isInWhirlwind(item, working.position),
+        );
     if (startWhirlwind) {
       const current = get();
       const domains = unitFaithDomainsForInteraction(unit);
@@ -7169,6 +7416,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
       return;
     }
+    if (state.pendingSurface) {
+      log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
+      return;
+    }
     if (
       state.pendingActionRoll &&
       state.pendingActionRoll.actionId !== actionId
@@ -7233,6 +7484,39 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(legality.reason ?? 'Действие недоступно.', 'Шаг 5');
       return;
     }
+    if (unit.underground && tile.kind !== 'surface') {
+      log(
+        `«${unit.name}» находится под землёй: первым действием должна быть «Выйти на поверхность».`,
+        'Снаряжение',
+      );
+      return;
+    }
+    if (tile.kind === 'concentrate' && battleMadnessForced(state, unit)) {
+      const afterConcentration: Unit = {
+        ...unit,
+        timeMarkers: unit.timeMarkers - tile.timeCost,
+      };
+      if (!meleeAttackAvailable(state, afterConcentration)) {
+        log(
+          `«Боевое Безумие»: после Концентрации у «${unit.name}» не останется Маркеров Времени на обязательную Атаку Ближнего Боя.`,
+          'Снаряжение',
+        );
+        return;
+      }
+    }
+    if (
+      tile.kind !== 'concentrate' &&
+      tile.kind !== 'meleeAttack' &&
+      tile.kind !== 'counterAttack' &&
+      !tile.reaction &&
+      battleMadnessForced(state, unit)
+    ) {
+      log(
+        `«Боевое Безумие»: «${unit.name}» обязана потратить Маркер Времени на Атаку Ближнего Боя — сначала атакуйте или объявите Концентрацию.`,
+        'Снаряжение',
+      );
+      return;
+    }
     if (!isAttackAction(tile)) {
       const remainingSelections = state.selectionStack.filter(
         request =>
@@ -7247,7 +7531,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Связан в Ближнем Бою: заявление любого действия, кроме Атаки или
     // Концентрации, провоцирует Свободные Атаки до его отыгрыша.
     const engaged =
-      flightLevel(unit) < 2 && adjacentEnemies(state, unit).length > 0;
+      !unit.underground &&
+      flightLevel(unit) < 2 &&
+      adjacentEnemies(state, unit).length > 0;
     if (
       engaged &&
       hasAbility(unit, 'ФАНАТИК') &&
@@ -7292,6 +7578,105 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
+    }
+
+    if (tile.kind === 'burrow') {
+      if (unit.stateMarkers.length > 0) {
+        log(
+          '«Уйти под землю»: нельзя совершать с Маркерами Состояний.',
+          'Снаряжение',
+        );
+        return;
+      }
+      const units = state.units.map(item =>
+        item.id === unit.id
+          ? {
+              ...item,
+              underground: true,
+              burrowOrigin: item.position,
+              burrowOriginOrientation: item.orientation,
+            }
+          : item,
+      );
+      const scenarioMarkers = state.scenarioMarkers.map(marker =>
+        marker.carrierUnitId === unit.id
+          ? {
+              ...marker,
+              carrierUnitId: null,
+              owner: marker.kind === 'bound' ? marker.homeOwner ?? null : null,
+              position: unit.position,
+            }
+          : marker,
+      );
+      set({ units, scenarioMarkers });
+      log(
+        `«${unit.name}» уходит под землю (${hexKey(unit.position)}). Активация завершается; первым действием следующей Активации будет «Выйти на поверхность».`,
+        'Снаряжение',
+      );
+      get().finishActivation();
+      return;
+    }
+
+    if (tile.kind === 'surface') {
+      if (!unit.underground || !unit.burrowOrigin) {
+        log(
+          '«Выйти на поверхность»: миниатюра не находится под землёй.',
+          'Снаряжение',
+        );
+        return;
+      }
+      const originCenter = hexsonOf(unit.burrowOrigin, state.hexsonCenters);
+      const occupied = occupiedHexKeys(
+        deployedUnits(state.units),
+        state.hexsonCenters,
+      );
+      const orientation = unit.burrowOriginOrientation ?? unit.orientation;
+      const options = state.grid.filter(hex => {
+        if (
+          hexsonDistance(hexsonOf(hex, state.hexsonCenters), originCenter) >
+          tile.range
+        ) {
+          return false;
+        }
+        const footprint = footprintAt(
+          unit,
+          hex,
+          state.hexsonCenters,
+          orientation,
+        );
+        if (!footprint.hexes.every(inBounds)) return false;
+        if (footprint.hexes.some(cell => occupied.has(hexKey(cell)))) return false;
+        return !footprint.hexes.some(cell => isCoverCell(state.terrain, cell));
+      });
+      if (options.length === 0) {
+        log(
+          '«Выйти на поверхность»: в радиусе действия нет свободного места.',
+          'Снаряжение',
+        );
+        return;
+      }
+      set({
+        pendingSurface: {
+          unitId: unit.id,
+          actionId: tile.id,
+          options,
+        },
+        activation: {
+          ...activation,
+          selectedActionId: null,
+          reachable: [],
+          targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
+        },
+        reachable: [],
+      });
+      log(
+        `«Выйти на поверхность»: выберите Гекс в радиусе ${tile.range} Гексонов от ${hexKey(unit.burrowOrigin)}.`,
+        'Снаряжение',
+      );
+      return;
     }
 
     if (tile.kind === 'concentrate') {
@@ -8045,7 +8430,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         tile.kind === 'meleeAttack' || tile.kind === 'counterAttack' ? 'melee' : 'ranged';
       const visibleEnemies = enemies.filter(
         target =>
-          unitDistance(unit, target, state.hexsonCenters) <=
+          inTechniqueFrontArc(unit, target, state.hexsonCenters) &&
+          attackDistance(unit, target, state.hexsonCenters, attackKind) <=
             targetMaxRange(target, tile.range, attackKind) &&
           canSee(unit, target, state.terrain, state.hexsonCenters).visible,
       );
@@ -8060,7 +8446,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
       const targets = deployedUnits(state.units).filter(target => {
         const isEnemy = target.player !== unit.player;
-        if (!isEnemy && !noDamage) return false;
+        if (!isEnemy && (!noDamage || Boolean(tile.push))) return false;
+        if (isEnemy && !inTechniqueFrontArc(unit, target, state.hexsonCenters)) {
+          return false;
+        }
         if (
           isEnemy &&
           tile.kind === 'rangedAttack' &&
@@ -8081,7 +8470,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           return false;
         }
 
-        const distance = unitDistance(unit, target, state.hexsonCenters);
+        const distance = attackDistance(
+          unit,
+          target,
+          state.hexsonCenters,
+          attackKind,
+        );
         const visibility = canSee(unit, target, state.terrain, state.hexsonCenters);
         if (!visibility.visible) return false;
         // «Сфера Морока»: носитель не может быть целью Дистанционных Атак
@@ -8109,9 +8503,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         return distance <= effectiveRange;
       });
 
-      const markerTargets = state.scenarioMarkers.filter(marker =>
-        isAttackableMarker(marker, unit, tile, state),
-      );
+      const markerTargets = tile.push
+        ? []
+        : state.scenarioMarkers.filter(marker =>
+            isAttackableMarker(marker, unit, tile, state),
+          );
       const targetNames = [
         ...targets.map(target => `«${target.name}»`),
         ...markerTargets.map(marker =>
@@ -8928,6 +9324,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       statusDefenseBonus(target) +
       typedDefenseBonus(target, tile.damageType) +
       bigMiniatureDefenseBonus(target, attacker, state.terrain, state.hexsonCenters);
+    const defenseArc = defenseArcFor(target, attacker, state.hexsonCenters);
 
     const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
     const noDamage = Boolean(tile.noDamageAttack);
@@ -8974,12 +9371,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       defender: {
         name: target.name,
         size: target.size,
-        defensePool: scenarioDefensePool(target),
+        defensePool: scenarioDefensePool(target, defenseArc),
         meleeAction: meleeTile,
         maxHp: target.maxHp,
         properties: unitProperties(target),
         ignoreArmorRules: target.ignoreArmorRules,
         equipmentBonuses: target.equipmentBonuses,
+        technique: target.technique,
+        frontArc: defenseArc === 'front',
       },
     };
 
@@ -9024,8 +9423,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         defenderStatuses: target.statuses,
         defender: {
           ...stage.staged.ctx.defender!,
-          defensePool: scenarioDefensePool(target),
+          defensePool: scenarioDefensePool(target, defenseArc),
           maxHp: target.maxHp,
+          technique: target.technique,
+          frontArc: defenseArc === 'front',
         },
       },
     };
@@ -9073,8 +9474,25 @@ export const useGameStore = create<GameState>((set, get) => ({
           reactor.dead ||
           !counterTile ||
           (!counterTile.kind.startsWith('melee') &&
-            !(counterTile.kind === 'rangedAttack' && counterTile.assault)) ||
-          unitDistance(reactor, attacker, state.hexsonCenters) > counterTile.range
+            !(counterTile.kind === 'rangedAttack' && counterTile.assault))
+        ) {
+          return null;
+        }
+        if (
+          reactor.defenseArcs &&
+          defenseArcFor(reactor, attacker, state.hexsonCenters) !== 'front'
+        ) {
+          return null;
+        }
+        const counterKind =
+          counterTile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+        if (
+          attackDistance(
+            reactor,
+            attacker,
+            state.hexsonCenters,
+            counterKind,
+          ) > targetMaxRange(attacker, counterTile.range, counterKind)
         ) {
           return null;
         }
@@ -9107,6 +9525,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         poisonArrowsProtects(state, reactor)
           ? { ...counterTile, effectOnCritical: 'poisoned' as const }
           : counterTile;
+      const counterDefenseArc = defenseArcFor(
+        attacker,
+        reactor,
+        state.hexsonCenters,
+      );
       const counterResult = resolveAttack(
         {
           action: effectiveCounterTile,
@@ -9140,12 +9563,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           defender: {
             name: attacker.name,
             size: attacker.size,
-            defensePool: scenarioDefensePool(attacker),
+            defensePool: scenarioDefensePool(attacker, counterDefenseArc),
             meleeAction: attacker.attackTiles.find(item => item.kind === 'meleeAttack'),
             maxHp: attacker.maxHp,
             properties: unitProperties(attacker),
         ignoreArmorRules: attacker.ignoreArmorRules,
         equipmentBonuses: attacker.equipmentBonuses,
+            technique: attacker.technique,
+            frontArc: counterDefenseArc === 'front',
           },
         },
         attacker.name,
@@ -9812,8 +10237,26 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (
       !counterTile ||
       (counterTile.kind !== 'meleeAttack' &&
-        !(counterTile.kind === 'rangedAttack' && counterTile.assault)) ||
-      unitDistance(unit, active, state.hexsonCenters) > counterTile.range
+        !(counterTile.kind === 'rangedAttack' && counterTile.assault))
+    ) {
+      log('Это Действие не подходит для Встречной Атаки по активной миниатюре.', 'Шаг 6');
+      return;
+    }
+    if (
+      unit.defenseArcs &&
+      defenseArcFor(unit, active, state.hexsonCenters) !== 'front'
+    ) {
+      log(
+        'Машина: Встречную Атаку можно заявить только по цели в передней арке.',
+        'Шаг 6',
+      );
+      return;
+    }
+    const counterKind =
+      counterTile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+    if (
+      attackDistance(unit, active, state.hexsonCenters, counterKind) >
+      targetMaxRange(active, counterTile.range, counterKind)
     ) {
       log('Это Действие не подходит для Встречной Атаки по активной миниатюре.', 'Шаг 6');
       return;
@@ -10292,6 +10735,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('«Безумие»: выбранная цель вне дистанции Атаки Ближнего Боя.', 'Карты Богов');
       return;
     }
+    const madnessDefenseArc = defenseArcFor(
+      victim,
+      actor,
+      state.hexsonCenters,
+    );
     const result = resolveAttack(
       {
         action: melee,
@@ -10309,11 +10757,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         defender: {
           name: victim.name,
           size: victim.size,
-          defensePool: scenarioDefensePool(victim),
+          defensePool: scenarioDefensePool(victim, madnessDefenseArc),
           maxHp: victim.maxHp,
           properties: unitProperties(victim),
           ignoreArmorRules: victim.ignoreArmorRules,
-        equipmentBonuses: victim.equipmentBonuses,
+          equipmentBonuses: victim.equipmentBonuses,
+          technique: victim.technique,
+          frontArc: madnessDefenseArc === 'front',
         },
       },
       victim.name,
@@ -11868,17 +12318,28 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
       return;
     }
+    if (state.pendingSurface) {
+      log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
+      return;
+    }
     const activation = state.activation;
     if (!activation) return;
 
     const unit = state.units.find(item => item.id === activation.unitId);
+    if (unit && battleMadnessForced(state, unit)) {
+      log(
+        `«Боевое Безумие»: «${unit.name}» обязана совершить Атаку Ближнего Боя до завершения Активации.`,
+        'Снаряжение',
+      );
+      return;
+    }
 
     // Шаг 8: если миниатюра завершает Активацию на Опасном Ландшафте,
     // его эффект срабатывает, если ещё не срабатывал в этой Активации.
     let units = state.units;
     let stats = state.stats;
     const hazardLogs: string[] = [];
-    if (unit && unit.hp > 0 && !unit.dead) {
+    if (unit && unit.hp > 0 && !unit.dead && !unit.underground) {
       const endTerrain = terrainAt(state.terrain, unit.position);
       if (
         endTerrain &&
@@ -11904,7 +12365,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const endEffectLogs: string[] = [];
     const unitAtEnd = units.find(item => item.id === activation.unitId);
-    if (unitAtEnd && unitAtEnd.hp > 0 && !unitAtEnd.dead) {
+    if (unitAtEnd && unitAtEnd.hp > 0 && !unitAtEnd.dead && !unitAtEnd.underground) {
       const endEffects = applyActivationEffectWindow(unitAtEnd, 'activationEnd');
       units = units.map(item =>
         item.id === activation.unitId ? endEffects.unit : item,
@@ -11914,10 +12375,18 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const activeAtEnd = units.find(item => item.id === activation.unitId);
     const reactivates =
-      Boolean(activeAtEnd && activeAtEnd.hp > 0 && !activeAtEnd.dead) &&
+      Boolean(
+        activeAtEnd &&
+          activeAtEnd.hp > 0 &&
+          !activeAtEnd.dead &&
+          !activeAtEnd.underground,
+      ) &&
       state.pendingEtherealReactivation === activation.unitId;
     const endWhirlwind =
-      activeAtEnd && activeAtEnd.hp > 0 && !activeAtEnd.dead
+      activeAtEnd &&
+      activeAtEnd.hp > 0 &&
+      !activeAtEnd.dead &&
+      !activeAtEnd.underground
         ? state.whirlwinds.find(
             whirlwind =>
               isInWhirlwind(whirlwind, activeAtEnd.position) &&
@@ -12051,6 +12520,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       activation: null,
       reachable: [],
       pendingActionRoll: null,
+      pendingEtherealReactivation: activeAtEnd?.underground
+        ? null
+        : state.pendingEtherealReactivation,
       whirlwindDomainOverride: null,
       selectionStack: state.selectionStack.filter(
         request =>
@@ -12148,6 +12620,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingFaithAction) {
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingSurface) {
+      log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
     }
     // Правило Фазы V: Вихри двигаются только в «Движение Вихрей».
@@ -12280,6 +12756,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
       return;
     }
+    if (state.pendingSurface) {
+      log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
+      return;
+    }
     if (state.phase === 'activation') {
       set({
         phase: 'whirlwindMovement',
@@ -12321,6 +12801,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           unit.player === player &&
           unit.deployed &&
           !unit.reserve &&
+          !unit.underground &&
           unit.hp > 0 &&
           !unit.dead,
       );
@@ -12328,7 +12809,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       state.units.filter(
         unit =>
           unit.player === player &&
-          (unit.reserve || !unit.deployed) &&
+          (unit.reserve || !unit.deployed || unit.underground) &&
           unit.hp > 0 &&
           !unit.dead,
       );
@@ -12494,7 +12975,8 @@ const resolveGroupAttack = (
       target.id !== primaryTarget.id &&
       target.id !== attacker.id &&
       unitsAdjacent(target, primaryTarget, state.hexsonCenters) &&
-      unitDistance(attacker, target, state.hexsonCenters) <=
+      inTechniqueFrontArc(attacker, target, state.hexsonCenters) &&
+      attackDistance(attacker, target, state.hexsonCenters, 'ranged') <=
         targetMaxRange(target, tile.range, 'ranged') &&
       canSee(attacker, target, state.terrain, state.hexsonCenters).visible,
   );
@@ -12502,8 +12984,8 @@ const resolveGroupAttack = (
 
   const second = candidates.sort(
     (a, b) =>
-      unitDistance(attacker, a, state.hexsonCenters) -
-      unitDistance(attacker, b, state.hexsonCenters),
+      attackDistance(attacker, a, state.hexsonCenters, 'ranged') -
+      attackDistance(attacker, b, state.hexsonCenters, 'ranged'),
   )[0];
 
   const defenseBonus =
@@ -12511,6 +12993,7 @@ const resolveGroupAttack = (
     statusDefenseBonus(second) +
     typedDefenseBonus(second, tile.damageType) +
     bigMiniatureDefenseBonus(second, attacker, state.terrain, state.hexsonCenters);
+  const groupDefenseArc = defenseArcFor(second, attacker, state.hexsonCenters);
   const meleeTile = second.attackTiles.find(item => item.kind === 'meleeAttack');
   const groupDice = blanks.map(rerollDie);
   const result = resolveAttack(
@@ -12537,12 +13020,14 @@ const resolveGroupAttack = (
       defender: {
         name: second.name,
         size: second.size,
-        defensePool: scenarioDefensePool(second),
+        defensePool: scenarioDefensePool(second, groupDefenseArc),
         meleeAction: meleeTile,
         maxHp: second.maxHp,
         properties: unitProperties(second),
         ignoreArmorRules: second.ignoreArmorRules,
         equipmentBonuses: second.equipmentBonuses,
+        technique: second.technique,
+        frontArc: groupDefenseArc === 'front',
       },
     },
     second.name,

@@ -11,6 +11,7 @@ import type {
   ActionKind,
   ActionTile,
   DamageType,
+  DefenseArcs,
   DefensePool,
   DomainSlug,
   EquipmentBonuses,
@@ -918,6 +919,8 @@ const standardKindOf = (name: string): ActionKind | null => {
   if (lower.includes('защит')) return 'defend';
   if (lower.includes('исследова')) return 'investigate';
   if (lower.includes('взять предмет') || lower.includes('возьмите')) return 'takeItem';
+  if (lower.includes('уйти под землю')) return 'burrow';
+  if (lower.includes('выйти на поверхность')) return 'surface';
   return null;
 };
 
@@ -1029,6 +1032,23 @@ const toDomainSlug = (slug: string | null | undefined): DomainSlug | undefined =
 
 const faithDomainsOf = (faith: string[] | undefined): DomainSlug[] =>
   [...new Set((faith ?? []).map(item => DOMAIN_MAP[item]).filter((item): item is DomainSlug => Boolean(item)))];
+
+/** Арки Защиты распознанных машин. */
+const DEFENSE_ARCS: Record<string, DefenseArcs> = {
+  thunder_guardian_sword: { front: 3, left: 3, right: 3, rear: 2 },
+  thunder_guardian_fist: { front: 3, left: 2, right: 2, rear: 2 },
+  altar_coloss: { front: 2, left: 2, right: 2, rear: 1 },
+  void_walker_hammer: { front: 3, left: 2, right: 2, rear: 1 },
+  void_walker_flamethrower: { front: 3, left: 2, right: 2, rear: 1 },
+};
+
+const TECHNIQUE_UNITS = new Set([
+  'thunder_guardian_sword',
+  'thunder_guardian_fist',
+  'altar_coloss',
+  'void_walker_hammer',
+  'void_walker_flamethrower',
+]);
 
 const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {
   sword_lightning: {
@@ -1244,6 +1264,7 @@ export const expandUnitsForBattle = (
         .map(item => item.action)
         .filter((item): item is ActionTile => Boolean(item));
       const modifiers = equipmentModifiers(equipment);
+      const defenseArcs = DEFENSE_ARCS[unit.slug];
       return {
         id: unit.unitId,
         name: unit.name,
@@ -1262,6 +1283,8 @@ export const expandUnitsForBattle = (
           ...stats.defensePool,
           defense: stats.defensePool.defense + modifiers.defense,
         },
+        technique: TECHNIQUE_UNITS.has(unit.slug),
+        defenseArcs,
         attackTiles: [...stats.attackTiles, ...equipmentActions],
         cardActions: stats.cardActions ?? false,
         keywords: [...(unit.keywords ?? []), ...modifiers.keywords],

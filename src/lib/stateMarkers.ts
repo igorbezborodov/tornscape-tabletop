@@ -70,6 +70,26 @@ export const addStateMarker = (
     };
   }
 
+  if (unit.technique) {
+    if (marker === 'bleeding' || marker === 'poisoned') {
+      return {
+        unit,
+        applied: false,
+        reason: `«${unit.name}» — «Техника»: иммунитет к Маркеру «${STATE_MARKER_LABEL[marker]}».`,
+      };
+    }
+    if (marker === 'stunned' || marker === 'burning' || marker === 'slowed') {
+      const save = rollPool({ attack: 0, agility: 0, mastery: 0, defense: 1 });
+      if (countAnySuccess(save) > 0) {
+        return {
+          unit,
+          applied: false,
+          reason: `«${unit.name}» — «Техника»: ${describeDice(save)} — Маркер «${STATE_MARKER_LABEL[marker]}» не накладывается.`,
+        };
+      }
+    }
+  }
+
   if (unit.stateMarkers.includes(marker)) {
     return { unit, applied: false, reason: `Маркер «${STATE_MARKER_LABEL[marker]}» уже есть.` };
   }

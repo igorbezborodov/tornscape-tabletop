@@ -93,8 +93,17 @@ export const parseUnitProperties = (keywords: string[] = []): UnitProperties => 
 };
 
 /** Свойства Миниатюры: кэш из карточки или разбор ключевых слов. */
-export const unitProperties = (unit: Unit): UnitProperties =>
-  unit.properties ?? parseUnitProperties(unit.keywords ?? []);
+export const unitProperties = (unit: Unit): UnitProperties => {
+  const base = unit.properties ?? parseUnitProperties(unit.keywords ?? []);
+  if (!unit.technique) return base;
+  return {
+    ...base,
+    technique: true,
+    immunities: base.immunities.includes('mental')
+      ? base.immunities
+      : [...base.immunities, 'mental'],
+  };
+};
 
 /** Источники атаки: вид урона, вид боя и признак Эфирной Атаки. */
 export const attackSources = (

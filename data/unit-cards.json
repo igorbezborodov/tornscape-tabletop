@@ -16967,6 +16967,10 @@
         {
           "name": "МЕСТЬ ПОКИНУТЫХ",
           "text": "Когда миниатюра с этим правилом убивает вражескую миниатюру Атакой Ближнего Боя, получите красный ромб."
+        },
+        {
+          "name": "ТЕХНИКА",
+          "text": "Миниатюра игнорирует урон со значением 1, кроме критического урона. Иммунитет к ментальным источникам и Маркерам Кровотечение и Отравление. Если миниатюра должна получить Маркеры Оглушение, Горение или Замедление, то она совершает бросок одного Кубика Защиты, при успехе она не получает маркер состояния. Миниатюра имеет четыре арки: переднюю, две боковые и заднюю. Игнорирует эффекты и способности, которые говорят, что цель не может использовать Кубики Защиты при совершении Броска Защиты."
         }
       ],
       "keywords": [
@@ -16977,7 +16981,7 @@
       ],
       "notes": [
         "Faith emblem between the movement hexes is a red medallion, read as destruction.",
-        "Only a white Defense die (3) is printed; no green Agility die, so agilityDice is null.",
+        "Shield prints front 3, left 2, right 2, rear 1; no green Agility die, so agilityDice is null.",
         "Back has only ВЗЯТЬ ПРЕДМЕТ as a tile, then the named abilities.",
         "СМЕРТЕЛЬНЫЙ ФИНАЛ contains an inline profile: ranged pictogram + fire drop, 2 damage per die, 2 red dice, plus the red flame-circle icon; flattened into the ability text.",
         "ЗАЩИТА ОТ ОГНЯ prints a flame icon between «ОГНЯ» and «УРОВЕНЬ 2»; omitted from the ability name.",
@@ -17132,6 +17136,10 @@
         {
           "name": "МЕСТЬ ПОКИНУТЫХ",
           "text": "Когда миниатюра с этим правилом убивает вражескую миниатюру Атакой Ближнего Боя, получите красный ромб."
+        },
+        {
+          "name": "ТЕХНИКА",
+          "text": "Миниатюра игнорирует урон со значением 1, кроме критического урона. Иммунитет к ментальным источникам и Маркерам Кровотечение и Отравление. Если миниатюра должна получить Маркеры Оглушение, Горение или Замедление, то она совершает бросок одного Кубика Защиты, при успехе она не получает маркер состояния. Миниатюра имеет четыре арки: переднюю, две боковые и заднюю. Игнорирует эффекты и способности, которые говорят, что цель не может использовать Кубики Защиты при совершении Броска Защиты."
         }
       ],
       "keywords": [
@@ -17142,7 +17150,7 @@
       ],
       "notes": [
         "Faith emblem between the movement hexes is a red medallion, read as destruction.",
-        "Only a white Defense die (3) is printed; no green Agility die, so agilityDice is null.",
+        "Shield prints front 3, left 2, right 2, rear 1; no green Agility die, so agilityDice is null.",
         "ОГНЕННЫЙ ЗАЛП carries a hex-outline template icon next to «Атака по региону».",
         "СМЕРТЕЛЬНЫЙ ФИНАЛ contains an inline profile: ranged pictogram + fire drop, 2 damage per die, 2 red dice, plus the red flame-circle icon; flattened into the ability text.",
         "ЗАЩИТА ОТ ОГНЯ prints a flame icon between «ОГНЯ» and «УРОВЕНЬ 2»; omitted from the ability name.",

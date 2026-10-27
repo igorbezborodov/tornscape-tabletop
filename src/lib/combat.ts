@@ -147,6 +147,10 @@ export type AttackContext = {
     ignoreArmorRules?: boolean;
     /** Пассивные бонусы снаряжения защищающегося. */
     equipmentBonuses?: EquipmentBonuses;
+    /** «Техника»: игнорирует 1 урон и запрет Кубиков Защиты. */
+    technique?: boolean;
+    /** Атакующий находится в передней арке защищающегося. */
+    frontArc?: boolean;
   };
 };
 
@@ -285,6 +289,9 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const defenderName = ctx.defender?.name ?? targetName;
   const sources = attackSources(action, isMelee ? 'melee' : 'ranged');
   const defenderProperties = ctx.defender?.properties;
+  const defenderTechnique = Boolean(
+    ctx.defender?.technique || defenderProperties?.technique,
+  );
   const defenseFromProperties = defenseBonusFromProperties(defenderProperties, sources);
   const vulnerabilityMastery = vulnerabilityMasteryFromProperties(
     defenderProperties,
@@ -497,7 +504,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       detail: 'Атака без Урона: защищающийся не совершает Бросок Защиты.',
     });
   } else {
-    let shieldDefense = ctx.ignoreDefenseDice
+    let shieldDefense = ctx.ignoreDefenseDice && !defenderTechnique
       ? 0
       : shield.defense + defenseBonus;
     const armorPiercing = ctx.defender?.ignoreArmorRules
@@ -627,7 +634,11 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   let counterDamage = 0;
   const defenderMelee = ctx.defender?.meleeAction;
   const canCounter =
-    isMelee && !ctx.freeAttack && Boolean(defenderMelee) && (defenderMelee?.damage ?? 0) > 0;
+    isMelee &&
+    !ctx.freeAttack &&
+    Boolean(defenderMelee) &&
+    (defenderMelee?.damage ?? 0) > 0 &&
+    ctx.defender?.frontArc !== false;
 
   for (let i = 0; i < defenseCriticals.length; i++) {
     if (ctx.defenseCriticalStrategy === 'counter' && canCounter) {
@@ -683,10 +694,12 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const rawDamage = ctx.noDefense
     ? 0
     : normalCount * damageValue + masteredDice * damageValue * 2;
-  const damageToDefender = immune ? 0 : rawDamage;
+  const criticalSurvived = survivingAttacks.some(die => die.face === 'critical');
+  const techniqueIgnoresDamage =
+    defenderTechnique && damageValue === 1 && !criticalSurvived;
+  const damageToDefender = immune || techniqueIgnoresDamage ? 0 : rawDamage;
 
   // Урон с эффектом: срабатывает только от Критического Кубика Атаки.
-  const criticalSurvived = survivingAttacks.some(die => die.face === 'critical');
   const actionMarker =
     !ctx.noDefense &&
     criticalSurvived &&
@@ -1124,9 +1137,12 @@ export const advanceStagedAttack = (
           detail: 'Атака без Урона: защищающийся не совершает Бросок Защиты.',
         });
       } else {
-        let shieldDefense = next.ctx.ignoreDefenseDice
-          ? 0
-          : shield.defense + defenseBonus;
+        let shieldDefense =
+          next.ctx.ignoreDefenseDice &&
+          !next.ctx.defender?.technique &&
+          !next.ctx.defender?.properties?.technique
+            ? 0
+            : shield.defense + defenseBonus;
         const armorPiercing = next.ctx.defender?.ignoreArmorRules
           ? 0
           : (next.ctx.action.armorPiercing ?? 0);
