@@ -504,6 +504,11 @@ const typedDefenseBonus = (unit: Unit, damageType: DamageType | undefined): numb
 const hasHighFlight = (unit: Unit): boolean =>
   hasAbility(unit, 'ВЫСОКИЙ ПОЛЕТ');
 
+/** Линдвурм: при уходе под землю оставляет Хвост и выходит из-под него. */
+const hasLindwurmBody = (unit: Unit): boolean =>
+  hasAbility(unit, 'СОТРЯСЕНИЕ ЗЕМЛИ') ||
+  hasAbility(unit, 'СОСТАВНАЯ МИНИАТУРА');
+
 const withinHighFlightRange = (
   state: GameState,
   unit: Unit,
@@ -1547,6 +1552,7 @@ const pushMarkersFromFootprint = (
       marker.carrierUnitId === null &&
       marker.kind !== 'common' &&
       marker.kind !== 'undead' &&
+      marker.kind !== 'lindwurmTail' &&
       footprintKeys.has(hexKey(marker.position)),
   );
   if (onFootprint.length === 0) {
@@ -2062,6 +2068,9 @@ type GameState = {
       stabilizationAllowed: boolean;
     };
   } | null;
+  /** Выбранный вручную Вихрь для действия «Исследовать». */
+  investigateWhirlwindId: string | null;
+  chooseInvestigateWhirlwind: (whirlwindId: string) => void;
   whirlwindDomainOverride: DomainSlug | null;
   etherMarkers: Record<PlayerId, number>;
   crystals: Record<PlayerId, number>;
@@ -3166,6 +3175,65 @@ const isSideWiped = (units: Unit[]): boolean =>
 const hasPendingDeathSaves = (state: GameState): boolean =>
   state.units.some(unit => Boolean(unit.pendingDeathSave) && !unit.dead);
 
+/**
+ * Снимок состояния до применения эффектов начала Активации.
+ * Позволяет отменить ошибочно выбранную миниатюру, пока не сделано
+ * ни одного Действия, и начать Активацию другой миниатюры с чистого листа.
+ */
+let activationStartSnapshot: GameState | null = null;
+let activationStartUnitId: string | null = null;
+
+/** Можно ли ещё сменить активную миниатюру без потери Действий. */
+const canSwitchActivation = (state: GameState): boolean => {
+  const activation = state.activation;
+  if (!activation) return false;
+  if (
+    activation.usage.actionIds.length > 0 ||
+    activation.usage.attackUsed ||
+    activation.usage.timeSpent > 0
+  ) {
+    return false;
+  }
+  if (
+    activation.selectedActionId ||
+    activation.selectedTargetId ||
+    activation.targetIds.length > 0 ||
+    activation.reachable.length > 0 ||
+    activation.counterOptions.length > 0 ||
+    activation.pendingCounters.length > 0 ||
+    activation.overload ||
+    activation.forcedAction
+  ) {
+    return false;
+  }
+  if (
+    activation.controller &&
+    activation.owner &&
+    activation.controller !== activation.owner
+  ) {
+    return false;
+  }
+  if (
+    state.pendingActionRoll ||
+    state.pendingAttack ||
+    state.pendingAttackStage ||
+    state.pendingStep11 ||
+    state.pendingWhirlwindDomain ||
+    state.pendingFaithAction ||
+    state.pendingSurface ||
+    state.pendingFaithChoices.length > 0 ||
+    state.pendingGodCard ||
+    state.ethereal.context ||
+    state.ethereal.draws.length > 0 ||
+    state.ethereal.resolving ||
+    state.selectionStack.length > 0 ||
+    hasPendingDeathSaves(state)
+  ) {
+    return false;
+  }
+  return true;
+};
+
 /** Миниатюра выбыла из игры (с учётом отложенного окна спасения). */
 const isUnitDead = (unit: Unit | undefined): boolean =>
   !unit || Boolean(unit.dead) || (unit.hp <= 0 && !unit.pendingDeathSave);
@@ -3497,6 +3565,7 @@ const markerCarrierBusy = (marker: ScenarioMarker, unitId: string): boolean =>
 const canCarryMarker = (marker: ScenarioMarker, unit: Unit, markers: ScenarioMarker[]): boolean => {
   if (marker.carrierUnitId) return false;
   if (marker.kind === 'common' || marker.kind === 'undead') return false;
+  if (marker.kind === 'lindwurmTail') return false;
   if (marker.kind === 'bound' && marker.homeOwner !== unit.player) return false;
   return !markers.some(item => markerCarrierBusy(item, unit.id));
 };
@@ -4083,6 +4152,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   godPasses: 0,
   resolvingGodCardPlayer: null,
   pendingWhirlwindDomain: null,
+  investigateWhirlwindId: null,
   whirlwindDomainOverride: null,
   score: null,
   matchFinished: false,
@@ -4095,6 +4165,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   setupInitiativeWinner: null,
 
   startGameWithRosters: (p1Units, p2Units, options = {}) => {
+    activationStartSnapshot = null;
+    activationStartUnitId = null;
     const scenario = options.scenario ?? get().scenario;
     const definition = SCENARIOS[scenario];
 
@@ -4168,6 +4240,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       godPasses: 0,
       resolvingGodCardPlayer: null,
       pendingWhirlwindDomain: null,
+      investigateWhirlwindId: null,
       whirlwindDomainOverride: null,
       matchFinished: false,
       setupStage: 'initiative',
@@ -4721,37 +4794,145 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
     const orientation = unit.burrowOriginOrientation ?? unit.orientation;
-    const footprint = footprintAt(
-      unit,
-      hex,
-      state.hexsonCenters,
+    const movedUnit: Unit = {
+      ...unit,
+      position: hex,
       orientation,
-    );
-    if (!footprint.hexes.every(inBounds)) return false;
-    const occupied = occupiedHexKeys(
-      deployedUnits(state.units),
-      state.hexsonCenters,
-    );
-    if (footprint.hexes.some(cell => occupied.has(hexKey(cell)))) return false;
-    if (footprint.hexes.some(cell => isCoverCell(state.terrain, cell))) {
-      return false;
+      underground: false,
+      burrowOrigin: undefined,
+      burrowOriginOrientation: undefined,
+      timeMarkers: unit.timeMarkers - tile.timeCost,
+    };
+    const lindwurm = hasLindwurmBody(unit);
+    let units = state.units;
+    let stats = state.stats;
+    let scenarioMarkers = state.scenarioMarkers;
+    const quakeLogs: string[] = [];
+
+    if (lindwurm) {
+      const finalFootprint = footprintAt(
+        unit,
+        hex,
+        state.hexsonCenters,
+        orientation,
+      );
+      if (!finalFootprint.hexes.every(inBounds)) return false;
+      if (finalFootprint.hexes.some(cell => isCoverCell(state.terrain, cell))) {
+        return false;
+      }
+      const pushedIds = deployedUnits(state.units)
+        .filter(
+          other =>
+            other.id !== unit.id &&
+            footprintsOverlap(
+              finalFootprint,
+              unitFootprint(other, state.hexsonCenters),
+            ),
+        )
+        .map(other => other.id);
+      const pushed = pushOverlappingUnits(
+        state,
+        state.units,
+        movedUnit,
+        hex,
+      );
+      if (!pushed.ok) {
+        log('«Выйти на поверхность»: выталкивание невозможно.', 'Снаряжение');
+        return false;
+      }
+      units = pushed.units.map(item =>
+        item.id === unit.id ? movedUnit : item,
+      );
+      quakeLogs.push(...pushed.logs);
+      scenarioMarkers = state.scenarioMarkers.filter(
+        marker => marker.id !== `lindwurm-tail-${unit.id}`,
+      );
+
+      // «Сотрясение Земли»: все вытолкнутые становятся целью одной атаки.
+      if (pushedIds.length > 0) {
+        const quakeTile: ActionTile = {
+          id: 'lindwurm-earthquake',
+          name: 'Сотрясение Земли',
+          kind: 'meleeAttack',
+          timeCost: 0,
+          range: 1,
+          damage: 3,
+          damageType: 'physical',
+          pool: { attack: 2, agility: 0, mastery: 0 },
+        };
+        let firstResult: AttackResult | null = null;
+        for (const targetId of pushedIds) {
+          const current = units.find(item => item.id === targetId);
+          if (!current || current.hp <= 0 || current.dead) continue;
+          const quakeContext = buildAttackContextFor(
+            { ...state, units, stats },
+            movedUnit,
+            current,
+            quakeTile,
+            { reaction: true },
+          ).context;
+          const quakeResult = resolveAttack(
+            firstResult
+              ? {
+                  ...quakeContext,
+                  attackDiceReady: true,
+                  initialAttackDice: [...firstResult.attackDice],
+                }
+              : quakeContext,
+            current.name,
+          );
+          if (!firstResult) firstResult = quakeResult;
+          if (quakeResult.damageToDefender > 0) {
+            const applied = damageUnit(
+              { ...state, units, stats },
+              current.id,
+              quakeResult.damageToDefender,
+              {
+                killer: movedUnit,
+                attackCritical: dealtCriticalDamage(quakeResult),
+              },
+            );
+            units = applied.units;
+            stats = applied.stats;
+            quakeLogs.push(
+              `«Сотрясение Земли»: «${current.name}» получает ${quakeResult.damageToDefender} урона.`,
+              ...applied.logs,
+            );
+          } else {
+            quakeLogs.push(
+              `«Сотрясение Земли»: «${current.name}» урона не получает.`,
+            );
+          }
+        }
+      }
+    } else {
+      const occupied = occupiedHexKeys(
+        deployedUnits(state.units),
+        state.hexsonCenters,
+      );
+      if (
+        footprintAt(unit, hex, state.hexsonCenters, orientation).hexes.some(
+          cell => occupied.has(hexKey(cell)),
+        )
+      ) {
+        return false;
+      }
+      if (
+        footprintAt(unit, hex, state.hexsonCenters, orientation).hexes.some(
+          cell => isCoverCell(state.terrain, cell),
+        )
+      ) {
+        return false;
+      }
+      units = state.units.map(item =>
+        item.id === unit.id ? movedUnit : item,
+      );
     }
 
-    const units = state.units.map(item =>
-      item.id === unit.id
-        ? {
-            ...item,
-            position: hex,
-            orientation,
-            underground: false,
-            burrowOrigin: undefined,
-            burrowOriginOrientation: undefined,
-            timeMarkers: item.timeMarkers - tile.timeCost,
-          }
-        : item,
-    );
     set({
       units,
+      stats,
+      scenarioMarkers,
       pendingSurface: null,
       activation: {
         ...activation,
@@ -4769,10 +4950,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       reachable: [],
     });
-    log(
-      `«${unit.name}» выходит на поверхность в ${hexKey(hex)}.`,
-      'Снаряжение',
-    );
+    addLogs([
+      {
+        text: `«${unit.name}» выходит на поверхность в ${hexKey(hex)}.`,
+        step: 'Снаряжение',
+      },
+      ...quakeLogs.map(text => ({ text, step: 'Снаряжение' })),
+    ]);
+    if (isSideWiped(units)) get().finishMatch();
     return true;
   },
 
@@ -4879,6 +5064,27 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       allegianceFor(updated, domain),
     );
+  },
+
+  chooseInvestigateWhirlwind: whirlwindId => {
+    const state = get();
+    const request = currentSelection(state.selectionStack);
+    const payload = request?.payload as
+      | { purpose?: string; unitId?: string; actionId?: string }
+      | undefined;
+    if (
+      !request ||
+      payload?.purpose !== 'investigateWhirlwind' ||
+      !payload.actionId ||
+      !request.options.some(option => option.id === whirlwindId)
+    ) {
+      return;
+    }
+    set({
+      investigateWhirlwindId: whirlwindId,
+      selectionStack: popSelection(state.selectionStack),
+    });
+    get().selectAction(payload.actionId);
   },
 
   chooseWhirlwindDomain: domain => {
@@ -6933,6 +7139,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       godPasses: 0,
       resolvingGodCardPlayer: null,
       pendingWhirlwindDomain: null,
+      investigateWhirlwindId: null,
       whirlwindDomainOverride: null,
       score: null,
       matchFinished: false,
@@ -7991,7 +8198,71 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     if (state.activation) {
-      log('Сначала завершите текущую Активацию.', 'Фаза IV');
+      const activation = state.activation;
+      if (activation.unitId === unitId) return;
+      const currentUnit = state.units.find(
+        item => item.id === activation.unitId,
+      );
+      const snapshot = activationStartSnapshot;
+      const godStateUnchanged = snapshot
+        ? (['player1', 'player2'] as const).every(
+            player =>
+              state.godHand[player].length ===
+                snapshot.godHand[player].length &&
+              state.godDiscard[player].length ===
+                snapshot.godDiscard[player].length &&
+              state.godDeck[player].length ===
+                snapshot.godDeck[player].length,
+          )
+        : false;
+      const canSwitch =
+        canSwitchActivation(state) &&
+        snapshot !== null &&
+        activationStartUnitId === activation.unitId &&
+        godStateUnchanged;
+
+      if (!canSwitch) {
+        log(
+          `«${currentUnit?.name ?? 'Миниатюра'}» уже начала Активацию. Сменить миниатюру можно только до первого Действия, пока не разыграны Карты Богов и закрыты текущие окна.`,
+          'Фаза IV',
+        );
+        return;
+      }
+
+      const target = state.units.find(item => item.id === unitId);
+      if (!target || target.hp <= 0 || target.dead) return;
+      if (!target.deployed) {
+        if (target.reserve) {
+          log(
+            `«${target.name}» в Резерве: выберите гекс в своей зоне расстановки — Активация из Резерва начинается с −1 Маркера Времени.`,
+            'Резерв',
+          );
+        } else {
+          log(
+            `«${target.name}» ещё не выставлена на поле (Шаг 3 «Расстановка»).`,
+            'Фаза IV',
+          );
+        }
+        return;
+      }
+      if (target.player !== state.currentPlayer) {
+        log(`Сейчас активируется ${playerTitle(state.currentPlayer)}.`, 'Фаза IV');
+        return;
+      }
+      if (target.activated && target.reactivations >= 1) {
+        log(
+          `«${target.name}» уже реактивирована в этом ходу — повторная реактивация запрещена.`,
+          'Фаза IV',
+        );
+        return;
+      }
+
+      set(snapshot);
+      log(
+        `Смена Активации: «${currentUnit?.name ?? 'предыдущая миниатюра'}» ещё не действовала — активируется «${target.name}».`,
+        'Фаза IV',
+      );
+      get().beginActivation(unitId, timeMarkersOverride);
       return;
     }
 
@@ -8022,6 +8293,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         return;
       }
     }
+
+    // Точка отмены: пока не сделано ни одного Действия, выбранную миниатюру
+    // можно заменить, вернув состояние к этому снимку.
+    activationStartSnapshot = state;
+    activationStartUnitId = unit.id;
 
     const reactionBlocked = reactionsBlockedInWhirlwind(state.whirlwinds, unit.position);
     if (reactionBlocked) {
@@ -8535,10 +8811,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Связан в Ближнем Бою: заявление любого действия, кроме Атаки или
-    // Концентрации, провоцирует Свободные Атаки до его отыгрыша.
+    // Концентрации, провоцирует Свободные Атаки до его отыгрыша. Полёт-2
+    // освобождает только от Свободных Атак при перелёте, а не от этого правила.
     const engaged =
       !unit.underground &&
-      flightLevel(unit) < 2 &&
       adjacentEnemies(state, unit).length > 0;
     if (
       engaged &&
@@ -8621,9 +8897,26 @@ export const useGameStore = create<GameState>((set, get) => ({
             }
           : marker,
       );
-      set({ units, scenarioMarkers });
+      const lindwurm = hasLindwurmBody(unit);
+      const withTail = lindwurm
+        ? [
+            ...scenarioMarkers.filter(
+              marker => marker.id !== `lindwurm-tail-${unit.id}`,
+            ),
+            {
+              id: `lindwurm-tail-${unit.id}`,
+              kind: 'lindwurmTail' as const,
+              position: unit.position,
+              owner: unit.player,
+              carrierUnitId: null,
+              revealed: true,
+            },
+          ]
+        : scenarioMarkers;
+      set({ units, scenarioMarkers: withTail });
       log(
-        `«${unit.name}» уходит под землю (${hexKey(unit.position)}). Активация завершается; первым действием следующей Активации будет «Выйти на поверхность».`,
+        `«${unit.name}» уходит под землю (${hexKey(unit.position)}). Активация завершается; первым действием следующей Активации будет «Выйти на поверхность».` +
+          (lindwurm ? ' На поле остаётся Хвост Линдвурма.' : ''),
         'Снаряжение',
       );
       get().finishActivation();
@@ -8638,7 +8931,14 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
-      const originCenter = hexsonOf(unit.burrowOrigin, state.hexsonCenters);
+      const lindwurm = hasLindwurmBody(unit);
+      const tail = state.scenarioMarkers.find(
+        marker =>
+          marker.id === `lindwurm-tail-${unit.id}` &&
+          marker.kind === 'lindwurmTail',
+      );
+      const origin = tail?.position ?? unit.burrowOrigin;
+      const originCenter = hexsonOf(origin, state.hexsonCenters);
       const occupied = occupiedHexKeys(
         deployedUnits(state.units),
         state.hexsonCenters,
@@ -8658,8 +8958,26 @@ export const useGameStore = create<GameState>((set, get) => ({
           orientation,
         );
         if (!footprint.hexes.every(inBounds)) return false;
-        if (footprint.hexes.some(cell => occupied.has(hexKey(cell)))) return false;
-        return !footprint.hexes.some(cell => isCoverCell(state.terrain, cell));
+        if (footprint.hexes.some(cell => isCoverCell(state.terrain, cell))) {
+          return false;
+        }
+        if (lindwurm) {
+          return pushOverlappingUnits(
+            state,
+            state.units,
+            {
+              ...unit,
+              position: hex,
+              orientation,
+              underground: false,
+            },
+            hex,
+          ).ok;
+        }
+        if (footprint.hexes.some(cell => occupied.has(hexKey(cell)))) {
+          return false;
+        }
+        return true;
       });
       if (options.length === 0) {
         log(
@@ -8686,7 +9004,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         reachable: [],
       });
       log(
-        `«Выйти на поверхность»: выберите Гекс в радиусе ${tile.range} Гексонов от ${hexKey(unit.burrowOrigin)}.`,
+        `«Выйти на поверхность»: выберите Гекс в радиусе ${tile.range} Гексонов от ${hexKey(origin)}${tail ? ' (Хвост Линдвурма)' : ''}.`,
         'Снаряжение',
       );
       return;
@@ -8989,9 +9307,40 @@ export const useGameStore = create<GameState>((set, get) => ({
       let depletedWhirlwindId: string | null = null;
 
       if (tile.kind === 'investigate') {
-        const whirlwind = state.whirlwinds.find(item => isInWhirlwind(item, unit.position));
+        const candidates = state.whirlwinds.filter(item =>
+          tile.range > 0
+            ? etherealFootprintWithin(state, unit, item.position, tile.range)
+            : isInWhirlwind(item, unit.position),
+        );
+        if (candidates.length === 0) {
+          log(
+            `«Исследовать»: «${unit.name}» не находится в пределах дистанции Эфирного Вихря.`,
+            'Шаг 6',
+          );
+          return;
+        }
+        let whirlwind =
+          (state.investigateWhirlwindId
+            ? candidates.find(
+                item => item.id === state.investigateWhirlwindId,
+              )
+            : undefined) ??
+          (candidates.length === 1 ? candidates[0] : undefined);
         if (!whirlwind) {
-          log(`«Исследовать»: «${unit.name}» не находится в Эфирном Вихре.`, 'Шаг 6');
+          get().openSelection({
+            kind: 'option',
+            title: 'Выберите Эфирный Вихрь для Исследования',
+            required: true,
+            options: candidates.map(item => ({
+              id: item.id,
+              label: `Вихрь ${item.position.q},${item.position.r} · Эфир ${item.etherCrystals}`,
+            })),
+            payload: {
+              purpose: 'investigateWhirlwind',
+              unitId: unit.id,
+              actionId: tile.id,
+            },
+          });
           return;
         }
         if (
@@ -9342,6 +9691,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         faithMarkers,
         faithByDomain,
         pendingActionRoll: null,
+        investigateWhirlwindId: null,
         units: state.units.map(item => {
           if (item.id !== unit.id) return item;
           const carriedArtifact = scenarioMarkers.find(
@@ -9747,8 +10097,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     entries.push(...pushedMarkers.logs.map(text => ({ text, step: 'Шаг 7' })));
 
     // Огромная Миниатюра разрушает Объёмный Ландшафт на своём пути.
+    // Летающая Огромная Миниатюра перелетает ландшафт, не разрушая его.
     let terrainAfterMove = state.terrain;
-    if (unit.size === 'huge') {
+    if (unit.size === 'huge' && flightLevel(unit) === 0) {
       const nextTerrain = new Map(state.terrain);
       const destroyed = new Set<string>();
       for (const anchor of path) {
@@ -11699,7 +12050,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
       units = units.map(item =>
         item.id === unit.id
-          ? { ...item, activated: true, timeMarkers: 0 }
+          ? { ...item, activated: true, timeMarkers: Math.max(0, item.timeMarkers - actionTile.timeCost) }
           : item,
       );
       set({
@@ -11941,7 +12292,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     units = units.map(item =>
       item.id === unit.id
-        ? { ...item, activated: true, timeMarkers: 0 }
+        ? { ...item, activated: true, timeMarkers: Math.max(0, item.timeMarkers - actionTile.timeCost) }
         : item,
     );
     set({ units, activation: withoutUnitCounter(state.activation) });
@@ -13389,16 +13740,52 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     };
 
+    /** Выбор Гекса на поле с подсветкой вместо списка координат. */
+    const openHexChoice = (
+      stage: string,
+      title: string,
+      hexes: HexCoord[],
+      payload: Record<string, unknown> = {},
+    ): void => {
+      if (hexes.length === 0) {
+        logs.push('Подходящих Гексов нет — эффект не применяется.');
+        finish();
+        return;
+      }
+      addLogs([
+        { text: `${intro}: ${effectText}.`, step: 'Эфирные Явления' },
+        ...logs.map(text => ({ text, step: 'Эфирные Явления' })),
+      ]);
+      get().openSelection({
+        kind: 'hex',
+        title,
+        required: true,
+        options: hexes.map(hex => ({
+          id: hexKey(hex),
+          label: `${hex.q},${hex.r}`,
+        })),
+        payload: {
+          purpose: 'ethereal',
+          drawId: draw.id,
+          stage,
+          unitId: unit.id,
+          player: context.player,
+          whirlwindId: context.whirlwindId,
+          ...payload,
+        },
+      });
+    };
+
     /** Свободные окончания движения с проверкой следа и занятости. */
     const destinations = (
       predicate: (hex: HexCoord) => boolean,
       includeCurrent = false,
-    ): Array<{ id: string; label: string }> => {
+    ): HexCoord[] => {
       const occupied = occupiedHexKeys(
         deployedUnits(units).filter(item => item.id !== unit.id),
         state.hexsonCenters,
       );
-      const result: Array<{ id: string; label: string }> = [];
+      const result: HexCoord[] = [];
       for (const hex of state.grid) {
         const key = hexKey(hex);
         if (!includeCurrent && key === hexKey(unit.position)) continue;
@@ -13407,7 +13794,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (footprint.hexes.some(cell => occupied.has(hexKey(cell)))) continue;
         if (footprint.hexes.some(cell => isCoverCell(state.terrain, cell))) continue;
         if (!predicate(hex)) continue;
-        result.push({ id: key, label: `${hex.q},${hex.r}` });
+        result.push(hex);
       }
       return result;
     };
@@ -13428,10 +13815,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             profile.canPass,
             profile.canStop,
           ).filter(hex => hexKey(hex) !== hexKey(unit.position));
-          openChoice(
+          openHexChoice(
             'move',
             `${card.name}: выберите окончание движения`,
-            anchors.map(hex => ({ id: hexKey(hex), label: `${hex.q},${hex.r}` })),
+            anchors,
             { provokeFreeAttacks: true },
           );
           break;
@@ -13456,7 +13843,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             finish();
             break;
           }
-          openChoice(
+          openHexChoice(
             'move',
             `${card.name}: выберите Гекс в пределах 1 Гексона от Вихря`,
             destinations(
@@ -13522,9 +13909,12 @@ export const useGameStore = create<GameState>((set, get) => ({
             if (!healed.some(target => target.id === item.id)) return item;
             const amount = Math.min(1, item.maxHp - item.hp);
             if (amount > 0) {
-              logs.push(`«${item.name}» восстанавливает ${amount} Жизнь (${item.hp + amount}/${item.maxHp}).`);
+              const nextHp = Math.min(item.maxHp, item.hp + amount);
+              logs.push(
+                `«${item.name}» восстанавливает ${amount} Жизнь (${item.hp} → ${nextHp}/${item.maxHp}).`,
+              );
             }
-            return { ...item, hp: item.hp + amount };
+            return { ...item, hp: Math.min(item.maxHp, item.hp + amount) };
           });
           if (healed.length === 0) {
             logs.push('В пределах 1 Гексона нет Союзников [Живой].');
@@ -13674,7 +14064,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           true,
         );
         if (draw.side === 'positive') {
-          openChoice(
+          openHexChoice(
             'portalMove',
             `${card.name}: выберите Гекс, смежный с любым Вихрем`,
             portalDestinations,
@@ -13682,7 +14072,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
           break;
         }
-        openChoice(
+        openHexChoice(
           'portalMove',
           `${card.name}: противник выбирает Гекс, смежный с любым Вихрем`,
           portalDestinations,
@@ -13873,6 +14263,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       options: Array<{ id: string; label: string }>,
       extra: Record<string, unknown> = {},
       patch: Partial<GameState> = {},
+      kind: 'option' | 'hex' = 'option',
     ): void => {
       const current = get();
       set({
@@ -13892,7 +14283,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         return;
       }
       get().openSelection({
-        kind: 'option',
+        kind,
         title,
         required: true,
         options,
@@ -14073,6 +14464,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           fogQueue: rest.map(item => item.id),
           whirlwindPosition: center,
         },
+        {},
+        'hex',
       );
       return;
     }
@@ -14117,6 +14510,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             whirlwindPosition: center,
           },
           { units },
+          'hex',
         );
       } else {
         finishChoice({ units });
@@ -14407,7 +14801,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     let units = state.units;
     let stats = state.stats;
     const hazardLogs: string[] = [];
-    if (unit && unit.hp > 0 && !unit.dead && !unit.underground) {
+    if (
+      unit &&
+      unit.hp > 0 &&
+      !unit.dead &&
+      !unit.underground &&
+      flightLevel(unit) === 0
+    ) {
       const endTerrain = terrainAt(state.terrain, unit.position);
       if (
         endTerrain &&
@@ -15057,12 +15457,15 @@ export const activeActions = (state: GameState): ActionTile[] => {
 export type ReactionChoice = {
   unitId: string;
   name: string;
+  player: PlayerId;
   tiles: ActionTile[];
 };
 
 /**
- * Реакции, доступные защищающейся стороне на Шаге 6: Защита, Встречный
- * выстрел и другие Reaction-плитки. Встречные Атаки считаются отдельно.
+ * Реакции на Шаге 6: Защита, Встречный выстрел и другие Reaction-плитки.
+ * Реакционные атаки доступны защищающейся стороне; обе стороны могут
+ * использовать неатакующие Реакции (Защита, лечения, ауры и т. п.).
+ * Встречные Атаки считаются отдельно.
  */
 export const reactionChoicesFor = (state: GameState): ReactionChoice[] => {
   const active = state.units.find(unit => unit.id === state.activation?.unitId);
@@ -15070,12 +15473,13 @@ export const reactionChoicesFor = (state: GameState): ReactionChoice[] => {
   return deployedUnits(state.units)
     .filter(
       unit =>
-        unit.player !== active.player &&
+        unit.id !== active.id &&
         reactionEligibilityFor(state, unit).allowed,
     )
     .map(unit => ({
       unitId: unit.id,
       name: unit.name,
+      player: unit.player,
       tiles: unit.attackTiles.filter(tile => {
         if (!tile.reaction) return false;
         if (tile.kind === 'defend') return true;
@@ -15084,6 +15488,8 @@ export const reactionChoicesFor = (state: GameState): ReactionChoice[] => {
             `${tile.name} ${tile.description ?? ''}`,
           );
         }
+        // Атакующие Реакции доступны только защищающейся стороне.
+        if (unit.player === active.player) return false;
         if (tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack') {
           return false;
         }

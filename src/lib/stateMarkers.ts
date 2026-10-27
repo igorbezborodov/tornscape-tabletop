@@ -31,7 +31,7 @@ import type {
   Unit,
 } from '../types/game';
 import { MINI_STATUS_LABEL, STATE_MARKER_LABEL, STATE_MARKER_ORDER } from '../types/game';
-import { isPanicImmune } from './abilities';
+import { flightLevel, isPanicImmune } from './abilities';
 import { countAnySuccess, countCriticals, describeDice, rollPool } from './dice';
 
 /** При Активации миниатюра получает 2 Маркера Времени, накопить можно не более 3. */
@@ -125,7 +125,12 @@ const movementWithModifiers = (
 
   total -= unit.slowPenalty ?? 0;
 
-  if (terrain?.type === 'quicksand' && isInfantryLike(unit)) {
+  // Полёт игнорирует эффекты ландшафта при движении, включая Зыбучие Пески.
+  if (
+    flightLevel(unit) === 0 &&
+    terrain?.type === 'quicksand' &&
+    isInfantryLike(unit)
+  ) {
     total -= 1;
   }
 

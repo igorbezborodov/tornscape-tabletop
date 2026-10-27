@@ -64,7 +64,7 @@ export const standardActionsFor = (unit: Unit, terrain?: TerrainData): ActionTil
       id: 'defend',
       name: 'Защита',
       kind: 'defend',
-      timeCost: 1,
+      timeCost: 2,
       range: 0,
       reaction: true,
       description: 'Реакция: +2 Кубика Защиты до конца Активации.',

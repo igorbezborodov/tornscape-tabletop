@@ -654,6 +654,8 @@ export const prepareScenarioField = (
   }
 
   // Эфирные Вихри: фиксированные позиции и запас Эфира со схемы.
+  // Стартовые направления различаются, как на схемах подготовки сценариев.
+  const startOrientations = [0, 3, 1, 4, 2, 5];
   const whirlwinds: Whirlwind[] = [];
   for (const [index, point] of layout.whirlwinds.entries()) {
     const position = nearestFreeCenter(point, zones, occupied, zoneCenterKeys);
@@ -661,6 +663,7 @@ export const prepareScenarioField = (
     const whirlwind = createWhirlwind(position, {
       etherCrystals: point.ether,
       isMaelstrom: scenarioId === 'etherealMaelstrom' && index === 0,
+      orientation: startOrientations[index % startOrientations.length],
     });
     whirlwinds.push({
       ...whirlwind,
@@ -741,4 +744,5 @@ export const MARKER_KIND_LABEL: Record<ScenarioMarkerKind, string> = {
   prisoner: 'Пленник',
   common: 'Общий',
   undead: 'Эфирная Нежить',
+  lindwurmTail: 'Хвост Линдвурма',
 };

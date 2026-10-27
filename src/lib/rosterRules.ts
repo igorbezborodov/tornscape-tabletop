@@ -983,7 +983,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     id: action.id,
     name: action.name,
     kind,
-    timeCost: isReactionCard ? 0 : (action.timeCost ?? 1),
+    timeCost: isReactionCard ? (action.timeCost ?? 2) : (action.timeCost ?? 1),
     range:
       action.range ??
       (isReactionCard && kind === 'meleeAttack' ? 1 : 0),

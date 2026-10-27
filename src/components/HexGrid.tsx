@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { attackForecastFor, reservePlacementAnchors, useGameStore } from '../store/gameStore';
 import { hasAbility } from '../lib/abilities';
-import { HEX_SIZE, HEXSON_DIRS, hexKey, hexPath, hexToPixel, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
+import { HEX_SIZE, HEXSON_DIRS, hexesOfHexson, hexKey, hexPath, hexToPixel, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
 import { footprintAt, isHexsonMover, orientationCount, unitFootprint } from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
 import {
@@ -111,6 +111,8 @@ const HexGrid = () => {
     openSelection,
     closeSelection,
     chooseGodHex,
+    chooseEtherealOption,
+    chooseInvestigateWhirlwind,
     deployUnit,
     deployToReserve,
     rotateUnit,
@@ -299,6 +301,53 @@ const HexGrid = () => {
     }
     return keys;
   }, [hexKind, hexOptions, hexRequest, hexsonCenters]);
+
+  const etherealHexRequest = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(
+          request =>
+            request.payload?.purpose === 'ethereal' &&
+            request.kind === 'hex',
+        ),
+    [selectionStack],
+  );
+  const etherealHexKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const option of etherealHexRequest?.options ?? []) {
+      const [qPart, rPart] = option.id.split(',');
+      const q = Number(qPart);
+      const r = Number(rPart);
+      if (Number.isFinite(q) && Number.isFinite(r)) {
+        keys.add(hexKey({ q, r }));
+      }
+    }
+    return keys;
+  }, [etherealHexRequest]);
+
+  const investigateWhirlwindRequest = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(
+          request => request.payload?.purpose === 'investigateWhirlwind',
+        ),
+    [selectionStack],
+  );
+  const investigateWhirlwindByHex = useMemo(() => {
+    const candidates = new Set(
+      investigateWhirlwindRequest?.options.map(option => option.id) ?? [],
+    );
+    const map = new Map<string, string>();
+    for (const whirlwind of whirlwinds) {
+      if (!candidates.has(whirlwind.id)) continue;
+      for (const hex of hexesOfHexson(whirlwind.position)) {
+        map.set(hexKey(hex), whirlwind.id);
+      }
+    }
+    return map;
+  }, [investigateWhirlwindRequest, whirlwinds]);
 
   useEffect(() => {
     setPendingMoveAnchor(null);
@@ -582,7 +631,20 @@ const HexGrid = () => {
       return;
     }
 
-    // 0г. Карта Бога с выбором Гекса/Гексона.
+    // 0г. Выбор Эфирного Вихря для действия «Исследовать».
+    if (investigateWhirlwindRequest) {
+      const whirlwindId = investigateWhirlwindByHex.get(key);
+      if (whirlwindId) chooseInvestigateWhirlwind(whirlwindId);
+      return;
+    }
+
+    // 0д. Карта Эфирного Явления с выбором Гекса.
+    if (etherealHexRequest) {
+      if (etherealHexKeys.has(key)) chooseEtherealOption(key);
+      return;
+    }
+
+    // 0д. Карта Бога с выбором Гекса/Гексона.
     if (hexRequest) {
       const choiceKey =
         hexKind === 'rift' || hexKind === 'decay' || hexKind === 'teleport'
@@ -659,6 +721,10 @@ const HexGrid = () => {
     if (pendingFootprintKeys.has(key)) fill = '#4f7a4f';
     if (isTarget) fill = '#7a2a2a';
     if (isActive) fill = '#c9a227';
+    // Обязательный выбор Гекса по Карте Эфирного Явления важнее прочих подсветок.
+    if (etherealHexKeys.has(key)) fill = '#3f6a5a';
+    // Выбор Вихря для Исследования подсвечивает весь занимаемый им Гексон.
+    if (investigateWhirlwindByHex.has(key)) fill = '#6a4f8a';
     return fill;
   };
 

@@ -658,7 +658,13 @@ export const SETUP_STAGE_LABEL: Record<SetupStage, string> = {
 };
 
 /** Маркер Сценария: Переносимый, Связанный, Пленник, общий или Эфирная Нежить. */
-export type ScenarioMarkerKind = 'portable' | 'bound' | 'prisoner' | 'common' | 'undead';
+export type ScenarioMarkerKind =
+  | 'portable'
+  | 'bound'
+  | 'prisoner'
+  | 'common'
+  | 'undead'
+  | 'lindwurmTail';
 
 /** Лицевая сторона сценарного артефакта/реликвии. */
 export type ScenarioArtifactId =
@@ -690,6 +696,7 @@ export const SCENARIO_MARKER_ICON: Record<ScenarioMarkerKind, string> = {
   prisoner: '🧍',
   common: '❔',
   undead: '💀',
+  lindwurmTail: '➰',
 };
 
 export const SCENARIO_MARKER_LABEL: Record<ScenarioMarkerKind, string> = {
@@ -698,6 +705,7 @@ export const SCENARIO_MARKER_LABEL: Record<ScenarioMarkerKind, string> = {
   prisoner: 'Пленник (Общий Маркер)',
   common: 'Общий Маркер',
   undead: 'Эфирная Нежить',
+  lindwurmTail: 'Хвост Линдвурма',
 };
 
 export type ScenarioMarker = {

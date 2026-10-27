@@ -7,6 +7,8 @@ const SOURCE_LABEL: Record<string, string> = {
   vortexHit: 'Попадание в Вихрь',
 };
 
+const HEX_OPTION_ID = /^-?\d+,-?\d+$/;
+
 const EtherealPanel = () => {
   const {
     ethereal,
@@ -33,6 +35,33 @@ const EtherealPanel = () => {
     ? whirlwinds.find(item => item.id === ethereal.context?.whirlwindId)
     : undefined;
   const opponentChooses = Boolean(request?.payload?.chosenByOpponent);
+  const optionButton = (option: {
+    id: string;
+    label: string;
+    disabled?: boolean;
+  }) => (
+    <button
+      key={option.id}
+      type="button"
+      onClick={() => chooseEtherealOption(option.id)}
+      disabled={option.disabled}
+      style={{
+        padding: '7px 9px',
+        borderRadius: 5,
+        border: '1px solid #7663a8',
+        background: '#3b3158',
+        color: '#fff',
+        cursor: option.disabled ? 'not-allowed' : 'pointer',
+        textAlign: 'left',
+        opacity: option.disabled ? 0.5 : 1,
+      }}
+    >
+      {option.label}
+    </button>
+  );
+  const specialHexOptions = (request?.options ?? []).filter(
+    option => !HEX_OPTION_ID.test(option.id),
+  );
 
   return (
     <div
@@ -112,28 +141,36 @@ const EtherealPanel = () => {
               Выбор делает противник.
             </div>
           )}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            {request.options.map(option => (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => chooseEtherealOption(option.id)}
-                disabled={option.disabled}
+          {request.kind === 'hex' ? (
+            <div>
+              <div
                 style={{
-                  padding: '7px 9px',
-                  borderRadius: 5,
-                  border: '1px solid #7663a8',
-                  background: '#3b3158',
-                  color: '#fff',
-                  cursor: option.disabled ? 'not-allowed' : 'pointer',
-                  textAlign: 'left',
-                  opacity: option.disabled ? 0.5 : 1,
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  background: '#243243',
+                  color: '#cfe3f7',
                 }}
               >
-                {option.label}
-              </button>
-            ))}
-          </div>
+                На поле подсвечены доступные Гексы. Кликните нужный Гекс.
+              </div>
+              {specialHexOptions.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 5,
+                    marginTop: 6,
+                  }}
+                >
+                  {specialHexOptions.map(optionButton)}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              {request.options.map(optionButton)}
+            </div>
+          )}
         </div>
       ) : (
         <div style={{ fontSize: 12, opacity: 0.7 }}>

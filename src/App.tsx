@@ -9,6 +9,7 @@ import SealCancellationPanel from './components/SealCancellationPanel';
 import SurfacePanel from './components/SurfacePanel';
 import StrikeShadowPanel from './components/StrikeShadowPanel';
 import DeathSavePanel from './components/DeathSavePanel';
+import InvestigateWhirlwindPanel from './components/InvestigateWhirlwindPanel';
 import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
@@ -376,6 +377,15 @@ function App() {
       >
         <div style={panelStyle}>
           <h3 style={{ marginTop: 0, fontSize: 20 }}>Активная миниатюра</h3>
+          {active &&
+            activation &&
+            activation.usage.actionIds.length === 0 &&
+            !activation.selectedActionId && (
+              <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 8 }}>
+                Пока не совершено ни одного Действия, клик по другой своей
+                миниатюре переключает Активацию.
+              </div>
+            )}
           {active ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <UnitBattleCard key={active.id} unit={active} maxWidth={280} />
@@ -662,12 +672,12 @@ function App() {
                   {reactionChoices.length > 0 ? (
                     <div style={{ marginTop: 10 }}>
                       <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 5 }}>
-                        Реакции защищающегося:
+                        Реакции:
                       </div>
                       {reactionChoices.map(choice => (
                         <div key={choice.unitId} style={{ marginBottom: 7 }}>
                           <div style={{ fontSize: 13, opacity: 0.9, marginBottom: 4 }}>
-                            «{choice.name}»:
+                            «{choice.name}» · {playerTitle(choice.player)}:
                           </div>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {choice.tiles.map(tile => (
@@ -795,6 +805,7 @@ function App() {
           <SurfacePanel />
           <StrikeShadowPanel />
           <DeathSavePanel />
+          <InvestigateWhirlwindPanel />
           <EtherealPanel />
 
           {/* Инициатива */}
