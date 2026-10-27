@@ -247,6 +247,8 @@ export type ActionTile = {
   push?: number;
   /** Атака по площади / региону / полю: особая зона поражения. */
   area?: 'area' | 'region' | 'field';
+  /** Атака по цепи: вторая и третья цели. */
+  chain?: 'small' | 'large';
   description?: string;
 };
 
@@ -412,14 +414,24 @@ export type Unit = {
   damageImmunities?: DamageType[];
   /** Штраф к Шагу/Бегу от Маркера «Замедление» до конца активации. */
   slowPenalty: number;
+  /** «Призыв Терновника»: Шаг и Бег запрещены до конца активации. */
+  noStepRunUntilActivation?: boolean;
   /** id врагов, по которым миниатюра уже совершила Свободную Атаку в эту активацию. */
   freeAttacksUsed: string[];
   /** Признак того, что миниатюра убита (убирается с поля, но остаётся в списке). */
   dead?: boolean;
   /** Ход, в котором миниатюра погибла: «Возвращение» ищет умерших в текущем Ходу. */
   diedTurn?: number;
+  /** «Смертельный Финал» уже отыгран при этой смерти. */
+  deathFinaleResolved?: boolean;
   /** Миниатюра была трансформирована и не может быть целью «Возвращения». */
   transformed?: boolean;
+  /** Призванная миниатюра: источник и плата в начале Активации. */
+  summoned?: {
+    kind: string;
+    upkeepDomain?: DomainSlug;
+    upkeepAmount?: number;
+  };
   /** Пассивные бонусы назначенного снаряжения. */
   equipmentBonuses?: EquipmentBonuses;
   /** «Эфирный Компас Экспедитора» уже использован в этой Активации. */

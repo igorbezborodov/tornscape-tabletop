@@ -65,6 +65,7 @@ import {
   footprintAt,
   footprintsOverlap,
   isHexsonMover,
+  minHexDistanceBetween,
   minHexsonDistanceBetween,
   occupiedHexKeys,
   orientationCount,
@@ -223,7 +224,10 @@ const unitFaithDomainsForInteraction = (unit: Unit): DomainSlug[] => {
  * и не в Резерве — игрок сам решает, куда её поставить.
  * Позиция по умолчанию — центр поля; она заменяется при выставлении.
  */
-const summonTemplates: Record<'alraune' | 'untoten', RosterUnitInput> = {
+const summonTemplates: Record<
+  'alraune' | 'untoten' | 'thornling',
+  RosterUnitInput
+> = {
   alraune: {
     id: 'summon-alraune',
     name: 'Альраун, Семя Аэнта',
@@ -274,6 +278,41 @@ const summonTemplates: Record<'alraune' | 'untoten', RosterUnitInput> = {
     keywords: ['Нежить'],
     points: 0,
   },
+  thornling: {
+    id: 'summon-thornling',
+    name: 'Альраун, Семя Терновника',
+    factionSlug: 'rouna',
+    domain: 'rouna',
+    faithDomains: ['rouna', 'noktiis'],
+    size: 'infantry',
+    maxHp: 2,
+    movement: 3,
+    runMovement: 6,
+    defensePool: { defense: 0, agility: 1 },
+    attackTiles: [
+      {
+        id: 'thornling-strike',
+        name: 'Удар Побегом',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 1,
+        damage: 1,
+        pool: { attack: 1, agility: 0, mastery: 0 },
+      },
+    ],
+    keywords: ['Живой', 'Древесный', 'Великий Терновник'],
+    abilities: [
+      {
+        name: 'ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ',
+        text: '',
+      },
+      {
+        name: 'ПРОВОДНИК СМЕРТИ - УРОВЕНЬ 0',
+        text: '',
+      },
+    ],
+    points: 0,
+  },
 };
 
 let summonCounter = 0;
@@ -282,6 +321,7 @@ const makeSummonedUnit = (
   player: PlayerId,
   position: HexCoord,
   name = template.name,
+  summoned?: Unit['summoned'],
 ): Unit => {
   summonCounter += 1;
   const unit = unitFromRoster(template, player, position, summonCounter);
@@ -296,6 +336,18 @@ const makeSummonedUnit = (
     timeMarkers: 0,
     hp: template.maxHp,
     maxHp: template.maxHp,
+    summoned:
+      summoned ??
+      ({
+        kind:
+          template.id === 'summon-alraune'
+            ? 'alraune'
+            : template.id === 'summon-untoten'
+              ? 'untoten'
+              : template.id === 'summon-thornling'
+                ? 'thornling'
+                : 'summon',
+      } satisfies Unit['summoned']),
   };
 };
 
@@ -379,6 +431,7 @@ const unitFromRoster = (
   defenseBonus: 0,
   defenseAgilityBonus: 0,
   slowPenalty: 0,
+  noStepRunUntilActivation: false,
   freeAttacksUsed: [],
   dead: false,
   deployed: false,
@@ -445,21 +498,59 @@ const typedDefenseBonus = (unit: Unit, damageType: DamageType | undefined): numb
 
 /**
  * Варианты выставления миниатюры из Резерва: только своя Зона Расстановки,
- * без чужих следов и Объёмного Ландшафта. Опасный ландшафт допустим —
- * игрок сам решает, выставляться ли в него.
+ * без чужих следов и Объёмного Ландшафта. «Высокий Полёт» разрешает
+ * выставляться в пределах 3 Гексонов от своей Зоны.
  */
-const reservePlacementAnchors = (state: GameState, unit: Unit): HexCoord[] => {
+const hasHighFlight = (unit: Unit): boolean =>
+  hasAbility(unit, 'ВЫСОКИЙ ПОЛЕТ');
+
+const withinHighFlightRange = (
+  state: GameState,
+  unit: Unit,
+  anchor: HexCoord,
+): boolean => {
+  const zone = state.deploymentZones.find(item => item.player === unit.player);
+  if (!zone) return false;
+  const anchorHexson = hexsonOf(anchor, state.hexsonCenters);
+  return zone.hexsons.some(
+    zoneHexson => hexsonDistance(anchorHexson, zoneHexson) <= 3,
+  );
+};
+
+export const reservePlacementAnchors = (
+  state: GameState,
+  unit: Unit,
+): HexCoord[] => {
   const zone = state.deploymentZones.find(item => item.player === unit.player);
   if (!zone) return [];
+  const highFlight = hasHighFlight(unit);
   const hexsonMover = isHexsonMover(unit.size);
-  const candidates = hexsonMover
-    ? zone.hexsons
-    : state.grid.filter(hex => fitsInZone(zone, hex, unit.size, unit.orientation));
+  let candidates: HexCoord[];
+  if (highFlight) {
+    candidates = hexsonMover
+      ? Array.from(state.hexsonCenters.keys()).map(key => {
+          const [q, r] = key.split(',').map(Number);
+          return { q, r };
+        })
+      : state.grid;
+  } else {
+    candidates = hexsonMover
+      ? zone.hexsons
+      : state.grid.filter(hex =>
+          fitsInZone(zone, hex, unit.size, unit.orientation),
+        );
+  }
   const occupied = occupiedHexKeys(deployedUnits(state.units), state.hexsonCenters);
   return candidates.filter(anchor => {
     const footprint = footprintAt(unit, anchor, state.hexsonCenters);
     if (!footprint.hexes.every(inBounds)) return false;
-    if (!fitsInZone(zone, footprint.anchor, unit.size, unit.orientation)) return false;
+    if (
+      highFlight
+        ? !withinHighFlightRange(state, unit, footprint.anchor)
+        : !fitsInZone(zone, footprint.anchor, unit.size, unit.orientation)
+    ) {
+      return false;
+    }
     if (footprint.hexes.some(hex => occupied.has(hexKey(hex)))) return false;
     if (footprint.hexes.some(hex => isCoverCell(state.terrain, hex))) return false;
     if (
@@ -476,6 +567,74 @@ const reservePlacementAnchors = (state: GameState, unit: Unit): HexCoord[] => {
     }
     return true;
   });
+};
+
+/** После третьего Хода невыставленные «Высокие Полёты» уходят в потери. */
+const applyHighFlightLosses = (
+  units: Unit[],
+  stats: Record<PlayerId, PlayerScenarioStats>,
+  turn: number,
+): {
+  units: Unit[];
+  stats: Record<PlayerId, PlayerScenarioStats>;
+  logs: string[];
+} => {
+  const stranded = units.filter(
+    unit =>
+      unit.reserve &&
+      !unit.deployed &&
+      !unit.dead &&
+      unit.hp > 0 &&
+      hasHighFlight(unit),
+  );
+  if (stranded.length === 0) return { units, stats, logs: [] };
+  let nextStats = stats;
+  for (const unit of stranded) {
+    const opponent = otherPlayer(unit.player);
+    nextStats = {
+      ...nextStats,
+      [opponent]: {
+        ...nextStats[opponent],
+        lossesPoints: nextStats[opponent].lossesPoints + unit.points,
+        lieutenantKills:
+          nextStats[opponent].lieutenantKills +
+          (unit.scenarioRole === 'lieutenant' ? 1 : 0),
+        sergeantKills:
+          nextStats[opponent].sergeantKills +
+          (unit.scenarioRole === 'sergeant' ? 1 : 0),
+        targetKills:
+          nextStats[opponent].targetKills +
+          (unit.scenarioRole === 'huntTarget' ? 1 : 0),
+      },
+      [unit.player]: {
+        ...nextStats[unit.player],
+        leaderAlive: unit.isLeader
+          ? false
+          : nextStats[unit.player].leaderAlive,
+      },
+    };
+  }
+  const ids = new Set(stranded.map(unit => unit.id));
+  return {
+    units: units.map(unit =>
+      ids.has(unit.id)
+        ? {
+            ...unit,
+            reserve: false,
+            deployed: false,
+            hp: 0,
+            dead: true,
+            diedTurn: turn,
+            activated: true,
+          }
+        : unit,
+    ),
+    stats: nextStats,
+    logs: stranded.map(
+      unit =>
+        `«${unit.name}» с «Высоким Полётом» не выставлена за первые 3 Хода и добавлена к потерям.`,
+    ),
+  };
 };
 
 /** Назначает Лейтенанта, Сержанта и Цели Охоты после расстановки. */
@@ -796,7 +955,15 @@ const resolveFreeAttack = (
   stats = defenderFaith.stats;
 
   if (result.damageToDefender > 0) {
-    const applied = damageUnit({ ...state, units, stats }, target.id, result.damageToDefender);
+    const applied = damageUnit(
+      { ...state, units, stats },
+      target.id,
+      result.damageToDefender,
+      {
+        killer: freeAttacker,
+        attackCritical: dealtCriticalDamage(result),
+      },
+    );
     units = applied.units;
     stats = applied.stats;
     logs.push(...applied.logs);
@@ -1002,7 +1169,15 @@ const resolveEtherealMelee = (
   faithByDomain = defenderFaith.faithByDomain;
   stats = defenderFaith.stats;
   if (result.damageToDefender > 0) {
-    const applied = damageUnit({ ...state, units, stats }, target.id, result.damageToDefender);
+    const applied = damageUnit(
+      { ...state, units, stats },
+      target.id,
+      result.damageToDefender,
+      {
+        killer: attacker,
+        attackCritical: dealtCriticalDamage(result),
+      },
+    );
     units = applied.units;
     stats = applied.stats;
     logs.push(...applied.logs);
@@ -1941,6 +2116,8 @@ type GameState = {
   finishDeployment: () => void;
   /** Резерв: выставление миниатюры из Резерва при её Активации. */
   activateFromReserve: (unitId: string, hex: HexCoord) => boolean;
+  /** «Высокий Полёт»: активироваться, но не выставляться на поле. */
+  skipReserveDeployment: (unitId: string) => boolean;
 
   advancePhase: () => void;
   rollInitiative: () => void;
@@ -2164,10 +2341,139 @@ const onUnitDeath = (
     },
   };
 
+  let units = state.units;
+  let currentStats = stats;
+
+  // «Смертельный Финал»: погибшая миниатюра атакует всех в пределах
+  // 1 Гекса профилем из своей карточки — 3 Яда, 2 Кубика Атаки.
+  if (hasAbility(unit, 'СМЕРТЕЛЬНЫЙ ФИНАЛ') && !unit.deathFinaleResolved) {
+    const finaleTile: ActionTile = {
+      id: `${unit.id}-death-finale`,
+      name: 'Смертельный Финал',
+      kind: 'meleeAttack',
+      timeCost: 0,
+      range: 1,
+      damage: 3,
+      damageType: 'physical',
+      effectOnCritical: 'poisoned',
+      pool: { attack: 2, agility: 0, mastery: 0 },
+    };
+    const finaleAttacker: Unit = {
+      ...unit,
+      hp: 0,
+      dead: false,
+      deathFinaleResolved: true,
+    };
+    units = units.map(item =>
+      item.id === unit.id ? finaleAttacker : item,
+    );
+    const targets = deployedUnits(units).filter(
+      target =>
+        target.id !== unit.id &&
+        minHexDistanceBetween(
+          unitFootprint(unit, state.hexsonCenters),
+          unitFootprint(target, state.hexsonCenters),
+        ) <= 1,
+    );
+    logs.push(
+      `«${unit.name}» срабатывает «Смертельный Финал»: цель — все в пределах 1 Гекса.`,
+    );
+    for (const target of targets) {
+      const defenseArc = defenseArcFor(
+        target,
+        finaleAttacker,
+        state.hexsonCenters,
+      );
+      const result = resolveAttack(
+        {
+          action: finaleTile,
+          kind: 'melee',
+          attackerEffects: unit.effects,
+          defenderEffects: target.effects,
+          defenderKeywords: target.keywords,
+          defenderWounded: target.hp < target.maxHp,
+          defenderStatuses: target.statuses,
+          defenseBonus:
+            target.defenseBonus +
+            statusDefenseBonus(target) +
+            typedDefenseBonus(target, finaleTile.damageType) +
+            bigMiniatureDefenseBonus(
+              target,
+              finaleAttacker,
+              state.terrain,
+              state.hexsonCenters,
+            ),
+          defender: {
+            name: target.name,
+            size: target.size,
+            defensePool: scenarioDefensePool(target, defenseArc),
+            meleeAction: target.attackTiles.find(
+              tile => tile.kind === 'meleeAttack',
+            ),
+            maxHp: target.maxHp,
+            properties: unitProperties(target),
+            ignoreArmorRules: target.ignoreArmorRules,
+            ignoreArmorPiercing: target.ignoreArmorPiercing,
+            equipmentBonuses: target.equipmentBonuses,
+            technique: target.technique,
+            frontArc: defenseArc === 'front',
+          },
+        },
+        target.name,
+      );
+      if (result.damageToDefender > 0) {
+        const applied = damageUnit(
+          { ...state, units, stats: currentStats },
+          target.id,
+          result.damageToDefender,
+          {
+            killer: unit,
+            attackCritical: dealtCriticalDamage(result),
+          },
+        );
+        units = applied.units;
+        currentStats = applied.stats;
+        logs.push(
+          `«Смертельный Финал»: «${target.name}» получает ${result.damageToDefender} урона.`,
+          ...applied.logs,
+        );
+        if (result.stateMarker) {
+          const targetNow = units.find(item => item.id === target.id);
+          if (targetNow && targetNow.hp > 0) {
+            const marker = addStateMarker(
+              targetNow,
+              result.stateMarker,
+              unit.size === 'huge',
+            );
+            if (marker.applied) {
+              units = units.map(item =>
+                item.id === target.id ? marker.unit : item,
+              );
+              logs.push(
+                `«Смертельный Финал»: «${target.name}» получает Маркер «${STATE_MARKER_LABEL[result.stateMarker]}».`,
+              );
+            }
+          }
+        }
+      } else {
+        logs.push(
+          `«Смертельный Финал»: «${target.name}» не получает урон.`,
+        );
+      }
+    }
+  }
+
   // Потеря Лидера Экспедиции: Тест на Панику у всех оставшихся миниатюр.
-  let units = state.units.map(item =>
+  units = units.map(item =>
     item.id === unit.id
-      ? { ...item, hp: 0, dead: true, diedTurn: state.turn, timeMarkers: 0 }
+      ? {
+          ...item,
+          hp: 0,
+          dead: true,
+          diedTurn: state.turn,
+          timeMarkers: 0,
+          deathFinaleResolved: true,
+        }
       : item,
   );
 
@@ -2246,7 +2552,7 @@ const onUnitDeath = (
     });
   }
 
-  return { units, stats, logs };
+  return { units, stats: currentStats, logs };
 };
 
 /** Способность спасения от смерти, доступная миниатюре в этом Ходу. */
@@ -2386,7 +2692,13 @@ const damageUnit = (
   state: GameState,
   unitId: string,
   damage: number,
-  options: { deferDeath?: boolean } = {},
+  options: {
+    deferDeath?: boolean;
+    /** Атакующий для эффектов, зависящих от убийцы. */
+    killer?: Unit;
+    /** Урон от Критического Успеха Атаки. */
+    attackCritical?: boolean;
+  } = {},
 ): { units: Unit[]; stats: Record<PlayerId, PlayerScenarioStats>; logs: string[] } => {
   const target = state.units.find(unit => unit.id === unitId);
   if (!target || damage <= 0) {
@@ -2491,6 +2803,40 @@ const damageUnit = (
     };
   }
 
+  // «Семена Смерти»: пехотный враг, убитый критическим уроном, становится
+  // союзным Альрауном, Семя Терновника, вместо обычной смерти.
+  if (
+    options.killer &&
+    options.attackCritical &&
+    target.size === 'infantry' &&
+    target.player !== options.killer.player &&
+    !target.transformed &&
+    (hasAbility(options.killer, 'СЕМЕНА СМЕРТИ') ||
+      hasEquipmentSlug(options.killer, 'thorny_mace'))
+  ) {
+    const transformed: Unit = {
+      ...makeSummonedUnit(
+        summonTemplates.thornling,
+        options.killer.player,
+        target.position,
+        'Альраун, Семя Терновника',
+        { kind: 'seeds_of_death' },
+      ),
+      orientation: target.orientation,
+      transformed: true,
+    };
+    return {
+      units: state.units.map(unit =>
+        unit.id === unitId ? transformed : unit,
+      ),
+      stats: state.stats,
+      logs: [
+        ...logs,
+        `«${target.name}» убит критическим уроном и трансформируется в «Альраун, Семя Терновника» под контролем ${playerLabel(options.killer.player)}.`,
+      ],
+    };
+  }
+
   if (options.deferDeath) {
     return {
       units: state.units.map(unit =>
@@ -2509,6 +2855,12 @@ const damageUnit = (
     logs,
   );
 };
+
+/** Был ли в итоговом уроне Критический Успех Атаки. */
+const dealtCriticalDamage = (result: AttackResult): boolean =>
+  result.remainingAttack.some(
+    die => die.type === 'attack' && die.face === 'critical',
+  );
 
 type EndTurnScenarioResult = {
   units: Unit[];
@@ -2960,6 +3312,126 @@ const reactionEligibilityFor = (
     return { allowed: false, reason: 'миниатюра на Опасном Ландшафте' };
   }
   return { allowed: true, reason: null };
+};
+
+type ChainFollowUpResult = {
+  units: Unit[];
+  stats: Record<PlayerId, PlayerScenarioStats>;
+  logs: string[];
+  counterDamage: number;
+};
+
+/**
+ * «Атака по Цели»: после урона по предыдущей цели атакуем ближайшую
+ * миниатюру в 1 Гексоне (Большая) или в 2 Гексах (Малая), уменьшая
+ * базовый пул Атаки на 1, затем на 2.
+ */
+const resolveChainFollowUps = (
+  state: GameState,
+  units: Unit[],
+  stats: Record<PlayerId, PlayerScenarioStats>,
+  attacker: Unit,
+  primaryTarget: Unit,
+  tile: ActionTile,
+  primaryDamaged: boolean,
+  deferDeath = true,
+): ChainFollowUpResult => {
+  let currentUnits = units;
+  let currentStats = stats;
+  const logs: string[] = [];
+  let counterDamage = 0;
+  if (!tile.chain || !primaryDamaged) {
+    return { units: currentUnits, stats: currentStats, logs, counterDamage };
+  }
+
+  const distanceTo = (from: Unit, to: Unit): number =>
+    tile.chain === 'large'
+      ? minHexsonDistanceBetween(
+          unitFootprint(from, state.hexsonCenters),
+          unitFootprint(to, state.hexsonCenters),
+        )
+      : minHexDistanceBetween(
+          unitFootprint(from, state.hexsonCenters),
+          unitFootprint(to, state.hexsonCenters),
+        );
+  const limit = tile.chain === 'large' ? 1 : 2;
+  let previous =
+    currentUnits.find(unit => unit.id === primaryTarget.id) ?? primaryTarget;
+
+  for (let step = 1; step <= 2; step += 1) {
+    const nearest = deployedUnits(currentUnits)
+      .filter(
+        candidate =>
+          candidate.id !== attacker.id &&
+          candidate.id !== previous.id &&
+          distanceTo(previous, candidate) <= limit,
+      )
+      .map(candidate => ({
+        unit: candidate,
+        distance: distanceTo(previous, candidate),
+      }))
+      .sort(
+        (a, b) =>
+          a.distance - b.distance || a.unit.id.localeCompare(b.unit.id),
+      )[0]?.unit;
+    if (!nearest) break;
+
+    const chainTile: ActionTile = {
+      ...tile,
+      id: `${tile.id}-chain-${step}`,
+      pool: tile.pool
+        ? {
+            ...tile.pool,
+            attack: Math.max(0, tile.pool.attack - step),
+          }
+        : tile.pool,
+    };
+    const { context } = buildAttackContextFor(
+      { ...state, units: currentUnits, stats: currentStats },
+      attacker,
+      nearest,
+      chainTile,
+      { reaction: true },
+    );
+    const result = resolveAttack(context, nearest.name);
+    counterDamage += result.damageToAttacker;
+    if (nearest.damageImmunities?.includes(result.damageType)) {
+      logs.push(
+        `Цепь (${step}): у «${nearest.name}» Иммунитет к виду урона «${result.damageType}» — цепь прерывается.`,
+      );
+      break;
+    }
+    if (result.damageToDefender <= 0) {
+      logs.push(
+        `Цепь (${step}): «${nearest.name}» урона не получает — цепь прерывается.`,
+      );
+      break;
+    }
+    const applied = damageUnit(
+      { ...state, units: currentUnits, stats: currentStats },
+      nearest.id,
+      result.damageToDefender,
+      {
+        deferDeath,
+        killer: attacker,
+        attackCritical: dealtCriticalDamage(result),
+      },
+    );
+    currentUnits = applied.units;
+    currentStats = applied.stats;
+    logs.push(
+      `Цепь (${step}): «${nearest.name}» получает ${result.damageToDefender} урона.`,
+      ...applied.logs,
+    );
+    previous = nearest;
+  }
+
+  return {
+    units: currentUnits,
+    stats: currentStats,
+    logs,
+    counterDamage,
+  };
 };
 
 /** Варианты Встречной Атаки по активной миниатюре (Шаг 6). */
@@ -5044,7 +5516,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             timeCost: 1,
             range: 1,
             damage: 3,
-            pool: { attack: 2, agility: 0, mastery: 1 },
+            pool: { attack: 2, agility: 1, mastery: 2 },
+            ether: true,
+            description:
+              'Ближний бой · Эфирная атака · Урон 3 · 2⚔ 2✴ 1🌀',
           };
           units = units.map(unit =>
             unit.id === target.id
@@ -5248,6 +5723,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             stateMarkers: [],
             statuses: [],
             freeAttacksUsed: [],
+            summoned: {
+              kind: 'woody_twin',
+              upkeepDomain: 'rouna',
+              upkeepAmount: 1,
+            },
           };
           units = [...units, twin];
           entries.push(`Призван «Древесный Двойник» в ${hexKey(slot)}.`);
@@ -5325,6 +5805,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             statuses: [...new Set([...target.statuses, 'hunger' as const])],
             timeMarkers: 0,
             freeAttacksUsed: [],
+            summoned: { kind: 'hungry_twin' },
           };
           units = [...units, twin];
           const melee = twin.attackTiles.find(tile => tile.kind === 'meleeAttack');
@@ -6887,6 +7368,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || !unit.reserve) return false;
+    const highFlight = hasHighFlight(unit);
 
     // Резерв вводится в игру только в свою Активацию: по правилу Миниатюра
     // из Резерва сразу Активируется (Шаг 2 с −1 Маркером Времени).
@@ -6924,8 +7406,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('След Миниатюры выходит за пределы поля.', 'Шаг 3');
       return false;
     }
-    if (!zone || !fitsInZone(zone, footprint.anchor, unit.size, unit.orientation)) {
-      log('Миниатюра из Резерва выставляется только в своей Зоне Расстановки.', 'Резерв');
+    const placementAllowed = highFlight
+      ? withinHighFlightRange(state, unit, footprint.anchor)
+      : Boolean(
+          zone && fitsInZone(zone, footprint.anchor, unit.size, unit.orientation),
+        );
+    if (!placementAllowed) {
+      log(
+        highFlight
+          ? '«Высокий Полёт»: миниатюра выставляется только в пределах 3 Гексонов от своей Зоны Расстановки.'
+          : 'Миниатюра из Резерва выставляется только в своей Зоне Расстановки.',
+        'Резерв',
+      );
       return false;
     }
     if (!options.some(anchor => hexKey(anchor) === hexKey(footprint.anchor))) {
@@ -6954,10 +7446,14 @@ export const useGameStore = create<GameState>((set, get) => ({
             orientation: footprint.orientation,
             deployed: true,
             reserve: false,
-            timeMarkers: Math.max(
-              0,
-              (unit.scenarioArtifact === 'stoneOtraaks' ? 3 : ACTIVATION_TIME_MARKERS) - 1,
-            ),
+            timeMarkers: highFlight
+              ? 1
+              : Math.max(
+                  0,
+                  (unit.scenarioArtifact === 'stoneOtraaks'
+                    ? 3
+                    : ACTIVATION_TIME_MARKERS) - 1,
+                ),
             freeAttacksUsed: [],
           }
         : item,
@@ -6989,7 +7485,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           });
           addLogs([
             {
-              text: `«${unit.name}» выставлена из Резерва в свою Зону Расстановки.`,
+              text: highFlight ? `«${unit.name}» выставлена из Резерва «Высоким Полётом» в пределах 3 Гексонов от Зоны.` : `«${unit.name}» выставлена из Резерва в свою Зону Расстановки.`,
               step: 'Резерв',
             },
             ...reserveHazardLogs.map(text => ({ text, step: 'Шаг 2' })),
@@ -7035,7 +7531,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     addLogs([
       {
-        text: `«${unit.name}» выставлена из Резерва в свою Зону Расстановки.`,
+        text: highFlight ? `«${unit.name}» выставлена из Резерва «Высоким Полётом» в пределах 3 Гексонов от Зоны.` : `«${unit.name}» выставлена из Резерва в свою Зону Расстановки.`,
         step: 'Резерв',
       },
       ...reserveHazardLogs.map(text => ({ text, step: 'Шаг 2' })),
@@ -7045,6 +7541,43 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
     ]);
 
+    return true;
+  },
+
+  skipReserveDeployment: unitId => {
+    const state = get();
+    if (state.setupStage !== 'complete' || state.phase !== 'activation') {
+      return false;
+    }
+    const unit = state.units.find(item => item.id === unitId);
+    if (!unit || !unit.reserve || unit.dead || unit.hp <= 0) return false;
+    if (unit.player !== state.currentPlayer) return false;
+    if (!hasHighFlight(unit)) {
+      log(
+        'Не выставляться при Активации может только миниатюра с «Высоким Полётом».',
+        'Резерв',
+      );
+      return false;
+    }
+    if (state.activeUnitId) {
+      log('Сначала завершите текущую Активацию.', 'Резерв');
+      return false;
+    }
+    set({
+      units: state.units.map(item =>
+        item.id === unit.id ? { ...item, activated: true } : item,
+      ),
+      activeUnitId: null,
+      activation: null,
+      reachable: [],
+      selectionStack: state.selectionStack.filter(
+        request => request.payload?.purpose !== 'reserveHex',
+      ),
+    });
+    log(
+      `«${unit.name}» с «Высоким Полётом» остаётся в Резерве и пропускает эту Активацию.`,
+      'Резерв',
+    );
     return true;
   },
 
@@ -7104,6 +7637,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             defenseAgilityBonus: 0,
             concentration: 0,
             slowPenalty: 0,
+            noStepRunUntilActivation: false,
             freeAttacksUsed: [],
           };
         });
@@ -7188,10 +7722,23 @@ export const useGameStore = create<GameState>((set, get) => ({
         const scenarioResult = applyEndTurnScenarioRules(state);
         addLogs(scenarioResult.logs);
 
+        let unitsNext = scenarioResult.units;
+        let statsNext = scenarioResult.stats;
+        if (state.turn === 3 || state.turn >= MAX_TURNS) {
+          const flightLosses = applyHighFlightLosses(
+            unitsNext,
+            statsNext,
+            state.turn,
+          );
+          unitsNext = flightLosses.units;
+          statsNext = flightLosses.stats;
+          addLogs(flightLosses.logs);
+        }
+
         if (state.turn >= MAX_TURNS) {
           set({
-            units: scenarioResult.units,
-            stats: scenarioResult.stats,
+            units: unitsNext,
+            stats: statsNext,
             scenarioMarkers: scenarioResult.scenarioMarkers,
           });
           get().finishMatch();
@@ -7216,9 +7763,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingAttack: null,
           pendingAttackStage: null,
           pendingStep11: null,
-          stats: scenarioResult.stats,
+          stats: statsNext,
           scenarioMarkers: scenarioResult.scenarioMarkers,
-          units: scenarioResult.units.map(unit => ({
+          units: unitsNext.map(unit => ({
             ...unit,
             activated: false,
             reactivations: 0,
@@ -7227,6 +7774,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             defenseAgilityBonus: 0,
             concentration: 0,
             slowPenalty: 0,
+            noStepRunUntilActivation: false,
             freeAttacksUsed: [],
             meleeAttackBonus: 0,
             rangedAttackBonus: 0,
@@ -7245,6 +7793,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             aetherCompassUsed: false,
           })),
         });
+        if (isSideWiped(unitsNext)) {
+          get().finishMatch();
+          return;
+        }
         break;
       }
     }
@@ -7624,6 +8176,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       reactivations: unit.activated ? unit.reactivations + 1 : unit.reactivations,
       freeAttacksUsed: [],
       slowPenalty: 0,
+      noStepRunUntilActivation: false,
     };
     logs.push({
       text: `Шаг 3: выдано ${timeGain} Маркера Времени (всего ${working.timeMarkers}, максимум ${MAX_TIME_MARKERS}).`,
@@ -7666,6 +8219,61 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     } else {
       logs.push({ text: 'Шаг 4: Маркеров Состояний нет.', step: 'Шаг 4' });
+    }
+
+    const upkeepDomain = working.summoned?.upkeepDomain;
+    const upkeepAmount = working.summoned?.upkeepAmount ?? 0;
+    if (upkeepDomain && upkeepAmount > 0) {
+      const current = get();
+      const upkeepCost: Partial<Record<DomainSlug, number>> = {
+        [upkeepDomain]: upkeepAmount,
+      };
+      if (
+        !canPayDomainCost(unit.player, upkeepCost, current.faithByDomain)
+      ) {
+        const dying =
+          current.units.find(item => item.id === unit.id) ?? working;
+        const death = onUnitDeath(
+          { ...current, units: current.units },
+          dying,
+        );
+        set({
+          units: death.units,
+          stats: death.stats,
+          activation: null,
+          activeUnitId: null,
+          reachable: [],
+        });
+        addLogs([
+          ...logs,
+          {
+            text: `«${unit.name}» не оплатила ${upkeepAmount} Веру «${DOMAIN_LABEL[upkeepDomain]}» в начале Активации и погибает.`,
+            step: 'Шаг 3',
+          },
+          ...death.logs.map(text => ({ text, step: 'Шаг 3' })),
+        ]);
+        if (isSideWiped(death.units)) get().finishMatch();
+        return;
+      }
+      const paidByDomain = payDomainCost(
+        unit.player,
+        upkeepCost,
+        current.faithByDomain,
+      );
+      set({
+        faithByDomain: paidByDomain,
+        faithMarkers: {
+          ...current.faithMarkers,
+          [unit.player]: Math.max(
+            0,
+            current.faithMarkers[unit.player] - upkeepAmount,
+          ),
+        },
+      });
+      logs.push({
+        text: `«${unit.name}» оплачивает ${upkeepAmount} Веру «${DOMAIN_LABEL[upkeepDomain]}» за существование.`,
+        step: 'Шаг 3',
+      });
     }
 
     set({
@@ -8224,6 +8832,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (tile.id === 'equip:seed_stock') {
       if (unit.timeMarkers < tile.timeCost) {
         log('«Запас Семян»: недостаточно Маркеров Времени.', 'Снаряжение');
+        return;
+      }
+      const activeAlraune = state.units.filter(
+        item =>
+          item.player === unit.player &&
+          item.summoned?.kind === 'alraune' &&
+          item.hp > 0 &&
+          !item.dead,
+      ).length;
+      if (activeAlraune >= 2) {
+        log(
+          '«Запас Семян»: лимит 2 призванных Альраунов уже достигнут.',
+          'Снаряжение',
+        );
         return;
       }
       if ((state.faithByDomain[unit.player].rouna ?? 0) < 1) {
@@ -10097,7 +10719,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         { ...state, units, stats },
         target.id,
         damageToDefender,
-        { deferDeath: true },
+        {
+          deferDeath: true,
+          killer: attacker,
+          attackCritical: dealtCriticalDamage(result),
+        },
       );
       units = applied.units;
       stats = applied.stats;
@@ -10153,7 +10779,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           { ...state, units, stats },
           current.id,
           circular.damageToDefender,
-          { deferDeath: true },
+          {
+            deferDeath: true,
+            killer: attacker,
+            attackCritical: dealtCriticalDamage(circular),
+          },
         );
         units = applied.units;
         stats = applied.stats;
@@ -10166,6 +10796,107 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
       }
     }
+
+    // «Атака по Площади/Региону/Полю»: бросок атаки общий, каждая
+    // попавшая в зону миниатюра отдельно бросает Защиту.
+    let areaCounterDamage = 0;
+    if (tile.area) {
+      const primaryHexson = hexKey(
+        hexsonOf(target.position, state.hexsonCenters),
+      );
+      const areaTargets = deployedUnits(units).filter(candidate => {
+        if (candidate.id === target.id || candidate.id === attacker.id) {
+          return false;
+        }
+        if (tile.area === 'field') return true;
+        if (tile.area === 'area') {
+          return (
+            hexKey(
+              hexsonOf(candidate.position, state.hexsonCenters),
+            ) === primaryHexson
+          );
+        }
+        return (
+          minHexsonDistanceBetween(
+            unitFootprint(target, state.hexsonCenters),
+            unitFootprint(candidate, state.hexsonCenters),
+          ) <= 2
+        );
+      });
+      for (const secondary of areaTargets) {
+        const current = units.find(unit => unit.id === secondary.id);
+        if (!current || current.hp <= 0 || current.dead) continue;
+        if (current.damageImmunities?.includes(result.damageType)) {
+          entries.push(
+            createNewLog(
+              `Шаг 11: у «${current.name}» Иммунитет к виду урона «${result.damageType}» — урон не применяется.`,
+              'Шаг 11',
+            ),
+          );
+          continue;
+        }
+        const areaContext = buildAttackContextFor(
+          state,
+          attacker,
+          current,
+          tile,
+          {},
+        );
+        const areaResult = resolveAttack(
+          {
+            ...areaContext.context,
+            attackDiceReady: true,
+            initialAttackDice: [...result.attackDice],
+          },
+          current.name,
+        );
+        areaCounterDamage += areaResult.damageToAttacker;
+        if (areaResult.damageToDefender > 0) {
+          const applied = damageUnit(
+            { ...state, units, stats },
+            current.id,
+            areaResult.damageToDefender,
+            {
+              deferDeath: true,
+              killer: attacker,
+              attackCritical: dealtCriticalDamage(areaResult),
+            },
+          );
+          units = applied.units;
+          stats = applied.stats;
+          entries.push(
+            createNewLog(
+              `${tile.area === 'field' ? 'Атака по Полю' : tile.area === 'region' ? 'Атака по Региону' : 'Атака по Площади'}: «${current.name}» получает ${areaResult.damageToDefender} урона.`,
+              'Шаг 11',
+            ),
+            ...applied.logs.map(text => createNewLog(text, 'Шаг 11')),
+          );
+        } else {
+          entries.push(
+            createNewLog(
+              `${tile.area === 'field' ? 'Атака по Полю' : tile.area === 'region' ? 'Атака по Региону' : 'Атака по Площади'}: «${current.name}» не получает урон.`,
+              'Шаг 11',
+            ),
+          );
+        }
+      }
+    }
+
+    const chain = resolveChainFollowUps(
+      { ...state, units, stats },
+      units,
+      stats,
+      attacker,
+      target,
+      tile,
+      damageToDefender > 0 && !damageBlocked,
+    );
+    units = chain.units;
+    stats = chain.stats;
+    entries.push(
+      ...chain.logs.map(text => createNewLog(text, 'Шаг 11')),
+    );
+    const chainCounterDamage = chain.counterDamage;
 
     if (
       tile.lifeDrain &&
@@ -10233,7 +10964,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Ответный урон от Критических Успехов Защиты и Встречных Атак.
-    const totalDamageToAttacker = result.damageToAttacker + counterDamageToAttacker;
+    const totalDamageToAttacker =
+      result.damageToAttacker +
+      counterDamageToAttacker +
+      areaCounterDamage +
+      chainCounterDamage;
     if (totalDamageToAttacker > 0) {
       const applied = damageUnit(
         { ...state, units, stats },
@@ -10726,7 +11461,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         unit,
         active,
         actionTile,
-        { reaction: true },
+        {
+          reaction: true,
+          evasion: state.defenseChoice === 'evasion',
+        },
       );
       const result = resolveAttack(context, active.name);
       let units = state.units;
@@ -10766,6 +11504,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           { ...state, units, stats },
           active.id,
           result.damageToDefender,
+          {
+            killer: unit,
+            attackCritical: dealtCriticalDamage(result),
+          },
         );
         units = applied.units;
         stats = applied.stats;
@@ -10803,6 +11545,158 @@ export const useGameStore = create<GameState>((set, get) => ({
         units = applied.units;
         entries.push(...applied.logs);
       }
+
+      // «Атака по Площади/Региону/Полю»: бросок атаки выполняется один раз,
+      // затем каждая попавшая в зону миниатюра отдельно бросает Защиту.
+      if (actionTile.area) {
+        const primaryHexson = hexKey(
+          hexsonOf(active.position, state.hexsonCenters),
+        );
+        const secondaryTargets = deployedUnits(units).filter(candidate => {
+          if (candidate.id === active.id || candidate.id === unit.id) {
+            return false;
+          }
+          if (actionTile.area === 'field') return true;
+          if (actionTile.area === 'area') {
+            return (
+              hexKey(
+                hexsonOf(candidate.position, state.hexsonCenters),
+              ) === primaryHexson
+            );
+          }
+          return (
+            minHexsonDistanceBetween(
+              unitFootprint(active, state.hexsonCenters),
+              unitFootprint(candidate, state.hexsonCenters),
+            ) <= 2
+          );
+        });
+        for (const secondary of secondaryTargets) {
+          const secondaryContext = buildAttackContextFor(
+            state,
+            unit,
+            secondary,
+            actionTile,
+            { reaction: true },
+          );
+          const secondaryResult = resolveAttack(
+            {
+              ...secondaryContext.context,
+              attackDiceReady: true,
+              initialAttackDice: [...result.attackDice],
+            },
+            secondary.name,
+          );
+          if (secondaryResult.damageToDefender > 0) {
+            const applied = damageUnit(
+              { ...state, units, stats },
+              secondary.id,
+              secondaryResult.damageToDefender,
+              {
+                killer: unit,
+                attackCritical: dealtCriticalDamage(secondaryResult),
+              },
+            );
+            units = applied.units;
+            stats = applied.stats;
+            entries.push(...applied.logs);
+            entries.push(
+              `Реакция «${actionTile.name}»: вторичная цель «${secondary.name}» — ${secondaryResult.damageToDefender} урона.`,
+            );
+          } else {
+            entries.push(
+              `Реакция «${actionTile.name}»: вторичная цель «${secondary.name}» — урон не нанесён.`,
+            );
+          }
+        }
+      }
+
+      const chain = resolveChainFollowUps(
+        { ...state, units, stats },
+        units,
+        stats,
+        unit,
+        active,
+        actionTile,
+        result.damageToDefender > 0,
+        false,
+      );
+      units = chain.units;
+      stats = chain.stats;
+      entries.push(...chain.logs);
+      if (chain.counterDamage > 0) {
+        const applied = damageUnit(
+          { ...state, units, stats },
+          unit.id,
+          chain.counterDamage,
+        );
+        units = applied.units;
+        stats = applied.stats;
+        entries.push(
+          `Ответный урон по «${unit.name}» от цепи: ${chain.counterDamage}.`,
+          ...applied.logs,
+        );
+      }
+
+      if (actionTile.circular) {
+        const circularTargets = deployedUnits(units).filter(
+          candidate =>
+            candidate.player !== unit.player &&
+            candidate.id !== active.id &&
+            unitDistance(unit, candidate, state.hexsonCenters) <=
+              actionTile.range,
+        );
+        let circularCounterDamage = 0;
+        for (const circularTarget of circularTargets) {
+          const current = units.find(
+            item => item.id === circularTarget.id,
+          );
+          if (!current || current.hp <= 0 || current.dead) continue;
+          const circularContext = buildAttackContextFor(
+            state,
+            unit,
+            current,
+            actionTile,
+            { reaction: true },
+          );
+          const circularResult = resolveAttack(
+            circularContext.context,
+            current.name,
+          );
+          circularCounterDamage += circularResult.damageToAttacker;
+          if (circularResult.damageToDefender > 0) {
+            const applied = damageUnit(
+              { ...state, units, stats },
+              current.id,
+              circularResult.damageToDefender,
+              {
+                killer: unit,
+                attackCritical: dealtCriticalDamage(circularResult),
+              },
+            );
+            units = applied.units;
+            stats = applied.stats;
+            entries.push(
+              `Круговая Реакция «${actionTile.name}»: «${current.name}» получает ${circularResult.damageToDefender} урона.`,
+              ...applied.logs,
+            );
+          }
+        }
+        if (circularCounterDamage > 0) {
+          const applied = damageUnit(
+            { ...state, units, stats },
+            unit.id,
+            circularCounterDamage,
+          );
+          units = applied.units;
+          stats = applied.stats;
+          entries.push(
+            `Ответный урон по «${unit.name}» от Круговой Реакции: ${circularCounterDamage}.`,
+            ...applied.logs,
+          );
+        }
+      }
+
       units = units.map(item =>
         item.id === unit.id
           ? { ...item, activated: true, timeMarkers: 0 }
@@ -10852,7 +11746,159 @@ export const useGameStore = create<GameState>((set, get) => ({
     ];
     const range = actionTile.range ?? 0;
     const text = `${actionTile.name} ${actionTile.description ?? ''}`;
-    if (/Лечен/i.test(text)) {
+    const movementProfileNow = movementProfile(state, unit);
+    const safeMovementAnchors = (distance: number): HexCoord[] => {
+      const anchors = reachableAnchors(
+        unit.position,
+        distance,
+        movementProfileNow.step,
+        movementProfileNow.isAnchor,
+        movementProfileNow.canPass,
+        movementProfileNow.canStop,
+      ).filter(anchor => hexKey(anchor) !== hexKey(unit.position));
+      const pathIsSafe = (anchor: HexCoord): boolean => {
+        const path = anchorPathBetween(
+          unit.position,
+          anchor,
+          movementProfileNow.step,
+          movementProfileNow.isAnchor,
+          movementProfileNow.canPass,
+        );
+        if (!path) return false;
+        return path.every(cell => {
+          const cells =
+            movementProfileNow.step === 'hexson'
+              ? hexesOfHexson(cell)
+              : [cell];
+          return cells.every(hex => {
+            const terrainCell = terrainAt(state.terrain, hex);
+            return (
+              !(terrainCell && isHazardTerrain(terrainCell.type)) &&
+              !state.whirlwinds.some(whirlwind =>
+                isInWhirlwind(whirlwind, hex),
+              )
+            );
+          });
+        });
+      };
+      return anchors.filter(pathIsSafe);
+    };
+
+    if (/Бегств/i.test(text)) {
+      const zone = state.deploymentZones.find(
+        item => item.player === unit.player,
+      );
+      const anchors = zone
+        ? safeMovementAnchors(
+            effectiveMovement(
+              unit,
+              terrainAt(state.terrain, unit.position),
+            ),
+          )
+        : [];
+      const destination = zone
+        ? [...anchors].sort((a, b) => {
+            const zoneDistance = (hex: HexCoord) =>
+              Math.min(
+                ...zone.hexsons.map(zoneHex =>
+                  hexsonDistance(
+                    hexsonOf(hex, state.hexsonCenters),
+                    zoneHex,
+                  ),
+                ),
+              );
+            return zoneDistance(a) - zoneDistance(b);
+          })[0]
+        : undefined;
+      if (!destination) {
+        entries.push('«Бегство»: нет безопасного Гекса для отхода.');
+      } else {
+        const panic = addStateMarker(unit, 'panic');
+        const moved: Unit = {
+          ...panic.unit,
+          position: destination,
+        };
+        units = units.map(item =>
+          item.id === unit.id ? moved : item,
+        );
+        entries.push(
+          `«Бегство»: «${unit.name}» отходит в ${hexKey(destination)}` +
+            (panic.applied
+              ? ' и получает Маркер «Паника».'
+              : `; Маркер «Паника» не применён${panic.reason ? `: ${panic.reason}` : '.'}`),
+        );
+      }
+    } else if (/Терновник/i.test(text)) {
+      const candidates = deployedUnits(units)
+        .filter(
+          item =>
+            item.player !== unit.player &&
+            flightLevel(item) === 0 &&
+            unitDistance(unit, item, state.hexsonCenters) <= range,
+        )
+        .sort(
+          (a, b) =>
+            unitDistance(unit, a, state.hexsonCenters) -
+            unitDistance(unit, b, state.hexsonCenters),
+        );
+      const target = candidates[0];
+      if (!target) {
+        entries.push(
+          '«Призыв Терновника»: в пределах 2 Гексонов нет врага без Полёта.',
+        );
+      } else {
+        const applied = addStateMarker(
+          { ...target, noStepRunUntilActivation: true },
+          'poisoned',
+        );
+        units = units.map(item =>
+          item.id === target.id ? applied.unit : item,
+        );
+        entries.push(
+          `«Призыв Терновника»: «${target.name}» не может совершать Шаг и Бег до конца Активации` +
+            (applied.applied ? ' и получает Маркер «Отравление».' : '.'),
+        );
+      }
+    } else if (/Засад/i.test(text)) {
+      const anchors = safeMovementAnchors(
+        Math.min(
+          3,
+          effectiveMovement(
+            unit,
+            terrainAt(state.terrain, unit.position),
+          ),
+        ),
+      );
+      const enemies = deployedUnits(units).filter(
+        item => item.player !== unit.player,
+      );
+      const nearestEnemyDistance = (hex: HexCoord) =>
+        enemies.length > 0
+          ? Math.min(
+              ...enemies.map(enemy =>
+                minHexDistanceBetween(
+                  footprintAt(unit, hex, state.hexsonCenters),
+                  unitFootprint(enemy, state.hexsonCenters),
+                ),
+              ),
+            )
+          : 0;
+      const destination = [...anchors].sort(
+        (a, b) => nearestEnemyDistance(a) - nearestEnemyDistance(b),
+      )[0];
+      if (!destination) {
+        entries.push('«Засада»: нет безопасного Гекса для перемещения.');
+      } else {
+        units = units.map(item =>
+          item.id === unit.id
+            ? { ...item, position: destination }
+            : item,
+        );
+        entries.push(
+          `«Засада»: «${unit.name}» перемещается в ${hexKey(destination)}.`,
+        );
+      }
+    } else if (/Лечен/i.test(text)) {
       const roll = rollPool(
         actionTile.pool ?? { attack: 1, agility: 0, mastery: 0 },
       );
@@ -13483,6 +14529,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           defenseBonus: 0,
           defenseAgilityBonus: 0,
           slowPenalty: 0,
+          noStepRunUntilActivation: false,
           damageImmunities: [],
         };
       }
@@ -13497,6 +14544,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           defenseAgilityBonus: 0,
           concentration: 0,
           slowPenalty: 0,
+          noStepRunUntilActivation: false,
           damageImmunities: [],
         };
       }
@@ -13508,6 +14556,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         defenseAgilityBonus: 0,
         concentration: 0,
         slowPenalty: 0,
+        noStepRunUntilActivation: false,
         damageImmunities: [],
       };
     });
@@ -13813,6 +14862,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             ...restored,
             defenseBonus: 0,
             defenseAgilityBonus: 0,
+            noStepRunUntilActivation: false,
             ignoreArmorRules: false,
             ignoreArmorPiercing: false,
           };
@@ -13995,7 +15045,13 @@ export const useGameStore = create<GameState>((set, get) => ({
 export const activeActions = (state: GameState): ActionTile[] => {
   const unit = state.units.find(item => item.id === state.activeUnitId);
   if (!unit) return [];
-  return actionsFor(unit, terrainAt(state.terrain, unit.position));
+  return actionsFor(unit, terrainAt(state.terrain, unit.position)).filter(
+    tile =>
+      !(
+        unit.noStepRunUntilActivation &&
+        (tile.kind === 'step' || tile.kind === 'run')
+      ),
+  );
 };
 
 export type ReactionChoice = {
@@ -14024,7 +15080,7 @@ export const reactionChoicesFor = (state: GameState): ReactionChoice[] => {
         if (!tile.reaction) return false;
         if (tile.kind === 'defend') return true;
         if (tile.kind === 'reaction') {
-          return /Лечен|Паник/i.test(
+          return /Лечен|Паник|Бегств|Терновник|Засад/i.test(
             `${tile.name} ${tile.description ?? ''}`,
           );
         }
@@ -14253,7 +15309,15 @@ const resolveGroupAttack = (
   stats = defenderFaith.stats;
 
   if (result.damageToDefender > 0) {
-    const applied = damageUnit({ ...state, units, stats }, second.id, result.damageToDefender);
+    const applied = damageUnit(
+      { ...state, units, stats },
+      second.id,
+      result.damageToDefender,
+      {
+        killer: attacker,
+        attackCritical: dealtCriticalDamage(result),
+      },
+    );
     units = applied.units;
     stats = applied.stats;
     logs.push(...applied.logs);

@@ -236,6 +236,16 @@ export const checkActionLegality = (
     return { allowed: false, reason: 'Реакцией можно заявить только Реакцию.' };
   }
 
+  if (
+    unit.noStepRunUntilActivation &&
+    (tile.kind === 'step' || tile.kind === 'run')
+  ) {
+    return {
+      allowed: false,
+      reason: '«Призыв Терновника»: Шаг и Бег запрещены до конца Активации.',
+    };
+  }
+
   if (isAttackAction(tile) && usage.attackUsed && !tile.fastAttack) {
     return {
       allowed: false,

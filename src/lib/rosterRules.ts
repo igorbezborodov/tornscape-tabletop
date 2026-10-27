@@ -970,13 +970,23 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
         ? 'region'
         : 'field'
     : undefined;
+  const chainMatch = description.match(
+    /Атака\s+по\s+цепи\s+(малая|большая)/i,
+  );
+  const chain = chainMatch
+    ? chainMatch[1].toLowerCase().startsWith('мал')
+      ? 'small'
+      : 'large'
+    : undefined;
 
   return {
     id: action.id,
     name: action.name,
     kind,
     timeCost: isReactionCard ? 0 : (action.timeCost ?? 1),
-    range: action.range ?? 0,
+    range:
+      action.range ??
+      (isReactionCard && kind === 'meleeAttack' ? 1 : 0),
     reaction: isReactionCard || kind === 'defend',
     damage: isAttack ? damage : undefined,
     damageType: damageTypeOf(action.damageType),
@@ -993,6 +1003,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     breaching,
     push: pushMatch ? Number(pushMatch[1]) : undefined,
     area,
+    chain,
+    circular: /Круговая атака/i.test(description),
     description: description || undefined,
   };
 };
