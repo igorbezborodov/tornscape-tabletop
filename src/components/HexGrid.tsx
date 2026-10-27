@@ -91,7 +91,6 @@ const HexGrid = () => {
     setupStage,
     deploymentZones,
     deployingPlayer,
-    pendingReturn,
     placeReturnedUnit,
     selectionStack,
     chooseGodHex,
@@ -132,9 +131,25 @@ const HexGrid = () => {
       ? selectedDeployId
       : pendingDeploy[0]?.id ?? null;
   const activeDeployUnit = pendingDeploy.find(item => item.id === activeDeployId);
-  const returnUnit = pendingReturn
-    ? units.find(item => item.id === pendingReturn.unitId)
+  const returnRequest = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(request => request.payload?.purpose === 'returnHex'),
+    [selectionStack],
+  );
+  const returnUnitId = returnRequest?.payload?.unitId as string | undefined;
+  const returnUnit = returnUnitId
+    ? units.find(item => item.id === returnUnitId)
     : undefined;
+  const returnOptions = useMemo(
+    () =>
+      (returnRequest?.options ?? []).map(option => {
+        const [q, r] = option.id.split(',').map(Number);
+        return { q, r };
+      }),
+    [returnRequest],
+  );
 
   useEffect(() => {
     setPendingDeployHex(null);
@@ -142,15 +157,12 @@ const HexGrid = () => {
 
   useEffect(() => {
     setPendingReturnHex(null);
-  }, [pendingReturn?.unitId]);
+  }, [returnRequest?.id]);
 
-  const returnZoneKeys = useMemo(() => {
-    const keys = new Set<string>();
-    if (!pendingReturn) return keys;
-    const zone = deploymentZones.find(item => item.player === pendingReturn.player);
-    if (zone) for (const key of zoneHexKeys(zone)) keys.add(key);
-    return keys;
-  }, [deploymentZones, pendingReturn]);
+  const returnZoneKeys = useMemo(
+    () => new Set(returnOptions.map(hexKey)),
+    [returnOptions],
+  );
 
   const hexRequest = useMemo(
     () =>
@@ -445,8 +457,8 @@ const HexGrid = () => {
     }
 
     // 0в. «Возвращение»: клик по гексу выбирает место выставления.
-    if (pendingReturn) {
-      setPendingReturnHex(hex);
+    if (returnRequest) {
+      if (returnZoneKeys.has(key)) setPendingReturnHex(hex);
       return;
     }
 
@@ -928,7 +940,7 @@ const HexGrid = () => {
       </svg>
 
       {/* «Возвращение»: выставление убитой миниатюры в своей зоне. */}
-      {pendingReturn && returnUnit && (
+      {returnRequest && returnUnit && (
         <div
           style={{
             position: 'absolute',

@@ -1329,11 +1329,6 @@ type GameState = {
     damageType: DamageType;
     dyingIds: string[];
   } | null;
-  /** «Возвращение»: убитая миниатюра ждёт выставления в своей зоне. */
-  pendingReturn: {
-    unitId: string;
-    player: PlayerId;
-  } | null;
   /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
   defenseChoice: 'defend' | 'evasion';
   setDefenseChoice: (choice: 'defend' | 'evasion') => void;
@@ -2598,7 +2593,6 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingAttack: null,
   pendingAttackStage: null,
   pendingStep11: null,
-  pendingReturn: null,
   defenseChoice: 'defend',
   stats: { player1: emptyStats(), player2: emptyStats() },
   faithMarkers: { player1: 0, player2: 0 },
@@ -2677,7 +2671,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
-      pendingReturn: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -2736,7 +2729,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   prepareGodCard: slug => {
     const state = get();
-    if (['godHex', 'godChoice'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
+    if (['godHex', 'godChoice', 'returnHex'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -2910,7 +2903,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const card = state.pendingGodCard;
     if (!card) return;
-    if (['godHex', 'godChoice'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
+    if (['godHex', 'godChoice', 'returnHex'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -4612,8 +4605,56 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (card.slug === 'return' && target) {
       const current = get();
       const returned = current.units.find(unit => unit.id === target.id);
-      if (returned && canReturnUnit(returned, player, current.turn)) {
-        set({ pendingReturn: { unitId: returned.id, player } });
+      const zone = current.deploymentZones.find(item => item.player === player);
+      if (returned && zone && canReturnUnit(returned, player, current.turn)) {
+        const occupied = occupiedHexKeys(
+          deployedUnits(current.units),
+          current.hexsonCenters,
+        );
+        const options = current.grid.filter(hex => {
+          const footprint = footprintAt(returned, hex, current.hexsonCenters);
+          return (
+            footprint.hexes.every(inBounds) &&
+            fitsInZone(
+              zone,
+              footprint.anchor,
+              returned.size,
+              footprint.orientation,
+            ) &&
+            !footprint.hexes.some(cell => occupied.has(hexKey(cell))) &&
+            !footprint.hexes.some(cell => isCoverCell(current.terrain, cell)) &&
+            !footprint.hexes.some(cell =>
+              current.scenarioMarkers.some(
+                marker =>
+                  hexKey(marker.position) === hexKey(cell) &&
+                  marker.kind !== 'portable',
+              ),
+            )
+          );
+        });
+        if (options.length > 0) {
+          current.openSelection({
+            kind: 'hex',
+            title: `Возвращение: выставьте «${returned.name}»`,
+            required: true,
+            options: options.map(hex => ({
+              id: hexKey(hex),
+              label: `${hex.q},${hex.r}`,
+            })),
+            payload: {
+              purpose: 'returnHex',
+              unitId: returned.id,
+              player,
+            },
+          });
+        } else {
+          addLogs([
+            {
+              text: '«Возвращение»: в Зоне Расстановки нет свободного Гекса.',
+              step: 'Возвращение',
+            },
+          ]);
+        }
       }
     }
     if (card.slug === 'spoilage') {
@@ -4730,7 +4771,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
-      pendingReturn: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -5278,7 +5318,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
-      pendingReturn: null,
     });
 
     addLogs([
@@ -5299,11 +5338,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   advancePhase: () => {
     const state = get();
     if (state.matchFinished) return;
-    if (state.pendingReturn) {
-      log('Сначала выставьте возвращённую миниатюру в своей Зоне Расстановки.', 'Возвращение');
-      return;
-    }
-    if (['godHex', 'godChoice'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
+    if (['godHex', 'godChoice', 'returnHex'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор Карты Богов.', 'Карты Богов');
       return;
     }
@@ -5437,7 +5472,6 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingAttack: null,
           pendingAttackStage: null,
           pendingStep11: null,
-      pendingReturn: null,
           stats: scenarioResult.stats,
           scenarioMarkers: scenarioResult.scenarioMarkers,
           units: scenarioResult.units.map(unit => ({
@@ -5777,7 +5811,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
-      pendingReturn: null,
     });
 
     addLogs(logs);
@@ -7649,7 +7682,6 @@ export const useGameStore = create<GameState>((set, get) => ({
         result,
       },
       pendingStep11: null,
-      pendingReturn: null,
       activation: nextActivation,
       reachable: [],
       logs: [...entries, ...state.logs].slice(0, 300),
@@ -7825,7 +7857,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       units,
       stats,
       pendingStep11: null,
-      pendingReturn: null,
       godPriority: null,
       activation: nextActivation,
       reachable: [],
@@ -7839,11 +7870,14 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   placeReturnedUnit: hex => {
     const state = get();
-    const pending = state.pendingReturn;
-    if (!pending) return false;
-    const unit = state.units.find(item => item.id === pending.unitId);
+    const request = currentSelection(state.selectionStack);
+    const payload = request?.payload as
+      | { purpose?: string; unitId?: string; player?: PlayerId }
+      | undefined;
+    if (!request || payload?.purpose !== 'returnHex' || !payload.unitId) return false;
+    const unit = state.units.find(item => item.id === payload.unitId);
     if (!unit) return false;
-    if (unit.player !== pending.player) {
+    if (unit.player !== payload.player) {
       log('«Возвращение» выставляет миниатюру в Зоне Расстановки её владельца.', 'Возвращение');
       return false;
     }
@@ -7929,7 +7963,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       units: state.units.map(item => (item.id === unit.id ? returned : item)),
       stats,
-      pendingReturn: null,
+      selectionStack: popSelection(state.selectionStack),
     });
     log(
       `«Возвращение»: «${unit.name}» выставлена в ${hexKey(footprint.anchor)} с 1 Жизнью.`,
