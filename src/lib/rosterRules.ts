@@ -1217,8 +1217,19 @@ const EQUIPMENT_STAT_MODIFIERS: Record<string, {
   shroud_ring: {
     bonuses: { rangedRangeReduction: 1 },
   },
-  amulet_forest_blessing: { keywords: ['Регенерация - Уровень 1'] },
-  thorn_armor: { defense: 1, keywords: ['Уязвимость к огню - Уровень 1'] },
+  amulet_forest_blessing: {
+    keywords: [
+      'Регенерация - Уровень 1',
+      'Проводник Жизни - Уровень 2',
+    ],
+  },
+  thorn_armor: {
+    defense: 1,
+    keywords: [
+      'Уязвимость к огню - Уровень 1',
+      'Проводник Смерти - Уровень 1',
+    ],
+  },
   leather_sling: {
     bonuses: { rangedTimeReduction: 1 },
   },

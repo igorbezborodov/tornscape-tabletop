@@ -32,8 +32,11 @@ const SetupPanel = () => {
 
   const definition = scenarioById(scenario);
 
-  const pendingUnits = units.filter(unit => !unit.deployed && !unit.reserve);
+  const pendingUnits = units.filter(
+    unit => !unit.deployed && !unit.reserve && !unit.flankReady,
+  );
   const reserveCount = units.filter(unit => unit.reserve).length;
+  const flankCount = units.filter(unit => unit.flankReady).length;
   const placedCount = units.filter(unit => unit.deployed).length;
 
   const panel: React.CSSProperties = {
@@ -168,13 +171,15 @@ const SetupPanel = () => {
             <div>Выставлено Миниатюр: {placedCount}</div>
             <div>Осталось в очереди: {pendingUnits.length}</div>
             <div>В Резерве: {reserveCount}</div>
+            <div>Для Атаки с Фланга: {flankCount}</div>
           </div>
           <div style={{ fontSize: 14, opacity: 0.75, lineHeight: 1.45 }}>
             Кликните миниатюру в панели на поле и затем гекс своей зоны. Крупная Пехота
             занимает 3 Гекса треугольником, Большая — целый Гексон, Огромная — 3 Гексона
             треугольником и может частично выходить за пределы зоны. Если подходящего
             места нет — отправьте миниатюру в Резерв (из Резерва она войдёт в игру при
-            Активации с −1 Маркером Времени).
+            Активации с −1 Маркером Времени). Миниатюру с «Атакой с Фланга» можно
+            оставить вне поля и вывести в конце одного из Ходов.
           </div>
           <button
             type="button"

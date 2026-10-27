@@ -115,6 +115,8 @@ const HexGrid = () => {
     chooseInvestigateWhirlwind,
     deployUnit,
     deployToReserve,
+    deployToFlank,
+    placeFlankUnit,
     rotateUnit,
     activateFromReserve,
     skipReserveDeployment,
@@ -348,6 +350,22 @@ const HexGrid = () => {
     }
     return map;
   }, [investigateWhirlwindRequest, whirlwinds]);
+
+  const flankHexRequest = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(
+          request =>
+            request.payload?.purpose === 'flankEntry' &&
+            request.kind === 'hex',
+        ),
+    [selectionStack],
+  );
+  const flankHexKeys = useMemo(
+    () => new Set(flankHexRequest?.options.map(option => option.id) ?? []),
+    [flankHexRequest],
+  );
 
   useEffect(() => {
     setPendingMoveAnchor(null);
@@ -631,7 +649,13 @@ const HexGrid = () => {
       return;
     }
 
-    // 0г. Выбор Эфирного Вихря для действия «Исследовать».
+    // 0г. «Атака с Фланга»: клик по краю поля выставляет миниатюру.
+    if (flankHexRequest) {
+      if (flankHexKeys.has(key)) placeFlankUnit(hex);
+      return;
+    }
+
+    // 0д. Выбор Эфирного Вихря для действия «Исследовать».
     if (investigateWhirlwindRequest) {
       const whirlwindId = investigateWhirlwindByHex.get(key);
       if (whirlwindId) chooseInvestigateWhirlwind(whirlwindId);
@@ -725,6 +749,8 @@ const HexGrid = () => {
     if (etherealHexKeys.has(key)) fill = '#3f6a5a';
     // Выбор Вихря для Исследования подсвечивает весь занимаемый им Гексон.
     if (investigateWhirlwindByHex.has(key)) fill = '#6a4f8a';
+    // Выход с фланга: доступные Гексы на краю поля.
+    if (flankHexKeys.has(key)) fill = '#4a6f9a';
     return fill;
   };
 
@@ -1650,6 +1676,28 @@ const HexGrid = () => {
               }}
             >
               В Резерв (не помещается в зону)
+            </button>
+          )}
+          {activeDeployUnit && hasAbility(activeDeployUnit, 'АТАКА С ФЛАНГА') && (
+            <button
+              type="button"
+              onClick={() => {
+                deployToFlank(activeDeployUnit.id);
+                setSelectedDeployId(null);
+              }}
+              style={{
+                marginTop: 8,
+                width: '100%',
+                padding: '6px 8px',
+                borderRadius: 6,
+                border: '1px solid #6b5bb5',
+                background: '#332b52',
+                color: '#e8ddff',
+                cursor: 'pointer',
+                fontSize: 12,
+              }}
+            >
+              Оставить для Атаки с Фланга
             </button>
           )}
           {activeDeployUnit &&

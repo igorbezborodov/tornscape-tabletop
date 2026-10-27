@@ -486,6 +486,74 @@ const freeHexWithinOneHexson = (
   return null;
 };
 
+/** Варианты выхода «Атакой с Фланга»: край поля, свободно, вдали от врагов. */
+const flankEntryHexes = (state: GameState, unit: Unit): HexCoord[] => {
+  const gridKeys = new Set(state.grid.map(hexKey));
+  const occupied = occupiedHexKeys(
+    deployedUnits(state.units).filter(item => item.id !== unit.id),
+    state.hexsonCenters,
+  );
+  const enemyUnits = deployedUnits(state.units).filter(
+    item => item.player !== unit.player,
+  );
+  const enemyZone = state.deploymentZones.find(
+    zone => zone.player && zone.player !== unit.player,
+  );
+  const enemyZoneCells = enemyZone
+    ? enemyZone.hexsons.flatMap(center => hexesOfHexson(center))
+    : [];
+  const anchors = isHexsonMover(unit.size)
+    ? Array.from(state.hexsonCenters).map(key => {
+        const [q, r] = key.split(',').map(Number);
+        return { q, r };
+      })
+    : state.grid;
+
+  return anchors
+    .map(anchor => ({ anchor, footprint: footprintAt(unit, anchor, state.hexsonCenters) }))
+    .filter(({ footprint }) => {
+      if (!footprint.hexes.every(inBounds)) return false;
+      if (footprint.hexes.some(cell => occupied.has(hexKey(cell)))) return false;
+      if (footprint.hexes.some(cell => isCoverCell(state.terrain, cell))) return false;
+      if (
+        footprint.hexes.some(cell =>
+          state.scenarioMarkers.some(
+            marker =>
+              marker.carrierUnitId === null &&
+              hexKey(marker.position) === hexKey(cell),
+          ),
+        )
+      ) {
+        return false;
+      }
+      const onEdge = footprint.hexes.some(cell =>
+        hexNeighbors(cell).some(neighbor => !gridKeys.has(hexKey(neighbor))),
+      );
+      if (!onEdge) return false;
+      if (enemyZoneCells.length > 0) {
+        const distance = Math.min(
+          ...footprint.hexes.flatMap(cell =>
+            enemyZoneCells.map(zoneCell => hexDistance(cell, zoneCell)),
+          ),
+        );
+        if (distance < 3) return false;
+      }
+      if (
+        enemyUnits.some(
+          enemy =>
+            minHexDistanceBetween(
+              footprint,
+              unitFootprint(enemy, state.hexsonCenters),
+            ) < 3,
+        )
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .map(({ anchor }) => anchor);
+};
+
 /** «Удар из Тени»: свободные Гексы, смежные с Объёмным Ландшафтом. */
 const strikeShadowHexes = (state: GameState, unit: Unit): HexCoord[] => {
   const occupied = occupiedHexKeys(
@@ -644,6 +712,65 @@ const typedDefenseBonus = (unit: Unit, damageType: DamageType | undefined): numb
  */
 const hasHighFlight = (unit: Unit): boolean =>
   hasAbility(unit, 'ВЫСОКИЙ ПОЛЕТ');
+
+/** «Атака с Фланга»: выход на краю поля в конце Хода. */
+const hasFlankAttack = (unit: Unit): boolean =>
+  hasAbility(unit, 'АТАКА С ФЛАНГА');
+
+/** Уровень «Проводника Смерти» с карты/снаряжения; -1 — способности нет. */
+const deathConduitLevel = (unit: Unit): number => {
+  const values = [
+    ...(unit.abilities ?? []).map(ability => ability.name),
+    ...(unit.keywords ?? []),
+  ]
+    .map(text => /ПРОВОДНИК\s+СМЕРТИ[^0-9]*(\d)/i.exec(text)?.[1])
+    .filter((value): value is string => Boolean(value))
+    .map(Number);
+  const stateLevel =
+    (unit.deathConduitLevel ?? 0) > 0
+      ? unit.deathConduitLevel!
+      : -1;
+  return Math.max(stateLevel, ...values, -1);
+};
+
+/** Уровень «Проводника Жизни» с карты/снаряжения; -1 — способности нет. */
+const lifeConduitLevel = (unit: Unit): number => {
+  const values = [
+    ...(unit.abilities ?? []).map(ability => ability.name),
+    ...(unit.keywords ?? []),
+  ]
+    .map(text => /ПРОВОДНИК\s+ЖИЗНИ[^0-9]*(\d)/i.exec(text)?.[1])
+    .filter((value): value is string => Boolean(value))
+    .map(Number);
+  return Math.max(...values, -1);
+};
+
+/** После лечения Проводник Жизни может передать часть Жизней союзнику. */
+const queueLifeConduitHeal = (source: Unit, amount: number): void => {
+  const level = lifeConduitLevel(source);
+  if (level <= 0 || amount <= 0) return;
+  const state = useGameStore.getState();
+  if (state.pendingLifeConduit) return;
+  const allies = deployedUnits(state.units).filter(
+    unit =>
+      unit.player === source.player &&
+      unit.id !== source.id &&
+      unit.hp > 0 &&
+      !unit.dead &&
+      lifeConduitLevel(unit) >= 0 &&
+      unitDistance(unit, source, state.hexsonCenters) <= 1,
+  );
+  if (allies.length === 0) return;
+  useGameStore.setState({
+    pendingLifeConduit: {
+      unitId: source.id,
+      player: source.player,
+      unitName: source.name,
+      kind: 'gain',
+      amountMax: Math.min(level, amount),
+    },
+  });
+};
 
 /** Линдвурм: при уходе под землю оставляет Хвост и выходит из-под него. */
 const hasLindwurmBody = (unit: Unit): boolean =>
@@ -1942,7 +2069,13 @@ const resolvePush = (
  */
 const nextDeployingPlayer = (units: Unit[], after: PlayerId): PlayerId | null => {
   const pending = (player: PlayerId) =>
-    units.filter(item => item.player === player && !item.deployed && !item.reserve);
+    units.filter(
+      item =>
+        item.player === player &&
+        !item.deployed &&
+        !item.reserve &&
+        !item.flankReady,
+    );
 
   const opponent = otherPlayer(after);
   if (pending(opponent).length > 0) return opponent;
@@ -2159,6 +2292,10 @@ type GameState = {
   /** Подтвердить применение зелья; для «Зелья Чистоты» — выбранный Маркер. */
   confirmPotionUse: (marker?: StateMarker) => void;
   cancelPotionUse: () => void;
+  /** «Проводник Жизни»: передать Жизни союзнику или отказаться. */
+  resolveLifeConduit: (optionId: string) => void;
+  /** «Проводник Смерти»: выбрать врага или отказаться. */
+  resolveDeathConduit: (optionId: string) => void;
   chooseWhirlwindDomain: (domain: DomainSlug) => void;
   /** Стабилизация и розыгрыш Попадания в Вихрь после выбора домена. */
   resolveWhirlwindHit: (
@@ -2196,6 +2333,22 @@ type GameState = {
     slug: string;
     name: string;
     markers: StateMarker[];
+  } | null;
+  /** «Проводник Жизни»: выбор союзника и количества переносимых Жизней. */
+  pendingLifeConduit: {
+    unitId: string;
+    player: PlayerId;
+    unitName: string;
+    kind: 'loss' | 'gain';
+    amountMax: number;
+  } | null;
+  /** «Проводник Смерти»: выбор врага для ответного урона. */
+  pendingDeathConduit: {
+    sourceUnitId: string;
+    player: PlayerId;
+    sourceName: string;
+    level: number;
+    candidateIds: string[];
   } | null;
   /** Действие за Веру, эффект которого может отменить «Печать Искоренения Ереси». */
   pendingFaithAction: {
@@ -2284,6 +2437,11 @@ type GameState = {
   rotateUnit: (unitId: string) => void;
   /** Шаг 3: отправить миниатюру в Резерв. */
   deployToReserve: (unitId: string) => void;
+  /** «Атака с Фланга»: оставить миниатюру вне поля до конца Хода. */
+  deployToFlank: (unitId: string) => void;
+  /** «Атака с Фланга»: открыть выбор Гекса на краю поля. */
+  openFlankEntry: (unitId: string) => void;
+  placeFlankUnit: (hex: HexCoord) => boolean;
   /** Шаг 3 завершён: переход к первому Ходу. */
   finishDeployment: () => void;
   /** Резерв: выставление миниатюры из Резерва при её Активации. */
@@ -2901,6 +3059,8 @@ const damageUnit = (
     killer?: Unit;
     /** Урон от Критического Успеха Атаки. */
     attackCritical?: boolean;
+    /** Урон от Проводника Смерти не запускает Проводник повторно. */
+    conduitDamage?: boolean;
   } = {},
 ): { units: Unit[]; stats: Record<PlayerId, PlayerScenarioStats>; logs: string[] } => {
   const target = state.units.find(unit => unit.id === unitId);
@@ -3013,6 +3173,76 @@ const damageUnit = (
   }
 
   const damaged: Unit = { ...target, hp };
+  if (hp > 0 && !options.conduitDamage) {
+    const level = lifeConduitLevel(target);
+    const lost = target.hp - hp;
+    if (level > 0 && lost > 0 && !useGameStore.getState().pendingLifeConduit) {
+      const allies = deployedUnits(state.units).filter(
+        unit =>
+          unit.player === target.player &&
+          unit.id !== target.id &&
+          unit.hp > 0 &&
+          !unit.dead &&
+          lifeConduitLevel(unit) >= 0 &&
+          unitDistance(unit, target, state.hexsonCenters) <= 1,
+      );
+      if (allies.length > 0) {
+        useGameStore.setState({
+          pendingLifeConduit: {
+            unitId: target.id,
+            player: target.player,
+            unitName: target.name,
+            kind: 'loss',
+            amountMax: Math.min(level, lost),
+          },
+        });
+      }
+    }
+  }
+  if (hp > 0 && options.killer && !options.conduitDamage) {
+    const level = deathConduitLevel(target);
+    if (level > 0) {
+      const chain: Unit[] = [target];
+      const queue: Unit[] = [target];
+      while (queue.length > 0) {
+        const node = queue.shift()!;
+        for (const ally of deployedUnits(state.units)) {
+          if (
+            ally.player !== target.player ||
+            chain.some(item => item.id === ally.id) ||
+            deathConduitLevel(ally) < 0
+          ) {
+            continue;
+          }
+          if (unitDistance(node, ally, state.hexsonCenters) <= 1) {
+            chain.push(ally);
+            queue.push(ally);
+          }
+        }
+      }
+      const victims = deployedUnits(state.units).filter(
+        enemy =>
+          enemy.player !== target.player &&
+          chain.some(
+            node => unitDistance(enemy, node, state.hexsonCenters) <= 1,
+          ),
+      );
+      if (
+        victims.length > 0 &&
+        !useGameStore.getState().pendingDeathConduit
+      ) {
+        useGameStore.setState({
+          pendingDeathConduit: {
+            sourceUnitId: target.id,
+            player: target.player,
+            sourceName: target.name,
+            level,
+            candidateIds: victims.map(enemy => enemy.id),
+          },
+        });
+      }
+    }
+  }
   if (hp > 0) {
     return {
       units: state.units.map(unit => (unit.id === unitId ? damaged : unit)),
@@ -3353,6 +3583,7 @@ const applyActivationEffectWindow = (
   if (heal > 0) {
     const healed = Math.min(heal, current.maxHp - current.hp);
     current = { ...current, hp: current.hp + healed };
+    queueLifeConduitHeal(current, healed);
     logs.push(`Эффект Активации лечит ${healed} Жизней (${current.hp}/${current.maxHp}).`);
   }
   for (const marker of markersFromOperations(operations)) {
@@ -3437,6 +3668,8 @@ const canSwitchActivation = (state: GameState): boolean => {
     state.pendingFaithChoices.length > 0 ||
     state.pendingSealFaith ||
     state.pendingPotion ||
+    state.pendingLifeConduit ||
+    state.pendingDeathConduit ||
     state.pendingGodCard ||
     state.ethereal.context ||
     state.ethereal.draws.length > 0 ||
@@ -4370,6 +4603,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingFaithChoices: [],
   pendingSealFaith: null,
   pendingPotion: null,
+  pendingLifeConduit: null,
+  pendingDeathConduit: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -4460,6 +4695,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingFaithChoices: [],
       pendingSealFaith: null,
       pendingPotion: null,
+      pendingLifeConduit: null,
+      pendingDeathConduit: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -4710,6 +4947,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (state.phase !== 'initiative') {
         log(
           '«Спланированная Засада»: сбрасывается в Фазе III перед броском инициативы.',
+          'Снаряжение',
+        );
+        return;
+      }
+      if (unit.flankEntryTurn !== state.turn - 1) {
+        log(
+          '«Спланированная Засада»: носитель не выходил с фланга в прошлом Ходу.',
           'Снаряжение',
         );
         return;
@@ -5398,8 +5642,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         next = removeStateMarker(next, 'bleeding');
         entries.push('Снят Маркер «Кровотечение».');
       } else {
-        next = { ...next, hp: Math.min(next.maxHp, next.hp + 2) };
-        entries.push('Восстановлено 2 Жизни.');
+        const healed = Math.min(2, next.maxHp - next.hp);
+        next = { ...next, hp: next.hp + healed };
+        queueLifeConduitHeal(next, healed);
+        entries.push(`Восстановлено ${healed} Жизни.`);
       }
     } else {
       const markerToRemove = POTION_MARKER[pending.slug];
@@ -5434,6 +5680,142 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!get().pendingPotion) return;
     set({ pendingPotion: null });
     log('Применение зелья отменено.', 'Снаряжение');
+  },
+
+  resolveLifeConduit: optionId => {
+    const state = get();
+    const pending = state.pendingLifeConduit;
+    if (!pending) return;
+    if (optionId === 'cancel') {
+      set({ pendingLifeConduit: null });
+      log('«Проводник Жизни»: передача Жизней отменена.', 'Снаряжение');
+      return;
+    }
+    const [allyId, amountPart] = optionId.split(':');
+    const amount = Number(amountPart);
+    if (
+      !allyId ||
+      !Number.isInteger(amount) ||
+      amount < 1 ||
+      amount > pending.amountMax
+    ) {
+      return;
+    }
+    const source = state.units.find(unit => unit.id === pending.unitId);
+    const ally = state.units.find(unit => unit.id === allyId);
+    if (
+      !source ||
+      !ally ||
+      source.hp <= 0 ||
+      source.dead ||
+      ally.hp <= 0 ||
+      ally.dead ||
+      lifeConduitLevel(ally) < 0 ||
+      unitDistance(source, ally, state.hexsonCenters) > 1
+    ) {
+      set({ pendingLifeConduit: null });
+      return;
+    }
+    if (pending.kind === 'gain') {
+      const transferable = Math.min(
+        amount,
+        ally.maxHp - ally.hp,
+        Math.max(0, source.hp - 1),
+      );
+      if (transferable <= 0) {
+        set({ pendingLifeConduit: null });
+        return;
+      }
+      const units = state.units.map(unit => {
+        if (unit.id === source.id) {
+          return { ...unit, hp: unit.hp - transferable };
+        }
+        if (unit.id === ally.id) {
+          return { ...unit, hp: unit.hp + transferable };
+        }
+        return unit;
+      });
+      set({ units, pendingLifeConduit: null });
+      log(
+        `«Проводник Жизни»: «${source.name}» передаёт ${transferable} полученных Жизней «${ally.name}».`,
+        'Снаряжение',
+      );
+      return;
+    }
+    const lostToTransfer = Math.min(amount, source.maxHp - source.hp);
+    if (lostToTransfer <= 0) {
+      set({ pendingLifeConduit: null });
+      return;
+    }
+    const applied = damageUnit(
+      { ...state, units: state.units },
+      ally.id,
+      lostToTransfer,
+      { conduitDamage: true },
+    );
+    const units = applied.units.map(unit =>
+      unit.id === source.id
+        ? {
+            ...unit,
+            hp: Math.min(unit.maxHp, unit.hp + lostToTransfer),
+          }
+        : unit,
+    );
+    set({
+      units,
+      stats: applied.stats,
+      pendingLifeConduit: null,
+    });
+    addLogs([
+      {
+        text: `«Проводник Жизни»: «${source.name}» передаёт ${lostToTransfer} Жизни «${ally.name}».`,
+        step: 'Снаряжение',
+      },
+      ...applied.logs.map(text => ({ text, step: 'Снаряжение' })),
+    ]);
+    if (isSideWiped(units)) get().finishMatch();
+  },
+
+  resolveDeathConduit: optionId => {
+    const state = get();
+    const pending = state.pendingDeathConduit;
+    if (!pending) return;
+    if (optionId === 'cancel') {
+      set({ pendingDeathConduit: null });
+      log('«Проводник Смерти»: ответный урон отменён.', 'Снаряжение');
+      return;
+    }
+    if (!pending.candidateIds.includes(optionId)) return;
+    const victim = state.units.find(
+      unit =>
+        unit.id === optionId &&
+        unit.player !== pending.player &&
+        unit.hp > 0 &&
+        !unit.dead,
+    );
+    if (!victim) {
+      set({ pendingDeathConduit: null });
+      return;
+    }
+    const applied = damageUnit(
+      { ...state, units: state.units },
+      victim.id,
+      pending.level,
+      { conduitDamage: true },
+    );
+    set({
+      units: applied.units,
+      stats: applied.stats,
+      pendingDeathConduit: null,
+    });
+    addLogs([
+      {
+        text: `«Проводник Смерти»: «${pending.sourceName}» наносит ${pending.level} урона «${victim.name}».`,
+        step: 'Снаряжение',
+      },
+      ...applied.logs.map(text => ({ text, step: 'Снаряжение' })),
+    ]);
+    if (isSideWiped(applied.units)) get().finishMatch();
   },
 
   resolveWhirlwindHit: (context, domain, options = {}) => {
@@ -5776,10 +6158,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       units = units.map(item => (item.id === id ? next : item));
     };
     const heal = (id: string, amount: number) => {
-      units = units.map(item =>
-        item.id === id ? { ...item, hp: Math.min(item.maxHp, item.hp + amount) } : item,
-      );
-      entries.push('Восстановлено ' + amount + ' Жизней.');
+      const targetUnit = units.find(item => item.id === id);
+      if (!targetUnit) return;
+      const healed = Math.min(amount, targetUnit.maxHp - targetUnit.hp);
+      const healedUnit = { ...targetUnit, hp: targetUnit.hp + healed };
+      units = units.map(item => (item.id === id ? healedUnit : item));
+      queueLifeConduitHeal(healedUnit, healed);
+      entries.push('Восстановлено ' + healed + ' Жизней.');
     };
 
     switch (card.slug) {
@@ -7611,6 +7996,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingFaithChoices: [],
       pendingSealFaith: null,
       pendingPotion: null,
+      pendingLifeConduit: null,
+      pendingDeathConduit: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -7938,14 +8325,112 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
   },
 
+  deployToFlank: unitId => {
+    const state = get();
+    if (state.setupStage !== 'deployment') return;
+    const unit = state.units.find(item => item.id === unitId);
+    if (!unit || unit.deployed || unit.reserve || unit.flankReady) return;
+    if (unit.player !== state.deployingPlayer) return;
+    if (!hasFlankAttack(unit)) {
+      log(`«${unit.name}» не имеет «Атаки с Фланга».`, 'Шаг 3');
+      return;
+    }
+    const units = state.units.map(item =>
+      item.id === unit.id
+        ? { ...item, flankReady: true, reserve: false, deployed: false }
+        : item,
+    );
+    const nextPlayer = nextDeployingPlayer(units, unit.player);
+    set({
+      units,
+      deployingPlayer: nextPlayer,
+      selectionStack: state.selectionStack.filter(
+        request => request.payload?.purpose !== 'deployHex',
+      ),
+    });
+    log(
+      `«${unit.name}» оставлена для «Атаки с Фланга»: выйдет в конце одного из Ходов.`,
+      'Шаг 3',
+    );
+  },
+
+  openFlankEntry: unitId => {
+    const state = get();
+    if (state.phase !== 'endOfTurn') {
+      log('«Атака с Фланга»: выход выполняется в Фазе VI.', 'Фаза VI');
+      return;
+    }
+    const unit = state.units.find(item => item.id === unitId);
+    if (!unit || !unit.flankReady || unit.deployed || unit.dead) return;
+    const options = flankEntryHexes(state, unit);
+    if (options.length === 0) {
+      log(`«${unit.name}»: нет подходящего Гекса на краю поля.`, 'Фаза VI');
+      return;
+    }
+    get().openSelection({
+      kind: 'hex',
+      title: `«${unit.name}»: выберите Гекс для выхода с фланга`,
+      required: true,
+      options: options.map(hex => ({
+        id: hexKey(hex),
+        label: `${hex.q},${hex.r}`,
+      })),
+      payload: {
+        purpose: 'flankEntry',
+        unitId: unit.id,
+        player: unit.player,
+      },
+    });
+  },
+
+  placeFlankUnit: hex => {
+    const state = get();
+    if (state.phase !== 'endOfTurn') return false;
+    const request = currentSelection(state.selectionStack);
+    const payload = request?.payload as
+      | { purpose?: string; unitId?: string }
+      | undefined;
+    if (!request || payload?.purpose !== 'flankEntry' || !payload.unitId) {
+      return false;
+    }
+    if (!request.options.some(option => option.id === hexKey(hex))) return false;
+    const unit = state.units.find(item => item.id === payload.unitId);
+    if (!unit || !unit.flankReady || unit.dead) return false;
+    const units = state.units.map(item =>
+      item.id === unit.id
+        ? {
+            ...item,
+            position: hex,
+            deployed: true,
+            reserve: false,
+            flankReady: false,
+            flankEntryTurn: state.turn,
+            activated: true,
+            timeMarkers: 0,
+          }
+        : item,
+    );
+    set({
+      units,
+      selectionStack: popSelection(state.selectionStack),
+    });
+    log(
+      `«${unit.name}» выходит с фланга в ${hexKey(hex)}.`,
+      'Фаза VI',
+    );
+    return true;
+  },
+
   finishDeployment: () => {
     const state = get();
     if (state.setupStage !== 'deployment') return;
 
-    const undeployed = state.units.filter(item => !item.deployed && !item.reserve);
+    const undeployed = state.units.filter(
+      item => !item.deployed && !item.reserve && !item.flankReady,
+    );
     if (undeployed.length > 0) {
       log(
-        `Осталось не выставлено Миниатюр: ${undeployed.length}. Выставьте их или отправьте в Резерв.`,
+        `Осталось не выставлено Миниатюр: ${undeployed.length}. Выставьте их, отправьте в Резерв или оставьте для Атаки с Фланга.`,
         'Шаг 3',
       );
       return;
@@ -8299,6 +8784,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
       return;
     }
+    if (state.pendingLifeConduit) {
+      log('Сначала разрешите передачу Жизни Проводником.', 'Снаряжение');
+      return;
+    }
+    if (state.pendingDeathConduit) {
+      log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -8410,6 +8903,13 @@ export const useGameStore = create<GameState>((set, get) => ({
             'Сначала выставьте миниатюры, убранные «Призрачными Вратами».',
             'Призрачные Врата',
           );
+          return;
+        }
+        if (
+          currentSelection(state.selectionStack)?.payload?.purpose ===
+          'flankEntry'
+        ) {
+          log('Сначала завершите выход с фланга.', 'Фаза VI');
           return;
         }
         log('Фаза VI: Конец хода.', 'Фаза VI');
@@ -8689,6 +9189,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
       return;
     }
+    if (state.pendingLifeConduit) {
+      log('Сначала разрешите передачу Жизни Проводником.', 'Снаряжение');
+      return;
+    }
+    if (state.pendingDeathConduit) {
+      log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -8920,6 +9428,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const successes = countAnySuccess(regenDice);
       const healed = Math.min(successes, working.maxHp - working.hp);
       working = { ...working, hp: working.hp + healed };
+      queueLifeConduitHeal(working, healed);
       logs.push({
         text:
           `«${working.name}» — Регенерация ${regenLevel}: ${describeDice(regenDice)}; ` +
@@ -8947,6 +9456,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (working.scenarioArtifact === 'bloodStone' && working.hp < working.maxHp) {
       const healed = Math.min(2, working.maxHp - working.hp);
       working = { ...working, hp: working.hp + healed };
+      queueLifeConduitHeal(working, healed);
       logs.push({
         text: `Кровавый Камень: «${working.name}» исцеляет ${healed} Жизни (${working.hp}/${working.maxHp}).`,
         step: 'Шаг 3',
@@ -9293,6 +9803,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingPotion) {
       log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingLifeConduit) {
+      log('Сначала разрешите передачу Жизни Проводником.', 'Снаряжение');
+      return;
+    }
+    if (state.pendingDeathConduit) {
+      log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
       return;
     }
     if (state.pendingSurface) {
@@ -12002,9 +12520,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (healer) {
         const healed = Math.min(damageToDefender, healer.maxHp - healer.hp);
         if (healed > 0) {
+          const healedHealer = { ...healer, hp: healer.hp + healed };
           units = units.map(unit =>
-            unit.id === healer.id ? { ...unit, hp: unit.hp + healed } : unit,
+            unit.id === healer.id ? healedHealer : unit,
           );
+          queueLifeConduitHeal(healedHealer, healed);
           entries.push(
             createNewLog(
               `Вытягивание Жизни: «${healer.name}» восстанавливает ${healed} Жизней.`,
@@ -12999,7 +13519,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         const amount = Math.min(successes, item.maxHp - item.hp);
         if (amount <= 0) return item;
         healed += 1;
-        return { ...item, hp: item.hp + amount };
+        const healedItem = { ...item, hp: item.hp + amount };
+        queueLifeConduitHeal(healedItem, amount);
+        return healedItem;
       });
       entries.push(
         `Бросок: ${describeDice(roll)} — союзники в ауре восстанавливают до ${successes} Жизней; затронуто миниатюр: ${healed}.`,
@@ -14642,13 +15164,17 @@ export const useGameStore = create<GameState>((set, get) => ({
           units = units.map(item => {
             if (!healed.some(target => target.id === item.id)) return item;
             const amount = Math.min(1, item.maxHp - item.hp);
+            const healedItem = {
+              ...item,
+              hp: Math.min(item.maxHp, item.hp + amount),
+            };
             if (amount > 0) {
-              const nextHp = Math.min(item.maxHp, item.hp + amount);
+              queueLifeConduitHeal(healedItem, amount);
               logs.push(
-                `«${item.name}» восстанавливает ${amount} Жизнь (${item.hp} → ${nextHp}/${item.maxHp}).`,
+                `«${item.name}» восстанавливает ${amount} Жизнь (${item.hp} → ${healedItem.hp}/${item.maxHp}).`,
               );
             }
-            return { ...item, hp: Math.min(item.maxHp, item.hp + amount) };
+            return healedItem;
           });
           if (healed.length === 0) {
             logs.push('В пределах 1 Гексона нет Союзников [Живой].');
@@ -15522,6 +16048,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
       return;
     }
+    if (state.pendingLifeConduit) {
+      log('Сначала разрешите передачу Жизни Проводником.', 'Снаряжение');
+      return;
+    }
+    if (state.pendingDeathConduit) {
+      log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -15868,6 +16402,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
       return;
     }
+    if (state.pendingLifeConduit) {
+      log('Сначала разрешите передачу Жизни Проводником.', 'Снаряжение');
+      return;
+    }
+    if (state.pendingDeathConduit) {
+      log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -16012,6 +16554,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingPotion) {
       log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingLifeConduit) {
+      log('Сначала разрешите передачу Жизни Проводником.', 'Снаряжение');
+      return;
+    }
+    if (state.pendingDeathConduit) {
+      log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
       return;
     }
     if (state.pendingSurface) {
