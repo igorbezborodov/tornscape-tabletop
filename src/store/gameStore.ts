@@ -1229,7 +1229,8 @@ type GameState = {
       | 'rift'
       | 'decay'
       | 'dustFist'
-      | 'callAether';
+      | 'callAether'
+      | 'ritualPain';
     options: HexCoord[];
     targetId?: string;
   } | null;
@@ -2329,7 +2330,7 @@ const NO_TARGET_GOD_CARDS = new Set([
   'spoilage', 'counterattack', 'shield_of_fire',
   'interference', 'luck', 'reconnaissance',
   'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist',
-  'call_of_the_aether',
+  'call_of_the_aether', 'ritual_of_pain',
 ]);
 const ALLY_TARGET_GOD_CARDS = new Set([
   'sun_mark',
@@ -2433,6 +2434,7 @@ const SUPPORTED_GOD_CARDS = new Set([
   'interference', 'luck', 'current_of_chaos', 'ray_of_chaos',
   'wave_of_fear', 'masters_word', 'spur', 'feast', 'reconnaissance',
   'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist', 'call_of_the_aether',
+  'blades_of_flame', 'searing_beam', 'ritual_of_pain',
 ]);
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -3198,6 +3200,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       case 'decay':
       case 'dust_fist':
       case 'call_of_the_aether':
+      case 'ritual_of_pain':
         entries.push('Выберите Гексон/элемент ландшафта на поле.');
         break;
       case 'current_of_chaos': {
@@ -3389,6 +3392,111 @@ export const useGameStore = create<GameState>((set, get) => ({
           }.`,
         );
         break;
+      case 'blades_of_flame': {
+        if (target) {
+          addMarkers(target.id, ['burning']);
+          const bladeTile: ActionTile = {
+            id: 'blades_of_flame',
+            name: 'Клинки Пламени',
+            kind: 'meleeAttack',
+            timeCost: 0,
+            range: 1,
+            damage: 5,
+            damageType: 'fire',
+            pool: { attack: 1, agility: 0, mastery: 0 },
+          };
+          const bladeResult = resolveAttack(
+            {
+              action: bladeTile,
+              kind: 'melee',
+              defenderEffects: target.effects,
+              defenderKeywords: target.keywords,
+              defenderWounded: target.hp < target.maxHp,
+              defenderStatuses: target.statuses,
+              defenseBonus:
+                target.defenseBonus +
+                statusDefenseBonus(target) +
+                typedDefenseBonus(target, 'fire'),
+              defender: {
+                name: target.name,
+                size: target.size,
+                defensePool: scenarioDefensePool(target),
+                maxHp: target.maxHp,
+                properties: unitProperties(target),
+              },
+            },
+            target.name,
+          );
+          if (bladeResult.damageToDefender > 0) {
+            applyDamage(target.id, bladeResult.damageToDefender);
+          }
+          entries.push(bladeResult.summary);
+        }
+        break;
+      }
+      case 'searing_beam': {
+        if (target) {
+          const beamTile: ActionTile = {
+            id: 'searing_beam',
+            name: 'Опаляющий Луч',
+            kind: 'rangedAttack',
+            timeCost: 0,
+            range: 3,
+            damage: 2,
+            damageType: 'fire',
+            pool: { attack: 3, agility: 0, mastery: 0 },
+          };
+          const beamResult = resolveAttack(
+            {
+              action: beamTile,
+              kind: 'ranged',
+              defenderEffects: target.effects,
+              defenderKeywords: target.keywords,
+              defenderWounded: target.hp < target.maxHp,
+              defenderStatuses: target.statuses,
+              defenseBonus:
+                target.defenseBonus +
+                statusDefenseBonus(target) +
+                typedDefenseBonus(target, 'fire'),
+              defender: {
+                name: target.name,
+                size: target.size,
+                defensePool: scenarioDefensePool(target),
+                maxHp: target.maxHp,
+                properties: unitProperties(target),
+              },
+            },
+            target.name,
+          );
+          if (beamResult.damageToDefender > 0) {
+            applyDamage(target.id, beamResult.damageToDefender);
+          }
+          entries.push(beamResult.summary);
+          const nearby = units.filter(
+            unit =>
+              unit.id !== target.id &&
+              unit.player !== player &&
+              unit.hp > 0 &&
+              !unit.dead &&
+              hexDistance(unit.position, target.position) <= 3,
+          );
+          for (const enemy of nearby) {
+            const evasion = rollPool({ attack: 0, agility: 1, mastery: 0 });
+            if (countAnySuccess(evasion) === 0) {
+              units = units.map(unit =>
+                unit.id === enemy.id
+                  ? {
+                      ...unit,
+                      statuses: [...new Set([...unit.statuses, 'blinded' as const])],
+                    }
+                  : unit,
+              );
+              entries.push(`«${enemy.name}» ослеплён Опаляющим Лучом.`);
+            }
+          }
+        }
+        break;
+      }
       case 'shield_of_fire': {
         const attackStage = state.pendingAttackStage;
         const defenderUnit = attackStage
@@ -3692,6 +3800,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         'decay',
         'dust_fist',
         'call_of_the_aether',
+        'ritual_of_pain',
       ].includes(card.slug)
     ) {
       const current = get();
@@ -3737,7 +3846,9 @@ export const useGameStore = create<GameState>((set, get) => ({
                   ? 'dustFist'
                   : card.slug === 'call_of_the_aether'
                     ? 'callAether'
-                    : (card.slug as 'quicksand' | 'rift' | 'decay'),
+                    : card.slug === 'ritual_of_pain'
+                      ? 'ritualPain'
+                      : (card.slug as 'quicksand' | 'rift' | 'decay'),
             options,
           },
         });
@@ -7207,6 +7318,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         logs.push(...applied.logs);
       }
       logs.push('Пылевой Кулак: враги в Гексоне получают 3 урона.');
+    } else if (pending.kind === 'ritualPain') {
+      const targets = units.filter(
+        unit =>
+          unit.player === pending.player &&
+          unit.hp > 0 &&
+          !unit.dead &&
+          unit.keywords?.some(keyword => /Дриадинт/i.test(keyword)) &&
+          hexKey(hexsonOf(unit.position, state.hexsonCenters)) === centerKey,
+      );
+      for (const target of targets) {
+        const applied = damageUnit({ ...state, units, stats }, target.id, 1);
+        units = applied.units;
+        stats = applied.stats;
+        logs.push(...applied.logs);
+      }
+      logs.push('Ритуал Боли: союзники Дриадинта получают 1 урон.');
     } else if (pending.kind === 'rift') {
       const destroyed = state.terrain.get(hexKey(hex));
       const nextTerrain = new Map(state.terrain);
