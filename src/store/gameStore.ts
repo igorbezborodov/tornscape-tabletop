@@ -169,6 +169,94 @@ const inBounds = (h: HexCoord) => initialHexes.some(hex => hex.q === h.q && hex.
  * и не в Резерве — игрок сам решает, куда её поставить.
  * Позиция по умолчанию — центр поля; она заменяется при выставлении.
  */
+const summonTemplates: Record<'alraune' | 'untoten', RosterUnitInput> = {
+  alraune: {
+    id: 'summon-alraune',
+    name: 'Альраун, Семя Аэнта',
+    factionSlug: 'rouna',
+    domain: 'rouna',
+    faithDomains: ['rouna'],
+    size: 'infantry',
+    maxHp: 3,
+    movement: 2,
+    runMovement: 5,
+    defensePool: { defense: 1, agility: 0 },
+    attackTiles: [
+      {
+        id: 'alraune-strike',
+        name: 'Удар Побегом',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 1,
+        damage: 1,
+        pool: { attack: 1, agility: 0, mastery: 1 },
+      },
+    ],
+    keywords: ['Живой', 'Древесный'],
+    points: 0,
+  },
+  untoten: {
+    id: 'summon-untoten',
+    name: 'Возвратившийся Мод.1',
+    factionSlug: 'noktiis',
+    domain: 'noktiis',
+    faithDomains: ['noktiis'],
+    size: 'infantry',
+    maxHp: 6,
+    movement: 2,
+    runMovement: 4,
+    defensePool: { defense: 1, agility: 0 },
+    attackTiles: [
+      {
+        id: 'untoten-strike',
+        name: 'Атака Зомби',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 1,
+        damage: 1,
+        pool: { attack: 2, agility: 0, mastery: 0 },
+      },
+    ],
+    keywords: ['Нежить'],
+    points: 0,
+  },
+};
+
+let summonCounter = 0;
+const makeSummonedUnit = (
+  template: RosterUnitInput,
+  player: PlayerId,
+  position: HexCoord,
+  name = template.name,
+): Unit => {
+  summonCounter += 1;
+  const unit = unitFromRoster(template, player, position, summonCounter);
+  return {
+    ...unit,
+    id: `summon-${Date.now()}-${summonCounter}`,
+    name,
+    position,
+    deployed: true,
+    reserve: false,
+    activated: true,
+    timeMarkers: 0,
+    hp: template.maxHp,
+    maxHp: template.maxHp,
+  };
+};
+
+const freeAdjacentHex = (state: GameState, source: Unit): HexCoord | null => {
+  const occupied = occupiedHexKeys(deployedUnits(state.units), state.hexsonCenters);
+  return (
+    hexNeighbors(source.position).find(
+      hex =>
+        inBounds(hex) &&
+        !occupied.has(hexKey(hex)) &&
+        !isCoverCell(state.terrain, hex),
+    ) ?? null
+  );
+};
+
 const unitFromRoster = (
   template: RosterUnitInput,
   player: PlayerId,
@@ -2435,6 +2523,7 @@ const SUPPORTED_GOD_CARDS = new Set([
   'wave_of_fear', 'masters_word', 'spur', 'feast', 'reconnaissance',
   'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist', 'call_of_the_aether',
   'blades_of_flame', 'searing_beam', 'ritual_of_pain',
+  'hungry_twin', 'woody_twin', 'plant_a_seed', 'death_march',
 ]);
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -3194,6 +3283,144 @@ export const useGameStore = create<GameState>((set, get) => ({
             : 'Перебрасываются все неуспешные Кубики Атаки.',
         );
         break;
+      case 'woody_twin': {
+        if (target) {
+          const slot = freeAdjacentHex({ ...state, units }, target);
+          if (!slot) {
+            entries.push('«Древесный Двойник»: нет свободного смежного Гекса.');
+            break;
+          }
+          const twin: Unit = {
+            ...target,
+            id: `summon-woody-${Date.now()}`,
+            name: 'Древесный Двойник',
+            position: slot,
+            hp: target.maxHp,
+            maxHp: target.maxHp,
+            deployed: true,
+            reserve: false,
+            activated: true,
+            timeMarkers: 0,
+            stateMarkers: [],
+            statuses: [],
+            freeAttacksUsed: [],
+          };
+          units = [...units, twin];
+          entries.push(`Призван «Древесный Двойник» в ${hexKey(slot)}.`);
+        }
+        break;
+      }
+      case 'plant_a_seed': {
+        if (target) {
+          const slot = freeAdjacentHex({ ...state, units }, target);
+          if (!slot) {
+            entries.push('«Посадить Семя»: нет свободного смежного Гекса.');
+            break;
+          }
+          units = [
+            ...units,
+            makeSummonedUnit(
+              summonTemplates.alraune,
+              player,
+              slot,
+            ),
+          ];
+          entries.push(`Призван «Альраун, Семя Аэнта» в ${hexKey(slot)}.`);
+        }
+        break;
+      }
+      case 'death_march': {
+        if (target) {
+          const occupied = new Set(
+            occupiedHexKeys(deployedUnits(units), state.hexsonCenters),
+          );
+          let summoned = 0;
+          for (const slot of hexNeighbors(target.position)) {
+            if (
+              summoned >= 3 ||
+              !inBounds(slot) ||
+              occupied.has(hexKey(slot)) ||
+              isCoverCell(state.terrain, slot)
+            ) {
+              continue;
+            }
+            units = [
+              ...units,
+              makeSummonedUnit(
+                summonTemplates.untoten,
+                player,
+                slot,
+              ),
+            ];
+            occupied.add(hexKey(slot));
+            summoned += 1;
+          }
+          entries.push(`Марш Смерти: призвано миниатюр — ${summoned}.`);
+        }
+        break;
+      }
+      case 'hungry_twin': {
+        if (target) {
+          if (!target.statuses.includes('hunger')) {
+            entries.push('«Голодный Близнец»: цель должна иметь статус Голод.');
+            break;
+          }
+          const slot = freeAdjacentHex({ ...state, units }, target);
+          if (!slot) {
+            entries.push('«Голодный Близнец»: нет свободного смежного Гекса.');
+            break;
+          }
+          const twin: Unit = {
+            ...target,
+            id: `summon-hungry-${Date.now()}`,
+            name: 'Голодный Близнец',
+            position: slot,
+            deployed: true,
+            reserve: false,
+            activated: true,
+            statuses: [...new Set([...target.statuses, 'hunger' as const])],
+            timeMarkers: 0,
+            freeAttacksUsed: [],
+          };
+          units = [...units, twin];
+          const melee = twin.attackTiles.find(tile => tile.kind === 'meleeAttack');
+          const enemy = deployedUnits(units)
+            .filter(unit => unit.player !== player)
+            .sort(
+              (a, b) =>
+                unitDistance(twin, a, state.hexsonCenters) -
+                unitDistance(twin, b, state.hexsonCenters),
+            )[0];
+          if (melee && enemy && unitDistance(twin, enemy, state.hexsonCenters) <= melee.range) {
+            const attack = resolveAttack(
+              {
+                action: melee,
+                kind: 'melee',
+                attackerEffects: twin.effects,
+                defenderEffects: enemy.effects,
+                defenderKeywords: enemy.keywords,
+                defenderWounded: enemy.hp < enemy.maxHp,
+                defenderStatuses: enemy.statuses,
+                defender: {
+                  name: enemy.name,
+                  size: enemy.size,
+                  defensePool: scenarioDefensePool(enemy),
+                  maxHp: enemy.maxHp,
+                  properties: unitProperties(enemy),
+                },
+              },
+              enemy.name,
+            );
+            if (attack.damageToDefender > 0) {
+              applyDamage(enemy.id, attack.damageToDefender);
+            }
+            entries.push(attack.summary);
+          }
+          units = units.filter(unit => unit.id !== twin.id);
+          entries.push('Голодный Близнец исчез.');
+        }
+        break;
+      }
       case 'quicksand':
       case 'light_mirage':
       case 'rift':
