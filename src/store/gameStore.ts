@@ -1762,6 +1762,29 @@ const damageUnit = (
     return { units: state.units, stats: state.stats, logs: [] };
   }
 
+  if (damage <= 3 && hasEquipmentSlug(target, 'garkrand_seal')) {
+    const ally = state.units.find(
+      unit =>
+        unit.id !== target.id &&
+        unit.player === target.player &&
+        unit.hp > 0 &&
+        !unit.dead &&
+        !hasEquipmentSlug(unit, 'garkrand_seal') &&
+        unitDistance(unit, target, state.hexsonCenters) <= 1,
+    );
+    if (ally) {
+      const applied = damageUnit(state, ally.id, damage);
+      return {
+        units: applied.units,
+        stats: applied.stats,
+        logs: [
+          `«Печать Сотника»: «${target.name}» переносит ${damage} урона на «${ally.name}».`,
+          ...applied.logs,
+        ],
+      };
+    }
+  }
+
   let hp = Math.max(0, target.hp - damage);
   const logs = [`«${target.name}» получает ${damage} урона (Жизни ${hp}/${target.maxHp}).`];
 
