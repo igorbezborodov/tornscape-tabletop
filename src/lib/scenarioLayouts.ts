@@ -9,6 +9,8 @@ export type ScenarioLayoutPoint = { x: number; y: number };
 export type ScenarioWhirlwindPoint = ScenarioLayoutPoint & {
   /** Запас Эфира, указанный на схеме. */
   ether: number;
+  /** Ориентация стрелки «Успех + Успех» с плитки схемы. */
+  orientation?: number;
 };
 
 export type ScenarioMarkerPoint = ScenarioLayoutPoint & {
@@ -36,10 +38,10 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.641, y: 0.5 },
     ],
     whirlwinds: [
-      { x: 0.43, y: 0.372, ether: 3 },
-      { x: 0.225, y: 0.501, ether: 3 },
-      { x: 0.771, y: 0.496, ether: 3 },
-      { x: 0.709, y: 0.621, ether: 3 },
+      { x: 0.43, y: 0.372, ether: 3, orientation: 2 },
+      { x: 0.225, y: 0.501, ether: 3, orientation: 1 },
+      { x: 0.771, y: 0.496, ether: 3, orientation: 1 },
+      { x: 0.709, y: 0.621, ether: 3, orientation: 4 },
     ],
   },
 
@@ -51,12 +53,12 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.533, y: 0.497 },
     ],
     whirlwinds: [
-      { x: 0.102, y: 0.503, ether: 3 },
-      { x: 0.235, y: 0.496, ether: 3 },
-      { x: 0.368, y: 0.503, ether: 6 },
-      { x: 0.634, y: 0.497, ether: 6 },
-      { x: 0.769, y: 0.501, ether: 3 },
-      { x: 0.903, y: 0.496, ether: 3 },
+      { x: 0.102, y: 0.503, ether: 3, orientation: 0 },
+      { x: 0.235, y: 0.496, ether: 3, orientation: 3 },
+      { x: 0.368, y: 0.503, ether: 6, orientation: 0 },
+      { x: 0.634, y: 0.497, ether: 6, orientation: 2 },
+      { x: 0.769, y: 0.501, ether: 3, orientation: 0 },
+      { x: 0.903, y: 0.496, ether: 3, orientation: 3 },
     ],
   },
 
@@ -67,12 +69,12 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.635, y: 0.747 },
     ],
     whirlwinds: [
-      { x: 0.571, y: 0.123, ether: 1 },
-      { x: 0.567, y: 0.377, ether: 3 },
-      { x: 0.634, y: 0.495, ether: 3 },
-      { x: 0.373, y: 0.501, ether: 3 },
-      { x: 0.44, y: 0.621, ether: 3 },
-      { x: 0.436, y: 0.875, ether: 1 },
+      { x: 0.571, y: 0.123, ether: 1, orientation: 4 },
+      { x: 0.567, y: 0.377, ether: 3, orientation: 0 },
+      { x: 0.634, y: 0.495, ether: 3, orientation: 3 },
+      { x: 0.373, y: 0.501, ether: 3, orientation: 0 },
+      { x: 0.44, y: 0.621, ether: 3, orientation: 3 },
+      { x: 0.436, y: 0.875, ether: 1, orientation: 1 },
     ],
   },
 
@@ -84,10 +86,10 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.85, y: 0.622 },
     ],
     whirlwinds: [
-      { x: 0.293, y: 0.373, ether: 3 },
-      { x: 0.701, y: 0.379, ether: 3 },
-      { x: 0.5, y: 0.499, ether: 3 },
-      { x: 0.703, y: 0.626, ether: 3 },
+      { x: 0.293, y: 0.373, ether: 3, orientation: 3 },
+      { x: 0.701, y: 0.379, ether: 3, orientation: 1 },
+      { x: 0.5, y: 0.499, ether: 3, orientation: 4 },
+      { x: 0.703, y: 0.626, ether: 3, orientation: 0 },
     ],
   },
 
@@ -98,10 +100,10 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.76, y: 0.49 },
     ],
     whirlwinds: [
-      { x: 0.37, y: 0.25, ether: 3 },
-      { x: 0.57, y: 0.38, ether: 3 },
-      { x: 0.44, y: 0.62, ether: 3 },
-      { x: 0.63, y: 0.75, ether: 3 },
+      { x: 0.37, y: 0.25, ether: 3, orientation: 0 },
+      { x: 0.57, y: 0.38, ether: 3, orientation: 0 },
+      { x: 0.44, y: 0.62, ether: 3, orientation: 3 },
+      { x: 0.63, y: 0.75, ether: 3, orientation: 3 },
     ],
   },
 
@@ -112,11 +114,11 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.3, y: 0.64 },
     ],
     whirlwinds: [
-      { x: 0.43, y: 0.38, ether: 3 },
-      { x: 0.23, y: 0.5, ether: 6 },
-      { x: 0.62, y: 0.5, ether: 6 },
-      { x: 0.9, y: 0.5, ether: 6 },
-      { x: 0.56, y: 0.62, ether: 3 },
+      { x: 0.43, y: 0.38, ether: 3, orientation: 4 },
+      { x: 0.23, y: 0.5, ether: 6, orientation: 1 },
+      { x: 0.62, y: 0.5, ether: 6, orientation: 4 },
+      { x: 0.9, y: 0.5, ether: 6, orientation: 4 },
+      { x: 0.56, y: 0.62, ether: 3, orientation: 1 },
     ],
   },
 
@@ -128,12 +130,12 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.77, y: 0.75 },
     ],
     whirlwinds: [
-      { x: 0.57, y: 0.38, ether: 3 },
-      { x: 0.71, y: 0.37, ether: 1 },
-      { x: 0.77, y: 0.5, ether: 3 },
-      { x: 0.22, y: 0.5, ether: 3 },
-      { x: 0.29, y: 0.61, ether: 3 },
-      { x: 0.43, y: 0.61, ether: 1 },
+      { x: 0.57, y: 0.38, ether: 3, orientation: 4 },
+      { x: 0.71, y: 0.37, ether: 1, orientation: 0 },
+      { x: 0.77, y: 0.5, ether: 3, orientation: 3 },
+      { x: 0.22, y: 0.5, ether: 3, orientation: 4 },
+      { x: 0.29, y: 0.61, ether: 3, orientation: 0 },
+      { x: 0.43, y: 0.61, ether: 1, orientation: 2 },
     ],
   },
 
@@ -145,9 +147,9 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.5, y: 0.75 },
     ],
     whirlwinds: [
-      { x: 0.57, y: 0.37, ether: 3 },
-      { x: 0.22, y: 0.5, ether: 6 },
-      { x: 0.84, y: 0.62, ether: 3 },
+      { x: 0.57, y: 0.37, ether: 3, orientation: 3 },
+      { x: 0.22, y: 0.5, ether: 6, orientation: 1 },
+      { x: 0.84, y: 0.62, ether: 3, orientation: 5 },
     ],
   },
 
@@ -158,10 +160,10 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.44, y: 0.64 },
     ],
     whirlwinds: [
-      { x: 0.376, y: 0.252, ether: 3 },
-      { x: 0.63, y: 0.25, ether: 3 },
-      { x: 0.437, y: 0.877, ether: 3 },
-      { x: 0.566, y: 0.874, ether: 3 },
+      { x: 0.376, y: 0.252, ether: 3, orientation: 2 },
+      { x: 0.63, y: 0.25, ether: 3, orientation: 5 },
+      { x: 0.437, y: 0.877, ether: 3, orientation: 5 },
+      { x: 0.566, y: 0.874, ether: 3, orientation: 0 },
     ],
   },
 
@@ -173,13 +175,13 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.238, y: 0.77 },
     ],
     whirlwinds: [
-      { x: 0.313, y: 0.375, ether: 3 },
-      { x: 0.125, y: 0.502, ether: 2 },
-      { x: 0.245, y: 0.5, ether: 6 },
-      { x: 0.503, y: 0.498, ether: 2 },
-      { x: 0.63, y: 0.5, ether: 6 },
-      { x: 0.886, y: 0.502, ether: 2 },
-      { x: 0.699, y: 0.623, ether: 3 },
+      { x: 0.313, y: 0.375, ether: 3, orientation: 3 },
+      { x: 0.125, y: 0.502, ether: 2, orientation: 2 },
+      { x: 0.245, y: 0.5, ether: 6, orientation: 1 },
+      { x: 0.503, y: 0.498, ether: 2, orientation: 3 },
+      { x: 0.63, y: 0.5, ether: 6, orientation: 1 },
+      { x: 0.886, y: 0.502, ether: 2, orientation: 3 },
+      { x: 0.699, y: 0.623, ether: 3, orientation: 0 },
     ],
   },
 
@@ -191,8 +193,8 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.83, y: 0.62 },
     ],
     whirlwinds: [
-      { x: 0.825, y: 0.372, ether: 4 },
-      { x: 0.565, y: 0.621, ether: 4 },
+      { x: 0.825, y: 0.372, ether: 4, orientation: 3 },
+      { x: 0.565, y: 0.621, ether: 4, orientation: 0 },
     ],
   },
 
@@ -203,12 +205,12 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.77, y: 0.73 },
     ],
     whirlwinds: [
-      { x: 0.438, y: 0.132, ether: 2 },
-      { x: 0.568, y: 0.128, ether: 3 },
-      { x: 0.377, y: 0.506, ether: 3 },
-      { x: 0.501, y: 0.506, ether: 2 },
-      { x: 0.501, y: 0.755, ether: 3 },
-      { x: 0.566, y: 0.881, ether: 2 },
+      { x: 0.438, y: 0.132, ether: 2, orientation: 2 },
+      { x: 0.568, y: 0.128, ether: 3, orientation: 1 },
+      { x: 0.377, y: 0.506, ether: 3, orientation: 4 },
+      { x: 0.501, y: 0.506, ether: 2, orientation: 0 },
+      { x: 0.501, y: 0.755, ether: 3, orientation: 0 },
+      { x: 0.566, y: 0.881, ether: 2, orientation: 4 },
     ],
   },
 
@@ -220,9 +222,9 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.888, y: 0.494 },
     ],
     whirlwinds: [
-      { x: 0.112, y: 0.496, ether: 3 },
-      { x: 0.563, y: 0.375, ether: 3 },
-      { x: 0.435, y: 0.624, ether: 3 },
+      { x: 0.112, y: 0.496, ether: 3, orientation: 4 },
+      { x: 0.563, y: 0.375, ether: 3, orientation: 0 },
+      { x: 0.435, y: 0.624, ether: 3, orientation: 2 },
     ],
   },
 
@@ -234,8 +236,8 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.563, y: 0.627 },
     ],
     whirlwinds: [
-      { x: 0.835, y: 0.137, ether: 6 },
-      { x: 0.167, y: 0.87, ether: 6 },
+      { x: 0.835, y: 0.137, ether: 6, orientation: 3 },
+      { x: 0.167, y: 0.87, ether: 6, orientation: 0 },
     ],
   },
 
@@ -247,9 +249,9 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.692, y: 0.614 },
     ],
     whirlwinds: [
-      { x: 0.118, y: 0.499, ether: 3 },
-      { x: 0.5, y: 0.496, ether: 6 },
-      { x: 0.884, y: 0.496, ether: 3 },
+      { x: 0.118, y: 0.499, ether: 3, orientation: 0 },
+      { x: 0.5, y: 0.496, ether: 6, orientation: 1 },
+      { x: 0.884, y: 0.496, ether: 3, orientation: 4 },
     ],
   },
 
@@ -260,7 +262,7 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.682, y: 0.363 },
       { x: 0.505, y: 0.731 },
     ],
-    whirlwinds: [{ x: 0.5, y: 0.495, ether: 20 }],
+    whirlwinds: [{ x: 0.5, y: 0.495, ether: 20, orientation: 1 }],
   },
 };
 

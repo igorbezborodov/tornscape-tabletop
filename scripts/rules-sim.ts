@@ -324,6 +324,14 @@ store.setState(current => ({
   pendingStep11: null,
   pendingAttack: null,
   pendingAttackStage: null,
+  pendingActionRoll: null,
+  pendingWhirlwindDomain: null,
+  ethereal: {
+    ...current.ethereal,
+    context: null,
+    resolving: false,
+    draws: [],
+  },
 }));
 state = store.getState();
 
@@ -452,7 +460,7 @@ if (state.phase !== 'whirlwindMovement') {
   throw new Error(`ожидалась whirlwindMovement, получено ${state.phase}`);
 }
 
-// Фаза V: 2 Кубика Атаки за каждый Вихрь.
+// Фаза V: пошаговое движение Вихрей автоматически разрешается для симуляции.
 const beforeWhirlwinds = state.whirlwinds.map(w => `${w.position.q},${w.position.r}`).join(' ');
 store.getState().moveWhirlwinds();
 state = store.getState();
@@ -464,9 +472,10 @@ console.log(
 const afterWhirlwinds = state.whirlwinds.map(w => `${w.position.q},${w.position.r}`).join(' ');
 if (beforeWhirlwinds === afterWhirlwinds) throw new Error('Фаза V не сдвинула Вихри');
 
-store.getState().advancePhase();
-state = store.getState();
-if (state.phase !== 'endOfTurn') throw new Error(`ожидалась endOfTurn, получено ${state.phase}`);
+// После последнего поворота Фаза V сама переходит в Фазу VI.
+if (state.phase !== 'endOfTurn') {
+  throw new Error(`ожидалась endOfTurn после Фазы V, получено ${state.phase}`);
+}
 
 // Фаза VI → следующий ход.
 store.getState().advancePhase();

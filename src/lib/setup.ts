@@ -64,7 +64,7 @@ export type ScenarioScheme = {
   /** Вид Объёмного Ландшафта схемы: все элементы одного вида (правило игры). */
   coverKind: 'ruins' | 'etherCrystals';
   coverCount: number;
-  /** Опасный Ландшафт схемы: вид и число гексов. */
+  /** Опасный Ландшафт схемы: вид и число Гексонов. */
   hazard: { kind: TerrainType; count: number } | null;
   /** Эфирные Вихри на начало игры. */
   whirlwinds: { count: number; ether: number; maelstrom?: boolean; special?: boolean };
@@ -622,10 +622,14 @@ export type PreparedField = {
  * Ландшафт и вихри расставляются детерминированно (по seed от id сценария),
  * чтобы партию можно было воспроизвести и прогнать в headless-симуляции.
  */
+/** Выбор Опасного Ландшафта для игрового поля. */
+export type HazardTerrainChoice = 'none' | 'flame' | 'swamp' | 'quicksand';
+
 export const prepareScenarioField = (
   scenarioId: ScenarioId,
   hexes: HexCoord[],
   centers: HexCoord[],
+  options: { hazard?: HazardTerrainChoice } = {},
 ): PreparedField => {
   const scheme = scenarioScheme(scenarioId);
   const layout = SCENARIO_LAYOUTS[scenarioId];
@@ -663,7 +667,9 @@ export const prepareScenarioField = (
     const whirlwind = createWhirlwind(position, {
       etherCrystals: point.ether,
       isMaelstrom: scenarioId === 'etherealMaelstrom' && index === 0,
-      orientation: startOrientations[index % startOrientations.length],
+      orientation:
+        point.orientation ??
+        startOrientations[index % startOrientations.length],
     });
     whirlwinds.push({
       ...whirlwind,
@@ -723,6 +729,52 @@ export const prepareScenarioField = (
         cursedArtifacts[0];
     }
     markers.push(marker);
+  }
+
+  const hazardKind =
+    options.hazard && options.hazard !== 'none' ? options.hazard : null;
+  if (hazardKind) {
+    const count = scheme.hazard?.count ?? 4;
+    const hash = (text: string): number => {
+      let value = 2166136261;
+      for (let index = 0; index < text.length; index += 1) {
+        value ^= text.charCodeAt(index);
+        value = Math.imul(value, 16777619);
+      }
+      return value >>> 0;
+    };
+    const candidates = centers.filter(center => {
+      const centerKey = hexKey(center);
+      if (zoneCenterKeys.has(centerKey)) return false;
+      if (whirlwinds.some(item => hexKey(item.position) === centerKey)) {
+        return false;
+      }
+      const cells = hexesOfHexson(center).filter(inGrid);
+      if (cells.length === 0) return false;
+      if (cells.some(hex => terrain.has(hexKey(hex)))) return false;
+      if (
+        markers.some(marker =>
+          cells.some(hex => hexKey(hex) === hexKey(marker.position)),
+        )
+      ) {
+        return false;
+      }
+      return true;
+    });
+    const picked = [...candidates]
+      .sort(
+        (a, b) =>
+          hash(`${hazardKind}:${scenarioId}:${hexKey(a)}`) -
+            hash(`${hazardKind}:${scenarioId}:${hexKey(b)}`) ||
+          hexKey(a).localeCompare(hexKey(b)),
+      )
+      .slice(0, count);
+    for (const center of picked) {
+      for (const hex of hexesOfHexson(center)) {
+        if (!inGrid(hex)) continue;
+        terrain.set(hexKey(hex), { type: hazardKind, coverBonus: 0 });
+      }
+    }
   }
 
   return {

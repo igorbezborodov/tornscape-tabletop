@@ -20,6 +20,8 @@ import SpoilagePanel from './components/SpoilagePanel';
 import FeastPanel from './components/FeastPanel';
 import TakeItemPanel from './components/TakeItemPanel';
 import RampageCancelPanel from './components/RampageCancelPanel';
+import BellyEmptyingPanel from './components/BellyEmptyingPanel';
+import WhirlwindMovementPanel from './components/WhirlwindMovementPanel';
 import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
@@ -123,7 +125,6 @@ function App() {
     setDefenseCriticalStrategy,
     declareReaction,
     finishActivation,
-    moveWhirlwinds,
     endTurn,
     finishMatch,
     discardEquipment,
@@ -294,27 +295,7 @@ function App() {
           </div>
         );
       case 'whirlwindMovement':
-        return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <button
-              type="button"
-              onClick={() => {
-                moveWhirlwinds();
-                advancePhase();
-              }}
-              style={phaseButtonStyle}
-            >
-              Фаза V: бросить 2 Кубика Атаки за каждый вихрь
-            </button>
-            <button
-              type="button"
-              onClick={advancePhase}
-              style={{ ...phaseButtonStyle, background: '#55708a', color: '#fff', fontSize: 15 }}
-            >
-              Пропустить движение вихрей
-            </button>
-          </div>
-        );
+        return <WhirlwindMovementPanel />;
       case 'endOfTurn':
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -550,10 +531,10 @@ function App() {
           </h1>
 
           <p style={{ opacity: 0.75, fontSize: 16, lineHeight: 1.5, marginTop: 0, maxWidth: 640 }}>
-            Поле из гексонов: гексон — «цветок» из 7 гексов в светлом контуре. 🛡️ руины и 💎 кристаллы
-            дают Укрытие, 🔥☠️🌀🌊 — Опасный Ландшафт. Клик по своей миниатюре начинает Активацию:
-            карточка, состояние и Действия — слева, цель атаки — справа. Активированные миниатюры
-            обведены серым пунктиром.
+            Поле из гексонов: гексон — «цветок» из 7 гексов в светлом контуре. Объёмный
+            и Опасный ландшафт показаны текстурами. Клик по своей миниатюре начинает
+            Активацию: карточка, состояние и Действия — слева, цель атаки — справа.
+            Активированные миниатюры обведены серым пунктиром.
             {setupStage !== 'complete' && (
               <>
                 {' '}
@@ -821,6 +802,7 @@ function App() {
           <FeastPanel />
           <TakeItemPanel />
           <RampageCancelPanel />
+          <BellyEmptyingPanel />
           <FlankEntryPanel />
           <SurfacePanel />
           <StrikeShadowPanel />

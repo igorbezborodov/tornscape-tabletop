@@ -614,16 +614,6 @@ export const TERRAIN_LABEL: Record<TerrainType, string> = {
   deepWater: 'Глубокая Вода',
 };
 
-export const TERRAIN_ICON: Record<TerrainType, string> = {
-  plain: '',
-  ruins: '🛡️',
-  etherCrystals: '💎',
-  flame: '🔥',
-  swamp: '☠️',
-  quicksand: '🌀',
-  deepWater: '🌊',
-};
-
 /** Объёмный Ландшафт даёт Укрытие (цель пропадает из видимости). */
 export const isCoverTerrain = (type: TerrainType): boolean =>
   type === 'ruins' || type === 'etherCrystals';

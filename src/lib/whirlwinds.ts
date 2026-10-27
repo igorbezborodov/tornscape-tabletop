@@ -17,7 +17,7 @@
  *    взаимодействии.
  */
 
-import type { DomainSlug, HexCoord, PlayerId, Whirlwind } from '../types/game';
+import type { DieResult, DomainSlug, HexCoord, PlayerId, Whirlwind } from '../types/game';
 import { HOSTILE_DOMAINS } from '../types/game';
 import { HEXSON_DIRS, hexKey, hexsonDistance, hexsonLine, hexsonNeighbors } from './hex';
 import { describeDice, rollPool } from './dice';
@@ -101,6 +101,65 @@ export const poorVisibilityHexsons = (whirlwind: Whirlwind): string[] =>
 /** Реакции недоступны миниатюре, стоящей в Вихре. */
 export const reactionsBlockedInWhirlwind = (whirlwinds: Whirlwind[], position: HexCoord): boolean =>
   whirlwinds.some(whirlwind => isInWhirlwind(whirlwind, position));
+
+/** Одна из шести пар символов на плите Вихря. */
+export type WhirlwindSymbolPair = {
+  key:
+    | 'successSuccess'
+    | 'successBlank'
+    | 'blankBlank'
+    | 'criticalBlank'
+    | 'criticalCritical'
+    | 'criticalSuccess';
+  label: string;
+  /** Смещение от стороны «Успех + Успех» по часовой стрелке. */
+  offset: number;
+};
+
+/**
+ * Направление стороны с выпавшей парой символов.
+ *
+ * Пара определяется без учёта порядка кубиков. Отсчёт сторон идёт от
+ * красной стрелки (сторона «Успех + Успех») по часовой стрелке. Стрелка
+ * указывает на угол Гексона, поэтому ориентация `orientation` задаёт этот
+ * угол как `orientation - 1`.
+ */
+export const whirlwindSymbolPairFor = (dice: DieResult[]): WhirlwindSymbolPair => {
+  const successes = dice.filter(die => die.face === 'success').length;
+  const criticals = dice.filter(die => die.face === 'critical').length;
+
+  if (successes === 2) {
+    return { key: 'successSuccess', label: 'Успех + Успех', offset: 0 };
+  }
+  if (successes === 1 && criticals === 0) {
+    return { key: 'successBlank', label: 'Успех + Ничего', offset: 1 };
+  }
+  if (successes === 0 && criticals === 0) {
+    return { key: 'blankBlank', label: 'Ничего + Ничего', offset: 2 };
+  }
+  if (successes === 0 && criticals === 1) {
+    return { key: 'criticalBlank', label: 'Критический Успех + Ничего', offset: 3 };
+  }
+  if (criticals === 2) {
+    return { key: 'criticalCritical', label: 'Критический Успех + Критический Успех', offset: 4 };
+  }
+  if (successes === 1 && criticals === 1) {
+    return { key: 'criticalSuccess', label: 'Критический Успех + Успех', offset: 5 };
+  }
+
+  throw new Error('Для определения направления нужны 2 Кубика Атаки');
+};
+
+/** Индекс направления движения по паре символов и текущей ориентации плитки. */
+export const whirlwindDirectionIndex = (
+  orientation: number,
+  pair: WhirlwindSymbolPair,
+): number => {
+  const normalized =
+    ((orientation % HEXSON_DIRS.length) + HEXSON_DIRS.length) % HEXSON_DIRS.length;
+  const arrowCorner = (normalized - 1 + HEXSON_DIRS.length) % HEXSON_DIRS.length;
+  return (arrowCorner + pair.offset) % HEXSON_DIRS.length;
+};
 
 /**
  * Фаза V: направление движения Вихря по 2 Кубикам Атаки.

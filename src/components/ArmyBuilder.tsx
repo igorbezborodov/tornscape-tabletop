@@ -52,11 +52,23 @@ import {
 } from '../lib/rosterRules';
 import { useGameStore } from '../store/gameStore';
 import { SCENARIO_LIST, scenarioById, type ScenarioId } from '../lib/scenarios';
+import type { HazardTerrainChoice } from '../lib/setup';
 import type { DomainSlug, PlayerId } from '../types/game';
 import OptionCardModal, { type OptionCardData } from './OptionCardModal';
 import UnitCardModal from './UnitCardModal';
 
 export type { PlayerId };
+
+const FIELD_OPTIONS: Array<{
+  id: HazardTerrainChoice;
+  label: string;
+  imageUrl?: string;
+}> = [
+  { id: 'none', label: 'Без Опасного Ландшафта' },
+  { id: 'flame', label: 'Пламенная Земля', imageUrl: '/terrain/flame.png' },
+  { id: 'swamp', label: 'Губительная Топь', imageUrl: '/terrain/swamp.png' },
+  { id: 'quicksand', label: 'Зыбучие Пески', imageUrl: '/terrain/quicksand.png' },
+];
 
 /** Ростеры обоих игроков: у каждого свой домен, фракция, лидер и набор юнитов. */
 export type RosterMap = Record<PlayerId, RosterSelection>;
@@ -143,6 +155,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
   const [scenario, setScenario] = useState<ScenarioId>(
     () => initialScenario ?? useGameStore.getState().scenario,
   );
+  const [hazardField, setHazardField] = useState<HazardTerrainChoice>('none');
   const [formats, setFormats] = useState<RosterFormatDto[]>([]);
   const [domains, setDomains] = useState<DomainDto[]>([]);
   const [factions, setFactions] = useState<FactionDto[]>([]);
@@ -600,6 +613,15 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
     };
   })();
 
+  const randomizeScenarioAndField = () => {
+    const scenarioEntry =
+      SCENARIO_LIST[Math.floor(Math.random() * SCENARIO_LIST.length)];
+    const fieldEntry =
+      FIELD_OPTIONS[Math.floor(Math.random() * FIELD_OPTIONS.length)];
+    if (scenarioEntry) setScenario(scenarioEntry.id);
+    if (fieldEntry) setHazardField(fieldEntry.id);
+  };
+
   const startGame = () => {
     if (!canStart) return;
 
@@ -620,6 +642,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       expandUnitsForBattle(rosters.player2),
       {
         scenario,
+        hazard: hazardField,
         godCards: {
           player1: godCards(rosters.player1),
           player2: godCards(rosters.player2),
@@ -1634,6 +1657,84 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
                 <li key={condition}>{condition}</li>
               ))}
             </ul>
+            <div style={{ marginTop: 6, fontWeight: 'bold', fontSize: 14 }}>
+              Поле сражения
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 6,
+              }}
+            >
+              {FIELD_OPTIONS.map(option => {
+                const selected = hazardField === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => setHazardField(option.id)}
+                    style={{
+                      padding: 4,
+                      borderRadius: 6,
+                      border: selected
+                        ? '2px solid #c9a227'
+                        : '1px solid #3a5068',
+                      background: selected ? '#2f3b2a' : '#172331',
+                      color: '#fff',
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                      fontSize: 12,
+                    }}
+                  >
+                    {option.imageUrl ? (
+                      <img
+                        src={option.imageUrl}
+                        alt={option.label}
+                        style={{
+                          width: '100%',
+                          height: 68,
+                          objectFit: 'cover',
+                          borderRadius: 4,
+                          display: 'block',
+                          marginBottom: 4,
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          height: 68,
+                          display: 'grid',
+                          placeItems: 'center',
+                          background: '#243243',
+                          borderRadius: 4,
+                          marginBottom: 4,
+                          color: '#9ecbff',
+                        }}
+                      >
+                        —
+                      </div>
+                    )}
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={randomizeScenarioAndField}
+              style={{
+                padding: '7px 9px',
+                borderRadius: 6,
+                border: '1px solid #8a6a3a',
+                background: '#3a2f1f',
+                color: '#fff',
+                cursor: 'pointer',
+                fontSize: 13,
+              }}
+            >
+              Случайные сценарий и поле
+            </button>
             <div style={{ fontSize: 12, opacity: 0.55 }}>
               После начала партии сценарий изменить нельзя.
             </div>

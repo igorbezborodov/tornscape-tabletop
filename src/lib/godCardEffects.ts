@@ -1,4 +1,5 @@
 import type {
+  ActionTile,
   DamageType,
   MiniSize,
   MiniStatus,
@@ -50,7 +51,14 @@ export type SimpleGodCardOperation =
       target: 'target';
     }
   | { op: 'maxHpAllLiving'; small: number; large: number }
-  | { op: 'statusTeam'; status: MiniStatus; keyword: string };
+  | { op: 'statusTeam'; status: MiniStatus; keyword: string }
+  | { op: 'recoverGodCard' }
+  | {
+      op: 'grantAction';
+      action: Omit<ActionTile, 'id'>;
+      target: 'target';
+    }
+  | { op: 'panicAll' };
 
 /**
  * Простые эффекты Карт Богов без выбора Гекса и особых окон.
@@ -185,5 +193,23 @@ export const SIMPLE_GOD_CARD_EFFECTS: Record<
   ],
   feast_of_zurbags: [
     { op: 'statusTeam', status: 'rampage', keyword: 'Зурбаг' },
+  ],
+  recover: [{ op: 'recoverGodCard' }],
+  wave_of_fear: [{ op: 'panicAll' }],
+  arist_hammer: [
+    {
+      op: 'grantAction',
+      target: 'target',
+      action: {
+        name: 'Молот Ариста',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 1,
+        damage: 3,
+        pool: { attack: 2, agility: 1, mastery: 2 },
+        ether: true,
+        description: 'Ближний бой · Эфирная атака · Урон 3 · 2⚔ 2✴ 1🌀',
+      },
+    },
   ],
 };

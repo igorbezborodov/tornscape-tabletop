@@ -936,8 +936,11 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
   const standardKind = standardKindOf(action.name);
   const description = [...action.properties, action.text].filter(Boolean).join(' · ');
   const isReactionCard = action.kind === 'reaction';
+  const kuroshCommand = /ЗАПАС ЕДЫ|НАСЫТИТЬ ОРДУ/i.test(action.name);
   let kind: ActionKind;
-  if (action.kind === 'meleeAttack' || action.kind === 'rangedAttack') {
+  if (kuroshCommand) {
+    kind = 'itemAction';
+  } else if (action.kind === 'meleeAttack' || action.kind === 'rangedAttack') {
     kind = action.kind;
   } else if (isReactionCard && (action.damage ?? 0) > 0) {
     // Reaction-плитки не печатают вид атаки отдельным полем. Дальнобойные
@@ -1027,9 +1030,11 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     chain,
     circular: /Круговая атака/i.test(description),
     faithCost:
-      summon && summonFaith > 0
-        ? { domain: 'otraaks', amount: summonFaith }
-        : undefined,
+      /НАСЫТИТЬ ОРДУ/i.test(action.name)
+        ? { domain: 'otraaks', amount: 3 }
+        : summon && summonFaith > 0
+          ? { domain: 'otraaks', amount: summonFaith }
+          : undefined,
     summon,
     description: description || undefined,
   };

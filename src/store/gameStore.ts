@@ -20,6 +20,7 @@ import type {
   DeploymentZone,
   DeploymentZoneId,
   DicePool,
+  DieResult,
   DomainSlug,
   GodCardInput,
   HexCoord,
@@ -47,6 +48,7 @@ import {
   isHazardTerrain,
 } from '../types/game';
 import {
+  HEXSON_DIRS,
   HEX_SIZE,
   generateBattleTerrain,
   generateHexsonGrid,
@@ -59,7 +61,11 @@ import {
   hexsonNeighbors,
   hexsonOf,
 } from '../lib/hex';
-import { fitsInZone, prepareScenarioField } from '../lib/setup';
+import {
+  fitsInZone,
+  prepareScenarioField,
+  type HazardTerrainChoice,
+} from '../lib/setup';
 import {
   anchorPathBetween,
   attackDistance,
@@ -168,6 +174,9 @@ import {
   moveWhirlwind,
   reactionsBlockedInWhirlwind,
   takeEtherCrystals,
+  whirlwindDirectionIndex,
+  whirlwindSymbolPairFor,
+  type WhirlwindSymbolPair,
 } from '../lib/whirlwinds';
 import {
   emptyEtherealState,
@@ -2185,6 +2194,35 @@ export type PendingAttack = {
   result: AttackResult;
 };
 
+/** Почему Вихрь остался на месте при движении в Фазе V. */
+export type WhirlwindBlockReason =
+  | 'bounds'
+  | 'cover'
+  | 'whirlwind'
+  | 'marker'
+  | 'skip'
+  | 'hunter';
+
+export type PendingWhirlwindMove = {
+  whirlwindId: string;
+  dice: DieResult[];
+  pair: WhirlwindSymbolPair;
+  /** Индекс направления до поворота игроком. */
+  directionIndex: number;
+  from: HexCoord;
+  to: HexCoord;
+  blockedBy: WhirlwindBlockReason | null;
+};
+
+/** Пошаговое состояние Фазы V: игроки по очереди двигают Вихри. */
+export type WhirlwindMovementState = {
+  activePlayer: PlayerId;
+  /** Неперемещённые Вихри; у Смерча две записи — по одному движению за игрока. */
+  remainingIds: string[];
+  selectedId: string | null;
+  pending: PendingWhirlwindMove | null;
+};
+
 type CounterOption = {
   unitId: string;
   name: string;
@@ -2278,6 +2316,8 @@ type GameState = {
   } | null;
   /** Игрок, первым завершивший активацию всех своих миниатюр в этом Ходу. */
   firstFinishedPlayer: PlayerId | null;
+  /** Фаза V: активный игрок, оставшиеся Вихри и ожидаемый поворот. */
+  whirlwindMovement: WhirlwindMovementState | null;
   /** Зарегистрированные отложенные эффекты Карт Богов. */
   cardEffects: RegisteredCardEffect[];
   /** Очередь универсальных событий до разрешения по приоритету. */
@@ -2347,6 +2387,8 @@ type GameState = {
   cancelTakeItem: () => void;
   /** «Разгул»: отменить Маркер Состояния и потерять статус или оставить его. */
   resolveRampageCancel: (entryId: string, cancel: boolean) => void;
+  /** «Опустошение Брюха»: переместить миниатюру на 1 Гекс или пропустить. */
+  resolveBellyEmptying: (destination: HexCoord | null) => void;
   chooseWhirlwindDomain: (domain: DomainSlug) => void;
   /** Стабилизация и розыгрыш Попадания в Вихрь после выбора домена. */
   resolveWhirlwindHit: (
@@ -2442,6 +2484,14 @@ type GameState = {
     unitName: string;
     marker: StateMarker;
   }> | null;
+  /** «Опустошение Брюха»: необязательные перемещения получивших Голод. */
+  pendingBellyEmptying: {
+    player: PlayerId;
+    unitId: string;
+    unitName: string;
+    options: HexCoord[];
+    remainingIds: string[];
+  } | null;
   /** Действие за Веру, эффект которого может отменить «Печать Искоренения Ереси». */
   pendingFaithAction: {
     unitId: string;
@@ -2512,6 +2562,8 @@ type GameState = {
     options?: {
       scenario?: ScenarioId;
       godCards?: Record<PlayerId, GodCardInput[]>;
+      /** Выбранный Опасный Ландшафт; без параметра поле остаётся без него. */
+      hazard?: HazardTerrainChoice;
     },
   ) => void;
   resetGame: () => void;
@@ -2610,6 +2662,15 @@ type GameState = {
   /** Выбор игрока внутри эффекта Карты Эфирного Явления. */
   chooseEtherealOption: (optionId: string) => void;
 
+  /** Фаза V: инициализировать пошаговое движение Вихрей. */
+  startWhirlwindMovement: () => void;
+  /** Фаза V: активный игрок выбирает Вихрь. */
+  selectWhirlwindForMovement: (whirlwindId: string) => void;
+  /** Фаза V: бросок 2 Кубиков Атаки и перемещение выбранного Вихря. */
+  rollWhirlwindMovement: () => void;
+  /** Фаза V: поворот Вихря после перемещения и передача хода. */
+  rotateWhirlwindAfterMove: (orientation: number) => void;
+  /** Headless-режим: автоматически разрешить всю Фазу V. */
   moveWhirlwinds: () => void;
   endTurn: () => void;
   finishMatch: () => void;
@@ -2645,6 +2706,84 @@ const isCoverCell = (terrain: Map<string, TerrainData>, hex: HexCoord): boolean 
   const cell = terrain.get(hexKey(hex));
   return cell ? cell.type === 'ruins' || cell.type === 'etherCrystals' : false;
 };
+
+/**
+ * Начальное состояние Фазы V. Первым двигает игрок, завершивший Активации
+ * первым; у Эфирного Смерча — победитель Инициативы, затем его оппонент.
+ */
+const createWhirlwindMovementState = (args: {
+  whirlwinds: Whirlwind[];
+  scenario: ScenarioId;
+  initiativeWinner: PlayerId | null;
+  firstFinishedPlayer: PlayerId | null;
+  currentPlayer: PlayerId;
+}): WhirlwindMovementState | null => {
+  const movable = args.whirlwinds.filter(
+    whirlwind =>
+      !(
+        args.scenario === 'whirlwindHunter' &&
+        whirlwind.initial &&
+        whirlwind.etherCrystals <= 0
+      ),
+  );
+  if (movable.length === 0) return null;
+
+  const activePlayer =
+    args.scenario === 'etherealMaelstrom'
+      ? args.initiativeWinner ??
+        args.firstFinishedPlayer ??
+        args.currentPlayer
+      : args.firstFinishedPlayer ??
+        args.initiativeWinner ??
+        args.currentPlayer;
+
+  return {
+    activePlayer,
+    remainingIds: movable.flatMap(whirlwind =>
+      whirlwind.isMaelstrom
+        ? [whirlwind.id, whirlwind.id]
+        : [whirlwind.id],
+    ),
+    selectedId: null,
+    pending: null,
+  };
+};
+
+/** Гексон занят Объёмным Ландшафтом, если в нём есть хотя бы один его гекс. */
+const hexsonHasCover = (
+  terrain: Map<string, TerrainData>,
+  center: HexCoord,
+): boolean =>
+  hexesOfHexson(center).some(hex => isCoverCell(terrain, hex));
+
+/** В Фазе V сначала нужно закрыть уже открытые эффекты и выборы. */
+const hasPendingBeforeWhirlwindMovement = (state: GameState): boolean =>
+  Boolean(
+    state.ethereal.context ||
+      state.ethereal.draws.length > 0 ||
+      state.ethereal.resolving ||
+      state.selectionStack.length > 0 ||
+      state.pendingWhirlwindDomain ||
+      state.pendingTakeItem ||
+      state.pendingRampageCancel?.length ||
+      state.pendingFaithAction ||
+      state.pendingSealFaith ||
+      state.pendingPotion ||
+      state.pendingLifeConduit ||
+      state.pendingDeathConduit ||
+      state.pendingForetell ||
+      state.pendingSpoilage ||
+      state.pendingFeast ||
+      state.pendingBellyEmptying ||
+      state.pendingSurface ||
+      state.pendingAttackStage ||
+      state.pendingStep11 ||
+      hasPendingDeathSaves(state),
+  );
+
+/** Опасный Ландшафт — часть поверхности поля, его нельзя уничтожить эффектом. */
+const isDestructibleLandscape = (type: TerrainType): boolean =>
+  type === 'ruins' || type === 'etherCrystals';
 
 /**
  * Гексы одного элемента ландшафта. Объёмный Ландшафт занимает Гексон целиком,
@@ -2831,6 +2970,27 @@ const itemActionTilesFor = (state: GameState, unit: Unit): ActionTile[] => {
     }
   }
   return tiles;
+};
+
+/** Свободные смежные Гексы для необязательного движения «Опустошения Брюха». */
+const bellyEmptyingDestinations = (
+  state: GameState,
+  unit: Unit,
+  units: Unit[],
+): HexCoord[] => {
+  const occupied = occupiedHexKeys(
+    deployedUnits(units).filter(entry => entry.id !== unit.id),
+    state.hexsonCenters,
+  );
+  return hexNeighbors(unit.position).filter(
+    hex =>
+      inBounds(hex) &&
+      !occupied.has(hexKey(hex)) &&
+      !isCoverCell(state.terrain, hex) &&
+      !state.whirlwinds.some(
+        whirlwind => hexKey(whirlwind.position) === hexKey(hex),
+      ),
+  );
 };
 
 /**
@@ -3056,6 +3216,98 @@ const applyHazardEffect = (
     }
   }
   return { unit: next, logs, died: effect.died };
+};
+
+/** Профили Атак Пламенной Земли и Губительной Топи из правил. */
+const hazardAttackProfile = (terrain: TerrainData): ActionTile | null => {
+  if (terrain.type === 'flame') {
+    return {
+      id: 'hazard-flame-attack',
+      name: 'Пламенная Земля',
+      kind: 'meleeAttack',
+      timeCost: 0,
+      range: 1,
+      damage: 2,
+      damageType: 'fire',
+      pool: { attack: 3, mastery: 0, agility: 0 },
+      description: 'Пламенная Земля: 3 красных кубика, 2 урона, огонь.',
+    };
+  }
+  if (terrain.type === 'swamp') {
+    return {
+      id: 'hazard-swamp-attack',
+      name: 'Губительная Топь',
+      kind: 'meleeAttack',
+      timeCost: 0,
+      range: 1,
+      damage: 2,
+      damageType: 'poison',
+      pool: { attack: 2, mastery: 2, agility: 0 },
+      description: 'Губительная Топь: 2 красных и 2 чёрных кубика, 2 урона, яд.',
+    };
+  }
+  return null;
+};
+
+/** Дополнительная Атака Опасного Ландшафта после наложения Маркера. */
+const resolveHazardAttack = (
+  state: GameState,
+  target: Unit,
+  terrain: TerrainData,
+): {
+  units: Unit[];
+  stats: Record<PlayerId, PlayerScenarioStats>;
+  logs: string[];
+} | null => {
+  const profile = hazardAttackProfile(terrain);
+  if (!profile || target.hp <= 0 || target.dead) return null;
+  const defenseArc = defenseArcFor(target, target, state.hexsonCenters);
+  const result = resolveAttack(
+    {
+      action: profile,
+      kind: 'melee',
+      defenseBonus:
+        target.defenseBonus +
+        statusDefenseBonus(target) +
+        typedDefenseBonus(target, profile.damageType),
+      attackerEffects: [],
+      defenderEffects: target.effects,
+      defenderKeywords: target.keywords,
+      defenderWounded: target.hp < target.maxHp,
+      defenderStatuses: target.statuses,
+      defender: {
+        name: target.name,
+        size: target.size,
+        defensePool: scenarioDefensePool(target, defenseArc),
+        meleeAction: target.attackTiles.find(
+          tile => tile.kind === 'meleeAttack',
+        ),
+        maxHp: target.maxHp,
+        properties: unitProperties(target),
+        ignoreArmorRules: target.ignoreArmorRules,
+        ignoreArmorPiercing: target.ignoreArmorPiercing,
+        equipmentBonuses: target.equipmentBonuses,
+      },
+      attackerBonuses: {
+        concentration: 0,
+        hunger: false,
+        nearEtherCrystals: false,
+      },
+    },
+    target.name,
+  );
+  const logs = [
+    `${profile.name}: Атака по «${target.name}» — ${result.summary.replace(/,\s*\+\d+\s+Веры.*$/i, '')}`,
+  ];
+  if (result.damageToDefender <= 0) {
+    return { units: state.units, stats: state.stats, logs };
+  }
+  const applied = damageUnit(state, target.id, result.damageToDefender);
+  return {
+    units: applied.units,
+    stats: applied.stats,
+    logs: [...logs, ...applied.logs],
+  };
 };
 
 /** Стоимость потерь погибшей миниатюры и её влияние на сценарий. */
@@ -4092,6 +4344,7 @@ const canSwitchActivation = (state: GameState): boolean => {
     state.pendingFeast ||
     state.pendingTakeItem ||
     Boolean(state.pendingRampageCancel?.length) ||
+    state.pendingBellyEmptying ||
     state.pendingGodCard ||
     state.ethereal.context ||
     state.ethereal.draws.length > 0 ||
@@ -5062,6 +5315,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
   activation: null,
@@ -5092,6 +5346,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingFeast: null,
   pendingTakeItem: null,
   pendingRampageCancel: null,
+  pendingBellyEmptying: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -5123,7 +5378,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       const [q, r] = key.split(',').map(Number);
       return { q, r };
     });
-    const field = prepareScenarioField(scenario, initialHexes, centers);
+    const field = prepareScenarioField(scenario, initialHexes, centers, {
+      hazard: options.hazard,
+    });
 
     const center = field.center;
     const deck1 = shuffleCards(options.godCards?.player1 ?? []);
@@ -5159,6 +5416,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
       activeUnitId: null,
@@ -5190,6 +5448,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingFeast: null,
       pendingTakeItem: null,
       pendingRampageCancel: null,
+      pendingBellyEmptying: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -5250,6 +5509,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(
         'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
         'Статусы',
+      );
+      return;
+    }
+    if (state.pendingBellyEmptying) {
+      log(
+        'Сначала решите, перемещается ли миниатюра по «Опустошению Брюха».',
+        'Карты Богов',
       );
       return;
     }
@@ -5314,6 +5580,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(
         'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
         'Статусы',
+      );
+      return;
+    }
+    if (state.pendingBellyEmptying) {
+      log(
+        'Сначала решите, перемещается ли миниатюра по «Опустошению Брюха».',
+        'Карты Богов',
       );
       return;
     }
@@ -6562,6 +6835,103 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
   },
 
+  resolveBellyEmptying: destination => {
+    const state = get();
+    const pending = state.pendingBellyEmptying;
+    if (!pending) return;
+    const unit = state.units.find(item => item.id === pending.unitId);
+    if (!unit || unit.hp <= 0 || unit.dead) {
+      set({ pendingBellyEmptying: null });
+      log('«Опустошение Брюха»: миниатюра больше не может двигаться.', 'Карты Богов');
+      return;
+    }
+    if (
+      destination &&
+      !pending.options.some(
+        hex => hexKey(hex) === hexKey(destination),
+      )
+    ) {
+      return;
+    }
+    let units = state.units;
+    let stats = state.stats;
+    const logs: string[] = [];
+    if (destination) {
+      const engaged = deployedUnits(units).some(
+        enemy =>
+          enemy.player !== unit.player &&
+          unitsAdjacent(unit, enemy, state.hexsonCenters),
+      );
+      if (engaged) {
+        const outcome = performFreeAttacks(
+          { ...state, units, stats },
+          unit.id,
+          unit.id,
+          'Опустошение Брюха',
+        );
+        units = outcome.units;
+        stats = outcome.stats;
+        logs.push(...outcome.logs);
+      }
+      const current = units.find(item => item.id === unit.id);
+      if (current && current.hp > 0 && !current.dead) {
+        units = units.map(item =>
+          item.id === unit.id ? { ...item, position: destination } : item,
+        );
+        units = syncBoundItemUnits(
+          units,
+          state.hexsonCenters,
+          state.terrain,
+        );
+        logs.push(
+          `«${unit.name}» перемещается на ${hexKey(destination)} по «Опустошению Брюха».`,
+        );
+      } else {
+        logs.push(
+          `«${unit.name}» погибает от Свободных Атак до перемещения.`,
+        );
+      }
+    } else {
+      logs.push(`«${unit.name}» остаётся на месте.`);
+    }
+    const remainingIds = pending.remainingIds;
+    const nextId = remainingIds.find(id =>
+      units.some(
+        item =>
+          item.id === id &&
+          item.player === pending.player &&
+          item.hp > 0 &&
+          !item.dead,
+      ),
+    );
+    const nextUnit = nextId
+      ? units.find(item => item.id === nextId)
+      : undefined;
+    set({
+      units,
+      stats,
+      scenarioMarkers: syncScenarioMarkers(
+        state.scenarioMarkers,
+        units,
+        state.hexsonCenters,
+        state.terrain,
+      ),
+      pendingBellyEmptying: nextUnit
+        ? {
+            player: pending.player,
+            unitId: nextUnit.id,
+            unitName: nextUnit.name,
+            options: bellyEmptyingDestinations(state, nextUnit, units),
+            remainingIds: remainingIds.slice(
+              remainingIds.indexOf(nextUnit.id) + 1,
+            ),
+          }
+        : null,
+    });
+    addLogs(logs.map(text => ({ text, step: 'Карты Богов' })));
+    if (isSideWiped(units)) get().finishMatch();
+  },
+
   resolveTakeItem: () => {
     const state = get();
     const pending = state.pendingTakeItem;
@@ -6950,6 +7320,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
+    if (state.pendingBellyEmptying) {
+      log(
+        'Сначала решите, перемещается ли миниатюра по «Опустошению Брюха».',
+        'Карты Богов',
+      );
+      return;
+    }
     if (['godHex', 'godChoice', 'returnHex', 'madnessTarget', 'denialTarget', 'strikeShadowTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
@@ -7150,6 +7527,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     let pendingEtherealReactivation = state.pendingEtherealReactivation;
     let whirlwinds = state.whirlwinds;
     let godDiscard = { ...state.godDiscard };
+    let godHand = { ...state.godHand };
     let etherealAfterCard:
       | {
           context: EtherealContext;
@@ -7198,6 +7576,60 @@ export const useGameStore = create<GameState>((set, get) => ({
     const simpleEffect = SIMPLE_GOD_CARD_EFFECTS[card.slug];
     if (simpleEffect) {
       for (const operation of simpleEffect) {
+        if (operation.op === 'recoverGodCard') {
+          const discard = godDiscard[player];
+          if (discard.length === 0) {
+            entries.push('Сброс пуст.');
+          } else {
+            const recovered = discard[discard.length - 1]!;
+            godDiscard = {
+              ...godDiscard,
+              [player]: discard.slice(0, -1),
+            };
+            godHand = {
+              ...godHand,
+              [player]: [...godHand[player], recovered],
+            };
+            entries.push(`Из сброса возвращена карта «${recovered.name}».`);
+          }
+          continue;
+        }
+        if (operation.op === 'panicAll') {
+          for (const unit of deployedUnits(units)) {
+            const current = units.find(item => item.id === unit.id);
+            if (!current || current.hp <= 0 || current.dead) continue;
+            const hadPanic = current.stateMarkers.includes('panic');
+            if (isPanicImmune(current)) {
+              entries.push(
+                `«${current.name}»: Тест на Панику автоматически пройден.`,
+              );
+              continue;
+            }
+            const dice = rollPool({
+              attack: 0,
+              agility: 0,
+              mastery: 0,
+              defense: panicDefenseDice(
+                current,
+                units,
+                state.hexsonCenters,
+              ),
+            });
+            if (countAnySuccess(dice) === 0) {
+              const applied = addStateMarker(current, 'panic');
+              units = units.map(item =>
+                item.id === current.id ? applied.unit : item,
+              );
+              entries.push(
+                `«${current.name}»: Тест на Панику провален, Маркер «Паника».`,
+              );
+            } else {
+              entries.push(`«${current.name}»: Тест на Панику пройден.`);
+            }
+            if (hadPanic) applyDamage(current.id, 1);
+          }
+          continue;
+        }
         if (operation.op === 'faith') {
           faith = { ...faith, [player]: faith[player] + operation.amount };
           entries.push(`Получено ${operation.amount} Маркера Веры.`);
@@ -7291,7 +7723,26 @@ export const useGameStore = create<GameState>((set, get) => ({
           continue;
         }
         if (!target) continue;
-        if (operation.op === 'damage') {
+        if (operation.op === 'grantAction') {
+          const action: ActionTile = {
+            ...operation.action,
+            id: `${card.slug}-${target.id}`,
+          };
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  temporaryActionTiles: [
+                    ...(item.temporaryActionTiles ?? []),
+                    action,
+                  ],
+                }
+              : item,
+          );
+          entries.push(
+            `«${target.name}» получает действие «${action.name}».`,
+          );
+        } else if (operation.op === 'damage') {
           applyDamage(target.id, operation.amount);
         } else if (operation.op === 'heal') {
           heal(target.id, operation.amount);
@@ -7906,28 +8357,6 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
         }
         break;
-      case 'arist_hammer':
-        if (target) {
-          const hammerTile: ActionTile = {
-            id: 'arist_hammer',
-            name: 'Молот Ариста',
-            kind: 'meleeAttack',
-            timeCost: 1,
-            range: 1,
-            damage: 3,
-            pool: { attack: 2, agility: 1, mastery: 2 },
-            ether: true,
-            description:
-              'Ближний бой · Эфирная атака · Урон 3 · 2⚔ 2✴ 1🌀',
-          };
-          units = units.map(unit =>
-            unit.id === target.id
-              ? { ...unit, temporaryActionTiles: [...(unit.temporaryActionTiles ?? []), hammerTile] }
-              : unit,
-          );
-          entries.push(`«${target.name}» получает действие «Молот Ариста».`);
-        }
-        break;
       case 'blackthorn_champion':
         if (target) {
           if (deathConduitLevel(target) <= 0) {
@@ -8378,33 +8807,6 @@ export const useGameStore = create<GameState>((set, get) => ({
             applyDamage(target.id, rayResult.damageToDefender);
           }
           entries.push(rayResult.summary);
-        }
-        break;
-      }
-      case 'wave_of_fear': {
-        const targetIds = deployedUnits(units).map(unit => unit.id);
-        for (const id of targetIds) {
-          const current = units.find(unit => unit.id === id);
-          if (!current || current.hp <= 0) continue;
-          const hadPanic = current.stateMarkers.includes('panic');
-          if (isPanicImmune(current)) {
-            entries.push(`«${current.name}»: Тест на Панику автоматически пройден.`);
-            continue;
-          }
-          const dice = rollPool({
-            attack: 0,
-            agility: 0,
-            mastery: 0,
-            defense: panicDefenseDice(current, units, state.hexsonCenters),
-          });
-          if (countAnySuccess(dice) === 0) {
-            const applied = addStateMarker(current, 'panic');
-            units = units.map(unit => (unit.id === id ? applied.unit : unit));
-            entries.push(`«${current.name}»: Тест на Панику провален, Маркер «Паника».`);
-          } else {
-            entries.push(`«${current.name}»: Тест на Панику пройден.`);
-          }
-          if (hadPanic) applyDamage(id, 1);
         }
         break;
       }
@@ -8903,16 +9305,6 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         break;
       }
-      case 'recover':
-        if (state.godDiscard[player].length > 0) {
-          const recovered = state.godDiscard[player][state.godDiscard[player].length - 1];
-          entries.push('Из сброса возвращена карта «' + recovered.name + '».');
-          set(current => ({
-            godDiscard: { ...current.godDiscard, [player]: current.godDiscard[player].slice(0, -1) },
-            godHand: { ...current.godHand, [player]: [...current.godHand[player], recovered] },
-          }));
-        } else entries.push('Сброс пуст.');
-        break;
       default: entries.push(card.effectText ?? ''); break;
     }
 
@@ -8930,6 +9322,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       cardEffects,
       pendingEtherealReactivation,
       whirlwinds,
+      godHand,
       godDiscard: {
         ...godDiscard,
         [player]: [...godDiscard[player], card],
@@ -9021,7 +9414,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (card.slug === 'rift' || card.slug === 'decay') {
         options = [
           ...[...current.terrain.entries()]
-            .filter(([, terrain]) => terrain.type !== 'plain')
+            .filter(([, terrain]) => isDestructibleLandscape(terrain.type))
             .map(([key]) => ({ id: key, label: `Ландшафт ${key}` })),
           ...current.whirlwinds.map(whirlwind => ({
             id: `whirlwind:${whirlwind.id}`,
@@ -9438,6 +9831,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
       pendingAttack: null,
@@ -9466,6 +9860,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingFeast: null,
       pendingTakeItem: null,
       pendingRampageCancel: null,
+      pendingBellyEmptying: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -9541,6 +9936,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
     });
@@ -9579,6 +9975,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
     });
@@ -9984,6 +10381,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
     });
@@ -10155,6 +10553,37 @@ export const useGameStore = create<GameState>((set, get) => ({
           return true;
         }
         units = units.map(item => (item.id === unitId ? effect.unit : item));
+        const hazardAttack = resolveHazardAttack(
+          { ...state, units, stats },
+          effect.unit,
+          reserveTerrain,
+        );
+        if (hazardAttack) {
+          units = hazardAttack.units;
+          stats = hazardAttack.stats;
+          reserveHazardLogs.push(...hazardAttack.logs);
+          const after = units.find(item => item.id === unitId);
+          if (!after || after.hp <= 0 || after.dead) {
+            set({
+              units,
+              stats,
+              activation: null,
+              activeUnitId: null,
+              reachable: [],
+            });
+            addLogs([
+              {
+                text: highFlight
+                  ? `«${unit.name}» выставлена из Резерва «Высоким Полётом» в пределах 3 Гексонов от Зоны.`
+                  : `«${unit.name}» выставлена из Резерва в свою Зону Расстановки.`,
+                step: 'Резерв',
+              },
+              ...reserveHazardLogs.map(text => ({ text, step: 'Шаг 2' })),
+            ]);
+            if (isSideWiped(units)) get().finishMatch();
+            return true;
+          }
+        }
       }
     }
 
@@ -10303,6 +10732,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
+    if (state.pendingBellyEmptying) {
+      log(
+        'Сначала решите, перемещается ли миниатюра по «Опустошению Брюха».',
+        'Карты Богов',
+      );
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -10404,12 +10840,35 @@ export const useGameStore = create<GameState>((set, get) => ({
         break;
 
       case 'activation':
-        set({ phase: 'whirlwindMovement', activeUnitId: null, activation: null, reachable: [] });
+        set({
+          phase: 'whirlwindMovement',
+          activeUnitId: null,
+          activation: null,
+          reachable: [],
+          whirlwindMovement: createWhirlwindMovementState({
+            whirlwinds: state.whirlwinds,
+            scenario: state.scenario,
+            initiativeWinner: state.initiativeWinner,
+            firstFinishedPlayer: state.firstFinishedPlayer,
+            currentPlayer: state.currentPlayer,
+          }),
+        });
         log('Фаза IV завершена форсированно.', 'Фаза IV');
         break;
 
       case 'whirlwindMovement':
-        set({ phase: 'endOfTurn' });
+        if (!state.whirlwindMovement) {
+          get().startWhirlwindMovement();
+          return;
+        }
+        if (state.whirlwindMovement.remainingIds.length) {
+          log(
+            'Сначала выберите и переместите каждый оставшийся Вихрь.',
+            'Фаза V',
+          );
+          return;
+        }
+        set({ phase: 'endOfTurn', whirlwindMovement: null });
         log('Фаза V: Движение Вихрей завершено.', 'Фаза V');
         break;
 
@@ -10472,6 +10931,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingEtherealReactivation: null,
   cardEffects: expireCardEffects(state.cardEffects, 'turn'),
   lastMove: null,
+  whirlwindMovement: null,
           currentPlayer: state.attacker ?? 'player1',
           activeUnitId: null,
           activation: null,
@@ -10574,6 +11034,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
       currentPlayer: winner,
@@ -10746,6 +11207,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(
         'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
         'Статусы',
+      );
+      return;
+    }
+    if (state.pendingBellyEmptying) {
+      log(
+        'Сначала решите, перемещается ли миниатюра по «Опустошению Брюха».',
+        'Карты Богов',
       );
       return;
     }
@@ -10982,6 +11450,41 @@ export const useGameStore = create<GameState>((set, get) => ({
             text: `Глубокая Вода: «${working.name}» не может сместиться — все смежные гексы заняты.`,
             step: 'Шаг 2',
           });
+        }
+      }
+      if (working.hp > 0 && !working.dead) {
+        const hazardAttack = resolveHazardAttack(
+          {
+            ...state,
+            units: state.units.map(item =>
+              item.id === unit.id ? working : item,
+            ),
+          },
+          working,
+          terrain,
+        );
+        if (hazardAttack) {
+          logs.push(
+            ...hazardAttack.logs.map(text => ({
+              text,
+              step: 'Шаг 2',
+            })),
+          );
+          const updated = hazardAttack.units.find(
+            item => item.id === unit.id,
+          );
+          if (!updated || updated.hp <= 0 || updated.dead) {
+            set({
+              units: hazardAttack.units,
+              stats: hazardAttack.stats,
+              activation: null,
+              activeUnitId: null,
+            });
+            addLogs(logs);
+            if (isSideWiped(hazardAttack.units)) get().finishMatch();
+            return;
+          }
+          working = updated;
         }
       }
     } else {
@@ -11422,6 +11925,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(
         'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
         'Статусы',
+      );
+      return;
+    }
+    if (state.pendingBellyEmptying) {
+      log(
+        'Сначала решите, перемещается ли миниатюра по «Опустошению Брюха».',
+        'Карты Богов',
       );
       return;
     }
@@ -12126,6 +12636,106 @@ export const useGameStore = create<GameState>((set, get) => ({
         `«${unit.name}» открывает Врата: в ${hexKey(slot)} призван «${spec.name}».`,
         'Шаг 6',
       );
+      return;
+    }
+
+    if (
+      tile.kind === 'itemAction' &&
+      /ЗАПАС ЕДЫ|НАСЫТИТЬ ОРДУ/i.test(tile.name)
+    ) {
+      const isLevy = /НАСЫТИТЬ ОРДУ/i.test(tile.name);
+      let faithByDomain = state.faithByDomain;
+      let faithMarkers = state.faithMarkers;
+      if (isLevy && tile.faithCost) {
+        const cost = tile.faithCost;
+        if (
+          (faithByDomain[unit.player][cost.domain] ?? 0) < cost.amount
+        ) {
+          log(
+            `«${tile.name}»: нужно ${cost.amount} Маркера Веры «${DOMAIN_LABEL[cost.domain]}».`,
+            'Шаг 6',
+          );
+          return;
+        }
+        faithByDomain = payDomainCost(
+          unit.player,
+          { [cost.domain]: cost.amount },
+          faithByDomain,
+        );
+        faithMarkers = {
+          ...faithMarkers,
+          [unit.player]: Math.max(
+            0,
+            faithMarkers[unit.player] - cost.amount,
+          ),
+        };
+      }
+      const allies = deployedUnits(state.units)
+        .filter(
+          entry =>
+            entry.player === unit.player &&
+            !entry.isItem &&
+            entry.id !== unit.id &&
+            entry.hp > 0 &&
+            !entry.dead &&
+            entry.keywords?.some(keyword => /Брумгар/i.test(keyword)) &&
+            minHexDistanceBetween(
+              unitFootprint(unit, state.hexsonCenters),
+              unitFootprint(entry, state.hexsonCenters),
+            ) <= 3,
+        )
+        .sort(
+          (a, b) =>
+            minHexDistanceBetween(
+              unitFootprint(unit, state.hexsonCenters),
+              unitFootprint(a, state.hexsonCenters),
+            ) -
+            minHexDistanceBetween(
+              unitFootprint(unit, state.hexsonCenters),
+              unitFootprint(b, state.hexsonCenters),
+            ),
+        );
+      const targets = isLevy ? [unit, ...allies] : [unit, ...allies.slice(0, 1)];
+      let units = state.units;
+      const entries: string[] = [];
+      for (const target of targets) {
+        const current = units.find(entry => entry.id === target.id);
+        if (!current || current.hp <= 0 || current.dead) continue;
+        const gained = gainStatus(current, 'rampage');
+        units = units.map(entry =>
+          entry.id === current.id ? gained.unit : entry,
+        );
+        entries.push(gained.log);
+      }
+      units = units.map(entry =>
+        entry.id === unit.id
+          ? {
+              ...entry,
+              timeMarkers: entry.timeMarkers - tile.timeCost,
+            }
+          : entry,
+      );
+      set({
+        units,
+        faithByDomain,
+        faithMarkers,
+        activation: {
+          ...activation,
+          usage: {
+            ...activation.usage,
+            actionIds: [...activation.usage.actionIds, tile.id],
+            timeSpent: activation.usage.timeSpent + tile.timeCost,
+          },
+          selectedActionId: null,
+          reachable: [],
+          targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
+        },
+        reachable: [],
+      });
+      addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
       return;
     }
 
@@ -13111,7 +13721,42 @@ export const useGameStore = create<GameState>((set, get) => ({
         });
       }
       units = units.map(item => (item.id === unit.id ? effect.unit : item));
-      if (!effect.died) return false;
+      if (!effect.died) {
+        const hazardAttack = resolveHazardAttack(
+          { ...state, units, stats },
+          effect.unit,
+          terrain,
+        );
+        if (hazardAttack) {
+          units = hazardAttack.units;
+          stats = hazardAttack.stats;
+          entries.push(
+            ...hazardAttack.logs.map(text => ({
+              text,
+              step: 'Шаг 7',
+            })),
+          );
+          const after = units.find(item => item.id === unit.id);
+          if (after && after.hp > 0 && !after.dead) {
+            return false;
+          }
+          set({
+            units,
+            stats,
+            faithMarkers: moveFaith,
+            faithByDomain: moveFaithByDomain,
+            terrain: terrainAfterMove,
+            scenarioMarkers,
+            activation: null,
+            activeUnitId: null,
+            reachable: [],
+          });
+          addLogs(entries);
+          if (isSideWiped(units)) get().finishMatch();
+          return true;
+        }
+        return false;
+      }
 
       const result = damageUnit({ ...state, units }, unit.id, effect.unit.hp);
       entries.push(...result.logs.map(text => ({ text, step: 'Шаг 7' })));
@@ -16210,18 +16855,45 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else if (pending.kind === 'bellyEmptying') {
       units = units.map(unit => {
         if (
+          unit.isItem ||
           unit.player !== pending.player ||
           !unit.keywords?.some(keyword => /Брумгар/i.test(keyword)) ||
           hexKey(hexsonOf(unit.position, state.hexsonCenters)) !== centerKey ||
-          unit.statuses.includes('hunger')
+          unit.hp <= 0 ||
+          unit.dead
         ) {
           return unit;
         }
         const gained = gainStatus(unit, 'hunger');
-        logs.push(gained.log);
+        if (gained.unit !== unit) logs.push(gained.log);
         return gained.unit;
       });
       logs.push('Опустошение Брюха: союзники Брумгар получают статус Голод.');
+      const affected = units.filter(
+        unit =>
+          !unit.isItem &&
+          unit.player === pending.player &&
+          unit.hp > 0 &&
+          !unit.dead &&
+          (unit.size === 'infantry' || unit.size === 'largeInfantry') &&
+          unit.keywords?.some(keyword => /Брумгар/i.test(keyword)) &&
+          hexKey(hexsonOf(unit.position, state.hexsonCenters)) === centerKey,
+      );
+      const [first, ...rest] = affected;
+      if (first) {
+        set({
+          pendingBellyEmptying: {
+            player: pending.player,
+            unitId: first.id,
+            unitName: first.name,
+            options: bellyEmptyingDestinations(state, first, units),
+            remainingIds: rest.map(unit => unit.id),
+          },
+        });
+        logs.push(
+          '«Опустошение Брюха»: выберите, какие миниатюры совершат движение на 1 Гекс.',
+        );
+      }
     } else if (pending.kind === 'ghostGate') {
       const affected = units.filter(
         unit =>
@@ -16379,57 +17051,71 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
       logs.push('Ритуал Боли: союзники Дриадинта получают 1 урон.');
     } else if (pending.kind === 'rift') {
-      const elementHexes = landscapeElementHexes(
-        state.terrain,
-        hex,
-        state.hexsonCenters,
-      );
-      const nextTerrain = new Map(state.terrain);
-      for (const elementHex of elementHexes) {
-        nextTerrain.delete(hexKey(elementHex));
-      }
-      terrain = nextTerrain;
-      if (elementHexes.length > 0) {
+      const selectedTerrain = state.terrain.get(hexKey(hex));
+      if (!selectedTerrain || !isDestructibleLandscape(selectedTerrain.type)) {
         logs.push(
-          `Элемент ландшафта уничтожен (${elementHexes.length} гекс${elementHexes.length === 1 ? '' : 'ов'}).`,
+          '«Разлом»: Опасный Ландшафт является частью поверхности поля и не может быть уничтожен.',
         );
-      }
-      const destroyedHexsons = elementHexes.map(elementHex =>
-        hexsonOf(elementHex, state.hexsonCenters),
-      );
-      const targets = units.filter(
-        unit =>
-          unit.hp > 0 &&
-          !unit.dead &&
-          destroyedHexsons.some(
-            elementHexson =>
-              hexsonDistance(
-                hexsonOf(unit.position, state.hexsonCenters),
-                elementHexson,
-              ) <= 1,
-          ),
-      );
-      for (const target of targets) {
-        const applied = damageUnit({ ...state, units, stats }, target.id, 1);
-        units = applied.units;
-        stats = applied.stats;
-        logs.push(...applied.logs);
+      } else {
+        const elementHexes = landscapeElementHexes(
+          state.terrain,
+          hex,
+          state.hexsonCenters,
+        );
+        const nextTerrain = new Map(state.terrain);
+        for (const elementHex of elementHexes) {
+          nextTerrain.delete(hexKey(elementHex));
+        }
+        terrain = nextTerrain;
+        if (elementHexes.length > 0) {
+          logs.push(
+            `Элемент ландшафта уничтожен (${elementHexes.length} гекс${elementHexes.length === 1 ? '' : 'ов'}).`,
+          );
+        }
+        const destroyedHexsons = elementHexes.map(elementHex =>
+          hexsonOf(elementHex, state.hexsonCenters),
+        );
+        const targets = units.filter(
+          unit =>
+            unit.hp > 0 &&
+            !unit.dead &&
+            destroyedHexsons.some(
+              elementHexson =>
+                hexsonDistance(
+                  hexsonOf(unit.position, state.hexsonCenters),
+                  elementHexson,
+                ) <= 1,
+            ),
+        );
+        for (const target of targets) {
+          const applied = damageUnit({ ...state, units, stats }, target.id, 1);
+          units = applied.units;
+          stats = applied.stats;
+          logs.push(...applied.logs);
+        }
       }
     } else if (pending.kind === 'decay') {
-      const elementHexes = landscapeElementHexes(
-        state.terrain,
-        hex,
-        state.hexsonCenters,
-      );
-      const nextTerrain = new Map(state.terrain);
-      for (const elementHex of elementHexes) {
-        nextTerrain.delete(hexKey(elementHex));
-      }
-      terrain = nextTerrain;
-      if (elementHexes.length > 0) {
+      const selectedTerrain = state.terrain.get(hexKey(hex));
+      if (!selectedTerrain || !isDestructibleLandscape(selectedTerrain.type)) {
         logs.push(
-          `Элемент ландшафта уничтожен (${elementHexes.length} гекс${elementHexes.length === 1 ? '' : 'ов'}).`,
+          '«Тлен»: Опасный Ландшафт является частью поверхности поля и не может быть уничтожен.',
         );
+      } else {
+        const elementHexes = landscapeElementHexes(
+          state.terrain,
+          hex,
+          state.hexsonCenters,
+        );
+        const nextTerrain = new Map(state.terrain);
+        for (const elementHex of elementHexes) {
+          nextTerrain.delete(hexKey(elementHex));
+        }
+        terrain = nextTerrain;
+        if (elementHexes.length > 0) {
+          logs.push(
+            `Элемент ландшафта уничтожен (${elementHexes.length} гекс${elementHexes.length === 1 ? '' : 'ов'}).`,
+          );
+        }
       }
     } else if (pending.kind === 'callAether') {
       whirlwinds = [
@@ -17988,6 +18674,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
+    if (state.pendingBellyEmptying) {
+      log(
+        'Сначала решите, перемещается ли миниатюра по «Опустошению Брюха».',
+        'Карты Богов',
+      );
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -18024,9 +18717,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       ) {
         const effect = applyHazardEffect({ ...state, units }, unit, endTerrain);
         hazardLogs.push(...effect.logs);
+        units = units.map(item =>
+          item.id === unit.id ? effect.unit : item,
+        );
         if (effect.died) {
           const result = damageUnit(
-            { ...state, units: units.map(item => (item.id === unit.id ? effect.unit : item)) },
+            { ...state, units },
             unit.id,
             effect.unit.hp,
           );
@@ -18034,7 +18730,16 @@ export const useGameStore = create<GameState>((set, get) => ({
           stats = result.stats;
           hazardLogs.push(...result.logs);
         } else {
-          units = units.map(item => (item.id === unit.id ? effect.unit : item));
+          const hazardAttack = resolveHazardAttack(
+            { ...state, units, stats },
+            effect.unit,
+            endTerrain,
+          );
+          if (hazardAttack) {
+            units = hazardAttack.units;
+            stats = hazardAttack.stats;
+            hazardLogs.push(...hazardAttack.logs);
+          }
         }
       }
     }
@@ -18231,6 +18936,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       cardEffects,
       currentPlayer: bothDone ? current : nextPlayer,
       phase: bothDone ? 'whirlwindMovement' : 'activation',
+      whirlwindMovement: bothDone
+        ? createWhirlwindMovementState({
+            whirlwinds: state.whirlwinds,
+            scenario: state.scenario,
+            initiativeWinner: state.initiativeWinner,
+            firstFinishedPlayer,
+            currentPlayer: current,
+          })
+        : null,
     });
 
     get().dispatchGameEvent({
@@ -18321,69 +19035,93 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
-  moveWhirlwinds: () => {
+  startWhirlwindMovement: () => {
     const state = get();
-    if (state.ethereal.context) {
-      log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
-      return;
-    }
-    if (state.pendingWhirlwindDomain) {
-      log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
-      return;
-    }
-    if (state.pendingFaithAction) {
-      log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
-      return;
-    }
-    if (state.pendingSealFaith) {
-      log('Сначала выберите домен для «Печати Истовой Веры».', 'Снаряжение');
-      return;
-    }
-    if (state.pendingPotion) {
-      log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
-      return;
-    }
-    if (state.pendingLifeConduit) {
-      log('Сначала разрешите передачу Жизни Проводником.', 'Снаряжение');
-      return;
-    }
-    if (state.pendingDeathConduit) {
-      log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
-      return;
-    }
-    if (state.pendingForetell) {
-      log('Сначала разрешите «Предсказать».', 'Карты Богов');
-      return;
-    }
-    if (state.pendingSpoilage) {
-      log('Сначала разрешите «Порчу».', 'Карты Богов');
-      return;
-    }
-    if (state.pendingFeast) {
-      log('Сначала разрешите перенос Маркера по «Пиру».', 'Карты Богов');
-      return;
-    }
-    if (state.pendingTakeItem) {
-      log('Сначала подтвердите или отмените «Взять предмет».', 'Шаг 6');
-      return;
-    }
-    if (state.pendingRampageCancel?.length) {
-      log(
-        'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
-        'Статусы',
-      );
-      return;
-    }
-    if (state.pendingSurface) {
-      log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
-      return;
-    }
-    // Правило Фазы V: Вихри двигаются только в «Движение Вихрей».
     if (state.phase !== 'whirlwindMovement') {
-      log('Эфирные Вихри двигаются только в Фазе V.', 'Фаза V');
+      log('Движение Вихрей начинается только в Фазе V.', 'Фаза V');
+      return;
+    }
+    if (state.whirlwindMovement) return;
+    const movement = createWhirlwindMovementState({
+      whirlwinds: state.whirlwinds,
+      scenario: state.scenario,
+      initiativeWinner: state.initiativeWinner,
+      firstFinishedPlayer: state.firstFinishedPlayer,
+      currentPlayer: state.currentPlayer,
+    });
+    if (!movement) {
+      set({ phase: 'endOfTurn', whirlwindMovement: null });
+      log('Фаза V: на поле нет Вихрей, которые могут двигаться.', 'Фаза V');
+      return;
+    }
+    set({ whirlwindMovement: movement });
+    log(
+      `Фаза V: первым двигает Вихри ${playerTitle(movement.activePlayer)}.`,
+      'Фаза V',
+    );
+  },
+
+  selectWhirlwindForMovement: whirlwindId => {
+    const state = get();
+    const movement = state.whirlwindMovement;
+    if (state.phase !== 'whirlwindMovement' || !movement) {
+      log('Сначала начните Фазу V.', 'Фаза V');
+      return;
+    }
+    if (hasPendingBeforeWhirlwindMovement(state)) {
+      log('Сначала разрешите текущий эффект.', 'Фаза V');
+      return;
+    }
+    if (movement.pending) {
+      log('Сначала завершите движение текущего Вихря.', 'Фаза V');
+      return;
+    }
+    if (!movement.remainingIds.includes(whirlwindId)) {
+      log('Этот Вихрь уже двигался в этой Фазе.', 'Фаза V');
+      return;
+    }
+    set({
+      whirlwindMovement: { ...movement, selectedId: whirlwindId },
+    });
+  },
+
+  rollWhirlwindMovement: () => {
+    const state = get();
+    const movement = state.whirlwindMovement;
+    if (state.phase !== 'whirlwindMovement' || !movement) {
+      log('Сначала начните Фазу V.', 'Фаза V');
+      return;
+    }
+    if (hasPendingBeforeWhirlwindMovement(state)) {
+      log('Сначала разрешите текущий эффект.', 'Фаза V');
+      return;
+    }
+    if (movement.pending) {
+      log('Сначала поверните текущий Вихрь.', 'Фаза V');
+      return;
+    }
+    const whirlwindId = movement.selectedId;
+    if (!whirlwindId || !movement.remainingIds.includes(whirlwindId)) {
+      log('Сначала выберите Вихрь для движения.', 'Фаза V');
+      return;
+    }
+    const whirlwind = state.whirlwinds.find(item => item.id === whirlwindId);
+    if (!whirlwind) {
+      log('Выбранный Вихрь не найден.', 'Фаза V');
       return;
     }
 
+    const dice = rollPool({ attack: 2, agility: 0, mastery: 0 });
+    const pair = whirlwindSymbolPairFor(dice);
+    const orientation =
+      (((whirlwind.orientation ?? 2) % HEXSON_DIRS.length) +
+        HEXSON_DIRS.length) %
+      HEXSON_DIRS.length;
+    const directionIndex = whirlwindDirectionIndex(orientation, pair);
+    const destination = {
+      q: whirlwind.position.q + HEXSON_DIRS[directionIndex].q,
+      r: whirlwind.position.r + HEXSON_DIRS[directionIndex].r,
+    };
     const forbidden = new Set(
       state.scenario === 'source' ||
         state.scenario === 'domination' ||
@@ -18393,105 +19131,203 @@ export const useGameStore = create<GameState>((set, get) => ({
             .map(marker => hexKey(hexsonOf(marker.position, state.hexsonCenters)))
         : [],
     );
+
+    let blockedBy: WhirlwindBlockReason | null = null;
+    let to = whirlwind.position;
+    if (whirlwind.skipNextMove) {
+      blockedBy = 'skip';
+    } else if (
+      state.scenario === 'whirlwindHunter' &&
+      whirlwind.initial &&
+      whirlwind.etherCrystals <= 0
+    ) {
+      blockedBy = 'hunter';
+    } else if (
+      !inBounds(destination) ||
+      !state.hexsonCenters.has(hexKey(destination))
+    ) {
+      blockedBy = 'bounds';
+    } else if (forbidden.has(hexKey(destination))) {
+      blockedBy = 'marker';
+    } else if (
+      state.whirlwinds.some(
+        item =>
+          item.id !== whirlwind.id &&
+          hexKey(item.position) === hexKey(destination),
+      )
+    ) {
+      blockedBy = 'whirlwind';
+    } else if (hexsonHasCover(state.terrain, destination)) {
+      blockedBy = 'cover';
+    } else {
+      to = destination;
+    }
+
+    const movedWhirlwinds = state.whirlwinds.map(item =>
+      item.id === whirlwind.id
+        ? {
+            ...item,
+            position: to,
+            ...(item.skipNextMove ? { skipNextMove: false } : {}),
+          }
+        : item,
+    );
+
     let units = state.units;
     let stats = state.stats;
     const logs: Array<{ text: string; step?: string }> = [];
 
-    const maelstrom =
-      state.scenario === 'etherealMaelstrom'
-        ? state.whirlwinds.find(whirlwind => whirlwind.isMaelstrom)
-        : undefined;
-    let maelstromPosition = maelstrom?.position;
-
-    if (maelstrom) {
-      const firstPlayer = state.initiativeWinner ?? state.currentPlayer;
-      const secondPlayer = otherPlayer(firstPlayer);
-      const passPlayers: PlayerId[] = [firstPlayer, secondPlayer];
-      for (const player of passPlayers) {
-        const current: Whirlwind = {
-          ...maelstrom,
-          position: maelstromPosition ?? maelstrom.position,
-        };
-        const result = moveWhirlwind(current, { inBounds, forbidden });
-        maelstromPosition = result.whirlwind.position;
+    if (to !== whirlwind.position && whirlwind.isMaelstrom) {
+      const affected = deployedUnits(units).filter(unit =>
+        unitFootprint(unit, state.hexsonCenters).hexsons.some(
+          center => hexKey(center) === hexKey(to),
+        ),
+      );
+      for (const unit of affected) {
+        const attackDice = rollPool({ attack: 3, agility: 0, mastery: 0 });
+        const defensePool = scenarioDefensePool(unit);
+        const defenseDice = rollPool({
+          attack: 0,
+          agility: defensePool.agility,
+          mastery: 0,
+          defense: defensePool.defense,
+        });
+        const attackSuccesses = attackDice.filter(
+          die => die.type === 'attack' && die.face !== 'blank',
+        ).length;
+        const defenseSuccesses = defenseDice.filter(
+          die => die.type === 'defense' && die.face !== 'blank',
+        ).length;
+        const damage = Math.max(0, attackSuccesses - defenseSuccesses);
         logs.push({
-          text: `Эфирный Смерч, движение ${playerTitle(player)}: ${result.log}`,
+          text: `Эфирный Смерч задел «${unit.name}»: 3 Кубика Атаки → ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} эфирного урона.`,
           step: 'Фаза V',
         });
-        if (!maelstromPosition) continue;
-        const maelstromKey = hexKey(maelstromPosition);
-        const affected = deployedUnits(units).filter(unit =>
-          unitFootprint(unit, state.hexsonCenters).hexsons.some(
-            center => hexKey(center) === maelstromKey,
-          ),
-        );
-        for (const unit of affected) {
-          const attackDice = rollPool({ attack: 3, agility: 0, mastery: 0 });
-          const defensePool = scenarioDefensePool(unit);
-          const defenseDice = rollPool({
-            attack: 0,
-            agility: defensePool.agility,
-            mastery: 0,
-            defense: defensePool.defense,
-          });
-          const attackSuccesses = attackDice.filter(
-            die => die.type === 'attack' && die.face !== 'blank',
-          ).length;
-          const defenseSuccesses = defenseDice.filter(
-            die => die.type === 'defense' && die.face !== 'blank',
-          ).length;
-          const damage = Math.max(0, attackSuccesses - defenseSuccesses);
-          logs.push({
-            text: `Эфирный Смерч задел «${unit.name}»: 3 Кубика Атаки → ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} эфирного урона.`,
-            step: 'Фаза V',
-          });
-          if (damage > 0) {
-            const resultDamage = damageUnit({ ...state, units, stats }, unit.id, damage);
-            units = resultDamage.units;
-            stats = resultDamage.stats;
-            logs.push(...resultDamage.logs.map(text => ({ text, step: 'Фаза V' })));
-          }
+        if (damage > 0) {
+          const resultDamage = damageUnit(
+            { ...state, units, stats },
+            unit.id,
+            damage,
+          );
+          units = resultDamage.units;
+          stats = resultDamage.stats;
+          logs.push(
+            ...resultDamage.logs.map(text => ({ text, step: 'Фаза V' })),
+          );
         }
       }
     }
 
-    const moved = state.whirlwinds.map(whirlwind => {
-      if (whirlwind.skipNextMove) {
-        return {
-          whirlwind: { ...whirlwind, skipNextMove: false },
-          log: `Вихрь в ${hexKey(whirlwind.position)} пропускает движение (Кулон Эфирного Стасиса).`,
-        };
-      }
-      if (whirlwind.isMaelstrom && maelstromPosition) {
-        return {
-          whirlwind: { ...whirlwind, position: maelstromPosition },
-          log: 'Эфирный Смерч завершил два движения.',
-        };
-      }
-      // Сценарий 15: стартовые Вихри без Эфира больше не двигаются.
-      if (
-        state.scenario === 'whirlwindHunter' &&
-        whirlwind.initial &&
-        whirlwind.etherCrystals <= 0
-      ) {
-        return {
-          whirlwind,
-          log: `Вихрь в ${hexKey(whirlwind.position)} без Кристаллов Эфира остаётся на месте (сценарий «Ловец Вихрей»).`,
-        };
-      }
-      return moveWhirlwind(whirlwind, { inBounds, forbidden });
+    const blockedText: Record<WhirlwindBlockReason, string> = {
+      bounds: 'за краем поля',
+      cover: 'Объёмный Ландшафт',
+      whirlwind: 'другой Эфирный Вихрь',
+      marker: 'Маркер Сценария',
+      skip: 'Кулон Эфирного Стасиса',
+      hunter: 'Вихрь без Кристаллов Эфира',
+    };
+    logs.unshift({
+      text: `${playerTitle(movement.activePlayer)}: бросок ${describeDice(dice)} → ${pair.label}; Вихрь в ${hexKey(whirlwind.position)} ${
+        blockedBy
+          ? `остаётся на месте (${blockedText[blockedBy]})`
+          : 'перемещён на 1 Гексон'
+      }.`,
+      step: 'Фаза V',
     });
 
     set({
-      whirlwinds: moved.map(item => item.whirlwind),
+      whirlwinds: movedWhirlwinds,
       units,
       stats,
+      whirlwindMovement: {
+        ...movement,
+        pending: {
+          whirlwindId: whirlwind.id,
+          dice,
+          pair,
+          directionIndex,
+          from: whirlwind.position,
+          to,
+          blockedBy,
+        },
+      },
     });
+    addLogs(logs);
+  },
 
+  rotateWhirlwindAfterMove: orientation => {
+    const state = get();
+    const movement = state.whirlwindMovement;
+    const pending = movement?.pending;
+    if (state.phase !== 'whirlwindMovement' || !movement || !pending) {
+      log('Сначала переместите Вихрь.', 'Фаза V');
+      return;
+    }
+    if (
+      !Number.isInteger(orientation) ||
+      orientation < 0 ||
+      orientation >= HEXSON_DIRS.length
+    ) {
+      log('Недопустимое направление поворота Вихря.', 'Фаза V');
+      return;
+    }
+    const whirlwinds = state.whirlwinds.map(item =>
+      item.id === pending.whirlwindId ? { ...item, orientation } : item,
+    );
+    const remainingIds = [...movement.remainingIds];
+    const removeIndex = remainingIds.indexOf(pending.whirlwindId);
+    if (removeIndex >= 0) remainingIds.splice(removeIndex, 1);
+    const finished = remainingIds.length === 0;
+    set({
+      whirlwinds,
+      phase: finished ? 'endOfTurn' : 'whirlwindMovement',
+      whirlwindMovement: finished
+        ? null
+        : {
+            activePlayer: otherPlayer(movement.activePlayer),
+            remainingIds,
+            selectedId: null,
+            pending: null,
+          },
+    });
     addLogs([
-      ...moved.map(item => ({ text: item.log, step: 'Фаза V' })),
-      ...logs,
+      {
+        text: finished
+          ? 'Фаза V: все Вихри перемещены.'
+          : `Ход переходит к ${playerTitle(otherPlayer(movement.activePlayer))}.`,
+        step: 'Фаза V',
+      },
     ]);
+  },
+
+  moveWhirlwinds: () => {
+    const state = get();
+    if (state.phase !== 'whirlwindMovement') {
+      log('Эфирные Вихри двигаются только в Фазе V.', 'Фаза V');
+      return;
+    }
+    get().startWhirlwindMovement();
+    let guard = 0;
+    while (guard < 100) {
+      guard += 1;
+      const movement = get().whirlwindMovement;
+      if (!movement) break;
+      if (movement.remainingIds.length === 0) {
+        set({ phase: 'endOfTurn', whirlwindMovement: null });
+        break;
+      }
+      const whirlwindId = movement.selectedId ?? movement.remainingIds[0];
+      if (!movement.selectedId) {
+        get().selectWhirlwindForMovement(whirlwindId);
+      }
+      get().rollWhirlwindMovement();
+      const pending = get().whirlwindMovement?.pending;
+      if (!pending) break;
+      const whirlwind = get().whirlwinds.find(
+        item => item.id === pending.whirlwindId,
+      );
+      get().rotateWhirlwindAfterMove(whirlwind?.orientation ?? 2);
+    }
   },
 
   endTurn: () => {
@@ -18551,6 +19387,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
+    if (state.pendingBellyEmptying) {
+      log(
+        'Сначала решите, перемещается ли миниатюра по «Опустошению Брюха».',
+        'Карты Богов',
+      );
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -18581,6 +19424,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         reachable: [],
         pendingEtherealReactivation: null,
         whirlwindDomainOverride: null,
+        whirlwindMovement: createWhirlwindMovementState({
+          whirlwinds: state.whirlwinds,
+          scenario: state.scenario,
+          initiativeWinner: state.initiativeWinner,
+          firstFinishedPlayer: state.firstFinishedPlayer,
+          currentPlayer: state.currentPlayer,
+        }),
       });
       log('Активация прервана, переход к Фазе V.', 'Фаза IV');
       return;

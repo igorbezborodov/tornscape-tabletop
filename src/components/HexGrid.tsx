@@ -8,7 +8,6 @@ import {
   SCENARIO_MARKER_ICON,
   SCENARIO_MARKER_LABEL,
   STATE_MARKER_ICON,
-  TERRAIN_ICON,
   DAMAGE_TYPE_LABEL,
   DOMAIN_LABEL,
   isCoverTerrain,
@@ -16,6 +15,7 @@ import {
   type DomainSlug,
   type HexCoord,
   type TerrainData,
+  type TerrainType,
   type Unit,
 } from '../types/game';
 
@@ -38,10 +38,19 @@ const BORDER_WIDTH = HEX_SIZE * 0.06;
 const UNIT_RADIUS = HEX_SIZE * 0.62;
 const UNIT_NAME_FONT = HEX_SIZE * 0.28;
 const UNIT_HP_FONT = HEX_SIZE * 0.22;
-const TERRAIN_FONT = HEX_SIZE * 0.44;
+
+/** PNG-подложки видов Опасного Ландшафта из правил. */
+const HAZARD_IMAGES: Partial<Record<TerrainType, string>> = {
+  flame: '/terrain/flame.png',
+  swamp: '/terrain/swamp.png',
+  quicksand: '/terrain/quicksand.png',
+};
+
+/** Точные размеры Гексона (7 pointy-top гексов) для PNG-подложек. */
+const HEXSON_IMAGE_WIDTH = 3 * Math.sqrt(3) * HEX_SIZE;
+const HEXSON_IMAGE_HEIGHT = 5 * HEX_SIZE;
 const MARKER_FONT = HEX_SIZE * 0.3;
 const WHIRLWIND_RADIUS = HEX_SIZE * 2.1;
-const WHIRLWIND_STROKE = HEX_SIZE * 0.1;
 
 /** Цвета Приверженности — как жетоны Веры на карточках миниатюр. */
 const DOMAIN_COLOR: Record<DomainSlug, string> = {
@@ -99,6 +108,7 @@ const HexGrid = () => {
     activeUnitId,
     activation,
     phase,
+    whirlwindMovement,
     reachable,
     currentPlayer,
     setupStage,
@@ -125,6 +135,7 @@ const HexGrid = () => {
     beginActivation,
     moveActiveUnit,
     selectAttackTarget,
+    selectWhirlwindForMovement,
   } = gameState;
 
   const [selectedDeployId, setSelectedDeployId] = useState<string | null>(null);
@@ -536,6 +547,91 @@ const HexGrid = () => {
     return paths;
   }, [grid, hexsonCenters]);
 
+  const hazardHexsons = useMemo(() => {
+    const present = new Set(grid.map(hexKey));
+    const isInGrid = (h: HexCoord) => present.has(hexKey(h));
+    const result: Array<{
+      id: string;
+      path: string;
+      image: string;
+      x: number;
+      y: number;
+    }> = [];
+    let index = 0;
+    hexsonCenters.forEach(centerKey => {
+      const [q, r] = centerKey.split(',').map(Number);
+      const center = { q, r };
+      const cells = hexesOfHexson(center).filter(isInGrid);
+      const type = cells
+        .map(hex => terrain.get(hexKey(hex))?.type)
+        .find(cellType => Boolean(cellType && HAZARD_IMAGES[cellType]));
+      if (!type || !HAZARD_IMAGES[type]) return;
+      const { x, y } = hexToPixel(center);
+      result.push({
+        id: `hazard-hexson-${index}`,
+        path: getHexsonOutlinePaths(center, isInGrid, HEX_SIZE).join(' '),
+        image: HAZARD_IMAGES[type]!,
+        x,
+        y,
+      });
+      index += 1;
+    });
+    return result;
+  }, [grid, hexsonCenters, terrain]);
+
+  const coverHexsons = useMemo(() => {
+    const present = new Set(grid.map(hexKey));
+    const isInGrid = (h: HexCoord) => present.has(hexKey(h));
+    const result: Array<{ id: string; path: string; x: number; y: number }> = [];
+    let index = 0;
+    hexsonCenters.forEach(centerKey => {
+      const [q, r] = centerKey.split(',').map(Number);
+      const center = { q, r };
+      const cells = hexesOfHexson(center).filter(isInGrid);
+      const isCover = cells.some(hex => {
+        const type = terrain.get(hexKey(hex))?.type;
+        return type === 'ruins' || type === 'etherCrystals';
+      });
+      if (!isCover) return;
+      const { x, y } = hexToPixel(center);
+      result.push({
+        id: `cover-hexson-${index}`,
+        path: getHexsonOutlinePaths(center, isInGrid, HEX_SIZE).join(' '),
+        x,
+        y,
+      });
+      index += 1;
+    });
+    return result;
+  }, [grid, hexsonCenters, terrain]);
+
+  const whirlwindHexsons = useMemo(() => {
+    const present = new Set(grid.map(hexKey));
+    const isInGrid = (h: HexCoord) => present.has(hexKey(h));
+    return whirlwinds.map(whirlwind => {
+      const { x, y } = hexToPixel(whirlwind.position);
+      const orientation =
+        (((whirlwind.orientation ?? 2) % HEXSON_DIRS.length) +
+          HEXSON_DIRS.length) %
+        HEXSON_DIRS.length;
+      // Стрелка на плитке смотрит в угол Гексона — на стык трёх гексов,
+      // а не в центр соседнего Гексона. Угол смещён на полшага (30°).
+      const angle = 60 + orientation * 60;
+      return {
+        id: `whirlwind-hexson-${whirlwind.id}`,
+        whirlwindId: whirlwind.id,
+        path: getHexsonOutlinePaths(
+          whirlwind.position,
+          isInGrid,
+          HEX_SIZE,
+        ).join(' '),
+        x,
+        y,
+        angle,
+      };
+    });
+  }, [grid, whirlwinds]);
+
   // Базовый (вписанный в контейнер) вид поля и его центр для поворота
   const { baseView, centerX, centerY } = useMemo(() => {
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -690,6 +786,20 @@ const HexGrid = () => {
     const key = hexKey(hex);
     const unitAt = unitsByHex.get(key);
 
+    // 0. Фаза V: клик по Гексону выбирает Вихрь для движения.
+    if (phase === 'whirlwindMovement') {
+      if (whirlwindMovement && !whirlwindMovement.pending) {
+        const centerKey = hexKey(hexsonOf(hex, hexsonCenters));
+        const target = whirlwinds.find(
+          whirlwind =>
+            hexKey(whirlwind.position) === centerKey &&
+            whirlwindMovement.remainingIds.includes(whirlwind.id),
+        );
+        if (target) selectWhirlwindForMovement(target.id);
+      }
+      return;
+    }
+
     // 0а. Шаг 3 «Расстановка»: клик по гексу своей зоны выставляет миниатюру.
     if (isDeployment) {
       if (!activeDeployId || !deployRequest) return;
@@ -809,7 +919,7 @@ const HexGrid = () => {
 
     let fill = zoneTint ?? '#2a3a4d';
     if (!zoneTint) {
-      if (terrainAt && isHazardTerrain(terrainAt.type)) fill = '#4a3524';
+      if (terrainAt && isHazardTerrain(terrainAt.type)) fill = 'transparent';
       else if (terrainAt && isCoverTerrain(terrainAt.type)) fill = '#2a4a2a';
     }
     if (returnZoneKeys.has(key)) fill = '#2f5a45';
@@ -943,6 +1053,45 @@ const HexGrid = () => {
         }}
       >
         <g transform={`rotate(-40 ${centerX} ${centerY})`}>
+          <defs>
+            {hazardHexsons.map(hazard => (
+              <clipPath key={`clip-${hazard.id}`} id={`clip-${hazard.id}`}>
+                <path d={hazard.path} />
+              </clipPath>
+            ))}
+            {coverHexsons.map(cover => (
+              <clipPath key={`clip-${cover.id}`} id={`clip-${cover.id}`}>
+                <path d={cover.path} />
+              </clipPath>
+            ))}
+            {whirlwindHexsons.map(whirlwind => (
+              <clipPath
+                key={`clip-${whirlwind.id}`}
+                id={`clip-${whirlwind.id}`}
+              >
+                <path d={whirlwind.path} />
+              </clipPath>
+            ))}
+          </defs>
+
+          {/* PNG-подложки Опасного Ландшафта: один элемент = один Гексон. */}
+          <g pointerEvents="none">
+            {hazardHexsons.map(hazard => {
+              return (
+                <image
+                  key={`image-${hazard.id}`}
+                  href={hazard.image}
+                  x={hazard.x - HEXSON_IMAGE_WIDTH / 2}
+                  y={hazard.y - HEXSON_IMAGE_HEIGHT / 2}
+                  width={HEXSON_IMAGE_WIDTH}
+                  height={HEXSON_IMAGE_HEIGHT}
+                  preserveAspectRatio="none"
+                  clipPath={`url(#clip-${hazard.id})`}
+                  opacity={0.78}
+                />
+              );
+            })}
+          </g>
 
           {/* СЛОЙ 1: Заливка маленьких гексов */}
           {grid.map(hex => {
@@ -971,6 +1120,46 @@ const HexGrid = () => {
               />
             );
           })}
+
+          {/* Фоновые PNG-текстуры Объёмного Ландшафта и Эфирных Вихрей. */}
+          <g pointerEvents="none">
+            {coverHexsons.map(cover => {
+              return (
+                <image
+                  key={`cover-texture-${cover.id}`}
+                  href="/terrain/volumetric.png"
+                  x={cover.x - HEXSON_IMAGE_WIDTH / 2}
+                  y={cover.y - HEXSON_IMAGE_HEIGHT / 2}
+                  width={HEXSON_IMAGE_WIDTH}
+                  height={HEXSON_IMAGE_HEIGHT}
+                  preserveAspectRatio="none"
+                  clipPath={`url(#clip-${cover.id})`}
+                  opacity={0.95}
+                />
+              );
+            })}
+            {whirlwindHexsons.map(whirlwind => {
+              const x = whirlwind.x;
+              const y = whirlwind.y;
+              return (
+                <g
+                  key={`whirlwind-texture-${whirlwind.id}`}
+                  clipPath={`url(#clip-${whirlwind.id})`}
+                >
+                  <image
+                    href="/terrain/whirlwind.png"
+                    x={x - HEXSON_IMAGE_WIDTH / 2}
+                    y={y - HEXSON_IMAGE_HEIGHT / 2}
+                    width={HEXSON_IMAGE_WIDTH}
+                    height={HEXSON_IMAGE_HEIGHT}
+                    preserveAspectRatio="none"
+                    opacity={0.9}
+                    transform={`rotate(${whirlwind.angle} ${x} ${y})`}
+                  />
+                </g>
+              );
+            })}
+          </g>
 
           {/*
             СЛОЙ 2: Границы гексонов.
@@ -1008,8 +1197,6 @@ const HexGrid = () => {
             const { x, y } = hexToPixel(hex);
             const key = hexKey(hex);
             const unit = unitsByHex.get(key);
-            const cell = terrain.get(key);
-            const terrainIcon = cell && cell.type !== 'plain' ? TERRAIN_ICON[cell.type] : '';
             const markerHere = scenarioMarkers.find(
               marker =>
                 hexKey(marker.position) === key &&
@@ -1026,18 +1213,6 @@ const HexGrid = () => {
 
             return (
               <g key={`decor-${key}`} pointerEvents="none">
-                {terrainIcon && (
-                  <text
-                    x={x}
-                    y={y + TERRAIN_FONT * 0.35}
-                    textAnchor="middle"
-                    fontSize={TERRAIN_FONT}
-                    opacity={unit ? 0.35 : 0.85}
-                    transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y + TERRAIN_FONT * 0.35})`}
-                  >
-                    {terrainIcon}
-                  </text>
-                )}
                 {markerHere && (
                   <g>
                     {/* Маркер Сценария: цвет — сторона, иконка — вид маркера. */}
@@ -1275,108 +1450,38 @@ const HexGrid = () => {
           <g style={{ pointerEvents: 'none' }}>
             {whirlwinds.map(whirlwind => {
               const { x, y } = hexToPixel(whirlwind.position);
-              const stroke =
-                whirlwind.allegiance === 'player1'
-                  ? '#4a8ad0'
-                  : whirlwind.allegiance === 'player2'
-                    ? '#d05a5a'
-                    : '#b0a0e0';
               const domain = whirlwind.domain;
               const domainColor = domain ? DOMAIN_COLOR[domain] : null;
               const dotX = x + WHIRLWIND_RADIUS * 0.72;
               const dotY = y - WHIRLWIND_RADIUS * 0.72;
               const dotRadius = HEX_SIZE * 0.27;
-              const orientation =
-                (((whirlwind.orientation ?? 2) % HEXSON_DIRS.length) +
-                  HEXSON_DIRS.length) %
-                HEXSON_DIRS.length;
-              const arrowVector = hexToPixel(HEXSON_DIRS[orientation]);
-              const arrowLength = Math.hypot(arrowVector.x, arrowVector.y) || 1;
-              const ux = arrowVector.x / arrowLength;
-              const uy = arrowVector.y / arrowLength;
-              const arrowStart = {
-                x: x + ux * WHIRLWIND_RADIUS * 0.54,
-                y: y + uy * WHIRLWIND_RADIUS * 0.54,
-              };
-              const arrowEnd = {
-                x: x + ux * WHIRLWIND_RADIUS * 0.92,
-                y: y + uy * WHIRLWIND_RADIUS * 0.92,
-              };
-              const arrowHeadBack = {
-                x: arrowEnd.x - ux * HEX_SIZE * 0.34,
-                y: arrowEnd.y - uy * HEX_SIZE * 0.34,
-              };
-              const arrowHeadSide = {
-                x: -uy * HEX_SIZE * 0.18,
-                y: ux * HEX_SIZE * 0.18,
-              };
+              const hexson = whirlwindHexsons.find(
+                item => item.whirlwindId === whirlwind.id,
+              );
+              const movesLeft =
+                whirlwindMovement?.remainingIds.filter(
+                  id => id === whirlwind.id,
+                ).length ?? 0;
+              const selectedForMove =
+                whirlwindMovement?.selectedId === whirlwind.id;
               return (
                 <g key={`whirlwind-${whirlwind.id}`}>
-                  <circle
-                    cx={x}
-                    cy={y}
-                    r={WHIRLWIND_RADIUS}
-                    fill="rgba(120, 100, 200, 0.16)"
-                    stroke={stroke}
-                    strokeWidth={WHIRLWIND_STROKE}
-                    strokeDasharray={`${HEX_SIZE * 0.3} ${HEX_SIZE * 0.2}`}
-                  />
-
-                  {whirlwind.isMaelstrom && (
-                    <text
-                      x={x - WHIRLWIND_RADIUS * 0.78}
-                      y={y - WHIRLWIND_RADIUS * 0.7}
-                      textAnchor="middle"
-                      fontSize={HEX_SIZE * 0.22}
-                      fontWeight="bold"
-                      fill="#ffbd66"
-                      transform={`rotate(${ICON_COUNTER_ROTATION} ${x - WHIRLWIND_RADIUS * 0.78} ${y - WHIRLWIND_RADIUS * 0.7})`}
-                    >
-                      СМЕРЧ
-                    </text>
-                  )}
-
-                  {/* Красная стрелка — сторона «Успех + Успех» на плитке Вихря. */}
-                  <g>
-                    <title>Направление «Успех + Успех»</title>
-                    <line
-                      x1={arrowStart.x}
-                      y1={arrowStart.y}
-                      x2={arrowEnd.x}
-                      y2={arrowEnd.y}
-                      stroke="#4a0f12"
-                      strokeWidth={HEX_SIZE * 0.14}
-                      strokeLinecap="round"
-                    />
-                    <line
-                      x1={arrowStart.x}
-                      y1={arrowStart.y}
-                      x2={arrowEnd.x}
-                      y2={arrowEnd.y}
-                      stroke="#e5484d"
-                      strokeWidth={HEX_SIZE * 0.08}
-                      strokeLinecap="round"
-                    />
-                    <polygon
-                      points={[
-                        `${arrowEnd.x},${arrowEnd.y}`,
-                        `${arrowHeadBack.x + arrowHeadSide.x},${arrowHeadBack.y + arrowHeadSide.y}`,
-                        `${arrowHeadBack.x - arrowHeadSide.x},${arrowHeadBack.y - arrowHeadSide.y}`,
-                      ].join(' ')}
-                      fill="#e5484d"
-                      stroke="#4a0f12"
-                      strokeWidth={HEX_SIZE * 0.035}
-                      strokeLinejoin="round"
-                    />
-                  </g>
-
-                  {/* Большое число оставшихся Кристаллов Эфира. */}
-                  <circle
-                    cx={x}
-                    cy={y}
-                    r={WHIRLWIND_RADIUS * 0.48}
-                    fill="rgba(14, 10, 24, 0.48)"
-                  />
+                  {phase === 'whirlwindMovement' &&
+                    movesLeft > 0 &&
+                    hexson && (
+                      <path
+                        d={hexson.path}
+                        fill="none"
+                        stroke={selectedForMove ? '#ffd166' : '#88bbee'}
+                        strokeWidth={HEX_SIZE * 0.08}
+                        strokeLinejoin="round"
+                        strokeDasharray={
+                          selectedForMove
+                            ? undefined
+                            : `${HEX_SIZE * 0.18} ${HEX_SIZE * 0.12}`
+                        }
+                      />
+                    )}
                   <text
                     x={x}
                     y={y + HEX_SIZE * 0.06}
@@ -1385,21 +1490,12 @@ const HexGrid = () => {
                     fontSize={HEX_SIZE * 1.12}
                     fontWeight="bold"
                     fill="#f2e9ff"
+                    stroke="#0e0a18"
+                    strokeWidth={HEX_SIZE * 0.08}
+                    paintOrder="stroke"
                     transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y + HEX_SIZE * 0.06})`}
                   >
                     {whirlwind.etherCrystals}
-                  </text>
-                  <text
-                    x={x}
-                    y={y + WHIRLWIND_RADIUS * 0.4}
-                    textAnchor="middle"
-                    fontSize={HEX_SIZE * 0.2}
-                    letterSpacing={HEX_SIZE * 0.03}
-                    fill="#d8ccff"
-                    opacity={0.8}
-                    transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y + WHIRLWIND_RADIUS * 0.4})`}
-                  >
-                    ЭФИР
                   </text>
 
                   {/* Приверженность Вихря: цвет жетона Веры соответствующего домена. */}
@@ -2039,18 +2135,15 @@ const HexGrid = () => {
         </button>
         {legendOpen && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <div>🛡️ Укрытие (Объёмный Ландшафт) — цель скрыта</div>
-            <div>💎 Кристаллы Эфирита — Укрытие</div>
-            <div>🔥 / ☠️ / 🌀 / 🌊 — Опасный Ландшафт</div>
             <div>{SCENARIO_MARKER_ICON.portable} {SCENARIO_MARKER_LABEL.portable} — несёт миниатюра</div>
             <div>{SCENARIO_MARKER_ICON.bound} {SCENARIO_MARKER_LABEL.bound} — снимается по условию</div>
             <div>{SCENARIO_MARKER_ICON.prisoner} {SCENARIO_MARKER_LABEL.prisoner}</div>
             <div>{SCENARIO_MARKER_ICON.common} {SCENARIO_MARKER_LABEL.common} — открывается по сценарию</div>
-            <div>🌀 Эфирный Вихрь · 🌪️ Смерч · число в центре — запас Эфира</div>
+            <div>Эфирный Вихрь — число в центре: запас Эфира</div>
             <div>Цветной кружок у Вихря — Приверженность: 🟡 Торгвар · 🔴 Отраакс · 🟢 Роуна · ⚫ Ноктиис</div>
-            <div>↖ Красная стрелка — направление «Успех + Успех»</div>
-            <div>◇ золотой ромб — Маркер Времени</div>
-            <div>Серый пунктир на жетоне — уже активирована</div>
+            <div>Красная стрелка — сторона «Успех + Успех»</div>
+            <div>◆ золотой ромб — Маркер Времени</div>
+            <div>Серый пунктир вокруг миниатюры — уже активирована</div>
           </div>
         )}
       </div>
