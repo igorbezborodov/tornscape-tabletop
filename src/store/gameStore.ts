@@ -1476,6 +1476,8 @@ type GameState = {
   chooseGodChoice: (choiceId: string) => void;
   /** «Безумие»: подтвердить цель вынужденной атаки. */
   chooseForcedActionTarget: (targetId: string) => void;
+  /** «Отказ»: отменить выбранную карту из стека. */
+  chooseDenialTarget: (entryId: string) => void;
   /** «Призрачные Врата»: выставить следующую убранную миниатюру. */
   placeGhostGateUnit: (hex: HexCoord) => boolean;
   /** Открыть выбор места для следующей убранной миниатюры. */
@@ -2777,7 +2779,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   prepareGodCard: slug => {
     const state = get();
-    if (['godHex', 'godChoice', 'returnHex', 'madnessTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
+    if (['godHex', 'godChoice', 'returnHex', 'madnessTarget', 'denialTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -2951,7 +2953,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const card = state.pendingGodCard;
     if (!card) return;
-    if (['godHex', 'godChoice', 'returnHex', 'madnessTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
+    if (['godHex', 'godChoice', 'returnHex', 'madnessTarget', 'denialTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -3714,46 +3716,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           `«Провидение»: ${playerTitle(player)} получает +3 кубика к следующему броску инициативы.`,
         );
         break;
-      case 'denial': {
-        const targetCard = state.godStack[state.godStack.length - 1];
-        if (!targetCard) {
-          entries.push('«Отказ»: нет разыгранной Карты Бога для отмены.');
-          break;
-        }
-        if (targetCard.card.limit === 1) {
-          entries.push(
-            '«Отказ»: нельзя отменить карту уникальности «Редкая».',
-          );
-          break;
-        }
-        if (!canPayGodCard(player, targetCard.card, faithByDomain)) {
-          entries.push(
-            `«Отказ»: не хватает Веры для оплаты X = ${godCardCost(targetCard.card)}.`,
-          );
-          break;
-        }
-        const cancelCost = godCardCost(targetCard.card);
-        if (cancelCost > 0) {
-          faith = { ...faith, [player]: Math.max(0, faith[player] - cancelCost) };
-          faithByDomain = payGodCardDomain(
-            player,
-            targetCard.card,
-            faithByDomain,
-          );
-        }
-        godDiscard = {
-          ...godDiscard,
-          [targetCard.player]: [
-            ...godDiscard[targetCard.player],
-            targetCard.card,
-          ],
-        };
-        set({ godStack: state.godStack.slice(0, -1) });
-        entries.push(
-          `«Отказ»: «${targetCard.card.name}» отменена за X = ${cancelCost} Веры и отправлена в сброс.`,
-        );
+      case 'denial':
+        entries.push('«Отказ»: выберите карту в стеке.');
         break;
-      }
       case 'woody_twin': {
         if (target) {
           const slot = freeAdjacentHex({ ...state, units }, target);
@@ -4647,6 +4612,31 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       }
     }
+    if (card.slug === 'denial') {
+      const current = get();
+      const eligible = current.godStack.filter(
+        entry => entry.card.limit !== 1,
+      );
+      if (eligible.length === 0) {
+        addLogs([
+          {
+            text: '«Отказ»: в стеке нет карт Обычной или Необычной уникальности.',
+            step: 'Карты Богов',
+          },
+        ]);
+      } else {
+        current.openSelection({
+          kind: 'card',
+          title: 'Отказ: выберите карту для отмены',
+          required: true,
+          options: eligible.map(entry => ({
+            id: entry.id,
+            label: `${entry.card.name} — X = ${godCardCost(entry.card)}`,
+          })),
+          payload: { purpose: 'denialTarget', player },
+        });
+      }
+    }
     if (card.slug === 'providence') {
       const current = get();
       set({
@@ -4830,6 +4820,13 @@ export const useGameStore = create<GameState>((set, get) => ({
   passGodPriority: () => {
     const state = get();
     if (state.godStack.length === 0) return;
+    if (
+      currentSelection(state.selectionStack)?.payload?.purpose ===
+      'denialTarget'
+    ) {
+      log('Сначала выберите карту для «Отказа».', 'Карты Богов');
+      return;
+    }
     const priority = state.godPriority ?? otherPlayer(state.currentPlayer);
     if (state.godPasses === 0) {
       set({
@@ -5476,7 +5473,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   advancePhase: () => {
     const state = get();
     if (state.matchFinished) return;
-    if (['godHex', 'godChoice', 'returnHex', 'madnessTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
+    if (['godHex', 'godChoice', 'returnHex', 'madnessTarget', 'denialTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор Карты Богов.', 'Карты Богов');
       return;
     }
@@ -8503,6 +8500,55 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
     if (remainingIds.length > 0) get().openGhostGatePlacement();
     return true;
+  },
+
+  chooseDenialTarget: entryId => {
+    const state = get();
+    const request = currentSelection(state.selectionStack);
+    const payload = request?.payload as
+      | { purpose?: string; player?: PlayerId }
+      | undefined;
+    if (!request || payload?.purpose !== 'denialTarget' || !payload.player) return;
+    const entry = state.godStack.find(item => item.id === entryId);
+    if (!entry) return;
+    if (entry.card.limit === 1) {
+      log('«Отказ»: карту Редкой уникальности отменить нельзя.', 'Карты Богов');
+      return;
+    }
+    if (!canPayGodCard(payload.player, entry.card, state.faithByDomain)) {
+      log(
+        `«Отказ»: не хватает Веры для оплаты X = ${godCardCost(entry.card)}.`,
+        'Карты Богов',
+      );
+      return;
+    }
+    const cost = godCardCost(entry.card);
+    set({
+      godStack: state.godStack.filter(item => item.id !== entry.id),
+      faithMarkers: {
+        ...state.faithMarkers,
+        [payload.player]: Math.max(
+          0,
+          state.faithMarkers[payload.player] - cost,
+        ),
+      },
+      faithByDomain: payGodCardDomain(
+        payload.player,
+        entry.card,
+        state.faithByDomain,
+      ),
+      godDiscard: {
+        ...state.godDiscard,
+        [entry.player]: [...state.godDiscard[entry.player], entry.card],
+      },
+      selectionStack: popSelection(state.selectionStack),
+      godPriority:
+        state.godStack.length > 1 ? state.godPriority : null,
+    });
+    log(
+      `«Отказ»: «${entry.card.name}» отменена за X = ${cost} Веры и отправлена в сброс.`,
+      'Карты Богов',
+    );
   },
 
   chooseForcedActionTarget: targetId => {
