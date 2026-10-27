@@ -1315,6 +1315,13 @@ type GameState = {
   initiativeBonus: Record<PlayerId, number>;
   /** «Не-Жизнь»: следующая проверка Зомби автоматически успешна. */
   unlifeAutoSuccess: boolean;
+  /** «Призрачные Врата»: убранные миниатюры ждут возврата в конце Хода. */
+  pendingGhostGate: {
+    unitIds: string[];
+    firstPlayer: PlayerId;
+  } | null;
+  /** Игрок, первым завершивший активацию всех своих миниатюр в этом Ходу. */
+  firstFinishedPlayer: PlayerId | null;
   /** Зарегистрированные отложенные эффекты Карт Богов. */
   cardEffects: RegisteredCardEffect[];
   /** Общий стек выборов цели/гекса/карты. */
@@ -1459,6 +1466,10 @@ type GameState = {
   chooseGodChoice: (choiceId: string) => void;
   /** «Безумие»: подтвердить цель вынужденной атаки. */
   chooseForcedActionTarget: (targetId: string) => void;
+  /** «Призрачные Врата»: выставить следующую убранную миниатюру. */
+  placeGhostGateUnit: (hex: HexCoord) => boolean;
+  /** Открыть выбор места для следующей убранной миниатюры. */
+  openGhostGatePlacement: () => void;
   /** Выбор Гекса/Гексона для Карты Бога. */
   chooseGodHex: (hex: HexCoord) => void;
   /** Отправить событие зарегистрированным эффектам Карт Богов. */
@@ -2608,6 +2619,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  pendingGhostGate: null,
+  firstFinishedPlayer: null,
   selectionStack: [],
   lastMove: null,
   activation: null,
@@ -2684,6 +2697,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  pendingGhostGate: null,
+  firstFinishedPlayer: null,
   selectionStack: [],
   lastMove: null,
       activeUnitId: null,
@@ -4823,6 +4838,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  pendingGhostGate: null,
+  firstFinishedPlayer: null,
   selectionStack: [],
   lastMove: null,
       pendingAttack: null,
@@ -4907,6 +4924,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  pendingGhostGate: null,
+  firstFinishedPlayer: null,
   selectionStack: [],
   lastMove: null,
     });
@@ -4941,6 +4960,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  pendingGhostGate: null,
+  firstFinishedPlayer: null,
   selectionStack: [],
   lastMove: null,
     });
@@ -5218,6 +5239,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  pendingGhostGate: null,
+  firstFinishedPlayer: null,
   selectionStack: [],
   lastMove: null,
     });
@@ -5515,6 +5538,14 @@ export const useGameStore = create<GameState>((set, get) => ({
         break;
 
       case 'endOfTurn': {
+        if (state.pendingGhostGate?.unitIds.length) {
+          get().openGhostGatePlacement();
+          log(
+            'Сначала выставьте миниатюры, убранные «Призрачными Вратами».',
+            'Призрачные Врата',
+          );
+          return;
+        }
         log('Фаза VI: Конец хода.', 'Фаза VI');
 
         const scenarioResult = applyEndTurnScenarioRules(state);
@@ -5595,6 +5626,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  pendingGhostGate: null,
+  firstFinishedPlayer: null,
   selectionStack: [],
   lastMove: null,
       currentPlayer: winner,
@@ -8218,6 +8251,131 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
+  openGhostGatePlacement: () => {
+    const state = get();
+    const pending = state.pendingGhostGate;
+    if (!pending || pending.unitIds.length === 0) return;
+    const unit = state.units.find(item => item.id === pending.unitIds[0]);
+    if (!unit) {
+      set({
+        pendingGhostGate: {
+          ...pending,
+          unitIds: pending.unitIds.slice(1),
+        },
+      });
+      return;
+    }
+    const existing = currentSelection(state.selectionStack);
+    if (
+      existing?.payload?.purpose === 'ghostGateHex' &&
+      existing.payload?.unitId === unit.id
+    ) {
+      return;
+    }
+    const zone = state.deploymentZones.find(item => item.player === unit.player);
+    if (!zone) return;
+    const occupied = occupiedHexKeys(deployedUnits(state.units), state.hexsonCenters);
+    const options = state.grid.filter(hex => {
+      const footprint = footprintAt(unit, hex, state.hexsonCenters);
+      return (
+        footprint.hexes.every(inBounds) &&
+        fitsInZone(zone, footprint.anchor, unit.size, footprint.orientation) &&
+        !footprint.hexes.some(cell => occupied.has(hexKey(cell))) &&
+        !footprint.hexes.some(cell => isCoverCell(state.terrain, cell))
+      );
+    });
+    if (options.length === 0) {
+      addLogs([
+        {
+          text: `«Призрачные Врата»: для «${unit.name}» нет свободного Гекса в Зоне Расстановки.`,
+          step: 'Призрачные Врата',
+        },
+      ]);
+      return;
+    }
+    set({ currentPlayer: unit.player });
+    get().openSelection({
+      kind: 'hex',
+      title: `Призрачные Врата: выставьте «${unit.name}»`,
+      required: true,
+      options: options.map(hex => ({
+        id: hexKey(hex),
+        label: `${hex.q},${hex.r}`,
+      })),
+      payload: {
+        purpose: 'ghostGateHex',
+        unitId: unit.id,
+        player: unit.player,
+      },
+    });
+  },
+
+  placeGhostGateUnit: hex => {
+    const state = get();
+    const request = currentSelection(state.selectionStack);
+    const payload = request?.payload as
+      | { purpose?: string; unitId?: string; player?: PlayerId }
+      | undefined;
+    const pending = state.pendingGhostGate;
+    if (
+      !request ||
+      payload?.purpose !== 'ghostGateHex' ||
+      !payload.unitId ||
+      !pending
+    ) {
+      return false;
+    }
+    const unit = state.units.find(item => item.id === payload.unitId);
+    const zone = unit
+      ? state.deploymentZones.find(item => item.player === unit.player)
+      : undefined;
+    if (!unit || !zone) return false;
+    const footprint = footprintAt(unit, hex, state.hexsonCenters);
+    if (
+      !footprint.hexes.every(inBounds) ||
+      !fitsInZone(zone, footprint.anchor, unit.size, footprint.orientation)
+    ) {
+      log('«Призрачные Врата»: миниатюра не помещается в Зоне Расстановки.', 'Призрачные Врата');
+      return false;
+    }
+    const occupied = occupiedHexKeys(deployedUnits(state.units), state.hexsonCenters);
+    if (
+      footprint.hexes.some(cell => occupied.has(hexKey(cell))) ||
+      footprint.hexes.some(cell => isCoverCell(state.terrain, cell))
+    ) {
+      log('«Призрачные Врата»: выбранный Гекс занят.', 'Призрачные Врата');
+      return false;
+    }
+    const remainingIds = pending.unitIds.filter(id => id !== unit.id);
+    const units = state.units.map(item =>
+      item.id === unit.id
+        ? {
+            ...item,
+            position: footprint.anchor,
+            orientation: footprint.orientation,
+            deployed: true,
+            reserve: false,
+            activated: true,
+            timeMarkers: 0,
+          }
+        : item,
+    );
+    set({
+      units,
+      pendingGhostGate:
+        remainingIds.length > 0
+          ? { ...pending, unitIds: remainingIds }
+          : null,
+      selectionStack: popSelection(state.selectionStack),
+    });
+    log(
+      `«Призрачные Врата»: «${unit.name}» выставлена в ${hexKey(footprint.anchor)}.`,
+      'Призрачные Врата',
+    );
+    if (remainingIds.length > 0) get().openGhostGatePlacement();
+    return true;
+  },
+
   chooseForcedActionTarget: targetId => {
     const state = get();
     const request = currentSelection(state.selectionStack);
@@ -8321,6 +8479,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     let terrain = state.terrain;
     let whirlwinds = state.whirlwinds;
     const logs: string[] = [];
+    const removedByGate: string[] = [];
 
     if (pending.kind === 'quicksand') {
       units = units.map(unit => {
@@ -8430,6 +8589,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 }
               : item,
           );
+          removedByGate.push(unit.id);
           logs.push(`«${unit.name}» не прошла Проверку Уклонения и убрана с поля.`);
         }
       }
@@ -8487,6 +8647,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       terrain,
       whirlwinds,
       selectionStack: popSelection(state.selectionStack),
+      pendingGhostGate:
+        removedByGate.length > 0
+          ? {
+              unitIds: [
+                ...new Set([
+                  ...(state.pendingGhostGate?.unitIds ?? []),
+                  ...removedByGate,
+                ]),
+              ],
+              firstPlayer:
+                state.pendingGhostGate?.firstPlayer ??
+                state.firstFinishedPlayer ??
+                pending.player,
+            }
+          : state.pendingGhostGate,
     });
     addLogs(logs.map(text => ({ text, step: 'Карты Богов' })));
     if (isSideWiped(units)) get().finishMatch();
@@ -8683,10 +8858,16 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const bothDone =
       remaining('player1').length === 0 && remaining('player2').length === 0;
+    let firstFinishedPlayer = state.firstFinishedPlayer;
+    if (!firstFinishedPlayer) {
+      if (remaining(current).length === 0) firstFinishedPlayer = current;
+      else if (remaining(opponent).length === 0) firstFinishedPlayer = opponent;
+    }
 
     set({
       units,
       stats,
+      firstFinishedPlayer,
       scenarioMarkers: syncScenarioMarkers(
         state.scenarioMarkers,
         units,

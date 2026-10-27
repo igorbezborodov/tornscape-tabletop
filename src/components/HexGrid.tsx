@@ -92,6 +92,7 @@ const HexGrid = () => {
     deploymentZones,
     deployingPlayer,
     placeReturnedUnit,
+    placeGhostGateUnit,
     selectionStack,
     selectSelectionOption,
     openSelection,
@@ -111,6 +112,7 @@ const HexGrid = () => {
   const [pendingMoveAnchor, setPendingMoveAnchor] = useState<HexCoord | null>(null);
   const [pendingReturnHex, setPendingReturnHex] = useState<HexCoord | null>(null);
   const [pendingGodHexChoice, setPendingGodHexChoice] = useState<HexCoord | null>(null);
+  const [pendingGhostGateHex, setPendingGhostGateHex] = useState<HexCoord | null>(null);
   const [legendOpen, setLegendOpen] = useState(true);
 
   const isDeployment = setupStage === 'deployment';
@@ -213,10 +215,33 @@ const HexGrid = () => {
       }),
     [returnRequest],
   );
+  const ghostGateRequest = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(request => request.payload?.purpose === 'ghostGateHex'),
+    [selectionStack],
+  );
+  const ghostGateOptions = useMemo(
+    () =>
+      (ghostGateRequest?.options ?? []).map(option => {
+        const [q, r] = option.id.split(',').map(Number);
+        return { q, r };
+      }),
+    [ghostGateRequest],
+  );
+  const ghostGateOptionKeys = useMemo(
+    () => new Set(ghostGateOptions.map(hexKey)),
+    [ghostGateOptions],
+  );
 
   useEffect(() => {
     setPendingReturnHex(null);
   }, [returnRequest?.id]);
+
+  useEffect(() => {
+    setPendingGhostGateHex(null);
+  }, [ghostGateRequest?.id]);
 
   const returnZoneKeys = useMemo(
     () => new Set(returnOptions.map(hexKey)),
@@ -534,6 +559,10 @@ const HexGrid = () => {
       if (returnZoneKeys.has(key)) setPendingReturnHex(hex);
       return;
     }
+    if (ghostGateRequest) {
+      if (ghostGateOptionKeys.has(key)) setPendingGhostGateHex(hex);
+      return;
+    }
 
     // 0г. Карта Бога с выбором Гекса/Гексона.
     if (hexRequest) {
@@ -611,6 +640,8 @@ const HexGrid = () => {
     }
     if (returnZoneKeys.has(key)) fill = '#2f5a45';
     if (godHexKeys.has(key)) fill = '#4a3f6a';
+    if (ghostGateOptionKeys.has(key)) fill = '#3f5a6a';
+    if (pendingGhostGateHex && hexKey(pendingGhostGateHex) === key) fill = '#5a7a8a';
     if (pendingGodHexChoice && hexKey(pendingGodHexChoice) === key) fill = '#6a4f8a';
     if (isReachable) fill = '#3a5a80';
     if (pendingFootprintKeys.has(key)) fill = '#4f7a4f';
@@ -1067,6 +1098,74 @@ const HexGrid = () => {
             <button
               type="button"
               onClick={() => setPendingReturnHex(null)}
+              style={{
+                flex: 1,
+                padding: '7px 8px',
+                borderRadius: 6,
+                border: '1px solid #55708a',
+                background: '#243243',
+                color: '#fff',
+                cursor: 'pointer',
+                fontSize: 12,
+              }}
+            >
+              Сбросить выбор
+            </button>
+          </div>
+        </div>
+      )}
+
+      {ghostGateRequest && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 12,
+            left: 12,
+            maxWidth: 340,
+            background: 'rgba(24, 34, 42, 0.96)',
+            border: '1px solid #6a9ac9',
+            borderRadius: 8,
+            padding: 12,
+            fontSize: 13,
+            color: '#d0e8ff',
+          }}
+        >
+          <div style={{ fontWeight: 'bold', fontSize: 15, marginBottom: 6 }}>
+            {ghostGateRequest.title}
+          </div>
+          <div>Выберите Гекс в своей Зоне Расстановки.</div>
+          {pendingGhostGateHex && (
+            <div style={{ marginTop: 8 }}>
+              Выбрано: {pendingGhostGateHex.q},{pendingGhostGateHex.r}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+            <button
+              type="button"
+              disabled={!pendingGhostGateHex}
+              onClick={() => {
+                if (pendingGhostGateHex) {
+                  placeGhostGateUnit(pendingGhostGateHex);
+                  setPendingGhostGateHex(null);
+                }
+              }}
+              style={{
+                flex: 1,
+                padding: '7px 8px',
+                borderRadius: 6,
+                border: '1px solid #8a6a3a',
+                background: '#4a3f1f',
+                color: '#fff',
+                cursor: pendingGhostGateHex ? 'pointer' : 'not-allowed',
+                opacity: pendingGhostGateHex ? 1 : 0.5,
+                fontSize: 12,
+              }}
+            >
+              Выставить
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingGhostGateHex(null)}
               style={{
                 flex: 1,
                 padding: '7px 8px',
