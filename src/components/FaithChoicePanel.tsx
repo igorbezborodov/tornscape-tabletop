@@ -35,8 +35,8 @@ const FaithChoicePanel = () => {
         <div style={{ marginBottom: pendingFaithChoices.length > 0 ? 12 : 0 }}>
           <b>Приверженность для взаимодействия с Вихрем</b>
           <div style={{ opacity: 0.8, margin: '4px 0 8px' }}>
-            «{pendingWhirlwindDomain.unitName}»: выберите домен до броска. Он определит
-            Приверженность Вихря и цвет Веры за критические успехи.
+            «{pendingWhirlwindDomain.unitName}»: выберите домен до взаимодействия. Он
+            определит Приверженность Вихря и цвет Веры за критические успехи.
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {pendingWhirlwindDomain.domains.map(domain => (

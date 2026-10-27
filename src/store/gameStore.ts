@@ -36,6 +36,7 @@ import type {
   Whirlwind,
 } from '../types/game';
 import {
+  DOMAIN_LABEL,
   HOSTILE_DOMAINS,
   STATE_MARKER_LABEL,
   STATE_MARKER_ORDER,
@@ -50,6 +51,7 @@ import {
   hexNeighbors,
   hexesOfHexson,
   hexToPixel,
+  hexsonDistance,
   hexsonNeighbors,
   hexsonOf,
 } from '../lib/hex';
@@ -131,7 +133,11 @@ import {
   regenerationLevel,
   targetMaxRange,
 } from '../lib/abilities';
-import { parseUnitProperties, unitProperties } from '../lib/effects';
+import {
+  isMarkerBlockedByDefense,
+  parseUnitProperties,
+  unitProperties,
+} from '../lib/effects';
 import {
   effectOperationsFor,
   healAmountFromOperations,
@@ -139,12 +145,23 @@ import {
   statusesFromOperations,
 } from '../lib/effectRuntime';
 import {
+  allegianceFor,
   createWhirlwind,
   isInWhirlwind,
   moveWhirlwind,
   reactionsBlockedInWhirlwind,
   takeEtherCrystals,
 } from '../lib/whirlwinds';
+import {
+  emptyEtherealState,
+  etherealCardFor,
+  etherealTable,
+  makeEtherealDraw,
+  rollStateMarker,
+  shuffleEtherealDeck,
+  type EtherealContext,
+  type EtherealState,
+} from '../lib/etherealPhenomena';
 import {
   MAX_VP,
   SCENARIOS,
@@ -176,6 +193,16 @@ const otherPlayer = (player: PlayerId): PlayerId =>
   player === 'player1' ? 'player2' : 'player1';
 
 const inBounds = (h: HexCoord) => initialHexes.some(hex => hex.q === h.q && hex.r === h.r);
+
+/**
+ * Приверженности миниатюры для взаимодействия с Вихрем.
+ * Пустой `faithDomains` — миниатюра без приверженности: домен фракции
+ * (`unit.domain`) в этом случае не подставляется.
+ */
+const unitFaithDomainsForInteraction = (unit: Unit): DomainSlug[] => {
+  if (Array.isArray(unit.faithDomains)) return [...unit.faithDomains];
+  return unit.domain ? [unit.domain] : [];
+};
 
 /**
  * Создаёт Миниатюру из записи ростера.
@@ -791,6 +818,164 @@ const performFreeAttacks = (
 };
 
 /**
+ * Единичная Атака Ближнего Боя для Кристального Двойника. Копия не имеет
+ * снаряжения и маркеров, поэтому вызывающий передаёт отдельную «миниатюру».
+ */
+const resolveEtherealMelee = (
+  state: GameState,
+  attacker: Unit,
+  targetId: string,
+  label: string,
+  creditFaith: boolean,
+): CombatOutcome | null => {
+  const target = state.units.find(item => item.id === targetId);
+  if (!target || target.hp <= 0 || target.dead) return null;
+  const tile = attacker.attackTiles.find(item => item.kind === 'meleeAttack');
+  if (!tile) return null;
+  if (unitDistance(attacker, target, state.hexsonCenters) > tile.range) return null;
+
+  const defenseBonus =
+    target.defenseBonus +
+    statusDefenseBonus(target) +
+    typedDefenseBonus(target, tile.damageType) +
+    bigMiniatureDefenseBonus(target, attacker, state.terrain, state.hexsonCenters);
+  const targetMelee = target.attackTiles.find(item => item.kind === 'meleeAttack');
+  const result = resolveAttack(
+    {
+      action: tile,
+      kind: 'melee',
+      defenseBonus,
+      attackerEffects: attacker.effects,
+      defenderEffects: target.effects,
+      defenderKeywords: target.keywords,
+      defenderWounded: target.hp < target.maxHp,
+      defenderStatuses: target.statuses,
+      attackerBonuses: {
+        concentration: 0,
+        hunger: false,
+        nearEtherCrystals: false,
+        meleeAttackBonus: 0,
+        rangedAttackBonus: 0,
+        equipmentAgility: 0,
+      },
+      defender: {
+        name: target.name,
+        size: target.size,
+        defensePool: scenarioDefensePool(target),
+        meleeAction: targetMelee,
+        maxHp: target.maxHp,
+        properties: unitProperties(target),
+        ignoreArmorRules: target.ignoreArmorRules,
+        equipmentBonuses: target.equipmentBonuses,
+      },
+    },
+    target.name,
+  );
+
+  let units = state.units;
+  let stats = state.stats;
+  let faithMarkers = { ...state.faithMarkers };
+  let faithByDomain = { ...state.faithByDomain };
+  const logs: string[] = [
+    `${label}: «${attacker.name}» атакует «${target.name}» действием «${tile.name}».`,
+  ];
+  if (creditFaith) {
+    const credit = creditFaithMarkers(
+      faithMarkers,
+      faithByDomain,
+      stats,
+      attacker.player,
+      result.faithToAttacker,
+      attacker.domain,
+      attacker,
+    );
+    faithMarkers = credit.faithMarkers;
+    faithByDomain = credit.faithByDomain;
+    stats = credit.stats;
+  }
+  if (result.damageToDefender > 0) {
+    const applied = damageUnit({ ...state, units, stats }, target.id, result.damageToDefender);
+    units = applied.units;
+    stats = applied.stats;
+    logs.push(...applied.logs);
+  }
+  if (result.stateMarker && result.damageToDefender > 0) {
+    const targetNow = units.find(item => item.id === target.id);
+    if (targetNow && targetNow.hp > 0) {
+      const applied = addStateMarker(targetNow, result.stateMarker, attacker.size === 'huge');
+      if (applied.applied) {
+        units = units.map(item => (item.id === target.id ? applied.unit : item));
+        logs.push(`Цель получает Маркер Состояния «${result.stateMarker}».`);
+      }
+    }
+  }
+  if (result.effectMarkers.length > 0 || result.effectStatuses.length > 0) {
+    const applied = applyCombatEffectConditions(
+      units,
+      target.id,
+      result.effectMarkers,
+      result.effectStatuses,
+      label,
+    );
+    units = applied.units;
+    logs.push(...applied.logs);
+  }
+  logs.push(`Итог: ${result.summary}.`);
+  const targetAfter = units.find(item => item.id === target.id);
+  return {
+    units,
+    stats,
+    faithMarkers,
+    faithByDomain,
+    logs,
+    killed: !targetAfter || targetAfter.hp <= 0 || Boolean(targetAfter.dead),
+  };
+};
+
+/** Маркер блокируется Защитой от соответствующего источника. */
+const etherealMarkerBlocked = (unit: Unit, marker: StateMarker): boolean =>
+  isMarkerBlockedByDefense(unitProperties(unit), marker);
+
+/** Союзная Пехотная миниатюра в радиусе Гексонов от точки. */
+const etherealFootprintWithin = (
+  state: GameState,
+  unit: Unit,
+  center: HexCoord,
+  radius: number,
+): boolean =>
+  unitFootprint(unit, state.hexsonCenters).hexsons.some(
+    hexson => hexsonDistance(hexson, center) <= radius,
+  );
+
+/**
+ * Swaps anchor of a unit without pathfinding: the caller already checked the
+ * destination. Returns null when the footprint does not fit or overlaps.
+ */
+const teleportEtherealUnit = (
+  state: GameState,
+  unitId: string,
+  destination: HexCoord,
+  orientation?: number,
+): Unit[] | null => {
+  const unit = state.units.find(item => item.id === unitId);
+  if (!unit) return null;
+  const moved: Unit = {
+    ...unit,
+    position: destination,
+    orientation: orientation ?? unit.orientation,
+  };
+  const footprint = footprintAt(moved, destination, state.hexsonCenters);
+  if (!footprint.hexes.every(inBounds)) return null;
+  if (footprint.hexes.some(hex => isCoverCell(state.terrain, hex))) return null;
+  const occupied = occupiedHexKeys(
+    deployedUnits(state.units).filter(item => item.id !== unitId),
+    state.hexsonCenters,
+  );
+  if (footprint.hexes.some(hex => occupied.has(hexKey(hex)))) return null;
+  return state.units.map(item => (item.id === unitId ? moved : item));
+};
+
+/**
  * Правила движения по размеру Миниатюры (movement.txt).
  *
  *  - Пехота проходит сквозь союзников, но не через врагов и Объёмный Ландшафт;
@@ -1357,6 +1542,13 @@ type ActivationState = {
   targetIds: string[];
   /** Опасный ландшафт, уже сработавший в этой Активации (не более раза). */
   hazardsTriggered: TerrainType[];
+  /** Гекс и ориентация, с которых началась Активация («Омут Времен»). */
+  startPosition?: HexCoord;
+  startOrientation?: number;
+  /** Вихри, по которым уже сработало Попадание в Вихрь в этой Активации. */
+  whirlwindHits?: string[];
+  /** Вихри, для которых уже бросали Стабилизацию в этой Активации. */
+  whirlwindStabilized?: string[];
   /** Выбранная цель атаки до подтверждения и заявления Реакций (Шаг 6). */
   selectedTargetId: string | null;
   /** Цель подтверждена; теперь можно заявлять Реакции и разрешать атаку. */
@@ -1411,6 +1603,10 @@ type GameState = {
     actionId: string;
     dice: InitiativeRoll['dice'];
   } | null;
+  /** Колода, очередь и текущий контекст Карт Эфирных Явлений. */
+  ethereal: EtherealState;
+  /** «Омут Времен»: миниатюра реактивируется после завершения Активации. */
+  pendingEtherealReactivation: string | null;
   /** «Не-Жизнь»: следующая проверка Зомби автоматически успешна. */
   unlifeAutoSuccess: boolean;
   /** «Призрачные Врата»: убранные миниатюры ждут возврата в конце Хода. */
@@ -1462,6 +1658,12 @@ type GameState = {
   cancelGodCard: () => void;
   resolveFaithChoice: (id: string, domain: DomainSlug) => void;
   chooseWhirlwindDomain: (domain: DomainSlug) => void;
+  /** Стабилизация и розыгрыш Попадания в Вихрь после выбора домена. */
+  resolveWhirlwindHit: (
+    context: EtherealContext,
+    domain?: DomainSlug,
+    options?: { stabilizationAllowed?: boolean },
+  ) => void;
   passGodPriority: () => void;
   /** Сбросить снаряжение и применить его разовый эффект. */
   discardEquipment: (unitId: string, slug: string) => void;
@@ -1481,6 +1683,11 @@ type GameState = {
     unitId: string;
     unitName: string;
     domains: DomainSlug[];
+    /** Выбор домена прерывает Попадание в Вихрь и продолжает его после ответа. */
+    resume?: {
+      context: EtherealContext;
+      stabilizationAllowed: boolean;
+    };
   } | null;
   whirlwindDomainOverride: DomainSlug | null;
   etherMarkers: Record<PlayerId, number>;
@@ -1543,7 +1750,7 @@ type GameState = {
   confirmInitiativeChoice: () => void;
   continueActionRoll: () => void;
 
-  beginActivation: (unitId: string) => void;
+  beginActivation: (unitId: string, timeMarkersOverride?: number) => void;
   selectAction: (actionId: string) => void;
   /** Объявить/отменить «Перегрузку» перед Атакой Ближнего Боя. */
   toggleOverload: () => void;
@@ -1582,6 +1789,16 @@ type GameState = {
   openSelection: (request: Omit<SelectionRequest, 'id'> & { id?: string }) => void;
   selectSelectionOption: (optionId: string) => void;
   closeSelection: () => void;
+
+  /** Начать розыгрыш Карт Эфирных Явлений по таблице Приверженности. */
+  beginEtherealDraw: (
+    context: EtherealContext,
+    allegiance: 'allied' | 'neutral' | 'hostile',
+  ) => void;
+  /** Разрешить следующую карту из очереди. */
+  resolveNextEthereal: () => void;
+  /** Выбор игрока внутри эффекта Карты Эфирного Явления. */
+  chooseEtherealOption: (optionId: string) => void;
 
   moveWhirlwinds: () => void;
   endTurn: () => void;
@@ -2849,6 +3066,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
   pendingActionRoll: null,
+  ethereal: emptyEtherealState(),
+  pendingEtherealReactivation: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -2929,6 +3148,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
   pendingActionRoll: null,
+  ethereal: emptyEtherealState(),
+  pendingEtherealReactivation: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -3395,11 +3616,103 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
   },
 
+  resolveWhirlwindHit: (context, domain, options = {}) => {
+    const state = get();
+    const found = state.whirlwinds.find(
+      item => item.id === context.whirlwindId,
+    );
+    if (!found) {
+      log('Вихрь больше не на поле — взаимодействие отменено.', 'Эфирные Явления');
+      return;
+    }
+    let whirlwind = found;
+    let whirlwinds = state.whirlwinds;
+    const activation = state.activation;
+    const stabilizationAllowed =
+      options.stabilizationAllowed ??
+      (activation ? (activation.whirlwindStabilized ?? []).length === 0 : true);
+    let stabilized = false;
+
+    if (
+      !whirlwind.domain &&
+      domain &&
+      stabilizationAllowed &&
+      state.scenario !== 'whirlwindHunter' &&
+      state.scenario !== 'etherealMaelstrom'
+    ) {
+      const stab = rollPool({ attack: 1, agility: 0, mastery: 0 });
+      const face = stab[0]?.face ?? 'blank';
+      const stabilizedDomain =
+        face === 'critical'
+          ? HOSTILE_DOMAINS[domain] ?? null
+          : face === 'blank'
+            ? domain
+            : null;
+      whirlwind = { ...whirlwind, domain: stabilizedDomain };
+      whirlwinds = whirlwinds.map(item =>
+        item.id === whirlwind.id ? whirlwind : item,
+      );
+      stabilized = true;
+      log(
+        `Стабилизация Вихря при взаимодействии: ${describeDice(stab)} → ${stabilizedDomain ? DOMAIN_LABEL[stabilizedDomain] : 'без приверженности'}.`,
+        'Эфирные Явления',
+      );
+    }
+
+    let activationPatch: Partial<GameState> = {};
+    if (
+      activation &&
+      context.activeUnitId &&
+      !(activation.whirlwindHits ?? []).includes(whirlwind.id)
+    ) {
+      activationPatch = {
+        activation: {
+          ...activation,
+          whirlwindHits: [...(activation.whirlwindHits ?? []), whirlwind.id],
+          whirlwindStabilized: stabilized
+            ? [...(activation.whirlwindStabilized ?? []), whirlwind.id]
+            : activation.whirlwindStabilized,
+        },
+      };
+    } else if (activation && stabilized) {
+      activationPatch = {
+        activation: {
+          ...activation,
+          whirlwindStabilized: [
+            ...(activation.whirlwindStabilized ?? []),
+            whirlwind.id,
+          ],
+        },
+      };
+    }
+
+    set({ whirlwinds, ...activationPatch });
+    const current = get();
+    const updated =
+      current.whirlwinds.find(item => item.id === whirlwind.id) ?? whirlwind;
+    get().beginEtherealDraw(
+      {
+        ...context,
+        domain,
+        whirlwindPosition: updated.position,
+      },
+      allegianceFor(updated, domain),
+    );
+  },
+
   chooseWhirlwindDomain: domain => {
     const state = get();
     const pending = state.pendingWhirlwindDomain;
     if (!pending || !pending.domains.includes(domain)) return;
     set({ pendingWhirlwindDomain: null, whirlwindDomainOverride: domain });
+    if (pending.resume) {
+      get().resolveWhirlwindHit(
+        pending.resume.context,
+        domain,
+        { stabilizationAllowed: pending.resume.stabilizationAllowed },
+      );
+      return;
+    }
     get().selectAction('investigate');
   },
 
@@ -5346,6 +5659,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
   pendingActionRoll: null,
+  ethereal: emptyEtherealState(),
+  pendingEtherealReactivation: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -5434,6 +5749,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
   pendingActionRoll: null,
+  ethereal: emptyEtherealState(),
+  pendingEtherealReactivation: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -5753,6 +6070,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
   pendingActionRoll: null,
+  ethereal: emptyEtherealState(),
+  pendingEtherealReactivation: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -5789,6 +6108,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   activateFromReserve: (unitId, hex) => {
     const state = get();
     if (state.phase !== 'activation' || state.setupStage !== 'complete') return false;
+    if (state.ethereal.context || state.pendingWhirlwindDomain) {
+      log('Сначала разрешите взаимодействие с Вихрем.', 'Эфирный Вихрь');
+      return false;
+    }
 
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || !unit.reserve) return false;
@@ -5920,6 +6243,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         reachable: [],
         targetIds: [],
         hazardsTriggered,
+        startPosition: footprint.anchor,
+        startOrientation: footprint.orientation,
+        whirlwindHits: [],
+        whirlwindStabilized: [],
         selectedTargetId: null,
         counterOptions: [],
         pendingCounters: [],
@@ -5928,6 +6255,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
+      whirlwindDomainOverride: null,
       selectionStack: state.selectionStack.filter(
         request => request.payload?.purpose !== 'reserveHex',
       ),
@@ -5957,6 +6285,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingActionRoll) {
       log('Сначала завершите текущий бросок действия.', 'Шаг 6');
+      return;
+    }
+    if (state.ethereal.context) {
+      log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
+      return;
+    }
+    if (state.pendingWhirlwindDomain) {
+      log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
       return;
     }
 
@@ -6089,6 +6425,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
   pendingActionRoll: null,
+  pendingEtherealReactivation: null,
   unlifeAutoSuccess: false,
   cardEffects: expireCardEffects(state.cardEffects, 'turn'),
   lastMove: null,
@@ -6294,10 +6631,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     get().selectAction(pending.actionId);
   },
 
-  beginActivation: unitId => {
+  beginActivation: (unitId, timeMarkersOverride) => {
     const state = get();
     if (state.phase !== 'activation') {
       log('Активация доступна только в Фазе IV.', 'Фаза IV');
+      return;
+    }
+    if (state.ethereal.context) {
+      log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
+      return;
+    }
+    if (state.pendingWhirlwindDomain) {
+      log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
       return;
     }
 
@@ -6466,10 +6811,16 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // Шаг 3: начало Активации — выдача Маркеров Времени.
     const timeGain =
-      working.scenarioArtifact === 'stoneOtraaks' ? 3 : ACTIVATION_TIME_MARKERS;
+      timeMarkersOverride ??
+      (working.scenarioArtifact === 'stoneOtraaks'
+        ? 3
+        : ACTIVATION_TIME_MARKERS);
     working = {
       ...working,
-      timeMarkers: Math.min(MAX_TIME_MARKERS, working.timeMarkers + timeGain),
+      timeMarkers:
+        timeMarkersOverride !== undefined
+          ? Math.min(MAX_TIME_MARKERS, timeMarkersOverride)
+          : Math.min(MAX_TIME_MARKERS, working.timeMarkers + timeGain),
       activated: false,
       reactivations: unit.activated ? unit.reactivations + 1 : unit.reactivations,
       freeAttacksUsed: [],
@@ -6530,6 +6881,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         reachable: [],
         targetIds: [],
         hazardsTriggered,
+        startPosition: working.position,
+        startOrientation: working.orientation,
+        whirlwindHits: [],
+        whirlwindStabilized: [],
         selectedTargetId: null,
         counterOptions: [],
         pendingCounters: [],
@@ -6538,9 +6893,53 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
+      whirlwindDomainOverride: null,
     });
 
     addLogs(logs);
+
+    // Попадание в Вихрь: начало Активации внутри Вихря (Шаг 2).
+    const startWhirlwind = get().whirlwinds.find(item =>
+      isInWhirlwind(item, working.position),
+    );
+    if (startWhirlwind) {
+      const current = get();
+      const domains = unitFaithDomainsForInteraction(unit);
+      const chosenDomain =
+        current.whirlwindDomainOverride ??
+        (domains.length === 1 ? domains[0] : undefined);
+      const context: EtherealContext = {
+        unitId: unit.id,
+        player: unit.player,
+        whirlwindId: startWhirlwind.id,
+        whirlwindPosition: startWhirlwind.position,
+        source: 'vortexHit',
+        domain: chosenDomain,
+        activeUnitId: unit.id,
+        startPosition: working.position,
+        startOrientation: working.orientation,
+      };
+      const stabilizationAllowed =
+        (current.activation?.whirlwindStabilized ?? []).length === 0;
+      if (domains.length > 1 && !current.whirlwindDomainOverride) {
+        set({
+          pendingWhirlwindDomain: {
+            unitId: unit.id,
+            unitName: unit.name,
+            domains,
+            resume: { context, stabilizationAllowed },
+          },
+        });
+        log(
+          `«${unit.name}» имеет несколько Приверженностей: выберите домен до взаимодействия с Вихрем.`,
+          'Эфирные Явления',
+        );
+      } else {
+        get().resolveWhirlwindHit(context, chosenDomain, {
+          stabilizationAllowed,
+        });
+      }
+    }
   },
 
   toggleOverload: () => {
@@ -6590,6 +6989,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     if (state.pendingStep11) {
       log('Сначала завершите окно Шага 11.', 'Шаг 11');
+      return;
+    }
+    if (state.ethereal.context) {
+      log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
+      return;
+    }
+    if (state.pendingWhirlwindDomain) {
+      log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
       return;
     }
     if (
@@ -6936,6 +7343,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       let faithByDomain = state.faithByDomain;
       const entries: string[] = [];
       let aetherCompassUsed = false;
+      let pendingEthereal:
+        | {
+            context: EtherealContext;
+            allegiance: 'allied' | 'neutral' | 'hostile';
+          }
+        | null = null;
+      let stabilizedWhirlwindId: string | null = null;
+      let depletedWhirlwindId: string | null = null;
 
       if (tile.kind === 'investigate') {
         const whirlwind = state.whirlwinds.find(item => isInWhirlwind(item, unit.position));
@@ -6961,9 +7376,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
           return;
         }
+        const domainsForInteraction = unitFaithDomainsForInteraction(unit);
         const interactionDomain =
           state.whirlwindDomainOverride ??
-          (unit.faithDomains?.length === 1 ? unit.faithDomains[0] : unit.domain);
+          (domainsForInteraction.length === 1
+            ? domainsForInteraction[0]
+            : undefined);
         const pool = tile.pool ?? { attack: 1, agility: 0, mastery: 0 };
         const pendingRoll =
           state.pendingActionRoll?.unitId === unit.id &&
@@ -7031,13 +7449,16 @@ export const useGameStore = create<GameState>((set, get) => ({
         ).length;
         const doubled = Math.min(attackSuccesses, masterySuccesses);
         const requested = attackSuccesses + doubled;
+        const researchSucceeded = attackSuccesses > 0;
 
+        // Стабилизация Вихря: не более одного раза за Активацию.
         let currentWhirlwind = whirlwind;
         if (
           !whirlwind.domain &&
           interactionDomain &&
           state.scenario !== 'whirlwindHunter' &&
-          state.scenario !== 'etherealMaelstrom'
+          state.scenario !== 'etherealMaelstrom' &&
+          (activation.whirlwindStabilized ?? []).length === 0
         ) {
           const stab = rollPool({ attack: 1, agility: 0, mastery: 0 });
           const face = stab[0]?.face ?? 'blank';
@@ -7048,79 +7469,132 @@ export const useGameStore = create<GameState>((set, get) => ({
                 ? interactionDomain
                 : null;
           currentWhirlwind = { ...currentWhirlwind, domain };
+          stabilizedWhirlwindId = whirlwind.id;
           entries.push(
-            `Стабилизация Вихря: бросок 1 Кубика Атаки → ${describeDice(stab)}; Приверженность Вихря — ${domain ?? 'без приверженности'}.`,
+            `Стабилизация Вихря: бросок 1 Кубика Атаки → ${describeDice(stab)}; Приверженность Вихря — ${domain ? DOMAIN_LABEL[domain] : 'без приверженности'}.`,
+          );
+        }
+        const interactionAllegiance = allegianceFor(
+          currentWhirlwind,
+          interactionDomain,
+        );
+
+        if (researchSucceeded) {
+          const taken = takeEtherCrystals(currentWhirlwind, requested);
+          const depleted = taken.whirlwind.etherCrystals <= 0;
+          // В сценарии 15 стартовые Вихри не убираются с поля: они остаются
+          // с нулевым запасом и позже считаются захваченными.
+          const keepEmpty =
+            state.scenario === 'whirlwindHunter' && Boolean(whirlwind.initial);
+          whirlwinds = state.whirlwinds
+            .map(item =>
+              item.id === whirlwind.id
+                ? { ...taken.whirlwind, domain: currentWhirlwind.domain }
+                : item,
+            )
+            .filter(
+              item => item.etherCrystals > 0 || item.id === whirlwind.id,
+            );
+          if (depleted && !keepEmpty) {
+            depletedWhirlwindId = whirlwind.id;
+          }
+          if (taken.taken > 0) {
+            crystals = {
+              ...state.crystals,
+              [unit.player]: state.crystals[unit.player] + taken.taken,
+            };
+            stats = {
+              ...state.stats,
+              [unit.player]: {
+                ...state.stats[unit.player],
+                crystals: state.stats[unit.player].crystals + taken.taken,
+              },
+            };
+            entries.push(
+              `«${unit.name}» исследует Вихрь: бросок ${describeDice(dice)} → успехов ${attackSuccesses}${doubled > 0 ? ` (Мастерство удваивает ${doubled})` : ''}; забрано ${taken.taken} Кристалл(ов) Эфира.`,
+            );
+          } else {
+            entries.push(
+              `«${unit.name}» исследует Вихрь, но свободного Эфира не осталось.`,
+            );
+          }
+          if (depleted) {
+            if (keepEmpty) {
+              entries.push(
+                'Запас Эфира Вихря исчерпан — Вихрь остался на поле без Кристаллов.',
+              );
+            } else {
+              entries.push(
+                'Запас Эфира Вихря исчерпан — плитка Вихря будет убрана после розыгрыша Карт Эфирных Явлений.',
+              );
+              const removedByInvestigation = whirlwind.initial !== false;
+              if (removedByInvestigation) {
+                stats = {
+                  ...stats,
+                  [unit.player]: {
+                    ...stats[unit.player],
+                    whirlwindsRemoved: stats[unit.player].whirlwindsRemoved + 1,
+                  },
+                };
+              }
+              if (state.scenario === 'lostRelic' && relicDeck.length > 0) {
+                const [domain, ...rest] = relicDeck;
+                relicDeck = rest;
+                const isRelic = domain === 'torgvar';
+                const relic = isRelic
+                  ? RELICS[Math.floor(Math.random() * RELICS.length)] ?? RELICS[0]
+                  : undefined;
+                scenarioMarkers = [
+                  ...scenarioMarkers,
+                  {
+                    id: `relic-cache-${domain}-${state.turn}-${scenarioMarkers.length + 1}`,
+                    kind: 'portable',
+                    position: whirlwind.position,
+                    owner: null,
+                    carrierUnitId: null,
+                    revealed: false,
+                    artifactId: relic,
+                  },
+                ];
+                entries.push(
+                  isRelic
+                    ? 'В занятом Вихре обнаружилось хранилище с Реликвией — положите Маркер в его Гексон.'
+                    : 'В занятом Вихре обнаружилось пустое хранилище — положите Маркер в его Гексон.',
+                );
+              }
+            }
+          }
+        } else {
+          entries.push(
+            `«${unit.name}» исследует Вихрь: бросок ${describeDice(dice)} → успехов нет. Кристаллы не получены.`,
           );
         }
 
-        const taken = takeEtherCrystals(currentWhirlwind, requested);
-        const depleted = taken.whirlwind.etherCrystals <= 0;
-        // В сценарии 15 стартовые Вихри не убираются с поля: они остаются
-        // с нулевым запасом и позже считаются захваченными.
-        const keepEmpty = state.scenario === 'whirlwindHunter' && Boolean(whirlwind.initial);
-        whirlwinds = state.whirlwinds
-          .map(item => (item.id === whirlwind.id ? taken.whirlwind : item))
-          .filter(item => item.etherCrystals > 0 || (keepEmpty && item.id === whirlwind.id));
-        if (taken.taken > 0) {
-          crystals = {
-            ...state.crystals,
-            [unit.player]: state.crystals[unit.player] + taken.taken,
-          };
-          stats = {
-            ...state.stats,
-            [unit.player]: {
-              ...state.stats[unit.player],
-              crystals: state.stats[unit.player].crystals + taken.taken,
-            },
-          };
-          entries.push(
-            `«${unit.name}» исследует Вихрь: бросок ${describeDice(dice)} → успехов ${attackSuccesses}${doubled > 0 ? ` (Мастерство удваивает ${doubled})` : ''}; забрано ${taken.taken} Кристалл(ов) Эфира.`,
+        if (stabilizedWhirlwindId) {
+          whirlwinds = whirlwinds.map(item =>
+            item.id === stabilizedWhirlwindId
+              ? { ...item, domain: currentWhirlwind.domain }
+              : item,
           );
-        } else {
-          entries.push(`«${unit.name}» исследует Вихрь, но успехов нет — Кристаллы не получены.`);
         }
-        if (depleted) {
-          if (keepEmpty) {
-            entries.push('Запас Эфира Вихря исчерпан — Вихрь остался на поле без Кристаллов.');
-          } else {
-            entries.push('Запас Эфира Вихря исчерпан — плитка Вихря убрана с поля.');
-            const removedByInvestigation = whirlwind.initial !== false;
-            if (removedByInvestigation) {
-              stats = {
-                ...stats,
-                [unit.player]: {
-                  ...stats[unit.player],
-                  whirlwindsRemoved: stats[unit.player].whirlwindsRemoved + 1,
-                },
-              };
-            }
-            if (state.scenario === 'lostRelic' && relicDeck.length > 0) {
-              const [domain, ...rest] = relicDeck;
-              relicDeck = rest;
-              const isRelic = domain === 'torgvar';
-              const relic = isRelic
-                ? RELICS[Math.floor(Math.random() * RELICS.length)] ?? RELICS[0]
-                : undefined;
-              scenarioMarkers = [
-                ...scenarioMarkers,
-                {
-                  id: `relic-cache-${domain}-${state.turn}-${scenarioMarkers.length + 1}`,
-                  kind: 'portable',
-                  position: whirlwind.position,
-                  owner: null,
-                  carrierUnitId: null,
-                  revealed: false,
-                  artifactId: relic,
-                },
-              ];
-              entries.push(
-                isRelic
-                  ? 'В занятом Вихре обнаружилось хранилище с Реликвией — положите Маркер в его Гексон.'
-                  : 'В занятом Вихре обнаружилось пустое хранилище — положите Маркер в его Гексон.',
-              );
-            }
-          }
-        }
+
+        // Карты Эфирных Явлений разыгрываются после получения Эфира,
+        // но до удаления опустевшего Вихря (Шаг 3).
+        pendingEthereal = {
+          context: {
+            unitId: unit.id,
+            player: unit.player,
+            whirlwindId: whirlwind.id,
+            whirlwindPosition: whirlwind.position,
+            source: researchSucceeded ? 'researchSuccess' : 'researchFailure',
+            domain: interactionDomain,
+            activeUnitId: activation.unitId,
+            startPosition: activation.startPosition,
+            startOrientation: activation.startOrientation,
+            removeWhirlwindAfter: Boolean(depletedWhirlwindId),
+          },
+          allegiance: interactionAllegiance,
+        };
       } else {
         const footprintKeys = new Set(
           unitFootprint(unit, state.hexsonCenters).hexes.map(hexKey),
@@ -7231,7 +7705,6 @@ export const useGameStore = create<GameState>((set, get) => ({
         stats,
         faithMarkers,
         faithByDomain,
-        whirlwindDomainOverride: null,
         pendingActionRoll: null,
         units: state.units.map(item => {
           if (item.id !== unit.id) return item;
@@ -7260,12 +7733,24 @@ export const useGameStore = create<GameState>((set, get) => ({
           selectedActionId: null,
           reachable: [],
           targetIds: [],
+          whirlwindStabilized: stabilizedWhirlwindId
+            ? [
+                ...(activation.whirlwindStabilized ?? []),
+                stabilizedWhirlwindId,
+              ]
+            : activation.whirlwindStabilized,
           selectedTargetId: null,
           counterOptions: [],
           pendingCounters: [],
         },
       });
       log(`Шаг 6: ${entries.join(' ')}`, 'Шаг 6');
+      if (pendingEthereal) {
+        get().beginEtherealDraw(
+          pendingEthereal.context,
+          pendingEthereal.allegiance,
+        );
+      }
       return;
     }
 
@@ -7674,6 +8159,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       return true;
     }
 
+    // Попадание в Вихрь: вход, выход или пересечение за одну Активацию.
+    const hitWhirlwind = state.whirlwinds.find(whirlwind => {
+      if ((activation.whirlwindHits ?? []).includes(whirlwind.id)) return false;
+      const startIn = isInWhirlwind(whirlwind, unit.position);
+      const endIn = isInWhirlwind(whirlwind, to);
+      const crossed = path.some(
+        (hex, index) =>
+          index > 0 &&
+          isInWhirlwind(whirlwind, hex) !==
+            isInWhirlwind(whirlwind, path[index - 1]),
+      );
+      return startIn !== endIn || crossed;
+    });
+
     // Проход через Опасный Ландшафт: эффект откладывается до конца действия.
     const passedHazards = path
       .slice(1, -1)
@@ -7731,6 +8230,51 @@ export const useGameStore = create<GameState>((set, get) => ({
       player: unit.player,
       amount: Math.max(0, path.length - 1),
     });
+
+    if (hitWhirlwind) {
+      const current = get();
+      const domains = unitFaithDomainsForInteraction(unit);
+      const chosenDomain =
+        current.whirlwindDomainOverride ??
+        (domains.length === 1 ? domains[0] : undefined);
+      const movementActivation = current.activation;
+      const context: EtherealContext = {
+        unitId: unit.id,
+        player: unit.player,
+        whirlwindId: hitWhirlwind.id,
+        whirlwindPosition: hitWhirlwind.position,
+        source: 'vortexHit',
+        domain: chosenDomain,
+        activeUnitId: unit.id,
+        startPosition: movementActivation?.startPosition,
+        startOrientation: movementActivation?.startOrientation,
+      };
+      const stabilizationAllowed =
+        (movementActivation?.whirlwindStabilized ?? []).length === 0;
+      log(
+        `«${unit.name}» входит в Эфирный Вихрь или покидает его — Попадание в Вихрь.`,
+        'Эфирные Явления',
+      );
+      if (domains.length > 1 && !current.whirlwindDomainOverride) {
+        set({
+          pendingWhirlwindDomain: {
+            unitId: unit.id,
+            unitName: unit.name,
+            domains,
+            resume: { context, stabilizationAllowed },
+          },
+        });
+        log(
+          `«${unit.name}» имеет несколько Приверженностей: выберите домен до взаимодействия с Вихрем.`,
+          'Эфирные Явления',
+        );
+      } else {
+        get().resolveWhirlwindHit(context, chosenDomain, {
+          stabilizationAllowed,
+        });
+      }
+    }
+
     if (isSideWiped(units)) get().finishMatch();
     return true;
   },
@@ -9816,6 +10360,1150 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (logs.length > 0) addLogs(logs.map(text => ({ text, step: 'Карты Богов' })));
   },
 
+  beginEtherealDraw: (context, allegiance) => {
+    const state = get();
+    if (state.ethereal.context) {
+      log('Сначала разрешите текущие Карты Эфирных Явлений.', 'Эфирные Явления');
+      return;
+    }
+    const sides = etherealTable(allegiance, context.source);
+    const deck = [...state.ethereal.deck];
+    const unreturned = [...state.ethereal.unreturned];
+    const draws: EtherealState['draws'] = [];
+    for (const side of sides) {
+      if (deck.length === 0) {
+        deck.push(...shuffleEtherealDeck(unreturned));
+        unreturned.length = 0;
+      }
+      const card = deck.shift();
+      if (!card) break;
+      draws.push(makeEtherealDraw(card, side));
+      unreturned.push(card);
+    }
+    if (draws.length === 0) {
+      log('Колода Эфирных Явлений пуста — эффекты не разыграны.', 'Эфирные Явления');
+      return;
+    }
+    set({
+      ethereal: {
+        ...state.ethereal,
+        deck,
+        unreturned,
+        draws,
+        context,
+        resolving: true,
+      },
+      selectionStack: state.selectionStack,
+    });
+    const unit = state.units.find(item => item.id === context.unitId);
+    addLogs([
+      {
+        text:
+          `Карты Эфирных Явлений: ${draws
+            .map(draw => {
+              const card = etherealCardFor(draw);
+              return `«${card.name}» (${draw.side === 'positive' ? 'положительный' : 'отрицательный'} эффект)`;
+            })
+            .join(', ')}.`,
+        step: 'Эфирные Явления',
+      },
+      {
+        text:
+          `Взаимодействие: ${unit?.name ?? 'миниатюра'}; Приверженность Вихря — ${allegiance === 'allied' ? 'союзная' : allegiance === 'hostile' ? 'враждебная' : 'нейтральная'}. Карты разыгрываются в порядке взятия.`,
+        step: 'Эфирные Явления',
+      },
+    ]);
+    get().resolveNextEthereal();
+  },
+
+  resolveNextEthereal: () => {
+    const state = get();
+    const ethereal = state.ethereal;
+    if (!ethereal.context) return;
+    const draw = ethereal.draws[0];
+    if (!draw) {
+      const finishedContext = ethereal.context;
+      const deck = shuffleEtherealDeck([...ethereal.deck, ...ethereal.unreturned]);
+      set({
+        ethereal: {
+          deck,
+          unreturned: [],
+          draws: [],
+          context: null,
+          resolving: false,
+        },
+      });
+      log('Разыгранные Карты Эфирных Явлений возвращены в колоду и перемешаны.', 'Эфирные Явления');
+      if (finishedContext?.removeWhirlwindAfter) {
+        const removed = get().whirlwinds.find(
+          item => item.id === finishedContext.whirlwindId,
+        );
+        set({
+          whirlwinds: get().whirlwinds.filter(
+            item => item.id !== finishedContext.whirlwindId,
+          ),
+        });
+        if (removed) {
+          log(
+            'Запас Эфира Вихря исчерпан — плитка Вихря убрана с поля после розыгрыша Карт Эфирных Явлений.',
+            'Эфирные Явления',
+          );
+        }
+      }
+      const afterCards = get();
+      if (afterCards.activation && afterCards.activation.unitId) {
+        const active = afterCards.units.find(
+          item => item.id === afterCards.activation!.unitId,
+        );
+        if (!active || active.hp <= 0 || active.dead) {
+          set({
+            activation: null,
+            activeUnitId: null,
+            reachable: [],
+            selectionStack: afterCards.selectionStack.filter(
+              request => request.payload?.purpose !== 'ethereal',
+            ),
+          });
+          log('Активная миниатюра погибла от Эфирного Явления — Активация завершена.', 'Эфирные Явления');
+          if (isSideWiped(afterCards.units)) {
+            get().finishMatch();
+            return;
+          }
+        }
+      }
+      if (isSideWiped(afterCards.units)) {
+        get().finishMatch();
+        return;
+      }
+      const pendingReactivation = state.pendingEtherealReactivation;
+      if (pendingReactivation && !state.activation) {
+        const unit = state.units.find(item => item.id === pendingReactivation);
+        if (unit && unit.hp > 0 && !unit.dead) {
+          set({
+            pendingEtherealReactivation: null,
+            currentPlayer: unit.player,
+            phase: 'activation',
+          });
+          get().beginActivation(unit.id, 1);
+        } else {
+          set({ pendingEtherealReactivation: null });
+        }
+      }
+      return;
+    }
+
+    const request = currentSelection(state.selectionStack);
+    if (request?.payload?.purpose === 'ethereal') return;
+
+    const context = ethereal.context;
+    const card = etherealCardFor(draw);
+    const unit = state.units.find(item => item.id === context.unitId);
+    if (!unit || unit.hp <= 0 || unit.dead) {
+      const current = get();
+      set({
+        ethereal: {
+          ...current.ethereal,
+          draws: current.ethereal.draws.slice(1),
+        },
+      });
+      log(`«${card.name}»: исследователь вне игры, эффект пропущен.`, 'Эфирные Явления');
+      get().resolveNextEthereal();
+      return;
+    }
+    const whirlwind =
+      state.whirlwinds.find(item => item.id === context.whirlwindId) ?? null;
+    const whirlwindPosition = context.whirlwindPosition ?? whirlwind?.position;
+    const sideLabel = draw.side === 'positive' ? 'Положительный' : 'Отрицательный';
+    const intro = `«${card.name}», ${sideLabel.toLowerCase()} эффект`;
+    const effectText = card[draw.side].replace(/\s*\.\s*$/, '');
+    let units = state.units;
+    let stats = state.stats;
+    let faithMarkers = { ...state.faithMarkers };
+    let faithByDomain = { ...state.faithByDomain };
+    let whirlwinds = state.whirlwinds;
+    const logs: string[] = [];
+
+    const applyDamage = (unitId: string, amount: number): void => {
+      const applied = damageUnit({ ...state, units, stats }, unitId, amount);
+      units = applied.units;
+      stats = applied.stats;
+      logs.push(...applied.logs);
+    };
+
+    const applyMarker = (unitId: string, marker: StateMarker): void => {
+      const current = units.find(item => item.id === unitId);
+      if (!current || current.hp <= 0 || current.dead) return;
+      if (etherealMarkerBlocked(current, marker)) {
+        logs.push(
+          `«${current.name}» имеет Защиту от источника — Маркер «${STATE_MARKER_LABEL[marker]}» не накладывается.`,
+        );
+        return;
+      }
+      const applied = addStateMarker(current, marker);
+      if (applied.applied) {
+        units = units.map(item => (item.id === unitId ? applied.unit : item));
+        logs.push(`«${current.name}» получает Маркер «${STATE_MARKER_LABEL[marker]}».`);
+      } else if (applied.reason) {
+        logs.push(applied.reason);
+      }
+    };
+
+    const finish = (patch: Partial<GameState> = {}): void => {
+      const current = get();
+      set({
+        units,
+        stats,
+        faithMarkers,
+        faithByDomain,
+        whirlwinds,
+        ...patch,
+        ethereal: {
+          ...current.ethereal,
+          draws: current.ethereal.draws.slice(1),
+        },
+      });
+      addLogs([
+        { text: `${intro}: ${effectText}.`, step: 'Эфирные Явления' },
+        ...logs.map(text => ({ text, step: 'Эфирные Явления' })),
+      ]);
+      get().resolveNextEthereal();
+    };
+
+    const openChoice = (
+      stage: string,
+      title: string,
+      options: Array<{ id: string; label: string }>,
+      payload: Record<string, unknown> = {},
+    ): void => {
+      if (options.length === 0) {
+        logs.push('Подходящих целей нет — эффект не применяется.');
+        finish();
+        return;
+      }
+      addLogs([
+        { text: `${intro}: ${effectText}.`, step: 'Эфирные Явления' },
+        ...logs.map(text => ({ text, step: 'Эфирные Явления' })),
+      ]);
+      get().openSelection({
+        kind: 'option',
+        title,
+        required: true,
+        options,
+        payload: {
+          purpose: 'ethereal',
+          drawId: draw.id,
+          stage,
+          unitId: unit.id,
+          player: context.player,
+          whirlwindId: context.whirlwindId,
+          ...payload,
+        },
+      });
+    };
+
+    /** Свободные окончания движения с проверкой следа и занятости. */
+    const destinations = (
+      predicate: (hex: HexCoord) => boolean,
+      includeCurrent = false,
+    ): Array<{ id: string; label: string }> => {
+      const occupied = occupiedHexKeys(
+        deployedUnits(units).filter(item => item.id !== unit.id),
+        state.hexsonCenters,
+      );
+      const result: Array<{ id: string; label: string }> = [];
+      for (const hex of state.grid) {
+        const key = hexKey(hex);
+        if (!includeCurrent && key === hexKey(unit.position)) continue;
+        const footprint = footprintAt(unit, hex, state.hexsonCenters);
+        if (!footprint.hexes.every(inBounds)) continue;
+        if (footprint.hexes.some(cell => occupied.has(hexKey(cell)))) continue;
+        if (footprint.hexes.some(cell => isCoverCell(state.terrain, cell))) continue;
+        if (!predicate(hex)) continue;
+        result.push({ id: key, label: `${hex.q},${hex.r}` });
+      }
+      return result;
+    };
+
+    switch (draw.card) {
+      case 'wandering_fire': {
+        if (draw.side === 'positive') {
+          const profile = movementProfile(state, unit);
+          const range = effectiveMovement(
+            unit,
+            terrainAt(state.terrain, unit.position),
+          );
+          const anchors = reachableAnchors(
+            unit.position,
+            range,
+            profile.step,
+            profile.isAnchor,
+            profile.canPass,
+            profile.canStop,
+          ).filter(hex => hexKey(hex) !== hexKey(unit.position));
+          openChoice(
+            'move',
+            `${card.name}: выберите окончание движения`,
+            anchors.map(hex => ({ id: hexKey(hex), label: `${hex.q},${hex.r}` })),
+            { provokeFreeAttacks: true },
+          );
+          break;
+        }
+        const targets = whirlwindPosition
+          ? deployedUnits(units).filter(item =>
+              etherealFootprintWithin(state, item, whirlwindPosition, 1),
+            )
+          : [];
+        if (targets.length === 0) {
+          logs.push('В пределах 1 Гексона от Вихря нет миниатюр.');
+        }
+        for (const target of targets) applyDamage(target.id, 1);
+        finish();
+        break;
+      }
+
+      case 'air_circulation': {
+        if (draw.side === 'positive') {
+          if (!whirlwindPosition) {
+            logs.push('Вихрь больше не на поле — перемещение невозможно.');
+            finish();
+            break;
+          }
+          openChoice(
+            'move',
+            `${card.name}: выберите Гекс в пределах 1 Гексона от Вихря`,
+            destinations(
+              hex =>
+                unitFootprint(
+                  { ...unit, position: hex },
+                  state.hexsonCenters,
+                ).hexsons.some(
+                  center => hexsonDistance(center, whirlwindPosition) <= 1,
+                ),
+              true,
+            ),
+            { provokeFreeAttacks: true },
+          );
+          break;
+        }
+        applyDamage(unit.id, 2);
+        finish();
+        break;
+      }
+
+      case 'destructive_fog': {
+        if (draw.side === 'positive') {
+          const allies = deployedUnits(units).filter(
+            item =>
+              item.player === unit.player &&
+              (item.size === 'infantry' || item.size === 'largeInfantry') &&
+              whirlwindPosition &&
+              etherealFootprintWithin(state, item, whirlwindPosition, 2),
+          );
+          if (allies.length === 0) {
+            logs.push('В пределах 2 Гексонов от Вихря нет Пехотных Союзников.');
+            finish();
+            break;
+          }
+          openChoice(
+            'fogMove',
+            `${card.name}: переместить Пехотных Союзников на 1 Гекс?`,
+            [
+              { id: 'all', label: `Переместить всех (${allies.length})` },
+              { id: 'skip', label: 'Не перемещать' },
+            ],
+            { whirlwindPosition },
+          );
+          break;
+        }
+        applyMarker(unit.id, 'poisoned');
+        finish();
+        break;
+      }
+
+      case 'brazier': {
+        if (draw.side === 'positive') {
+          const healed = units.filter(
+            item =>
+              item.player === unit.player &&
+              item.hp > 0 &&
+              !item.dead &&
+              item.keywords?.some(keyword => /Живой/i.test(keyword)) &&
+              etherealFootprintWithin(state, item, unit.position, 1),
+          );
+          units = units.map(item => {
+            if (!healed.some(target => target.id === item.id)) return item;
+            const amount = Math.min(1, item.maxHp - item.hp);
+            if (amount > 0) {
+              logs.push(`«${item.name}» восстанавливает ${amount} Жизнь (${item.hp + amount}/${item.maxHp}).`);
+            }
+            return { ...item, hp: item.hp + amount };
+          });
+          if (healed.length === 0) {
+            logs.push('В пределах 1 Гексона нет Союзников [Живой].');
+          }
+          finish();
+          break;
+        }
+        applyMarker(unit.id, 'burning');
+        finish();
+        break;
+      }
+
+      case 'crystal_doppelganger': {
+        if (draw.side === 'negative') {
+          const copy: Unit = {
+            ...unit,
+            id: `${unit.id}-doppelganger`,
+            name: `Копия «${unit.name}»`,
+            equipment: [],
+            equipmentBonuses: undefined,
+            stateMarkers: [],
+            statuses: [],
+            timeMarkers: 0,
+            freeAttacksUsed: [],
+          };
+          const outcome = resolveEtherealMelee(
+            state,
+            copy,
+            unit.id,
+            `${card.name}, отрицательный эффект`,
+            false,
+          );
+          if (outcome) {
+            units = outcome.units;
+            stats = outcome.stats;
+            logs.push(...outcome.logs);
+          } else {
+            logs.push('Копия не смогла совершить Атаку Ближнего Боя.');
+          }
+          finish();
+          break;
+        }
+        const targets = deployedUnits(units).filter(
+          item =>
+            item.player !== unit.player &&
+            item.hp > 0 &&
+            !item.dead &&
+            whirlwindPosition &&
+            etherealFootprintWithin(state, item, whirlwindPosition, 2),
+        );
+        openChoice(
+          'doppelgangerTarget',
+          `${card.name}: выберите врага для атаки копии`,
+          targets.map(item => ({
+            id: item.id,
+            label: `${item.name} (${item.hp}/${item.maxHp})`,
+          })),
+          { whirlwindPosition },
+        );
+        break;
+      }
+
+      case 'maze': {
+        if (draw.side === 'positive') {
+          openChoice(
+            'faithDomain',
+            `${card.name}: выберите Домен Маркера-Кристалла Веры`,
+            (Object.keys(state.faithByDomain[unit.player]) as DomainSlug[]).map(
+              domain => ({ id: domain, label: DOMAIN_LABEL[domain] }),
+            ),
+          );
+          break;
+        }
+        applyMarker(unit.id, 'panic');
+        applyDamage(unit.id, 1);
+        finish();
+        break;
+      }
+
+      case 'pool_of_time': {
+        if (draw.side === 'positive') {
+          logs.push(
+            `«${unit.name}» реактивируется после завершения Активации с 1 Маркером Времени.`,
+          );
+          finish({ pendingEtherealReactivation: unit.id });
+          break;
+        }
+        const start = context.startPosition ?? state.activation?.startPosition;
+        const startOrientation =
+          context.startOrientation ?? state.activation?.startOrientation;
+        if (!start) {
+          logs.push('Стартовый Гекс Активации неизвестен — возврат невозможен.');
+        } else {
+          const enemies = adjacentEnemies({ ...state, units }, unit);
+          if (enemies.length > 0) {
+            const outcome = performFreeAttacks(
+              { ...state, units, stats, faithMarkers, faithByDomain },
+              unit.id,
+              unit.id,
+              'Омут Времен',
+            );
+            units = outcome.units;
+            stats = outcome.stats;
+            faithMarkers = outcome.faithMarkers;
+            faithByDomain = outcome.faithByDomain ?? faithByDomain;
+            logs.push(...outcome.logs);
+            if (outcome.killed) {
+              logs.push(`«${unit.name}» погибает от Свободных Атак.`);
+              finish();
+              break;
+            }
+          }
+          const returned = teleportEtherealUnit(
+            { ...state, units },
+            unit.id,
+            start,
+            startOrientation,
+          );
+          if (returned) {
+            units = returned;
+            logs.push(`«${unit.name}» возвращается в ${hexKey(start)}.`);
+          } else {
+            logs.push('Стартовый Гекс занят — возврат не выполнен.');
+          }
+        }
+        applyDamage(unit.id, 1);
+        finish();
+        break;
+      }
+
+      case 'portal': {
+        const wwPositions = whirlwinds.map(item => item.position);
+        const portalDestinations = destinations(
+          hex => {
+            const footprint = footprintAt(unit, hex, state.hexsonCenters);
+            return footprint.hexes.some(cell =>
+              wwPositions.some(pos => hexDistance(cell, pos) === 1),
+            );
+          },
+          true,
+        );
+        if (draw.side === 'positive') {
+          openChoice(
+            'portalMove',
+            `${card.name}: выберите Гекс, смежный с любым Вихрем`,
+            portalDestinations,
+            { provokeFreeAttacks: true },
+          );
+          break;
+        }
+        openChoice(
+          'portalMove',
+          `${card.name}: противник выбирает Гекс, смежный с любым Вихрем`,
+          portalDestinations,
+          { provokeFreeAttacks: false, chosenByOpponent: true },
+        );
+        break;
+      }
+
+      case 'dance_of_thorns': {
+        if (draw.side === 'positive') {
+          const targets = deployedUnits(units).filter(
+            item =>
+              item.player === unit.player &&
+              item.hp > 0 &&
+              !item.dead &&
+              item.stateMarkers.length > 0 &&
+              whirlwindPosition &&
+              etherealFootprintWithin(state, item, whirlwindPosition, 3),
+          );
+          openChoice(
+            'removeMarkerUnit',
+            `${card.name}: выберите Союзника, с которого снять Маркер`,
+            targets.map(item => ({
+              id: item.id,
+              label: `${item.name} (${item.stateMarkers
+                .map(marker => STATE_MARKER_LABEL[marker])
+                .join(', ')})`,
+            })),
+          );
+          break;
+        }
+        applyMarker(unit.id, 'bleeding');
+        finish();
+        break;
+      }
+
+      case 'flow_of_chaos': {
+        if (draw.side === 'positive') {
+          openChoice(
+            'vortexTarget',
+            `${card.name}: выберите Эфирный Вихрь для движения`,
+            whirlwinds.map(item => ({
+              id: item.id,
+              label: `${item.position.q},${item.position.r} — Эфир ${item.etherCrystals}`,
+            })),
+          );
+          break;
+        }
+        for (let index = 0; index < 2; index++) {
+          const marker = rollStateMarker();
+          logs.push(
+            `Бросок Кубика Состояний ${index + 1}: «${STATE_MARKER_LABEL[marker]}».`,
+          );
+          applyMarker(unit.id, marker);
+        }
+        finish();
+        break;
+      }
+
+      case 'ethereal_tornado': {
+        if (draw.side === 'positive') {
+          if (!whirlwindPosition) {
+            logs.push('Вихрь больше не на поле — эффект не применяется.');
+            finish();
+            break;
+          }
+          const targets = deployedUnits(units).filter(
+            item =>
+              item.player !== unit.player &&
+              item.hp > 0 &&
+              !item.dead &&
+              etherealFootprintWithin(state, item, whirlwindPosition, 2),
+          );
+          openChoice(
+            'tornadoEnemy',
+            `${card.name}: выберите врага в пределах 2 Гексонов от Вихря`,
+            targets.map(item => ({
+              id: item.id,
+              label: `${item.name} (${item.hp}/${item.maxHp})`,
+            })),
+          );
+          break;
+        }
+        const current = units.find(item => item.id === unit.id);
+        if (current && current.timeMarkers > 0) {
+          units = units.map(item =>
+            item.id === unit.id
+              ? { ...item, timeMarkers: item.timeMarkers - 1 }
+              : item,
+          );
+          logs.push(
+            `«${unit.name}» теряет 1 Маркер Времени (осталось ${current.timeMarkers - 1}).`,
+          );
+        } else {
+          logs.push(
+            `У «${unit.name}» нет Маркеров Времени — он получает 3 урона.`,
+          );
+          applyDamage(unit.id, 3);
+        }
+        finish();
+        break;
+      }
+    }
+  },
+
+  chooseEtherealOption: optionId => {
+    const state = get();
+    const request = currentSelection(state.selectionStack);
+    const payload = request?.payload as
+      | {
+          purpose?: string;
+          stage?: string;
+          drawId?: string;
+          unitId?: string;
+          player?: PlayerId;
+          whirlwindId?: string;
+          provokeFreeAttacks?: boolean;
+          whirlwindPosition?: HexCoord;
+          targetId?: string;
+          marker?: StateMarker;
+        }
+      | undefined;
+    if (!request || payload?.purpose !== 'ethereal' || !payload.unitId) return;
+    if (!request.options.some(option => option.id === optionId)) return;
+    const unit = state.units.find(item => item.id === payload.unitId);
+    if (!unit) return;
+
+    const finishChoice = (patch: Partial<GameState> = {}): void => {
+      const current = get();
+      set({
+        ...patch,
+        selectionStack: popSelection(current.selectionStack),
+        ethereal: {
+          ...current.ethereal,
+          draws: current.ethereal.draws.slice(1),
+        },
+      });
+      get().resolveNextEthereal();
+    };
+
+    const nextChoice = (
+      stage: string,
+      title: string,
+      options: Array<{ id: string; label: string }>,
+      extra: Record<string, unknown> = {},
+      patch: Partial<GameState> = {},
+    ): void => {
+      const current = get();
+      set({
+        ...patch,
+        selectionStack: popSelection(current.selectionStack),
+      });
+      if (options.length === 0) {
+        const afterPop = get();
+        set({
+          ethereal: {
+            ...afterPop.ethereal,
+            draws: afterPop.ethereal.draws.slice(1),
+          },
+        });
+        log('Подходящих вариантов нет — эффект завершён.', 'Эфирные Явления');
+        get().resolveNextEthereal();
+        return;
+      }
+      get().openSelection({
+        kind: 'option',
+        title,
+        required: true,
+        options,
+        payload: {
+          ...payload,
+          stage,
+          ...extra,
+        },
+      });
+    };
+
+    const moveUnit = (
+      destination: HexCoord,
+      provoke: boolean,
+      label: string,
+      patch: Partial<GameState> = {},
+    ): void => {
+      let current = get();
+      let units = current.units;
+      let stats = current.stats;
+      let faithMarkers = current.faithMarkers;
+      let faithByDomain = current.faithByDomain;
+      const actor = units.find(item => item.id === unit.id);
+      if (!actor || actor.hp <= 0 || actor.dead) {
+        finishChoice(patch);
+        return;
+      }
+      if (hexKey(destination) === hexKey(actor.position)) {
+        log(`${label}: «${actor.name}» остаётся на месте.`, 'Эфирные Явления');
+        finishChoice(patch);
+        return;
+      }
+      if (provoke && adjacentEnemies(current, actor).length > 0) {
+        const outcome = performFreeAttacks(
+          current,
+          actor.id,
+          actor.id,
+          'перемещение Эфирного Явления',
+        );
+        units = outcome.units;
+        stats = outcome.stats;
+        faithMarkers = outcome.faithMarkers;
+        faithByDomain = outcome.faithByDomain ?? faithByDomain;
+        addLogs(outcome.logs.map(text => ({ text, step: 'Свободная Атака' })));
+        if (outcome.killed) {
+          set({
+            units,
+            stats,
+            faithMarkers,
+            faithByDomain,
+            selectionStack: popSelection(current.selectionStack),
+            ethereal: {
+              ...current.ethereal,
+              draws: current.ethereal.draws.slice(1),
+            },
+          });
+          addLogs([
+            {
+              text: `${label}: «${actor.name}» погибает от Свободных Атак до перемещения.`,
+              step: 'Эфирные Явления',
+            },
+          ]);
+          get().resolveNextEthereal();
+          return;
+        }
+      }
+      current = get();
+      const movedUnits = teleportEtherealUnit(
+        { ...current, units, stats },
+        actor.id,
+        destination,
+      );
+      if (!movedUnits) {
+        addLogs([
+          {
+            text: `${label}: «${actor.name}» не может переместиться в ${hexKey(destination)}.`,
+            step: 'Эфирные Явления',
+          },
+        ]);
+        finishChoice({
+          units,
+          stats,
+          faithMarkers,
+          faithByDomain,
+          ...patch,
+        });
+        return;
+      }
+      set({
+        units: movedUnits,
+        stats,
+        faithMarkers,
+        faithByDomain,
+        ...patch,
+        selectionStack: popSelection(current.selectionStack),
+        ethereal: {
+          ...current.ethereal,
+          draws: current.ethereal.draws.slice(1),
+        },
+      });
+      addLogs([
+        {
+          text: `${label}: «${actor.name}» перемещается в ${hexKey(destination)}.`,
+          step: 'Эфирные Явления',
+        },
+      ]);
+      get().resolveNextEthereal();
+    };
+
+    const parseHex = (): HexCoord => {
+      const [q, r] = optionId.split(',').map(Number);
+      return { q, r };
+    };
+
+    if (payload.stage === 'move' || payload.stage === 'portalMove') {
+      moveUnit(
+        parseHex(),
+        Boolean(payload.provokeFreeAttacks),
+        payload.stage === 'portalMove' ? '«Портал»' : 'Эфирное перемещение',
+      );
+      return;
+    }
+
+    const fogDirections = (
+      unitId: string,
+      unitsSnapshot: Unit[],
+    ): Array<{ id: string; label: string }> => {
+      const actor = unitsSnapshot.find(item => item.id === unitId);
+      if (!actor) return [{ id: 'skip', label: 'Оставить на месте' }];
+      const occupied = occupiedHexKeys(
+        deployedUnits(unitsSnapshot).filter(item => item.id !== unitId),
+        state.hexsonCenters,
+      );
+      return [
+        { id: 'skip', label: 'Оставить на месте' },
+        ...hexNeighbors(actor.position)
+          .filter(hex => {
+            const footprint = footprintAt(actor, hex, state.hexsonCenters);
+            return (
+              footprint.hexes.every(inBounds) &&
+              !footprint.hexes.some(cell => occupied.has(hexKey(cell))) &&
+              !footprint.hexes.some(cell => isCoverCell(state.terrain, cell))
+            );
+          })
+          .map(hex => ({ id: hexKey(hex), label: `${hex.q},${hex.r}` })),
+      ];
+    };
+
+    if (payload.stage === 'fogMove') {
+      if (optionId === 'skip') {
+        finishChoice();
+        return;
+      }
+      const center =
+        payload.whirlwindPosition ??
+        state.whirlwinds.find(item => item.id === payload.whirlwindId)?.position;
+      if (!center) {
+        finishChoice();
+        return;
+      }
+      const allies = deployedUnits(state.units).filter(
+        item =>
+          item.player === unit.player &&
+          (item.size === 'infantry' || item.size === 'largeInfantry') &&
+          etherealFootprintWithin(state, item, center, 2),
+      );
+      if (allies.length === 0) {
+        finishChoice();
+        return;
+      }
+      const [first, ...rest] = allies;
+      nextChoice(
+        'fogDirection',
+        `«Губительный Туман»: направление для «${first.name}»`,
+        fogDirections(first.id, state.units),
+        {
+          fogUnitId: first.id,
+          fogQueue: rest.map(item => item.id),
+          whirlwindPosition: center,
+        },
+      );
+      return;
+    }
+
+    if (payload.stage === 'fogDirection') {
+      const currentId = String(request.payload?.fogUnitId ?? '');
+      const queue = Array.isArray(request.payload?.fogQueue)
+        ? (request.payload?.fogQueue as string[])
+        : [];
+      const center =
+        payload.whirlwindPosition ??
+        state.whirlwinds.find(item => item.id === payload.whirlwindId)?.position;
+      let units = state.units;
+      const actor = units.find(item => item.id === currentId);
+      if (actor && optionId !== 'skip' && center) {
+        const destination = parseHex();
+        const moved = teleportEtherealUnit(
+          { ...state, units },
+          actor.id,
+          destination,
+        );
+        if (moved) {
+          units = moved;
+          addLogs([
+            {
+              text: `«Губительный Туман»: «${actor.name}» перемещается на 1 Гекс в ${hexKey(destination)}.`,
+              step: 'Эфирные Явления',
+            },
+          ]);
+        }
+      }
+      const [nextId, ...remaining] = queue;
+      if (nextId) {
+        const nextUnit = units.find(item => item.id === nextId);
+        nextChoice(
+          'fogDirection',
+          `«Губительный Туман»: направление для «${nextUnit?.name ?? 'Союзника'}»`,
+          fogDirections(nextId, units),
+          {
+            fogUnitId: nextId,
+            fogQueue: remaining,
+            whirlwindPosition: center,
+          },
+          { units },
+        );
+      } else {
+        finishChoice({ units });
+      }
+      return;
+    }
+
+    if (payload.stage === 'doppelgangerTarget') {
+      const target = state.units.find(item => item.id === optionId);
+      if (!target) {
+        finishChoice();
+        return;
+      }
+      const copy: Unit = {
+        ...unit,
+        id: `${unit.id}-doppelganger`,
+        name: `Копия «${unit.name}»`,
+        equipment: [],
+        equipmentBonuses: undefined,
+        stateMarkers: [],
+        statuses: [],
+        timeMarkers: 0,
+        freeAttacksUsed: [],
+        position: target.position,
+      };
+      const outcome = resolveEtherealMelee(
+        state,
+        copy,
+        target.id,
+        'Кристальный Двойник, положительный эффект',
+        true,
+      );
+      if (outcome) {
+        finishChoice({
+          units: outcome.units,
+          stats: outcome.stats,
+          faithMarkers: outcome.faithMarkers,
+          faithByDomain: outcome.faithByDomain,
+        });
+        addLogs(
+          outcome.logs.map(text => ({ text, step: 'Эфирные Явления' })),
+        );
+      } else {
+        finishChoice();
+        addLogs([
+          {
+            text: 'Копия не смогла совершить Атаку по выбранному врагу.',
+            step: 'Эфирные Явления',
+          },
+        ]);
+      }
+      return;
+    }
+
+    if (payload.stage === 'faithDomain') {
+      const domain = optionId as DomainSlug;
+      if (!(domain in state.faithByDomain[unit.player])) {
+        finishChoice();
+        return;
+      }
+      const credit = creditFaithMarkers(
+        state.faithMarkers,
+        state.faithByDomain,
+        state.stats,
+        unit.player,
+        1,
+        domain,
+      );
+      finishChoice({
+        faithMarkers: credit.faithMarkers,
+        faithByDomain: credit.faithByDomain,
+        stats: credit.stats,
+      });
+      addLogs([
+        {
+          text: `«Лабиринт»: «${unit.name}» приносит 1 Маркер-Кристалл Веры домена ${DOMAIN_LABEL[domain]}.`,
+          step: 'Эфирные Явления',
+        },
+      ]);
+      return;
+    }
+
+    if (payload.stage === 'removeMarkerUnit') {
+      const target = state.units.find(item => item.id === optionId);
+      if (!target) {
+        finishChoice();
+        return;
+      }
+      if (target.stateMarkers.length === 1) {
+        const marker = target.stateMarkers[0];
+        finishChoice({
+          units: state.units.map(item =>
+            item.id === target.id ? removeStateMarker(item, marker) : item,
+          ),
+        });
+        addLogs([
+          {
+            text: `«Танец Шипов»: с «${target.name}» снят Маркер «${STATE_MARKER_LABEL[marker]}».`,
+            step: 'Эфирные Явления',
+          },
+        ]);
+        return;
+      }
+      nextChoice(
+        'removeMarker',
+        `«Танец Шипов»: выберите Маркер «${target.name}»`,
+        target.stateMarkers.map(marker => ({
+          id: marker,
+          label: STATE_MARKER_LABEL[marker],
+        })),
+        { targetId: target.id },
+      );
+      return;
+    }
+
+    if (payload.stage === 'removeMarker') {
+      const target = state.units.find(item => item.id === payload.targetId);
+      const marker = optionId as StateMarker;
+      if (!target || !target.stateMarkers.includes(marker)) {
+        finishChoice();
+        return;
+      }
+      finishChoice({
+        units: state.units.map(item =>
+          item.id === target.id ? removeStateMarker(item, marker) : item,
+        ),
+      });
+      addLogs([
+        {
+          text: `«Танец Шипов»: с «${target.name}» снят Маркер «${STATE_MARKER_LABEL[marker]}».`,
+          step: 'Эфирные Явления',
+        },
+      ]);
+      return;
+    }
+
+    if (payload.stage === 'vortexTarget') {
+      const vortex = state.whirlwinds.find(item => item.id === optionId);
+      if (!vortex) {
+        finishChoice();
+        return;
+      }
+      nextChoice(
+        'vortexDirection',
+        `«Течение Хаоса»: выберите направление движения Вихря`,
+        new Array(6).fill(null).map((_, index) => ({
+          id: String(index),
+          label: `Направление ${index + 1}`,
+        })),
+        { vortexId: vortex.id },
+      );
+      return;
+    }
+
+    if (payload.stage === 'vortexDirection') {
+      const vortexId = String(request.payload?.vortexId ?? '');
+      const vortex = state.whirlwinds.find(item => item.id === vortexId);
+      const direction = Number(optionId);
+      if (!vortex || !Number.isInteger(direction) || direction < 0 || direction > 5) {
+        finishChoice();
+        return;
+      }
+      const forbidden = new Set(
+        state.scenario === 'source' ||
+          state.scenario === 'domination' ||
+          state.scenario === 'sabotage'
+          ? state.scenarioMarkers
+              .filter(marker => marker.kind === 'common')
+              .map(marker => hexKey(hexsonOf(marker.position, state.hexsonCenters)))
+          : [],
+      );
+      const result = moveWhirlwind(vortex, {
+        rotateTo: direction,
+        inBounds,
+        forbidden,
+      });
+      finishChoice({
+        whirlwinds: state.whirlwinds.map(item =>
+          item.id === vortex.id ? result.whirlwind : item,
+        ),
+      });
+      addLogs([
+        {
+          text: `«Течение Хаоса»: ${result.log}`,
+          step: 'Эфирные Явления',
+        },
+      ]);
+      return;
+    }
+
+    if (payload.stage === 'tornadoEnemy') {
+      const target = state.units.find(item => item.id === optionId);
+      if (!target) {
+        finishChoice();
+        return;
+      }
+      const marker = rollStateMarker();
+      if (etherealMarkerBlocked(target, marker)) {
+        finishChoice();
+        addLogs([
+          {
+            text: `«Эфирный Смерч»: «${target.name}» имеет Защиту — Маркер «${STATE_MARKER_LABEL[marker]}» не накладывается.`,
+            step: 'Эфирные Явления',
+          },
+        ]);
+        return;
+      }
+      const applied = addStateMarker(target, marker, unit.size === 'huge');
+      const units = applied.applied
+        ? state.units.map(item => (item.id === target.id ? applied.unit : item))
+        : state.units;
+      finishChoice({ units });
+      addLogs([
+        {
+          text: applied.applied
+            ? `«Эфирный Смерч»: «${target.name}» получает Маркер «${STATE_MARKER_LABEL[marker]}».`
+            : applied.reason ?? 'Маркер не применён.',
+          step: 'Эфирные Явления',
+        },
+      ]);
+      return;
+    }
+
+    finishChoice();
+  },
+
   openSelection: request => {
     const state = get();
     set({
@@ -9841,6 +11529,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     if (state.pendingStep11) {
       log('Сначала завершите окно Шага 11.', 'Шаг 11');
+      return;
+    }
+    if (state.ethereal.context) {
+      log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
+      return;
+    }
+    if (state.pendingWhirlwindDomain) {
+      log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
       return;
     }
     const activation = state.activation;
@@ -9886,6 +11582,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       endEffectLogs.push(...endEffects.logs);
     }
+
+    const activeAtEnd = units.find(item => item.id === activation.unitId);
+    const reactivates =
+      Boolean(activeAtEnd && activeAtEnd.hp > 0 && !activeAtEnd.dead) &&
+      state.pendingEtherealReactivation === activation.unitId;
+    const endWhirlwind =
+      activeAtEnd && activeAtEnd.hp > 0 && !activeAtEnd.dead
+        ? state.whirlwinds.find(
+            whirlwind =>
+              isInWhirlwind(whirlwind, activeAtEnd.position) &&
+              !(activation.whirlwindHits ?? []).includes(whirlwind.id),
+          )
+        : undefined;
 
     // Отложенные эффекты «до конца Активации».
     const cardEffectLogs: string[] = [];
@@ -9949,6 +11658,18 @@ export const useGameStore = create<GameState>((set, get) => ({
         };
       }
       // Шаг 8: после завершения Активации Миниатюра теряет все Маркеры Времени.
+      if (reactivates) {
+        return {
+          ...withoutTemporaryMovement,
+          activated: false,
+          timeMarkers: 0,
+          reactivations: Math.max(1, withoutTemporaryMovement.reactivations),
+          defenseBonus: 0,
+          concentration: 0,
+          slowPenalty: 0,
+          damageImmunities: [],
+        };
+      }
       return {
         ...withoutTemporaryMovement,
         activated: true,
@@ -9985,6 +11706,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (remaining(current).length === 0) firstFinishedPlayer = current;
       else if (remaining(opponent).length === 0) firstFinishedPlayer = opponent;
     }
+    const activationDomain = state.whirlwindDomainOverride;
 
     set({
       units,
@@ -10000,6 +11722,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activation: null,
       reachable: [],
       pendingActionRoll: null,
+      whirlwindDomainOverride: null,
       selectionStack: state.selectionStack.filter(
         request =>
           request.payload?.purpose !== 'attackTarget' &&
@@ -10021,11 +11744,79 @@ export const useGameStore = create<GameState>((set, get) => ({
         : [{ text: `Следующая активация: ${playerTitle(nextPlayer)}.`, step: 'Фаза IV' }]),
     ]);
 
-    if (isSideWiped(units)) get().finishMatch();
+    if (isSideWiped(units)) {
+      get().finishMatch();
+      return;
+    }
+
+    if (endWhirlwind && activeAtEnd) {
+      const domains = unitFaithDomainsForInteraction(activeAtEnd);
+      const chosenDomain =
+        activationDomain ??
+        (domains.length === 1 ? domains[0] : undefined);
+      const context: EtherealContext = {
+        unitId: activeAtEnd.id,
+        player: activeAtEnd.player,
+        whirlwindId: endWhirlwind.id,
+        whirlwindPosition: endWhirlwind.position,
+        source: 'vortexHit',
+        domain: chosenDomain,
+        activeUnitId: activeAtEnd.id,
+        startPosition: activation.startPosition,
+        startOrientation: activation.startOrientation,
+      };
+      const stabilizationAllowed =
+        (activation.whirlwindStabilized ?? []).length === 0;
+      log(
+        `«${activeAtEnd.name}» завершает Активацию в Эфирном Вихре — Попадание в Вихрь.`,
+        'Эфирные Явления',
+      );
+      if (domains.length > 1 && !activationDomain) {
+        set({
+          pendingWhirlwindDomain: {
+            unitId: activeAtEnd.id,
+            unitName: activeAtEnd.name,
+            domains,
+            resume: { context, stabilizationAllowed },
+          },
+        });
+        log(
+          `«${activeAtEnd.name}» имеет несколько Приверженностей: выберите домен до взаимодействия с Вихрем.`,
+          'Эфирные Явления',
+        );
+      } else {
+        get().resolveWhirlwindHit(context, chosenDomain, {
+          stabilizationAllowed,
+        });
+      }
+      return;
+    }
+
+    if (reactivates) {
+      const pendingUnit = get().units.find(item => item.id === activation.unitId);
+      if (pendingUnit && pendingUnit.hp > 0 && !pendingUnit.dead) {
+        set({
+          pendingEtherealReactivation: null,
+          currentPlayer: pendingUnit.player,
+          phase: 'activation',
+        });
+        get().beginActivation(pendingUnit.id, 1);
+      } else {
+        set({ pendingEtherealReactivation: null });
+      }
+    }
   },
 
   moveWhirlwinds: () => {
     const state = get();
+    if (state.ethereal.context) {
+      log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
+      return;
+    }
+    if (state.pendingWhirlwindDomain) {
+      log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
+      return;
+    }
     // Правило Фазы V: Вихри двигаются только в «Движение Вихрей».
     if (state.phase !== 'whirlwindMovement') {
       log('Эфирные Вихри двигаются только в Фазе V.', 'Фаза V');
@@ -10144,8 +11935,23 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   endTurn: () => {
     const state = get();
+    if (state.ethereal.context) {
+      log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
+      return;
+    }
+    if (state.pendingWhirlwindDomain) {
+      log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
+      return;
+    }
     if (state.phase === 'activation') {
-      set({ phase: 'whirlwindMovement', activeUnitId: null, activation: null, reachable: [] });
+      set({
+        phase: 'whirlwindMovement',
+        activeUnitId: null,
+        activation: null,
+        reachable: [],
+        pendingEtherealReactivation: null,
+        whirlwindDomainOverride: null,
+      });
       log('Активация прервана, переход к Фазе V.', 'Фаза IV');
       return;
     }

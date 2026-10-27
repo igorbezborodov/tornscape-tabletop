@@ -5,6 +5,7 @@ import SetupPanel from './components/SetupPanel';
 import ArmyBuilder, { type RosterMap } from './components/ArmyBuilder';
 import GodHandPanel from './components/GodHandPanel';
 import FaithChoicePanel from './components/FaithChoicePanel';
+import EtherealPanel from './components/EtherealPanel';
 import { activeActions, playerTitle, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
 import { scenarioById } from './lib/scenarios';
@@ -521,6 +522,7 @@ function App() {
           </div>
 
           <FaithChoicePanel />
+          <EtherealPanel />
           <GodHandPanel />
 
           {/* Инициатива */}
