@@ -70,8 +70,10 @@ import {
 } from '../lib/footprint';
 import { rollPool, describeDice, countAnySuccess, countCriticals, rerollDie } from '../lib/dice';
 import {
+  cardEffectMatches,
   expireCardEffects,
   makeCardEffectId,
+  type CardEffectEvent,
   type RegisteredCardEffect,
 } from '../lib/cardEffects';
 import {
@@ -1463,6 +1465,8 @@ type GameState = {
   chooseGodChoice: (choiceId: string) => void;
   /** Выбор Гекса/Гексона для Карты Бога. */
   chooseGodHex: (hex: HexCoord) => void;
+  /** Отправить событие зарегистрированным эффектам Карт Богов. */
+  emitCardEffect: (event: CardEffectEvent) => void;
 
   moveWhirlwinds: () => void;
   endTurn: () => void;
@@ -3452,6 +3456,19 @@ export const useGameStore = create<GameState>((set, get) => ({
                 }
               : unit,
           );
+          cardEffects = [
+            ...cardEffects,
+            {
+              id: makeCardEffectId(),
+              cardSlug: card.slug,
+              cardName: card.name,
+              player,
+              trigger: 'unitKilled',
+              duration: 'activation',
+              targetUnitId: target.id,
+              data: { source: 'vargat_gift' },
+            },
+          ];
           entries.push(`«${target.name}» получает бонусы Дара Варгата.`);
         }
         break;
@@ -6625,6 +6642,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     addLogs(entries);
+    get().emitCardEffect({
+      type: 'moveEnd',
+      turn: state.turn,
+      unitId: unit.id,
+      player: unit.player,
+      amount: Math.max(0, path.length - 1),
+    });
     if (isSideWiped(units)) get().finishMatch();
     return true;
   },
@@ -7645,6 +7669,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       logs: [...entries, ...state.logs].slice(0, 300),
     });
 
+    const targetAfterAttack = units.find(item => item.id === target.id);
+    if (targetAfterAttack && (targetAfterAttack.dead || targetAfterAttack.hp <= 0)) {
+      get().emitCardEffect({
+        type: 'unitKilled',
+        turn: state.turn,
+        unitId: attacker.id,
+        player: attacker.player,
+      });
+    }
     if (isSideWiped(units)) get().finishMatch();
   },
 
@@ -8179,6 +8212,34 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
     addLogs(logs.map(text => ({ text, step: 'Карты Богов' })));
     if (isSideWiped(units)) get().finishMatch();
+  },
+
+  emitCardEffect: event => {
+    const state = get();
+    const matching = state.cardEffects.filter(effect =>
+      cardEffectMatches(effect, event),
+    );
+    if (matching.length === 0) return;
+    let units = state.units;
+    const logs: string[] = [];
+    for (const effect of matching) {
+      if (
+        effect.cardSlug === 'vargat_gift' &&
+        effect.targetUnitId === event.unitId
+      ) {
+        units = units.map(unit =>
+          unit.id === effect.targetUnitId && unit.hp > 0 && !unit.dead
+            ? {
+                ...unit,
+                statuses: [...new Set([...unit.statuses, 'rampage' as const])],
+              }
+            : unit,
+        );
+        logs.push('«Дар Варгата»: миниатюра получает статус «Разгул» за убийство.');
+      }
+    }
+    if (units !== state.units) set({ units });
+    if (logs.length > 0) addLogs(logs.map(text => ({ text, step: 'Карты Богов' })));
   },
 
   finishActivation: () => {
