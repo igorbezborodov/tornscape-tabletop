@@ -82,6 +82,9 @@ function App() {
     currentPlayer,
     initiativeWinner,
     initiativeRolls,
+    pendingInitiativeChoice,
+    chooseInitiativeDie,
+    confirmInitiativeChoice,
     scenario,
     stats,
     faithMarkers,
@@ -175,6 +178,58 @@ function App() {
             <button type="button" onClick={rollInitiative} style={phaseButtonStyle}>
               Фаза III: бросить инициативу (3 Кубика Атаки)
             </button>
+            {pendingInitiativeChoice && (
+              <div
+                style={{
+                  padding: 10,
+                  borderRadius: 8,
+                  background: '#2f2a1e',
+                  border: '1px solid #c9a227',
+                }}
+              >
+                <b>Провидение: выберите 3 кубика</b>
+                <div style={{ fontSize: 12, opacity: 0.8, margin: '4px 0 8px' }}>
+                  Выбрано: {pendingInitiativeChoice.selected.length}/3
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {pendingInitiativeChoice.dice.map((die, index) => {
+                    const selected = pendingInitiativeChoice.selected.includes(index);
+                    return (
+                      <button
+                        key={`${die.type}-${die.face}-${index}`}
+                        type="button"
+                        onClick={() => chooseInitiativeDie(index)}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: 6,
+                          border: selected ? '2px solid #c9a227' : '1px solid #55708a',
+                          background: selected ? '#4a3f1f' : '#243243',
+                          color: '#fff',
+                          fontSize: 16,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {describeDice([die])}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={confirmInitiativeChoice}
+                  disabled={pendingInitiativeChoice.selected.length !== 3}
+                  style={{
+                    ...phaseButtonStyle,
+                    marginTop: 8,
+                    padding: '8px',
+                    fontSize: 14,
+                    opacity: pendingInitiativeChoice.selected.length === 3 ? 1 : 0.5,
+                  }}
+                >
+                  Подтвердить выбор
+                </button>
+              </div>
+            )}
             {initiativeWinner && (
               <button
                 type="button"

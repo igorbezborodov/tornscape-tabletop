@@ -1313,6 +1313,14 @@ type GameState = {
   initiativeRolls: InitiativeRoll[];
   /** «Провидение»: дополнительные кубики к следующему броску инициативы. */
   initiativeBonus: Record<PlayerId, number>;
+  /** «Провидение»: выбор трёх кубиков из шести. */
+  pendingInitiativeChoice: {
+    player: PlayerId;
+    opponent: PlayerId;
+    dice: InitiativeRoll['dice'];
+    opponentDice: InitiativeRoll['dice'];
+    selected: number[];
+  } | null;
   /** «Не-Жизнь»: следующая проверка Зомби автоматически успешна. */
   unlifeAutoSuccess: boolean;
   /** «Призрачные Врата»: убранные миниатюры ждут возврата в конце Хода. */
@@ -1441,6 +1449,8 @@ type GameState = {
 
   advancePhase: () => void;
   rollInitiative: () => void;
+  chooseInitiativeDie: (index: number) => void;
+  confirmInitiativeChoice: () => void;
 
   beginActivation: (unitId: string) => void;
   selectAction: (actionId: string) => void;
@@ -2617,6 +2627,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   initiativeWinner: null,
   initiativeRolls: [],
   initiativeBonus: { player1: 0, player2: 0 },
+  pendingInitiativeChoice: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -2695,6 +2706,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeWinner: null,
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
+  pendingInitiativeChoice: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -3705,6 +3717,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         const targetCard = state.godStack[state.godStack.length - 1];
         if (!targetCard) {
           entries.push('«Отказ»: нет разыгранной Карты Бога для отмены.');
+          break;
+        }
+        if (targetCard.card.limit === 1) {
+          entries.push(
+            '«Отказ»: нельзя отменить карту уникальности «Редкая».',
+          );
           break;
         }
         set({
@@ -4836,6 +4854,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeWinner: null,
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
+  pendingInitiativeChoice: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -4922,6 +4941,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       setupInitiativeWinner: null,
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
+  pendingInitiativeChoice: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -4958,6 +4978,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       setupStage: 'attacker',
       initiativeRolls: rolls,
       initiativeBonus: { player1: 0, player2: 0 },
+  pendingInitiativeChoice: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -5237,6 +5258,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeWinner: null,
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
+  pendingInitiativeChoice: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -5567,6 +5589,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           initiativeWinner: null,
           initiativeRolls: [],
           initiativeBonus: { player1: 0, player2: 0 },
+  pendingInitiativeChoice: null,
   unlifeAutoSuccess: false,
   cardEffects: expireCardEffects(state.cardEffects, 'turn'),
   lastMove: null,
@@ -5614,6 +5637,33 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Бросок инициативы выполняется в Фазе III.', 'Фаза III');
       return;
     }
+    if (state.pendingInitiativeChoice) {
+      log('Сначала выберите три кубика «Провидения».', 'Фаза III');
+      return;
+    }
+
+    const providencePlayer = (['player1', 'player2'] as PlayerId[]).find(
+      player => (state.initiativeBonus[player] ?? 0) > 0,
+    );
+    if (providencePlayer) {
+      set({
+        pendingInitiativeChoice: {
+          player: providencePlayer,
+          opponent: otherPlayer(providencePlayer),
+          dice: rollPool({ attack: 6, agility: 0, mastery: 0 }),
+          opponentDice: rollPool({ attack: 3, agility: 0, mastery: 0 }),
+          selected: [],
+        },
+        initiativeBonus: { player1: 0, player2: 0 },
+        initiativeWinner: null,
+        initiativeRolls: [],
+      });
+      log(
+        `«Провидение»: ${playerTitle(providencePlayer)} бросает 6 кубиков и выбирает любые 3.`,
+        'Фаза III',
+      );
+      return;
+    }
 
     const { rolls, winner, equal } = rollInitiativePair(state.initiativeBonus);
     const pairs = rolls.length / 2;
@@ -5624,6 +5674,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeWinner: winner,
       initiativeRolls: rolls,
       initiativeBonus: { player1: 0, player2: 0 },
+  pendingInitiativeChoice: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -5674,6 +5725,65 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     addLogs(logs);
+  },
+
+  chooseInitiativeDie: index => {
+    const state = get();
+    const pending = state.pendingInitiativeChoice;
+    if (!pending || index < 0 || index >= pending.dice.length) return;
+    const selected = pending.selected.includes(index)
+      ? pending.selected.filter(item => item !== index)
+      : pending.selected.length >= 3
+        ? pending.selected
+        : [...pending.selected, index];
+    set({
+      pendingInitiativeChoice: { ...pending, selected },
+    });
+  },
+
+  confirmInitiativeChoice: () => {
+    const state = get();
+    const pending = state.pendingInitiativeChoice;
+    if (!pending || pending.selected.length !== 3) return;
+    const chosen = pending.selected.map(index => pending.dice[index]);
+    const makeRoll = (player: PlayerId, dice: InitiativeRoll['dice']): InitiativeRoll => ({
+      player,
+      dice,
+      criticals: dice.filter(die => die.face === 'critical').length,
+      successes: dice.filter(die => die.face === 'success').length,
+    });
+    const provRoll = makeRoll(pending.player, chosen);
+    const oppRoll = makeRoll(pending.opponent, pending.opponentDice);
+    const winner: PlayerId =
+      provRoll.criticals !== oppRoll.criticals
+        ? provRoll.criticals > oppRoll.criticals
+          ? pending.player
+          : pending.opponent
+        : provRoll.successes !== oppRoll.successes
+          ? provRoll.successes > oppRoll.successes
+            ? pending.player
+            : pending.opponent
+          : pending.player;
+    set({
+      pendingInitiativeChoice: null,
+      initiativeWinner: winner,
+      initiativeRolls: [provRoll, oppRoll],
+      currentPlayer: winner,
+    });
+    addLogs([
+      {
+        text: `«Провидение»: ${playerTitle(pending.player)} выбрал ${describeDice(chosen)}.`,
+        step: 'Фаза III',
+      },
+      {
+        text: `${playerTitle(pending.player)}: ${provRoll.criticals} крит., ${provRoll.successes} усп.; ${playerTitle(pending.opponent)}: ${oppRoll.criticals} крит., ${oppRoll.successes} усп.`,
+        step: 'Фаза III',
+      },
+      {
+        text: `Инициативу выигрывает ${playerTitle(winner)}.`,
+        step: 'Фаза III',
+      },
+    ]);
   },
 
   beginActivation: unitId => {

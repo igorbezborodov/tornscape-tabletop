@@ -377,6 +377,8 @@ export type GodCardInput = {
   faithCost: number | string | Record<DomainSlug, number> | null;
   domains?: DomainSlug[];
   tags: string[];
+  rarity?: string;
+  limit?: number;
   conditionText?: string | null;
   effectText?: string | null;
 };
