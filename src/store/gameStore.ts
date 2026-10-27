@@ -3005,6 +3005,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       'portal_stone',
       'wild_force_pendant',
       'inevitable_merger',
+      'planned_ambush',
     ]);
     if (!supported.has(slug)) {
       log('«' + equipment.name + '»: сбрасываемый эффект пока не автоматизирован.', 'Снаряжение');
@@ -3014,6 +3015,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     let faithByDomain = { ...state.faithByDomain };
     let faithMarkers = { ...state.faithMarkers };
     const entries: string[] = ['«' + equipment.name + '» сброшена.'];
+    let rerollInitiative = false;
     const marker = markerNames[slug];
     if (marker) {
       const had = next.stateMarkers.includes(marker);
@@ -3064,6 +3066,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else if (slug === 'improved_serum') {
       next = { ...next, unlifeAutoSuccess: true };
       entries.push('Следующая проверка Сыворотки Не-Жизни автоматически успешна.');
+    } else if (slug === 'planned_ambush') {
+      if (state.phase !== 'initiative') {
+        log(
+          '«Спланированная Засада»: сбрасывается в Фазе III перед броском инициативы.',
+          'Снаряжение',
+        );
+        return;
+      }
+      rerollInitiative = true;
+      entries.push('Инициатива будет переброшена.');
     } else if (slug === 'inevitable_merger') {
       if (state.turn !== 3 || state.phase !== 'startOfTurn') {
         log(
@@ -3286,6 +3298,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       faithByDomain,
     });
     addLogs(entries.map(text => ({ text, step: 'Снаряжение' })));
+    if (rerollInitiative) {
+      set({ initiativeWinner: null, initiativeRolls: [] });
+      get().rollInitiative();
+    }
   },
 
   resolveFaithChoice: (id, domain) => {
