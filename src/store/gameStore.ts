@@ -2900,6 +2900,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       'stasis_pendant',
       'improved_serum',
       'fate_cards',
+      'portal_stone',
     ]);
     if (!supported.has(slug)) {
       log('«' + equipment.name + '»: сбрасываемый эффект пока не автоматизирован.', 'Снаряжение');
@@ -2959,6 +2960,28 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else if (slug === 'improved_serum') {
       next = { ...next, unlifeAutoSuccess: true };
       entries.push('Следующая проверка Сыворотки Не-Жизни автоматически успешна.');
+    } else if (slug === 'portal_stone') {
+      const partner = state.units.find(
+        item =>
+          item.player === unit.player &&
+          item.id !== unit.id &&
+          item.hp > 0 &&
+          !item.dead &&
+          (/Абгорр/i.test(item.name) || /Чазз/i.test(item.name)),
+      );
+      if (!partner) {
+        log('«Портальный камень»: нет союзного Абгорра или Чазза.', 'Снаряжение');
+        return;
+      }
+      const units = state.units.map(item => {
+        if (item.id === unit.id) return { ...item, position: partner.position };
+        if (item.id === partner.id) return { ...item, position: unit.position };
+        return item;
+      });
+      set({ units });
+      entries.push(
+        `«Портальный камень»: «${unit.name}» и «${partner.name}» поменялись местами.`,
+      );
     } else if (slug === 'fate_cards') {
       const stage = state.pendingAttackStage;
       const pendingRoll = state.pendingActionRoll;
@@ -6356,6 +6379,110 @@ export const useGameStore = create<GameState>((set, get) => ({
         `Шаг 6: «${unit.name}» перевязывает раны: Маркер «Кровотечение» снят за 2 Маркера Времени.`,
         'Шаг 6',
       );
+      return;
+    }
+
+    if (tile.id === 'equip:seed_stock') {
+      if (unit.timeMarkers < tile.timeCost) {
+        log('«Запас Семян»: недостаточно Маркеров Времени.', 'Снаряжение');
+        return;
+      }
+      if ((state.faithByDomain[unit.player].rouna ?? 0) < 1) {
+        log('«Запас Семян»: нужен 1 зелёный Маркер Веры.', 'Снаряжение');
+        return;
+      }
+      const slot = freeAdjacentHex(state, unit);
+      if (!slot) {
+        log('«Запас Семян»: нет свободного смежного Гекса.', 'Снаряжение');
+        return;
+      }
+      const units = [
+        ...state.units,
+        makeSummonedUnit(summonTemplates.alraune, unit.player, slot),
+      ];
+      const faithByDomain = {
+        ...state.faithByDomain,
+        [unit.player]: {
+          ...state.faithByDomain[unit.player],
+          rouna: state.faithByDomain[unit.player].rouna - 1,
+        },
+      };
+      set({
+        units,
+        faithByDomain,
+        activation: {
+          ...activation,
+          usage: {
+            ...activation.usage,
+            actionIds: [...activation.usage.actionIds, tile.id],
+            timeSpent: activation.usage.timeSpent + tile.timeCost,
+          },
+          selectedActionId: null,
+          targetIds: [],
+          selectedTargetId: null,
+        },
+        reachable: [],
+      });
+      log(`«Запас Семян»: призван Альраун, Семя Аэнта в ${hexKey(slot)}.`, 'Снаряжение');
+      return;
+    }
+
+    if (tile.id === 'equip:signal_device') {
+      if (unit.timeMarkers < tile.timeCost) {
+        log('«Сигнальный Прибор»: недостаточно Маркеров Времени.', 'Снаряжение');
+        return;
+      }
+      if ((state.faithByDomain[unit.player].noktiis ?? 0) < 2) {
+        log('«Сигнальный Прибор»: нужны 2 чёрных Маркера Веры.', 'Снаряжение');
+        return;
+      }
+      const kefer = state.units.find(item => {
+        if (item.player !== unit.player || item.id === unit.id || item.dead || item.hp <= 0) {
+          return false;
+        }
+        return (
+          /Кефер/i.test(item.name) ||
+          item.keywords?.some(keyword => /Кефер/i.test(keyword)) ||
+          item.abilities?.some(ability => /Кефер/i.test(`${ability.name} ${ability.text}`))
+        );
+      });
+      if (!kefer) {
+        log('«Сигнальный Прибор»: нет союзного Кефера.', 'Снаряжение');
+        return;
+      }
+      const units = state.units.map(item =>
+        item.id === kefer.id
+          ? {
+              ...item,
+              activated: false,
+              timeMarkers: 1,
+              reactivations: Math.max(1, item.reactivations),
+            }
+          : item,
+      );
+      set({
+        units,
+        faithByDomain: {
+          ...state.faithByDomain,
+          [unit.player]: {
+            ...state.faithByDomain[unit.player],
+            noktiis: state.faithByDomain[unit.player].noktiis - 2,
+          },
+        },
+        activation: {
+          ...activation,
+          usage: {
+            ...activation.usage,
+            actionIds: [...activation.usage.actionIds, tile.id],
+            timeSpent: activation.usage.timeSpent + tile.timeCost,
+          },
+          selectedActionId: null,
+          targetIds: [],
+          selectedTargetId: null,
+        },
+        reachable: [],
+      });
+      log(`«Сигнальный Прибор»: «${kefer.name}» реактивирован.`, 'Снаряжение');
       return;
     }
 

@@ -1053,6 +1053,23 @@ const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {
     pool: { attack: 3, mastery: 3, agility: 3 },
     description: 'Атака Ближнего Боя; Парирование.',
   },
+  seed_stock: {
+    id: 'equip:seed_stock',
+    name: 'Запас Семян',
+    kind: 'equipment',
+    timeCost: 1,
+    range: 1,
+    description: 'Призыв Альрауна, Семени Аэнта; стоимость 1 зелёный ромб.',
+    faithCost: { domain: 'rouna', amount: 1 },
+  },
+  signal_device: {
+    id: 'equip:signal_device',
+    name: 'Сигнальный Прибор',
+    kind: 'equipment',
+    timeCost: 3,
+    range: 1,
+    description: 'Реактивация союзного Кефера; стоимость 2 чёрных ромба.',
+  },
   black_lute: {
     id: 'equip:black_lute',
     name: 'Чёрная Лютня',

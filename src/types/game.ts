@@ -174,7 +174,8 @@ export type ActionKind =
   | 'meleeAttack'
   | 'rangedAttack'
   | 'healWounds'
-  | 'counterAttack';
+  | 'counterAttack'
+  | 'equipment';
 
 export const ACTION_LABEL: Record<ActionKind, string> = {
   step: 'Шаг',
@@ -187,6 +188,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   rangedAttack: 'Дистанционная атака',
   healWounds: 'Перевязать раны',
   counterAttack: 'Встречная атака',
+  equipment: 'Снаряжение',
 };
 
 /**
