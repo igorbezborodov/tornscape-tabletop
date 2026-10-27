@@ -160,7 +160,9 @@ const HexGrid = () => {
     const keys = new Set<string>();
     if (!pendingGodHex) return keys;
     const terrainChoice =
-      pendingGodHex.kind === 'rift' || pendingGodHex.kind === 'decay';
+      pendingGodHex.kind === 'rift' ||
+      pendingGodHex.kind === 'decay' ||
+      pendingGodHex.kind === 'teleport';
     for (const option of pendingGodHex.options) {
       keys.add(
         terrainChoice
@@ -436,7 +438,9 @@ const HexGrid = () => {
     // 0г. Карта Бога с выбором Гекса/Гексона.
     if (pendingGodHex) {
       const choiceKey =
-        pendingGodHex.kind === 'rift' || pendingGodHex.kind === 'decay'
+        pendingGodHex.kind === 'rift' ||
+        pendingGodHex.kind === 'decay' ||
+        pendingGodHex.kind === 'teleport'
           ? key
           : hexKey(hexsonOf(hex, hexsonCenters));
       if (godHexKeys.has(choiceKey)) setPendingGodHexChoice(hex);

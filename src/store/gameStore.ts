@@ -1329,7 +1329,10 @@ type GameState = {
       | 'decay'
       | 'dustFist'
       | 'callAether'
-      | 'ritualPain';
+      | 'ritualPain'
+      | 'tornado'
+      | 'teleport'
+      | 'bellyEmptying';
     options: HexCoord[];
     targetId?: string;
   } | null;
@@ -2430,6 +2433,7 @@ const NO_TARGET_GOD_CARDS = new Set([
   'interference', 'luck', 'reconnaissance',
   'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist',
   'call_of_the_aether', 'ritual_of_pain', 'providence', 'denial',
+  'tornado',
 ]);
 const ALLY_TARGET_GOD_CARDS = new Set([
   'sun_mark',
@@ -2536,6 +2540,7 @@ const SUPPORTED_GOD_CARDS = new Set([
   'blades_of_flame', 'searing_beam', 'ritual_of_pain',
   'hungry_twin', 'woody_twin', 'plant_a_seed', 'death_march',
   'word_of_power', 'madness', 'providence', 'denial',
+  'tornado', 'teleport', 'power_of_hooves', 'belly_emptying', 'sudden_attack',
 ]);
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -3297,6 +3302,78 @@ export const useGameStore = create<GameState>((set, get) => ({
             : 'Перебрасываются все неуспешные Кубики Атаки.',
         );
         break;
+      case 'tornado':
+      case 'teleport':
+      case 'belly_emptying':
+        entries.push('Выберите Гексон/Гекс на поле.');
+        break;
+      case 'power_of_hooves':
+        if (target) {
+          const bonus = target.size === 'infantry' || target.size === 'largeInfantry' ? 1 : 0;
+          units = units.map(unit =>
+            unit.id === target.id
+              ? {
+                  ...unit,
+                  movement: unit.movement + bonus,
+                  runMovement:
+                    unit.runMovement !== undefined
+                      ? unit.runMovement + bonus
+                      : undefined,
+                  movementBonus: (unit.movementBonus ?? 0) + bonus,
+                  runBonus:
+                    unit.runMovement !== undefined
+                      ? (unit.runBonus ?? 0) + bonus
+                      : unit.runBonus,
+                }
+              : unit,
+          );
+          entries.push(
+            `«${target.name}» может Бегать даже в Разгуле; +${bonus} к Движению и Бегу.`,
+          );
+        }
+        break;
+      case 'sudden_attack': {
+        if (target) {
+          const enemy = deployedUnits(units)
+            .filter(
+              unit =>
+                unit.player !== player &&
+                unitDistance(target, unit, state.hexsonCenters) <= 3,
+            )
+            .sort(
+              (a, b) =>
+                unitDistance(target, a, state.hexsonCenters) -
+                unitDistance(target, b, state.hexsonCenters),
+            )[0];
+          const melee = target.attackTiles.find(tile => tile.kind === 'meleeAttack');
+          if (melee && enemy) {
+            const sudden = resolveAttack(
+              {
+                action: melee,
+                kind: 'melee',
+                attackerEffects: target.effects,
+                defenderEffects: enemy.effects,
+                defenderKeywords: enemy.keywords,
+                defenderWounded: enemy.hp < enemy.maxHp,
+                defenderStatuses: enemy.statuses,
+                defender: {
+                  name: enemy.name,
+                  size: enemy.size,
+                  defensePool: scenarioDefensePool(enemy),
+                  maxHp: enemy.maxHp,
+                  properties: unitProperties(enemy),
+                },
+              },
+              enemy.name,
+            );
+            if (sudden.damageToDefender > 0) applyDamage(enemy.id, sudden.damageToDefender);
+            entries.push(`Внезапная Атака: ${sudden.summary}`);
+          } else {
+            entries.push('«Внезапная Атака»: нет цели в пределах 3 Гексов.');
+          }
+        }
+        break;
+      }
       case 'word_of_power':
         if (target) {
           set({ currentPlayer: player });
@@ -4121,6 +4198,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         'dust_fist',
         'call_of_the_aether',
         'ritual_of_pain',
+        'tornado',
+        'teleport',
+        'belly_emptying',
       ].includes(card.slug)
     ) {
       const current = get();
@@ -4153,6 +4233,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           return blocked || enemyInside ? [] : cells;
         });
       }
+      if (card.slug === 'teleport' && target) {
+        const occupied = occupiedHexKeys(deployedUnits(current.units), current.hexsonCenters);
+        options = hexNeighbors(target.position).filter(
+          hex =>
+            inBounds(hex) &&
+            !occupied.has(hexKey(hex)) &&
+            !isCoverCell(current.terrain, hex),
+        );
+      }
       if (options.length > 0) {
         set({
           pendingGodHex: {
@@ -4168,8 +4257,15 @@ export const useGameStore = create<GameState>((set, get) => ({
                     ? 'callAether'
                     : card.slug === 'ritual_of_pain'
                       ? 'ritualPain'
-                      : (card.slug as 'quicksand' | 'rift' | 'decay'),
+                      : card.slug === 'tornado'
+                        ? 'tornado'
+                        : card.slug === 'teleport'
+                          ? 'teleport'
+                          : card.slug === 'belly_emptying'
+                            ? 'bellyEmptying'
+                            : (card.slug as 'quicksand' | 'rift' | 'decay'),
             options,
+            targetId: card.slug === 'teleport' ? target?.id : undefined,
           },
         });
       }
@@ -7653,6 +7749,56 @@ export const useGameStore = create<GameState>((set, get) => ({
         logs.push(...applied.logs);
       }
       logs.push('Пылевой Кулак: враги в Гексоне получают 3 урона.');
+    } else if (pending.kind === 'tornado') {
+      const occupied = new Set(
+        occupiedHexKeys(deployedUnits(units), state.hexsonCenters),
+      );
+      for (const target of units.filter(
+        unit =>
+          unit.size === 'infantry' &&
+          unit.hp > 0 &&
+          !unit.dead &&
+          hexKey(hexsonOf(unit.position, state.hexsonCenters)) === centerKey,
+      )) {
+        const destination = hexNeighbors(target.position).find(
+          hex =>
+            inBounds(hex) &&
+            !occupied.has(hexKey(hex)) &&
+            hexKey(hexsonOf(hex, state.hexsonCenters)) !== centerKey,
+        );
+        if (!destination) continue;
+        occupied.delete(hexKey(target.position));
+        occupied.add(hexKey(destination));
+        units = units.map(unit =>
+          unit.id === target.id ? { ...unit, position: destination } : unit,
+        );
+        logs.push(`«${target.name}» вытолкнута в ${hexKey(destination)}.`);
+      }
+    } else if (pending.kind === 'teleport') {
+      const target = pending.targetId
+        ? units.find(unit => unit.id === pending.targetId)
+        : undefined;
+      if (target) {
+        units = units.map(unit =>
+          unit.id === target.id ? { ...unit, position: hex } : unit,
+        );
+        logs.push(`«${target.name}» телепортирована в ${hexKey(hex)}.`);
+      }
+    } else if (pending.kind === 'bellyEmptying') {
+      units = units.map(unit => {
+        if (
+          unit.player !== pending.player ||
+          !unit.keywords?.some(keyword => /Брумгар/i.test(keyword)) ||
+          hexKey(hexsonOf(unit.position, state.hexsonCenters)) !== centerKey
+        ) {
+          return unit;
+        }
+        return {
+          ...unit,
+          statuses: [...new Set([...unit.statuses, 'hunger' as const])],
+        };
+      });
+      logs.push('Опустошение Брюха: союзники Брумгар получают статус Голод.');
     } else if (pending.kind === 'ritualPain') {
       const targets = units.filter(
         unit =>
