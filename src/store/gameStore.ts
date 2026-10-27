@@ -5049,7 +5049,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
 
     const nextPlayer = nextDeployingPlayer(units, unit.player);
-    set({ units, deployingPlayer: nextPlayer });
+    set({
+      units,
+      deployingPlayer: nextPlayer,
+      selectionStack: state.selectionStack.filter(
+        request => request.payload?.purpose !== 'deployHex',
+      ),
+    });
 
     log(
       `«${unit.name}» выставлена${nextPlayer ? '' : ' — все Миниатюры на поле'}.`,
@@ -5130,7 +5136,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
 
     const nextPlayer = nextDeployingPlayer(units, unit.player);
-    set({ units, deployingPlayer: nextPlayer });
+    set({
+      units,
+      deployingPlayer: nextPlayer,
+      selectionStack: state.selectionStack.filter(
+        request => request.payload?.purpose !== 'deployHex',
+      ),
+    });
 
     log(
       `«${unit.name}» отправлена в Резерв: в Зоне Расстановки не нашлось подходящего гекса.`,
@@ -5377,6 +5389,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
+      selectionStack: state.selectionStack.filter(
+        request => request.payload?.purpose !== 'reserveHex',
+      ),
     });
 
     addLogs([

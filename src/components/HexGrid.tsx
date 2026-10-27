@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { useGameStore } from '../store/gameStore';
 import { HEX_SIZE, hexKey, hexPath, hexToPixel, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
-import { footprintAt, orientationCount, unitFootprint } from '../lib/footprint';
+import { footprintAt, isHexsonMover, orientationCount, unitFootprint } from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
 import {
   SCENARIO_MARKER_ICON,
@@ -94,6 +94,8 @@ const HexGrid = () => {
     placeReturnedUnit,
     selectionStack,
     selectSelectionOption,
+    openSelection,
+    closeSelection,
     chooseGodHex,
     deployUnit,
     deployToReserve,
@@ -106,11 +108,9 @@ const HexGrid = () => {
   } = useGameStore();
 
   const [selectedDeployId, setSelectedDeployId] = useState<string | null>(null);
-  const [pendingDeployHex, setPendingDeployHex] = useState<HexCoord | null>(null);
   const [pendingMoveAnchor, setPendingMoveAnchor] = useState<HexCoord | null>(null);
   const [pendingReturnHex, setPendingReturnHex] = useState<HexCoord | null>(null);
   const [pendingGodHexChoice, setPendingGodHexChoice] = useState<HexCoord | null>(null);
-  const [reserveUnitId, setReserveUnitId] = useState<string | null>(null);
   const [legendOpen, setLegendOpen] = useState(true);
 
   const isDeployment = setupStage === 'deployment';
@@ -132,6 +132,68 @@ const HexGrid = () => {
       ? selectedDeployId
       : pendingDeploy[0]?.id ?? null;
   const activeDeployUnit = pendingDeploy.find(item => item.id === activeDeployId);
+  const deployRequest = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(request => request.payload?.purpose === 'deployHex'),
+    [selectionStack],
+  );
+  const reserveRequest = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(request => request.payload?.purpose === 'reserveHex'),
+    [selectionStack],
+  );
+  const reserveUnitId = reserveRequest?.payload?.unitId as string | undefined;
+  const selectedDeployHex = deployRequest?.selectedId
+    ? (() => {
+        const [q, r] = deployRequest.selectedId.split(',').map(Number);
+        return { q, r };
+      })()
+    : null;
+  const zoneOptionsFor = useCallback(
+    (unit: Unit) => {
+      const zone = deploymentZones.find(item => item.player === unit.player);
+      if (!zone) return [] as HexCoord[];
+      if (isHexsonMover(unit.size)) return zone.hexsons;
+      return Array.from(zoneHexKeys(zone)).map(key => {
+        const [q, r] = key.split(',').map(Number);
+        return { q, r };
+      });
+    },
+    [deploymentZones],
+  );
+
+  useEffect(() => {
+    if (!isDeployment || !activeDeployUnit) {
+      if (deployRequest) closeSelection();
+      return;
+    }
+    if (deployRequest?.payload?.unitId === activeDeployUnit.id) return;
+    if (deployRequest) closeSelection();
+    const options = zoneOptionsFor(activeDeployUnit);
+    if (options.length === 0) return;
+    openSelection({
+      kind: 'hex',
+      title: `Расстановка: «${activeDeployUnit.name}»`,
+      required: true,
+      options: options.map(hex => ({
+        id: hexKey(hex),
+        label: `${hex.q},${hex.r}`,
+      })),
+      payload: { purpose: 'deployHex', unitId: activeDeployUnit.id },
+    });
+  }, [
+    activeDeployUnit,
+    closeSelection,
+    deployRequest,
+    isDeployment,
+    openSelection,
+    zoneOptionsFor,
+  ]);
+
   const returnRequest = useMemo(
     () =>
       [...selectionStack]
@@ -151,10 +213,6 @@ const HexGrid = () => {
       }),
     [returnRequest],
   );
-
-  useEffect(() => {
-    setPendingDeployHex(null);
-  }, [activeDeployId, activeDeployUnit?.orientation]);
 
   useEffect(() => {
     setPendingReturnHex(null);
@@ -271,8 +329,8 @@ const HexGrid = () => {
         keys.add(hexKey(hex));
       }
     }
-    if (activeDeployUnit && pendingDeployHex) {
-      for (const hex of footprintAt(activeDeployUnit, pendingDeployHex, hexsonCenters).hexes) {
+    if (activeDeployUnit && selectedDeployHex) {
+      for (const hex of footprintAt(activeDeployUnit, selectedDeployHex, hexsonCenters).hexes) {
         keys.add(hexKey(hex));
       }
     }
@@ -286,7 +344,7 @@ const HexGrid = () => {
     activation?.unitId,
     activeDeployUnit,
     hexsonCenters,
-    pendingDeployHex,
+    selectedDeployHex,
     pendingMoveAnchor,
     pendingReturnHex,
     returnUnit,
@@ -464,8 +522,10 @@ const HexGrid = () => {
 
     // 0а. Шаг 3 «Расстановка»: клик по гексу своей зоны выставляет миниатюру.
     if (isDeployment) {
-      if (!activeDeployId) return;
-      setPendingDeployHex(hex);
+      if (!activeDeployId || !deployRequest) return;
+      if (deployRequest.options.some(option => option.id === key)) {
+        selectSelectionOption(key);
+      }
       return;
     }
 
@@ -487,7 +547,7 @@ const HexGrid = () => {
 
     // 0б. Резерв: клик по гексу своей зоны вводит миниатюру из Резерва.
     if (reserveUnitId) {
-      if (activateFromReserve(reserveUnitId, hex)) setReserveUnitId(null);
+      activateFromReserve(reserveUnitId, hex);
       return;
     }
 
@@ -1186,17 +1246,16 @@ const HexGrid = () => {
                 {orientationCount(activeDeployUnit.size)})
               </button>
             )}
-          {pendingDeployHex && activeDeployId && (
+          {selectedDeployHex && activeDeployId && (
             <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #3a4a5d' }}>
               <div style={{ marginBottom: 6 }}>
-                Выбрано: {pendingDeployHex.q},{pendingDeployHex.r}. Кликните другой гекс, чтобы поменять.
+                Выбрано: {selectedDeployHex.q},{selectedDeployHex.r}. Кликните другой гекс, чтобы поменять.
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   type="button"
                   onClick={() => {
-                    if (deployUnit(activeDeployId, pendingDeployHex)) {
-                      setPendingDeployHex(null);
+                    if (deployUnit(activeDeployId, selectedDeployHex)) {
                       setSelectedDeployId(null);
                     }
                   }}
@@ -1206,7 +1265,7 @@ const HexGrid = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPendingDeployHex(null)}
+                  onClick={() => closeSelection()}
                   style={{ flex: 1, padding: '6px 8px', borderRadius: 6, border: '1px solid #55708a', background: '#243243', color: '#fff', cursor: 'pointer', fontSize: 12 }}
                 >
                   Отмена
@@ -1237,7 +1296,19 @@ const HexGrid = () => {
             <button
               key={item.id}
               type="button"
-              onClick={() => setReserveUnitId(item.id)}
+              onClick={() => {
+                const options = zoneOptionsFor(item);
+                openSelection({
+                  kind: 'hex',
+                  title: `Резерв: выставьте «${item.name}»`,
+                  required: true,
+                  options: options.map(hex => ({
+                    id: hexKey(hex),
+                    label: `${hex.q},${hex.r}`,
+                  })),
+                  payload: { purpose: 'reserveHex', unitId: item.id },
+                });
+              }}
               style={{
                 display: 'block',
                 width: '100%',
@@ -1275,7 +1346,7 @@ const HexGrid = () => {
           Кликните гекс в своей зоне, чтобы ввести миниатюру из Резерва.
           <button
             type="button"
-            onClick={() => setReserveUnitId(null)}
+            onClick={() => closeSelection()}
             style={{
               display: 'block',
               marginTop: 6,
