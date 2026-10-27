@@ -747,6 +747,8 @@ const movementProfile = (
   const canPass = (anchor: HexCoord): boolean => {
     const footprint = footprintAtAnchor(anchor);
     if (!footprint.hexes.every(inBounds)) return false;
+    // Полёт-Уровень 2: перелёт через ландшафт и любые миниатюры.
+    if (flightLevel(unit) >= 2) return true;
     if (coverAt(footprint) && unit.size !== 'huge' && flightLevel(unit) === 0) return false;
 
     for (const other of overlapsAt(footprint)) {
@@ -771,8 +773,15 @@ const movementProfile = (
   const canStop = (anchor: HexCoord): boolean => {
     const footprint = footprintAtAnchor(anchor);
     if (!footprint.hexes.every(inBounds)) return false;
-    // Огромная может завершить движение на Объёмном Ландшафте, разрушив его.
-    if (coverAt(footprint) && unit.size !== 'huge') return false;
+    // Огромная может завершить движение на Объёмном Ландшафте, разрушив его;
+    // летающая миниатюра может приземлиться на ландшафт.
+    if (
+      coverAt(footprint) &&
+      unit.size !== 'huge' &&
+      flightLevel(unit) === 0
+    ) {
+      return false;
+    }
 
     // Связанный Маркер может вытолкнуть только Миниатюра, способная
     // выталкивать Пехоту; Пехотная Миниатюра на него встать не может.
@@ -5857,7 +5866,8 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // Связан в Ближнем Бою: заявление любого действия, кроме Атаки или
     // Концентрации, провоцирует Свободные Атаки до его отыгрыша.
-    const engaged = adjacentEnemies(state, unit).length > 0;
+    const engaged =
+      flightLevel(unit) < 2 && adjacentEnemies(state, unit).length > 0;
     if (
       engaged &&
       hasAbility(unit, 'ФАНАТИК') &&
@@ -6463,6 +6473,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       ) ?? [unit.position, to];
 
     for (let stepIndex = 1; stepIndex < path.length; stepIndex++) {
+      // Полёт-Уровень 2 не провоцирует Свободные Атаки при перелёте.
+      if (flightLevel(unit) >= 2) break;
       const passHex = path[stepIndex];
       const movingAtPass = moveUnits.find(item => item.id === unit.id);
       if (!movingAtPass) break;
