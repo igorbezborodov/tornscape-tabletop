@@ -41,6 +41,7 @@ import type {
 import {
   DOMAIN_LABEL,
   HOSTILE_DOMAINS,
+  MINI_STATUS_LABEL,
   STATE_MARKER_LABEL,
   STATE_MARKER_ORDER,
   TERRAIN_LABEL,
@@ -84,6 +85,8 @@ import {
   type CardEffectEvent,
   type RegisteredCardEffect,
 } from '../lib/cardEffects';
+import { sortGameEvents, type GameEvent } from '../lib/eventBus';
+import { SIMPLE_GOD_CARD_EFFECTS } from '../lib/godCardEffects';
 import {
   currentSelection,
   makeSelectionRequest,
@@ -2248,6 +2251,8 @@ type GameState = {
   firstFinishedPlayer: PlayerId | null;
   /** Зарегистрированные отложенные эффекты Карт Богов. */
   cardEffects: RegisteredCardEffect[];
+  /** Очередь универсальных событий до разрешения по приоритету. */
+  gameEventQueue: GameEvent[];
   /** Общий стек выборов цели/гекса/карты. */
   selectionStack: SelectionRequest[];
   /** Последнее завершённое перемещение — для «Пламенной Земли». */
@@ -2500,6 +2505,8 @@ type GameState = {
   chooseGodHex: (hex: HexCoord) => void;
   /** «Удар из Тени»: подтвердить цель атаки засады. */
   resolveStrikeShadowTarget: (targetId: string) => void;
+  /** Отправить событие в очередь универсальной шины. */
+  dispatchGameEvent: (event: GameEvent) => void;
   /** Отправить событие зарегистрированным эффектам Карт Богов. */
   emitCardEffect: (event: CardEffectEvent) => void;
   openSelection: (request: Omit<SelectionRequest, 'id'> & { id?: string }) => void;
@@ -4578,6 +4585,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   ethereal: emptyEtherealState(),
   pendingEtherealReactivation: null,
   cardEffects: [],
+  gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
   selectionStack: [],
@@ -4669,6 +4677,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   ethereal: emptyEtherealState(),
   pendingEtherealReactivation: null,
   cardEffects: [],
+  gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
   selectionStack: [],
@@ -6167,7 +6176,324 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push('Восстановлено ' + healed + ' Жизней.');
     };
 
-    switch (card.slug) {
+    const simpleEffect = SIMPLE_GOD_CARD_EFFECTS[card.slug];
+    if (simpleEffect) {
+      for (const operation of simpleEffect) {
+        if (operation.op === 'faith') {
+          faith = { ...faith, [player]: faith[player] + operation.amount };
+          entries.push(`Получено ${operation.amount} Маркера Веры.`);
+          continue;
+        }
+        if (operation.op === 'teamIgnoreArmor') {
+          const keywordMatcher = new RegExp(operation.keyword, 'i');
+          units = units.map(item =>
+            item.player === player &&
+            item.keywords?.some(keyword => keywordMatcher.test(keyword))
+              ? { ...item, ignoreArmorRules: true }
+              : item,
+          );
+          entries.push(
+            `Союзники ${operation.keyword} игнорируют Бронебойность, Пробивание и Сокрушительный Урон.`,
+          );
+          continue;
+        }
+        if (operation.op === 'attackBonusAll') {
+          units = units.map(item =>
+            item.hp > 0 && !item.dead && item.deployed
+              ? {
+                  ...item,
+                  meleeAttackBonus:
+                    (item.meleeAttackBonus ?? 0) + operation.melee,
+                  rangedAttackBonus:
+                    (item.rangedAttackBonus ?? 0) + operation.ranged,
+                }
+              : item,
+          );
+          entries.push(
+            `До конца Хода все миниатюры получают +${operation.melee} к Атакам Ближнего Боя и +${operation.ranged} к Дистанционным Атакам.`,
+          );
+          continue;
+        }
+        if (operation.op === 'maxHpAllLiving') {
+          units = units.map(item => {
+            if (
+              item.hp <= 0 ||
+              item.dead ||
+              !item.deployed ||
+              !item.keywords?.some(keyword => /Живой/i.test(keyword))
+            ) {
+              return item;
+            }
+            const gain =
+              item.size === 'big' || item.size === 'huge'
+                ? operation.large
+                : operation.small;
+            return {
+              ...item,
+              hp: item.hp + gain,
+              maxHp: item.maxHp + gain,
+            };
+          });
+          entries.push(
+            `Все Живые получают +${operation.small} Жизни, Большие и Огромные — +${operation.large} Жизни.`,
+          );
+          continue;
+        }
+        if (operation.op === 'statusTeam') {
+          const keywordMatcher = new RegExp(operation.keyword, 'i');
+          units = units.map(item =>
+            item.player === player &&
+            item.deployed &&
+            item.hp > 0 &&
+            !item.dead &&
+            item.keywords?.some(keyword => keywordMatcher.test(keyword))
+              ? {
+                  ...item,
+                  statuses: [
+                    ...new Set([...item.statuses, operation.status]),
+                  ],
+                }
+              : item,
+          );
+          entries.push(
+            `Союзники ${operation.keyword} получают статус «${MINI_STATUS_LABEL[operation.status]}».`,
+          );
+          continue;
+        }
+        if (operation.target === 'allUnits') {
+          for (const unit of deployedUnits(units)) {
+            if (operation.op === 'damage') applyDamage(unit.id, operation.amount);
+          }
+          continue;
+        }
+        if (operation.target === 'allAllies') {
+          for (const unit of deployedUnits(units).filter(
+            item => item.player === player,
+          )) {
+            if (operation.op === 'heal') heal(unit.id, operation.amount);
+          }
+          continue;
+        }
+        if (!target) continue;
+        if (operation.op === 'damage') {
+          applyDamage(target.id, operation.amount);
+        } else if (operation.op === 'heal') {
+          heal(target.id, operation.amount);
+        } else if (operation.op === 'marker') {
+          addMarkers(target.id, operation.markers);
+        } else if (operation.op === 'status') {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  statuses: [
+                    ...new Set([...item.statuses, operation.status]),
+                  ],
+                }
+              : item,
+          );
+        } else if (operation.op === 'slow') {
+          units = units.map(item =>
+            item.id === target.id
+              ? { ...item, slowPenalty: operation.amount }
+              : item,
+          );
+        } else if (operation.op === 'concentration') {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  concentration: item.concentration + operation.amount,
+                  defenseBonus:
+                    item.defenseBonus + (operation.defense ?? 0),
+                }
+              : item,
+          );
+        } else if (operation.op === 'immunity') {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  damageImmunities: [
+                    ...new Set([
+                      ...(item.damageImmunities ?? []),
+                      ...operation.sources,
+                    ]),
+                  ],
+                }
+              : item,
+          );
+          entries.push(
+            `«${target.name}» получает Иммунитет к источникам: ${operation.sources.join(', ')}.`,
+          );
+        } else if (operation.op === 'defenseVsType') {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  defenseBonusVsType: {
+                    ...item.defenseBonusVsType,
+                    ...Object.fromEntries(
+                      operation.sources.map(source => [
+                        source,
+                        (item.defenseBonusVsType?.[source] ?? 0) +
+                          operation.amount,
+                      ]),
+                    ),
+                  },
+                }
+              : item,
+          );
+        } else if (operation.op === 'noShieldDice') {
+          units = units.map(item =>
+            item.id === target.id
+              ? { ...item, noShieldDiceUntilActivation: true }
+              : item,
+          );
+          entries.push(
+            `«${target.name}» до конца Активации не использует Кубики Защиты.`,
+          );
+        } else if (operation.op === 'rangedDamage') {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  rangedDamageBonus:
+                    (item.rangedDamageBonus ?? 0) + operation.amount,
+                }
+              : item,
+          );
+          entries.push(
+            `«${target.name}»: +${operation.amount} к урону Дистанционных Атак до конца Активации.`,
+          );
+        } else if (operation.op === 'flight') {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  flightLevel: 2,
+                  movement: item.movement + 1,
+                  runMovement:
+                    item.runMovement !== undefined
+                      ? item.runMovement + 1
+                      : undefined,
+                  movementBonus: (item.movementBonus ?? 0) + 1,
+                  runBonus:
+                    item.runMovement !== undefined
+                      ? (item.runBonus ?? 0) + 1
+                      : item.runBonus,
+                }
+              : item,
+          );
+          entries.push(
+            `«${target.name}» получает Полёт-Уровень 2 и +1 к движению.`,
+          );
+        } else if (operation.op === 'untargetableRanged') {
+          units = units.map(item =>
+            item.id === target.id
+              ? { ...item, untargetableByRangedUntilActivation: true }
+              : item,
+          );
+          entries.push(
+            `«${target.name}» не может быть целью Дистанционных Атак.`,
+          );
+        } else if (operation.op === 'giftOfLife') {
+          if (target.keywords?.some(keyword => /Нежить/i.test(keyword))) {
+            applyDamage(target.id, 1);
+            entries.push(`Дар Жизни: «${target.name}» получает 1 урон.`);
+          } else {
+            heal(target.id, 1);
+            entries.push(
+              `Дар Жизни: «${target.name}» восстанавливает 1 Жизнь.`,
+            );
+          }
+        } else if (operation.op === 'powerOfHooves') {
+          const bonus =
+            target.size === 'infantry' || target.size === 'largeInfantry'
+              ? 1
+              : 0;
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  movement: item.movement + bonus,
+                  runMovement:
+                    item.runMovement !== undefined
+                      ? item.runMovement + bonus
+                      : undefined,
+                  movementBonus: (item.movementBonus ?? 0) + bonus,
+                  runBonus:
+                    item.runMovement !== undefined
+                      ? (item.runBonus ?? 0) + bonus
+                      : item.runBonus,
+                }
+              : item,
+          );
+          entries.push(
+            `«${target.name}» может Бегать даже в Разгуле; +${bonus} к Движению и Бегу.`,
+          );
+        } else if (operation.op === 'damageByDiscard') {
+          const discarded = godDiscard[player]?.filter(
+            item => item.slug === operation.cardSlug,
+          ).length ?? 0;
+          applyDamage(target.id, operation.base + discarded);
+        } else if (operation.op === 'execute') {
+          const living =
+            !operation.livingOnly ||
+            target.keywords?.some(keyword => /Живой/i.test(keyword));
+          const halfHp =
+            !operation.halfHpOrLess ||
+            target.hp * 2 <= target.maxHp;
+          if (
+            operation.sizes.includes(target.size) &&
+            living &&
+            halfHp
+          ) {
+            applyDamage(target.id, target.hp);
+          }
+        } else if (operation.op === 'defenseBonus') {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  defenseBonus: item.defenseBonus + operation.amount,
+                }
+              : item,
+          );
+        } else if (operation.op === 'movementBonus') {
+          const bonus =
+            target.size === 'big' || target.size === 'huge'
+              ? operation.large
+              : operation.small;
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  movement: item.movement + bonus,
+                  runMovement:
+                    item.runMovement !== undefined
+                      ? item.runMovement + bonus
+                      : undefined,
+                  movementBonus: (item.movementBonus ?? 0) + bonus,
+                  runBonus:
+                    item.runMovement !== undefined
+                      ? (item.runBonus ?? 0) + bonus
+                      : item.runBonus,
+                }
+              : item,
+          );
+          entries.push(
+            `«${target.name}» получает +${bonus} к Шагу${target.runMovement !== undefined ? ' и Бегу' : ''} до конца Активации.`,
+          );
+        } else if (operation.op === 'exhaust') {
+          units = units.map(item =>
+            item.id === target.id
+              ? { ...item, activated: true, timeMarkers: 0 }
+              : item,
+          );
+        }
+      }
+    } else switch (card.slug) {
       case 'healing': if (target) heal(target.id, 1); break;
       case 'flesh_into_light':
         if (target) {
@@ -6608,8 +6934,10 @@ export const useGameStore = create<GameState>((set, get) => ({
               player,
               trigger: 'activationEnd',
               duration: 'activation',
-              targetUnitId: target.id,
-              data: { source: 'seeds_of_death' },
+              data: {
+                source: 'seeds_of_death',
+                targetUnitId: target.id,
+              },
             },
           ];
           entries.push('Семена Смерти: если цель погибнет до конца Активации, будет призван Альраун.');
@@ -7973,6 +8301,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   ethereal: emptyEtherealState(),
   pendingEtherealReactivation: null,
   cardEffects: [],
+  gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
   selectionStack: [],
@@ -8070,6 +8399,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   ethereal: emptyEtherealState(),
   pendingEtherealReactivation: null,
   cardEffects: [],
+  gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
   selectionStack: [],
@@ -8107,6 +8437,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingInitiativeChoice: null,
   pendingActionRoll: null,
   cardEffects: [],
+  gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
   selectionStack: [],
@@ -8494,6 +8825,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   ethereal: emptyEtherealState(),
   pendingEtherealReactivation: null,
   cardEffects: [],
+  gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
   selectionStack: [],
@@ -8832,6 +9164,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         set({ phase: 'drawGodCard', units });
         log(`Ход ${state.turn}. Фаза I: Начало хода.`, 'Фаза I');
         addLogs(logs);
+        get().dispatchGameEvent({
+          type: 'turnStart',
+          turn: state.turn,
+        });
         break;
       }
 
@@ -8913,6 +9249,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           return;
         }
         log('Фаза VI: Конец хода.', 'Фаза VI');
+        get().dispatchGameEvent({
+          type: 'turnEnd',
+          turn: state.turn,
+        });
 
         const scenarioResult = applyEndTurnScenarioRules(state);
         addLogs(scenarioResult.logs);
@@ -9043,6 +9383,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingInitiativeChoice: null,
   pendingActionRoll: null,
   cardEffects: [],
+  gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
   selectionStack: [],
@@ -9679,6 +10020,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     addLogs(logs);
+    get().dispatchGameEvent({
+      type: 'activationStart',
+      turn: state.turn,
+      unitId: unit.id,
+      player: unit.player,
+    });
     if (working.underground) {
       log(
         `«${working.name}» находится под землёй: первым действием должна быть «Выйти на поверхность».`,
@@ -11420,6 +11767,16 @@ export const useGameStore = create<GameState>((set, get) => ({
         return true;
       }
     }
+    if (hitWhirlwind) {
+      get().dispatchGameEvent({
+        type: 'whirlwindEntered',
+        turn: state.turn,
+        unitId: unit.id,
+        player: unit.player,
+        whirlwindId: hitWhirlwind.id,
+        position: to,
+      });
+    }
 
     set({
       units,
@@ -11460,7 +11817,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     addLogs(entries);
-    get().emitCardEffect({
+    get().dispatchGameEvent({
       type: 'moveEnd',
       turn: state.turn,
       unitId: unit.id,
@@ -12031,6 +12388,26 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const result = advanced.result;
     set({ pendingAttackStage: null });
+    get().dispatchGameEvent({
+      type: 'attackRoll',
+      turn: state.turn,
+      unitId: attacker.id,
+      player: attacker.player,
+      attackerId: attacker.id,
+      defenderId: target.id,
+      amount: result.damageToDefender,
+      damageType: result.damageType,
+    });
+    get().dispatchGameEvent({
+      type: 'defenseRoll',
+      turn: state.turn,
+      unitId: target.id,
+      player: target.player,
+      attackerId: attacker.id,
+      defenderId: target.id,
+      amount: result.damageToDefender,
+      damageType: result.damageType,
+    });
 
     // Заявленные Встречные Атаки: бросаются одновременно с основной.
     const declaredCounters = (activation.pendingCounters ?? [])
@@ -12331,6 +12708,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       units = applied.units;
       stats = applied.stats;
       entries.push(...applied.logs.map(text => createNewLog(text, 'Шаг 11')));
+      get().dispatchGameEvent({
+        type: 'damageDealt',
+        turn: state.turn,
+        unitId: target.id,
+        player: target.player,
+        attackerId: attacker.id,
+        defenderId: target.id,
+        amount: damageToDefender,
+        damageType: result.damageType,
+      });
     } else if (noDamage) {
       entries.push(
         createNewLog(
@@ -12849,7 +13236,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const targetAfterAttack = units.find(item => item.id === target.id);
     if (isUnitDead(targetAfterAttack)) {
-      get().emitCardEffect({
+      get().dispatchGameEvent({
         type: 'unitKilled',
         turn: state.turn,
         unitId: attacker.id,
@@ -13319,7 +13706,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const activeAfter = units.find(item => item.id === active.id);
       if (activeAfter && (activeAfter.dead || activeAfter.hp <= 0)) {
         if (activeAfter.dead) {
-          get().emitCardEffect({
+          get().dispatchGameEvent({
             type: 'unitKilled',
             turn: state.turn,
             unitId: unit.id,
@@ -14671,6 +15058,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (isSideWiped(outcome.units)) get().finishMatch();
   },
 
+  dispatchGameEvent: event => {
+    const state = get();
+    const queue = sortGameEvents([
+      ...state.gameEventQueue,
+      event,
+    ]);
+    set({ gameEventQueue: queue });
+    while (get().gameEventQueue.length > 0) {
+      const next = get().gameEventQueue[0]!;
+      set({ gameEventQueue: get().gameEventQueue.slice(1) });
+      get().emitCardEffect(next);
+    }
+  },
+
   emitCardEffect: event => {
     const state = get();
     const matching = state.cardEffects.filter(effect =>
@@ -14693,6 +15094,33 @@ export const useGameStore = create<GameState>((set, get) => ({
             : unit,
         );
         logs.push('«Дар Варгата»: миниатюра получает статус «Разгул» за убийство.');
+      } else if (
+        effect.cardSlug === 'seeds_of_death' &&
+        event.type === 'activationEnd'
+      ) {
+        const targetId = String(effect.data?.targetUnitId ?? '');
+        const target = units.find(unit => unit.id === targetId);
+        if (!target || target.hp > 0) continue;
+        if (activeSummonsOf(units, effect.player, 'alraune').length >= 2) {
+          logs.push('Семена Смерти: лимит 2 призванных Альраунов уже достигнут.');
+          continue;
+        }
+        const slot = freeAdjacentHex({ ...state, units }, target);
+        if (slot) {
+          units = [
+            ...units,
+            makeSummonedUnit(
+              summonTemplates.alraune,
+              effect.player,
+              slot,
+              'Альраун, Семя Терновника',
+              {
+                kind: 'alraune',
+              },
+            ),
+          ];
+          logs.push('Семена Смерти: призван Альраун, Семя Терновника.');
+        }
       }
     }
     if (units !== state.units) set({ units });
@@ -16138,44 +16566,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           )
         : undefined;
 
-    // Отложенные эффекты «до конца Активации».
-    const cardEffectLogs: string[] = [];
+    // Отложенные эффекты разрешает шина событий в конце Активации.
     let cardEffects = state.cardEffects;
-    for (const effect of cardEffects.filter(
-      item => item.trigger === 'activationEnd',
-    )) {
-      if (effect.cardSlug !== 'seeds_of_death' || !effect.targetUnitId) continue;
-      const target = units.find(item => item.id === effect.targetUnitId);
-      if (!target || target.hp > 0) continue;
-      if (activeSummonsOf(units, effect.player, 'alraune').length >= 2) {
-        cardEffectLogs.push(
-          'Семена Смерти: лимит 2 призванных Альраунов уже достигнут.',
-        );
-        continue;
-      }
-      const slot = freeAdjacentHex({ ...state, units }, target);
-      if (slot) {
-        const source = effect.sourceUnitId
-          ? units.find(item => item.id === effect.sourceUnitId)
-          : undefined;
-        units = [
-          ...units,
-          makeSummonedUnit(
-            summonTemplates.alraune,
-            effect.player,
-            slot,
-            'Альраун, Семя Терновника',
-            {
-              kind: 'alraune',
-              sourceUnitId: source?.id,
-              sourceName: source?.name,
-            },
-          ),
-        ];
-        cardEffectLogs.push('Семена Смерти: призван Альраун, Семя Терновника.');
-      }
-    }
-    cardEffects = expireCardEffects(cardEffects, 'activation');
 
     const activeUnit = units.find(item => item.id === activation.unitId);
     const expire = activeUnit ? expireStatusesAtEndOfActivation(activeUnit) : null;
@@ -16306,10 +16698,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       phase: bothDone ? 'whirlwindMovement' : 'activation',
     });
 
+    get().dispatchGameEvent({
+      type: 'activationEnd',
+      turn: state.turn,
+      unitId: activation.unitId,
+      player: activation.owner ?? state.currentPlayer,
+    });
+    set({
+      cardEffects: expireCardEffects(get().cardEffects, 'activation'),
+    });
+
     addLogs([
       ...hazardLogs.map(text => ({ text, step: 'Шаг 8' })),
       ...endEffectLogs.map(text => ({ text, step: 'Шаг 8' })),
-      ...cardEffectLogs.map(text => ({ text, step: 'Карты Богов' })),
       ...(expire?.logs ?? []),
       { text: `Активация завершена.`, step: 'Шаг 8' },
       ...(bothDone
@@ -16317,7 +16718,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         : [{ text: `Следующая активация: ${playerTitle(nextPlayer)}.`, step: 'Фаза IV' }]),
     ]);
 
-    if (isSideWiped(units)) {
+    if (isSideWiped(get().units)) {
       get().finishMatch();
       return;
     }

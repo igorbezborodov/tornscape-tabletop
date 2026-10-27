@@ -1,17 +1,8 @@
 import type { PlayerId } from '../types/game';
+import type { GameEvent, GameEventType } from './eventBus';
 
-/**
- * События, на которые могут подписываться эффекты Карт Богов.
- * Пока это минимальный набор, который уже используется движком.
- */
-export type CardEffectTrigger =
-  | 'activationStart'
-  | 'activationEnd'
-  | 'moveEnd'
-  | 'unitKilled'
-  | 'damageDealt'
-  | 'turnStart'
-  | 'turnEnd';
+/** Триггеры Карт Богов используют общий контракт игровых событий. */
+export type CardEffectTrigger = GameEventType;
 
 /** Сколько живёт зарегистрированный эффект. */
 export type CardEffectDuration =
@@ -20,13 +11,7 @@ export type CardEffectDuration =
   | 'turn'
   | 'permanent';
 
-export type CardEffectEvent = {
-  type: CardEffectTrigger;
-  turn: number;
-  unitId?: string;
-  player?: PlayerId;
-  amount?: number;
-};
+export type CardEffectEvent = GameEvent;
 
 export type RegisteredCardEffect = {
   id: string;
