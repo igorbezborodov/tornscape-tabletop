@@ -105,14 +105,24 @@ export const standardActionsFor = (unit: Unit, terrain?: TerrainData): ActionTil
  * остаются универсальными.
  */
 export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
-  const cardKinds = new Set(unit.attackTiles.map(tile => tile.kind));
+  const discardedEquipment = new Set(
+    (unit.equipment ?? [])
+      .filter(item => item.discarded)
+      .map(item => item.slug),
+  );
+  const activeCardTiles = unit.attackTiles.filter(
+    tile =>
+      !tile.id.startsWith('equip:') ||
+      !discardedEquipment.has(tile.id.slice('equip:'.length)),
+  );
+  const cardKinds = new Set(activeCardTiles.map(tile => tile.kind));
   const universalKinds = new Set<ActionKind>(['step', 'run', 'healWounds']);
   const generated = standardActionsFor(unit, terrain).filter(tile => {
     if (cardKinds.has(tile.kind)) return false;
     return unit.cardActions ? universalKinds.has(tile.kind) : true;
   });
   const all = [
-    ...unit.attackTiles,
+    ...activeCardTiles,
     ...(unit.temporaryActionTiles ?? []),
     ...generated,
   ];
