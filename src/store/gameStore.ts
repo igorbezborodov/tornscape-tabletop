@@ -293,6 +293,7 @@ const unitFromRoster = (
     ...(template.abilities ?? []).map(ability => ability.name),
   ]),
   equipment: template.equipment ?? [],
+  equipmentBonuses: template.equipmentBonuses,
   size: template.size,
   hp: template.maxHp,
   maxHp: template.maxHp,
@@ -311,7 +312,7 @@ const unitFromRoster = (
   activated: false,
   reactivations: 0,
   stateMarkers: [],
-  statuses: [],
+  statuses: template.equipmentBonuses?.startRampage ? ['rampage'] : [],
   concentration: 0,
   defenseBonus: 0,
   slowPenalty: 0,
@@ -326,8 +327,13 @@ const deployedUnits = (units: Unit[]): Unit[] =>
   units.filter(unit => unit.deployed && !unit.dead && unit.hp > 0);
 
 /** Бонус Защиты от Карт Богов, зависящий от вида урона. */
-const typedDefenseBonus = (unit: Unit, damageType: DamageType | undefined): number =>
-  unit.defenseBonusVsType?.[damageType ?? 'physical'] ?? 0;
+const typedDefenseBonus = (unit: Unit, damageType: DamageType | undefined): number => {
+  const type = damageType ?? 'physical';
+  return (
+    (unit.defenseBonusVsType?.[type] ?? 0) +
+    (unit.equipmentBonuses?.defenseVsType?.[type] ?? 0)
+  );
+};
 
 /**
  * Варианты выставления миниатюры из Резерва: только своя Зона Расстановки,
@@ -561,6 +567,7 @@ const resolveFreeAttack = (
         nearEtherCrystals: false,
         meleeAttackBonus: freeAttacker.meleeAttackBonus ?? 0,
         rangedAttackBonus: freeAttacker.rangedAttackBonus ?? 0,
+        equipmentAgility: freeAttacker.equipmentBonuses?.attackAgility ?? 0,
       },
       defender: {
         name: target.name,
@@ -2085,7 +2092,9 @@ const isSideWiped = (units: Unit[]): boolean =>
 
 /** Варианты Встречной Атаки по активной миниатюре (Шаг 6). */
 const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
-  deployedUnits(state.units)
+  attacker.equipmentBonuses?.noCounter
+    ? []
+    : deployedUnits(state.units)
     .filter(candidate => {
       if (candidate.player === attacker.player) return false;
       if (candidate.activated || candidate.stateMarkers.length > 0) return false;
@@ -7423,6 +7432,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         nearEtherCrystals,
         meleeAttackBonus: attacker.meleeAttackBonus ?? 0,
         rangedAttackBonus: attacker.rangedAttackBonus ?? 0,
+        equipmentAgility: attacker.equipmentBonuses?.attackAgility ?? 0,
       },
       defenseBonus,
       defender: {
@@ -7566,6 +7576,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             nearEtherCrystals: false,
             meleeAttackBonus: reactor.meleeAttackBonus ?? 0,
             rangedAttackBonus: reactor.rangedAttackBonus ?? 0,
+            equipmentAgility: reactor.equipmentBonuses?.attackAgility ?? 0,
           },
           defenseBonus:
             attacker.defenseBonus +
@@ -9435,6 +9446,7 @@ const resolveGroupAttack = (
         nearEtherCrystals: false,
         meleeAttackBonus: attacker.meleeAttackBonus ?? 0,
         rangedAttackBonus: attacker.rangedAttackBonus ?? 0,
+        equipmentAgility: attacker.equipmentBonuses?.attackAgility ?? 0,
       },
       defender: {
         name: second.name,

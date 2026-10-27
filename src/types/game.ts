@@ -238,6 +238,25 @@ export type ActionTile = {
  * Поля `hp/maxHp/size/defensePool/attackTiles` — статические параметры карточки,
  * остальные поля меняются в ходе партии.
  */
+export type EquipmentBonuses = {
+  /** +1 зелёный кубик к любой Атаке. */
+  attackAgility?: number;
+  /** Бонус чёрного кубика к Концентрации. */
+  concentrationMastery?: number;
+  /** Бонус зелёного кубика к Концентрации. */
+  concentrationAgility?: number;
+  /** Уменьшение дальности Дистанционных Атак по носителю. */
+  rangedRangeReduction?: number;
+  /** Уменьшение стоимости Дистанционных Атак. */
+  rangedTimeReduction?: number;
+  /** Бонус Защиты против видов урона. */
+  defenseVsType?: Partial<Record<DamageType, number>>;
+  /** Враги в смежных Гексах не могут заявлять Встречную Атаку. */
+  noCounter?: boolean;
+  /** Начинает игру со статусом «Разгул». */
+  startRampage?: boolean;
+};
+
 export type Unit = {
   id: string;
   name: string;
@@ -351,6 +370,8 @@ export type Unit = {
   diedTurn?: number;
   /** Миниатюра была трансформирована и не может быть целью «Возвращения». */
   transformed?: boolean;
+  /** Пассивные бонусы назначенного снаряжения. */
+  equipmentBonuses?: EquipmentBonuses;
   /**
    * Шаг 3 «Расстановка»: миниатюра уже выставлена в зоне расстановки.
    * До выставления миниатюра не показывается на поле, не блокирует гексы
@@ -438,6 +459,8 @@ export type RosterUnitInput = {
   abilities?: UnitAbilityInfo[];
   /** Назначенные карты снаряжения. */
   equipment?: EquipmentCardInput[];
+  /** Пассивные бонусы назначенного снаряжения. */
+  equipmentBonuses?: EquipmentBonuses;
   isLeader?: boolean;
   points: number;
 };

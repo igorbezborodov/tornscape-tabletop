@@ -126,11 +126,35 @@ export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
     ...(unit.temporaryActionTiles ?? []),
     ...generated,
   ];
+  const withEquipment = all.map(tile => {
+    let next = tile;
+    if (tile.kind === 'concentrate') {
+      const mastery = unit.equipmentBonuses?.concentrationMastery ?? 0;
+      const agility = unit.equipmentBonuses?.concentrationAgility ?? 0;
+      if (mastery > 0 || agility > 0) {
+        next = {
+          ...next,
+          pool: {
+            attack: next.pool?.attack ?? 0,
+            mastery: (next.pool?.mastery ?? 0) + mastery,
+            agility: (next.pool?.agility ?? 0) + agility,
+          },
+        };
+      }
+    }
+    if (tile.kind === 'rangedAttack') {
+      const reduction = unit.equipmentBonuses?.rangedTimeReduction ?? 0;
+      if (reduction > 0) {
+        next = { ...next, timeCost: Math.max(0, next.timeCost - reduction) };
+      }
+    }
+    return next;
+  });
   // «Проклятый Рог Бехиора»: носитель не может совершать Бег.
   const withArtifactRestrictions =
     unit.scenarioArtifact === 'cursedHorn'
-      ? all.filter(tile => tile.kind !== 'run')
-      : all;
+      ? withEquipment.filter(tile => tile.kind !== 'run')
+      : withEquipment;
   // «Камень Отраакса»: только Шаг, Бег, Атака Ближнего Боя и Концентрация.
   if (unit.scenarioArtifact === 'stoneOtraaks') {
     const allowed = new Set<ActionKind>(['step', 'run', 'meleeAttack', 'concentrate']);

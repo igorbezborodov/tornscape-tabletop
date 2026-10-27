@@ -131,6 +131,7 @@ export const targetMaxRange = (
   if (kind !== 'ranged') return baseRange;
   let range = baseRange;
   if (hasAbility(target, 'СКРЫТНОСТЬ')) range -= 1;
+  range -= target.equipmentBonuses?.rangedRangeReduction ?? 0;
   if (hasAbility(target, 'ПОКРОВ ТЕНЕЙ')) range = Math.min(range, 1);
   return Math.max(0, range);
 };

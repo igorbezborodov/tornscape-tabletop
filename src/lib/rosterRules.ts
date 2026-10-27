@@ -13,6 +13,7 @@ import type {
   DamageType,
   DefensePool,
   DomainSlug,
+  EquipmentBonuses,
   MiniSize,
   RosterUnitInput,
   StateMarker,
@@ -1070,16 +1071,76 @@ const EQUIPMENT_STAT_MODIFIERS: Record<string, {
   defense?: number;
   movement?: number;
   keywords?: string[];
+  bonuses?: EquipmentBonuses;
 }> = {
   belt_strength: { maxHp: 1 },
-  chasm_minion: { maxHp: 1 },
-  lion_shield: { defense: 1 },
-  armor_opsor: { defense: 1 },
+  chasm_minion: {
+    maxHp: 1,
+    bonuses: { concentrationAgility: 1 },
+  },
+  lion_shield: {
+    bonuses: { defenseVsType: { physical: 1 } },
+  },
+  armor_opsor: {
+    bonuses: {
+      defenseVsType: {
+        fire: 1,
+        cold: 1,
+        electric: 1,
+        poison: 1,
+        mental: 1,
+      },
+    },
+  },
   necro_horse: { defense: 1, movement: -1 },
-  shroud_ring: { keywords: ['Скрытность'] },
+  shroud_ring: {
+    bonuses: { rangedRangeReduction: 1 },
+  },
   amulet_forest_blessing: { keywords: ['Регенерация - Уровень 1'] },
   thorn_armor: { defense: 1, keywords: ['Уязвимость к огню - Уровень 1'] },
+  leather_sling: {
+    bonuses: { rangedTimeReduction: 1 },
+  },
+  staff_fireheart: {
+    bonuses: { attackAgility: 1 },
+  },
+  captain_symbol: {
+    bonuses: { concentrationMastery: 1, concentrationAgility: 1 },
+  },
+  assassins_pendant: {
+    bonuses: { noCounter: true },
+  },
+  food_supplies: {
+    bonuses: { startRampage: true },
+  },
 };
+
+const mergeEquipmentBonuses = (
+  left: EquipmentBonuses,
+  right: EquipmentBonuses,
+): EquipmentBonuses => ({
+  attackAgility: (left.attackAgility ?? 0) + (right.attackAgility ?? 0),
+  concentrationMastery:
+    (left.concentrationMastery ?? 0) + (right.concentrationMastery ?? 0),
+  concentrationAgility:
+    (left.concentrationAgility ?? 0) + (right.concentrationAgility ?? 0),
+  rangedRangeReduction:
+    (left.rangedRangeReduction ?? 0) + (right.rangedRangeReduction ?? 0),
+  rangedTimeReduction:
+    (left.rangedTimeReduction ?? 0) + (right.rangedTimeReduction ?? 0),
+  defenseVsType: Object.fromEntries(
+    [...new Set([
+      ...Object.keys(left.defenseVsType ?? {}),
+      ...Object.keys(right.defenseVsType ?? {}),
+    ])].map(type => [
+      type,
+      (left.defenseVsType?.[type as DamageType] ?? 0) +
+        (right.defenseVsType?.[type as DamageType] ?? 0),
+    ]),
+  ) as Partial<Record<DamageType, number>>,
+  noCounter: Boolean(left.noCounter || right.noCounter),
+  startRampage: Boolean(left.startRampage || right.startRampage),
+});
 
 const equipmentModifiers = (equipment: ReturnType<typeof equipmentForBearer>) =>
   equipment.reduce(
@@ -1091,9 +1152,16 @@ const equipmentModifiers = (equipment: ReturnType<typeof equipmentForBearer>) =>
         defense: total.defense + (modifier.defense ?? 0),
         movement: total.movement + (modifier.movement ?? 0),
         keywords: [...total.keywords, ...(modifier.keywords ?? [])],
+        bonuses: mergeEquipmentBonuses(total.bonuses, modifier.bonuses ?? {}),
       };
     },
-    { maxHp: 0, defense: 0, movement: 0, keywords: [] as string[] },
+    {
+      maxHp: 0,
+      defense: 0,
+      movement: 0,
+      keywords: [] as string[],
+      bonuses: {} as EquipmentBonuses,
+    },
   );
 
 const equipmentForBearer = (
@@ -1160,6 +1228,7 @@ export const expandUnitsForBattle = (
           })),
         ],
         equipment,
+        equipmentBonuses: modifiers.bonuses,
         isLeader: false,
         points:
           unit.points + equipment.reduce((sum, item) => sum + item.points, 0),
@@ -1239,6 +1308,7 @@ export const expandUnitsForBattle = (
         })),
       ],
       equipment,
+      equipmentBonuses: modifiers.bonuses,
       isLeader: true,
       points:
         selection.heroPoints +

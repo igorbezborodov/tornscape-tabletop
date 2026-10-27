@@ -103,6 +103,8 @@ export type AttackContext = {
     /** «Слово Войны»: бонус к Атаке Ближнего Боя / Дистанционной Атаке. */
     meleeAttackBonus?: number;
     rangedAttackBonus?: number;
+    /** Снаряжение: +N зелёных кубиков к любой Атаке. */
+    equipmentAgility?: number;
   };
   /** Бонус Кубиков Защиты: Реакция «Защита», Преимущество Больших миниатюр. */
   defenseBonus?: number;
@@ -321,7 +323,8 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       : (ctx.attackerBonuses?.rangedAttackBonus ?? 0);
   pool.attack += effectPools.attack;
   pool.mastery += effectPools.mastery;
-  pool.agility += effectPools.agility;
+  pool.agility +=
+    effectPools.agility + (ctx.attackerBonuses?.equipmentAgility ?? 0);
   attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
   steps.push({
     step: 2,
@@ -848,7 +851,8 @@ export const beginStagedAttack = (
       : (ctx.attackerBonuses?.rangedAttackBonus ?? 0);
   pool.attack += setup.effectPools.attack;
   pool.mastery += setup.effectPools.mastery;
-  pool.agility += setup.effectPools.agility;
+  pool.agility +=
+    setup.effectPools.agility + (ctx.attackerBonuses?.equipmentAgility ?? 0);
   const attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
   steps.push({
     step: 2,
