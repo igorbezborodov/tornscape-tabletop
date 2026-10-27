@@ -77,6 +77,14 @@ import {
   type RegisteredCardEffect,
 } from '../lib/cardEffects';
 import {
+  currentSelection,
+  makeSelectionRequest,
+  popSelection,
+  pushSelection,
+  selectOption,
+  type SelectionRequest,
+} from '../lib/selection';
+import {
   advanceStagedAttack,
   beginStagedAttack,
   groupAttackDice,
@@ -1290,6 +1298,8 @@ type GameState = {
   unlifeAutoSuccess: boolean;
   /** Зарегистрированные отложенные эффекты Карт Богов. */
   cardEffects: RegisteredCardEffect[];
+  /** Общий стек выборов цели/гекса/карты. */
+  selectionStack: SelectionRequest[];
   /** Последнее завершённое перемещение — для «Пламенной Земли». */
   lastMove: {
     unitId: string;
@@ -1467,6 +1477,9 @@ type GameState = {
   chooseGodHex: (hex: HexCoord) => void;
   /** Отправить событие зарегистрированным эффектам Карт Богов. */
   emitCardEffect: (event: CardEffectEvent) => void;
+  openSelection: (request: Omit<SelectionRequest, 'id'> & { id?: string }) => void;
+  selectSelectionOption: (optionId: string) => void;
+  closeSelection: () => void;
 
   moveWhirlwinds: () => void;
   endTurn: () => void;
@@ -2609,6 +2622,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  selectionStack: [],
   lastMove: null,
   activation: null,
   pendingAttack: null,
@@ -2687,6 +2701,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  selectionStack: [],
   lastMove: null,
       activeUnitId: null,
       activation: null,
@@ -4734,6 +4749,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  selectionStack: [],
   lastMove: null,
       pendingAttack: null,
       pendingAttackStage: null,
@@ -4820,6 +4836,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  selectionStack: [],
   lastMove: null,
     });
 
@@ -4853,6 +4870,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  selectionStack: [],
   lastMove: null,
     });
 
@@ -5117,6 +5135,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  selectionStack: [],
   lastMove: null,
     });
 
@@ -5498,6 +5517,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
   cardEffects: [],
+  selectionStack: [],
   lastMove: null,
       currentPlayer: winner,
     });
@@ -8240,6 +8260,27 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (units !== state.units) set({ units });
     if (logs.length > 0) addLogs(logs.map(text => ({ text, step: 'Карты Богов' })));
+  },
+
+  openSelection: request => {
+    const state = get();
+    set({
+      selectionStack: pushSelection(
+        state.selectionStack,
+        makeSelectionRequest({ ...request, id: request.id }),
+      ),
+    });
+  },
+
+  selectSelectionOption: optionId => {
+    const state = get();
+    if (!currentSelection(state.selectionStack)) return;
+    set({ selectionStack: selectOption(state.selectionStack, optionId) });
+  },
+
+  closeSelection: () => {
+    const state = get();
+    set({ selectionStack: popSelection(state.selectionStack) });
   },
 
   finishActivation: () => {

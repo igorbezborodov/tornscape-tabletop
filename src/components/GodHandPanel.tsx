@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { canReturnUnit, playerTitle, useGameStore } from '../store/gameStore';
 import type { GodCardInput } from '../types/game';
 
@@ -38,6 +38,10 @@ const GodHandPanel = () => {
     pendingStep11,
     pendingGodChoice,
     chooseGodChoice,
+    selectionStack,
+    openSelection,
+    selectSelectionOption,
+    closeSelection,
     godStack,
     godPriority,
     godPasses,
@@ -49,7 +53,6 @@ const GodHandPanel = () => {
     playGodCard,
     cancelGodCard,
   } = useGameStore();
-  const [targetId, setTargetId] = useState('');
   const actor = godPriority ?? currentPlayer;
   const hand = godHand[actor];
   const targets = useMemo(() => {
@@ -81,6 +84,42 @@ const GodHandPanel = () => {
       return ally ? unit.player === actor : unit.player !== actor;
     });
   }, [pendingGodCard, pendingStep11, turn, units, actor]);
+
+  const activeSelection = selectionStack[selectionStack.length - 1];
+  useEffect(() => {
+    if (setupStage !== 'complete' || matchFinished) return;
+    if (!pendingGodCard) {
+      if (activeSelection?.payload?.source === 'godCard') closeSelection();
+      return;
+    }
+    if (!needsTarget(pendingGodCard)) return;
+    if (
+      activeSelection?.payload?.source === 'godCard' &&
+      activeSelection.payload.cardSlug === pendingGodCard.slug
+    ) {
+      return;
+    }
+    openSelection({
+      kind: 'unit',
+      title: `Цель карты «${pendingGodCard.name}»`,
+      required: true,
+      options: targets.map(unit => ({
+        id: unit.id,
+        label: `${unit.name} (${unit.hp}/${unit.maxHp})`,
+      })),
+      payload: { source: 'godCard', cardSlug: pendingGodCard.slug },
+    });
+  }, [
+    activeSelection?.id,
+    activeSelection?.payload?.cardSlug,
+    activeSelection?.payload?.source,
+    closeSelection,
+    matchFinished,
+    openSelection,
+    pendingGodCard,
+    setupStage,
+    targets,
+  ]);
 
   if (setupStage !== 'complete' || matchFinished) return null;
 
@@ -221,8 +260,8 @@ const GodHandPanel = () => {
           </div>
           {needsTarget(pendingGodCard) ? (
             <select
-              value={targetId}
-              onChange={event => setTargetId(event.target.value)}
+              value={activeSelection?.selectedId ?? ''}
+              onChange={event => selectSelectionOption(event.target.value)}
               style={{
                 width: '100%',
                 padding: 6,
@@ -234,9 +273,9 @@ const GodHandPanel = () => {
               }}
             >
               <option value="">— выберите цель —</option>
-              {targets.map(unit => (
-                <option key={unit.id} value={unit.id}>
-                  {unit.name} ({unit.hp}/{unit.maxHp})
+              {(activeSelection?.options ?? []).map(option => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
                 </option>
               ))}
             </select>
@@ -245,10 +284,14 @@ const GodHandPanel = () => {
             <button
               type="button"
               onClick={() => {
-                playGodCard(needsTarget(pendingGodCard) ? targetId || undefined : undefined);
-                setTargetId('');
+                playGodCard(
+                  needsTarget(pendingGodCard)
+                    ? activeSelection?.selectedId || undefined
+                    : undefined,
+                );
+                closeSelection();
               }}
-              disabled={needsTarget(pendingGodCard) && !targetId}
+              disabled={needsTarget(pendingGodCard) && !activeSelection?.selectedId}
               style={{
                 flex: 1,
                 padding: 7,
@@ -256,8 +299,12 @@ const GodHandPanel = () => {
                 border: '1px solid #8a6a3a',
                 background: '#4a3f1f',
                 color: '#fff',
-                cursor: needsTarget(pendingGodCard) && !targetId ? 'not-allowed' : 'pointer',
-                opacity: needsTarget(pendingGodCard) && !targetId ? 0.5 : 1,
+                cursor:
+                  needsTarget(pendingGodCard) && !activeSelection?.selectedId
+                    ? 'not-allowed'
+                    : 'pointer',
+                opacity:
+                  needsTarget(pendingGodCard) && !activeSelection?.selectedId ? 0.5 : 1,
               }}
             >
               Применить
@@ -266,7 +313,7 @@ const GodHandPanel = () => {
               type="button"
               onClick={() => {
                 cancelGodCard();
-                setTargetId('');
+                closeSelection();
               }}
               style={{
                 flex: 1,
