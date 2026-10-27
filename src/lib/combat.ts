@@ -94,6 +94,9 @@ export type AttackContext = {
     /** «Заклятый Враг»: кубики Атаки/Мастерства против конкретной цели. */
     conditionalAttack?: number;
     conditionalMastery?: number;
+    /** «Слово Войны»: бонус к Атаке Ближнего Боя / Дистанционной Атаке. */
+    meleeAttackBonus?: number;
+    rangedAttackBonus?: number;
   };
   /** Бонус Кубиков Защиты: Реакция «Защита», Преимущество Больших миниатюр. */
   defenseBonus?: number;
@@ -304,6 +307,10 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   });
   pool.mastery += vulnerabilityMastery + (ctx.attackerBonuses?.conditionalMastery ?? 0);
   pool.attack += ctx.attackerBonuses?.conditionalAttack ?? 0;
+  pool.attack +=
+    isMelee
+      ? (ctx.attackerBonuses?.meleeAttackBonus ?? 0)
+      : (ctx.attackerBonuses?.rangedAttackBonus ?? 0);
   pool.attack += effectPools.attack;
   pool.mastery += effectPools.mastery;
   pool.agility += effectPools.agility;
@@ -801,6 +808,10 @@ export const beginStagedAttack = (
   });
   pool.mastery += setup.vulnerabilityMastery + (ctx.attackerBonuses?.conditionalMastery ?? 0);
   pool.attack += ctx.attackerBonuses?.conditionalAttack ?? 0;
+  pool.attack +=
+    ctx.kind === 'melee'
+      ? (ctx.attackerBonuses?.meleeAttackBonus ?? 0)
+      : (ctx.attackerBonuses?.rangedAttackBonus ?? 0);
   pool.attack += setup.effectPools.attack;
   pool.mastery += setup.effectPools.mastery;
   pool.agility += setup.effectPools.agility;

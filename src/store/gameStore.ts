@@ -444,6 +444,8 @@ const resolveFreeAttack = (
           : freeAttacker.concentration,
         hunger: freeAttacker.statuses.includes('hunger'),
         nearEtherCrystals: false,
+        meleeAttackBonus: freeAttacker.meleeAttackBonus ?? 0,
+        rangedAttackBonus: freeAttacker.rangedAttackBonus ?? 0,
       },
       defender: {
         name: target.name,
@@ -1194,6 +1196,16 @@ type GameState = {
     unitId: string;
     player: PlayerId;
   } | null;
+  /** Выбор эффекта Карты Бога («Порча», «Назад к Природе»). */
+  pendingGodChoice: {
+    id: string;
+    player: PlayerId;
+    cardName: string;
+    kind: 'spoilage' | 'nature';
+    options: Array<{ id: string; label: string }>;
+    cards?: GodCardInput[];
+    targetId?: string;
+  } | null;
   /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
   defenseChoice: 'defend' | 'evasion';
   setDefenseChoice: (choice: 'defend' | 'evasion') => void;
@@ -1301,6 +1313,8 @@ type GameState = {
   finishStep11: () => void;
   /** «Возвращение»: выставить возвращённую миниатюру в своей зоне. */
   placeReturnedUnit: (hex: HexCoord) => boolean;
+  /** Выбор эффекта «Порчи» или «Назад к Природе». */
+  chooseGodChoice: (choiceId: string) => void;
 
   moveWhirlwinds: () => void;
   endTurn: () => void;
@@ -2283,6 +2297,7 @@ const payGodCardDomain = (
 const NO_TARGET_GOD_CARDS = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
   'dictates_of_life', 'feast_of_zurbags', 'word_of_war', 'punishment',
+  'spoilage',
 ]);
 const godCardNeedsTarget = (card: GodCardInput): boolean =>
   !NO_TARGET_GOD_CARDS.has(card.slug) &&
@@ -2322,6 +2337,13 @@ const godCardWindow = (
     return activation
       ? { allowed: true, reason: null }
       : { allowed: false, reason: 'Только во время Активации.' };
+  }
+  if (/в начале или в конце хода/.test(text)) {
+    return state.phase === 'startOfTurn' ||
+      state.phase === 'drawGodCard' ||
+      state.phase === 'endOfTurn'
+      ? { allowed: true, reason: null }
+      : { allowed: false, reason: 'Только в начале или в конце Хода.' };
   }
   if (/в начале хода/.test(text)) {
     return state.phase === 'startOfTurn' || state.phase === 'drawGodCard'
@@ -2366,6 +2388,9 @@ const SUPPORTED_GOD_CARDS = new Set([
   'agility', 'champion_of_death', 'foretell', 'recover',
   'flesh_into_light', 'shield_of_faith', 'punishment', 'restlessness',
   'vengeance_of_thorns', 'return',
+  'shackles_of_light', 'word_of_war', 'acceleration', 'feast_of_zurbags',
+  'roasting_ritual', 'dictates_of_life', 'back_to_nature', 'breath_of_death',
+  'word_of_death', 'approach_of_doom', 'extinction', 'spoilage',
 ]);
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -2395,6 +2420,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingAttackStage: null,
   pendingStep11: null,
   pendingReturn: null,
+  pendingGodChoice: null,
   defenseChoice: 'defend',
   stats: { player1: emptyStats(), player2: emptyStats() },
   faithMarkers: { player1: 0, player2: 0 },
@@ -2469,6 +2495,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
+      pendingGodChoice: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -2527,6 +2554,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   prepareGodCard: slug => {
     const state = get();
+    if (state.pendingGodChoice) {
+      log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
+      return;
+    }
     const player = state.godPriority ?? state.currentPlayer;
     const card = state.godHand[player].find(item => item.slug === slug);
     if (!card) {
@@ -2697,6 +2728,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const card = state.pendingGodCard;
     if (!card) return;
+    if (state.pendingGodChoice) {
+      log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
+      return;
+    }
     const resolving = Boolean(state.resolvingGodCardPlayer);
     const player = state.resolvingGodCardPlayer ?? state.godPriority ?? state.currentPlayer;
     const cost = godCardCost(card);
@@ -2723,7 +2758,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     ) {
       return;
     }
-    const allyCard = /Союзн/i.test(card.effectText ?? '');
+    const allyCard = /Союзн/i.test(
+      `${card.conditionText ?? ''} ${card.effectText ?? ''}`,
+    );
     if (target && allyCard && target.player !== player) {
       log('Карта выбирает целью союзную миниатюру.', 'Карты Богов');
       return;
@@ -2731,6 +2768,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (target && !allyCard && target.player === player && !/любой Миниатюры/i.test(card.effectText ?? '')) {
       log('Карта выбирает целью вражескую миниатюру.', 'Карты Богов');
       return;
+    }
+    if (card.slug === 'shackles_of_light' && target) {
+      if (
+        !state.activation ||
+        state.activation.unitId !== target.id ||
+        (target.size !== 'infantry' && target.size !== 'largeInfantry')
+      ) {
+        log(
+          '«Оковы Света»: целью должна быть активная вражеская Пехотная или Крупная Пехотная миниатюра.',
+          'Карты Богов',
+        );
+        return;
+      }
     }
 
     if (!resolving) {
@@ -2970,7 +3020,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (target) units = units.map(unit => unit.id === target.id ? { ...unit, defenseBonus: unit.defenseBonus + 3 } : unit);
         break;
       case 'word_of_death':
-        if (target && target.size === 'infantry' && target.keywords?.some(k => /Живой/i.test(k))) applyDamage(target.id, target.hp);
+        if (
+          target &&
+          (target.size === 'infantry' || target.size === 'big') &&
+          target.keywords?.some(k => /Живой/i.test(k))
+        ) {
+          applyDamage(target.id, target.hp);
+        }
         break;
       case 'breath_of_death':
         if (target && target.size === 'infantry' && target.keywords?.some(k => /Живой/i.test(k))) applyDamage(target.id, target.hp);
@@ -2982,10 +3038,56 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (target) applyDamage(target.id, 1 + state.godDiscard[player].filter(item => item.slug === 'extinction').length);
         break;
       case 'roasting_ritual':
-        if (target) applyDamage(target.id, 3);
+        if (target) {
+          const ritual: ActionTile = {
+            id: 'roasting_ritual',
+            name: 'Обряд Жаровен',
+            kind: 'meleeAttack',
+            timeCost: 0,
+            range: 1,
+            damage: 3,
+            pool: { attack: 1, agility: 0, mastery: 0 },
+          };
+          const ritualResult = resolveAttack(
+            {
+              action: ritual,
+              kind: 'melee',
+              defenderEffects: target.effects,
+              defenderKeywords: target.keywords,
+              defenderWounded: target.hp < target.maxHp,
+              defenderStatuses: target.statuses,
+              defenseBonus:
+                target.defenseBonus + statusDefenseBonus(target),
+              defender: {
+                name: target.name,
+                size: target.size,
+                defensePool: scenarioDefensePool(target),
+                maxHp: target.maxHp,
+                properties: unitProperties(target),
+              },
+            },
+            target.name,
+          );
+          if (ritualResult.damageToDefender > 0) {
+            applyDamage(target.id, ritualResult.damageToDefender);
+          }
+          const after = units.find(item => item.id === target.id);
+          if (after && after.hp > 0 && after.statuses.includes('flammable')) {
+            addMarkers(target.id, ['burning']);
+          }
+          entries.push(ritualResult.summary);
+        }
         break;
       case 'dictates_of_life':
-        for (const unit of deployedUnits(units).filter(unit => unit.player === player)) heal(unit.id, 2);
+        units = units.map(item => {
+          if (item.hp <= 0 || item.dead || !item.deployed) return item;
+          if (!item.keywords?.some(keyword => /Живой/i.test(keyword))) return item;
+          const gain = item.size === 'big' || item.size === 'huge' ? 3 : 2;
+          return { ...item, hp: item.hp + gain, maxHp: item.maxHp + gain };
+        });
+        entries.push(
+          'Все Пехотные [Живой] получают +2 Жизни, Большие и Огромные [Живой] — +3 Жизни.',
+        );
         break;
       case 'feast_of_zurbags':
         for (const unit of deployedUnits(units).filter(unit => unit.player === player && unit.keywords?.some(k => /Зурбаг/i.test(k)))) {
@@ -2994,35 +3096,56 @@ export const useGameStore = create<GameState>((set, get) => ({
         entries.push('Союзники Зурбаг получают «Разгул».');
         break;
       case 'word_of_war':
-        for (const unit of deployedUnits(units).filter(unit => unit.player === player)) {
-          units = units.map(item => item.id === unit.id ? { ...item, concentration: item.concentration + 2 } : item);
-        }
-        entries.push('Все союзники получают +2 к Атакам Ближнего Боя до конца Хода.');
+        units = units.map(item =>
+          item.hp > 0 && !item.dead && item.deployed
+            ? {
+                ...item,
+                meleeAttackBonus: (item.meleeAttackBonus ?? 0) + 2,
+                rangedAttackBonus: (item.rangedAttackBonus ?? 0) + 1,
+              }
+            : item,
+        );
+        entries.push(
+          'До конца Хода все миниатюры получают +2 к Атакам Ближнего Боя и +1 к Дистанционным Атакам.',
+        );
         break;
       case 'acceleration':
         if (target) {
           const bonus = target.size === 'big' || target.size === 'huge' ? 1 : 3;
-          units = units.map(item => item.id === target.id ? { ...item, movement: item.movement + bonus, runMovement: (item.runMovement ?? item.movement * 2) + bonus } : item);
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  movement: item.movement + bonus,
+                  runMovement:
+                    item.runMovement !== undefined
+                      ? item.runMovement + bonus
+                      : undefined,
+                  movementBonus: (item.movementBonus ?? 0) + bonus,
+                  runBonus:
+                    item.runMovement !== undefined
+                      ? (item.runBonus ?? 0) + bonus
+                      : item.runBonus,
+                }
+              : item,
+          );
+          entries.push(
+            `«${target.name}» получает +${bonus} к Шагу${target.runMovement !== undefined ? ' и Бегу' : ''} до конца Активации.`,
+          );
         }
         break;
       case 'back_to_nature':
         if (target) {
-          const equipment = (target.equipment ?? []).find(item => !item.discarded);
-          if (equipment) {
-            units = units.map(item => item.id === target.id ? { ...item, equipment: (item.equipment ?? []).map(entry => entry.slug === equipment.slug ? { ...entry, discarded: true } : entry) } : item);
-            entries.push('Уничтожена карта снаряжения «' + equipment.name + '».');
-          } else if (target.keywords?.some(k => /Машина/i.test(k))) {
-            applyDamage(target.id, 2);
-          }
+          entries.push('Выберите один эффект «Назад к Природе».');
         }
         break;
       case 'spoilage': {
         const opponent = otherPlayer(player);
         const handOpponent = state.godHand[opponent];
         if (handOpponent.length > 0) {
-          const removed = handOpponent[handOpponent.length - 1];
-          set({ godHand: { ...state.godHand, [opponent]: handOpponent.slice(0, -1) }, godDiscard: { ...state.godDiscard, [opponent]: [...state.godDiscard[opponent], removed] } });
-          entries.push('Из руки противника в сброс отправлена «' + removed.name + '».');
+          entries.push('Противник показывает Карты Богов в руке; выберите одну для сброса.');
+        } else {
+          entries.push('У противника нет Карт Богов в руке.');
         }
         break;
       }
@@ -3091,6 +3214,59 @@ export const useGameStore = create<GameState>((set, get) => ({
         set({ pendingReturn: { unitId: returned.id, player } });
       }
     }
+    if (card.slug === 'spoilage') {
+      const current = get();
+      const opponent = otherPlayer(player);
+      const hand = current.godHand[opponent];
+      if (hand.length > 0) {
+        set({
+          pendingGodChoice: {
+            id: `spoilage-${Date.now()}`,
+            player,
+            cardName: card.name,
+            kind: 'spoilage',
+            options: hand.map((item, index) => ({
+              id: `card-${index}`,
+              label: item.name,
+            })),
+            cards: hand,
+          },
+        });
+      }
+    }
+    if (card.slug === 'back_to_nature' && target) {
+      const current = get();
+      const enemy = current.units.find(unit => unit.id === target.id);
+      if (enemy) {
+        const hasEquipment = (enemy.equipment ?? []).some(item => !item.discarded);
+        const isMachine = enemy.keywords?.some(keyword => /Машина/i.test(keyword));
+        const options: Array<{ id: string; label: string }> = [];
+        if (hasEquipment) {
+          options.push({ id: 'destroy-equipment', label: 'Уничтожить снаряжение' });
+        }
+        if (isMachine) {
+          options.push({ id: 'damage-machine', label: '2 урона Машине' });
+        }
+        if (options.length > 0) {
+          set({
+            pendingGodChoice: {
+              id: `nature-${Date.now()}`,
+              player,
+              cardName: card.name,
+              kind: 'nature',
+              targetId: enemy.id,
+              options,
+            },
+          });
+        }
+      }
+    }
+    if (card.slug === 'shackles_of_light' && target) {
+      const current = get();
+      if (current.activation?.unitId === target.id) {
+        current.finishActivation();
+      }
+    }
     addLogs(entries.map(text => ({ text, step: 'Карты Богов' })));
     if (isSideWiped(get().units)) get().finishMatch();
   },
@@ -3144,6 +3320,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
+      pendingGodChoice: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -3677,6 +3854,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
+      pendingGodChoice: null,
     });
 
     addLogs([
@@ -3699,6 +3877,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (state.matchFinished) return;
     if (state.pendingReturn) {
       log('Сначала выставьте возвращённую миниатюру в своей Зоне Расстановки.', 'Возвращение');
+      return;
+    }
+    if (state.pendingGodChoice) {
+      log('Сначала разрешите выбор Карты Богов.', 'Карты Богов');
       return;
     }
 
@@ -3828,6 +4010,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingAttackStage: null,
           pendingStep11: null,
       pendingReturn: null,
+      pendingGodChoice: null,
           stats: scenarioResult.stats,
           scenarioMarkers: scenarioResult.scenarioMarkers,
           units: scenarioResult.units.map(unit => ({
@@ -3839,6 +4022,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             concentration: 0,
             slowPenalty: 0,
             freeAttacksUsed: [],
+            meleeAttackBonus: 0,
+            rangedAttackBonus: 0,
+            movementBonus: 0,
+            runBonus: 0,
           })),
         });
         break;
@@ -4150,6 +4337,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
+      pendingGodChoice: null,
     });
 
     addLogs(logs);
@@ -5418,6 +5606,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         concentration: fearBlocks ? 0 : attacker.concentration,
         hunger: attacker.statuses.includes('hunger'),
         nearEtherCrystals,
+        meleeAttackBonus: attacker.meleeAttackBonus ?? 0,
+        rangedAttackBonus: attacker.rangedAttackBonus ?? 0,
       },
       defenseBonus,
       defender: {
@@ -5553,6 +5743,8 @@ export const useGameStore = create<GameState>((set, get) => ({
               : reactor.concentration,
             hunger: reactor.statuses.includes('hunger') && counterTile.kind === 'meleeAttack',
             nearEtherCrystals: false,
+            meleeAttackBonus: reactor.meleeAttackBonus ?? 0,
+            rangedAttackBonus: reactor.rangedAttackBonus ?? 0,
           },
           defenseBonus:
             attacker.defenseBonus +
@@ -5989,6 +6181,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       pendingStep11: null,
       pendingReturn: null,
+      pendingGodChoice: null,
       activation: nextActivation,
       reachable: [],
       logs: [...entries, ...state.logs].slice(0, 300),
@@ -6156,6 +6349,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats,
       pendingStep11: null,
       pendingReturn: null,
+      pendingGodChoice: null,
       godPriority: null,
       activation: nextActivation,
       reachable: [],
@@ -6260,12 +6454,85 @@ export const useGameStore = create<GameState>((set, get) => ({
       units: state.units.map(item => (item.id === unit.id ? returned : item)),
       stats,
       pendingReturn: null,
+      pendingGodChoice: null,
     });
     log(
       `«Возвращение»: «${unit.name}» выставлена в ${hexKey(footprint.anchor)} с 1 Жизнью.`,
       'Возвращение',
     );
     return true;
+  },
+
+  chooseGodChoice: choiceId => {
+    const state = get();
+    const pending = state.pendingGodChoice;
+    if (!pending || !pending.options.some(option => option.id === choiceId)) return;
+
+    if (pending.kind === 'spoilage') {
+      const opponent = otherPlayer(pending.player);
+      const index = Number(choiceId.replace('card-', ''));
+      const hand = state.godHand[opponent];
+      const removed = hand[index];
+      if (!removed) return;
+      set({
+        godHand: {
+          ...state.godHand,
+          [opponent]: hand.filter((_, cardIndex) => cardIndex !== index),
+        },
+        godDiscard: {
+          ...state.godDiscard,
+          [opponent]: [...state.godDiscard[opponent], removed],
+        },
+        pendingGodChoice: null,
+      });
+      log(
+        `«Порча»: из руки противника в сброс отправлена «${removed.name}».`,
+        'Карты Богов',
+      );
+      return;
+    }
+
+    const target = pending.targetId
+      ? state.units.find(unit => unit.id === pending.targetId)
+      : undefined;
+    if (!target) {
+      set({ pendingGodChoice: null });
+      return;
+    }
+    if (choiceId === 'destroy-equipment') {
+      const equipment = (target.equipment ?? []).find(item => !item.discarded);
+      if (!equipment) {
+        set({ pendingGodChoice: null });
+        return;
+      }
+      set({
+        units: state.units.map(unit =>
+          unit.id === target.id
+            ? {
+                ...unit,
+                equipment: (unit.equipment ?? []).map(item =>
+                  item.slug === equipment.slug ? { ...item, discarded: true } : item,
+                ),
+              }
+            : unit,
+        ),
+        pendingGodChoice: null,
+      });
+      log(
+        `«Назад к Природе»: уничтожено снаряжение «${equipment.name}» у «${target.name}».`,
+        'Карты Богов',
+      );
+      return;
+    }
+    if (choiceId === 'damage-machine') {
+      const applied = damageUnit({ ...state }, target.id, 2);
+      set({
+        units: applied.units,
+        stats: applied.stats,
+        pendingGodChoice: null,
+      });
+      addLogs(applied.logs.map(text => ({ text, step: 'Карты Богов' })));
+    }
   },
 
   finishActivation: () => {
@@ -6323,14 +6590,29 @@ export const useGameStore = create<GameState>((set, get) => ({
     units = units.map(item => {
       const isActive = item.id === activation.unitId;
       const base = isActive && expire ? expire.unit : item;
+      const withoutTemporaryMovement: Unit = {
+        ...base,
+        movement: Math.max(1, base.movement - (base.movementBonus ?? 0)),
+        runMovement:
+          base.runMovement !== undefined
+            ? Math.max(1, base.runMovement - (base.runBonus ?? 0))
+            : undefined,
+        movementBonus: 0,
+        runBonus: 0,
+      };
       // Реакция «Защита» и «Замедление» действуют до конца Активации,
       // поэтому снимаем их со всех миниатюр, а не только с активной.
       if (!isActive) {
-        return { ...base, defenseBonus: 0, slowPenalty: 0, damageImmunities: [] };
+        return {
+          ...withoutTemporaryMovement,
+          defenseBonus: 0,
+          slowPenalty: 0,
+          damageImmunities: [],
+        };
       }
       // Шаг 8: после завершения Активации Миниатюра теряет все Маркеры Времени.
       return {
-        ...base,
+        ...withoutTemporaryMovement,
         activated: true,
         timeMarkers: 0,
         defenseBonus: 0,
@@ -6744,6 +7026,8 @@ const resolveGroupAttack = (
         concentration: blocksConcentration(second, attacker) ? 0 : attacker.concentration,
         hunger: false,
         nearEtherCrystals: false,
+        meleeAttackBonus: attacker.meleeAttackBonus ?? 0,
+        rangedAttackBonus: attacker.rangedAttackBonus ?? 0,
       },
       defender: {
         name: second.name,

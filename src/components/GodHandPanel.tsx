@@ -4,7 +4,7 @@ import type { GodCardInput } from '../types/game';
 
 const NO_TARGET = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
-  'punishment',
+  'punishment', 'spoilage',
 ]);
 
 const needsTarget = (card: GodCardInput): boolean =>
@@ -32,6 +32,8 @@ const GodHandPanel = () => {
     units,
     pendingGodCard,
     pendingStep11,
+    pendingGodChoice,
+    chooseGodChoice,
     godStack,
     godPriority,
     godPasses,
@@ -48,7 +50,9 @@ const GodHandPanel = () => {
   const hand = godHand[actor];
   const targets = useMemo(() => {
     if (!pendingGodCard) return [];
-    const ally = /Союзн/i.test(pendingGodCard.effectText ?? '');
+    const ally = /Союзн/i.test(
+      `${pendingGodCard.conditionText ?? ''} ${pendingGodCard.effectText ?? ''}`,
+    );
     return units.filter(unit => {
       const dyingTarget =
         (pendingGodCard.slug === 'restlessness' ||
@@ -106,6 +110,42 @@ const GodHandPanel = () => {
           >
             {godPasses === 0 ? 'Пропустить ответ' : 'Разрешить верхнюю карту'}
           </button>
+        </div>
+      )}
+
+      {pendingGodChoice && (
+        <div
+          style={{
+            marginBottom: 8,
+            padding: 10,
+            borderRadius: 6,
+            background: '#2f2a1e',
+            border: '1px solid #c9a227',
+          }}
+        >
+          <div style={{ fontWeight: 'bold', marginBottom: 4 }}>
+            {pendingGodChoice.cardName}: выбор эффекта
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {pendingGodChoice.options.map(option => (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => chooseGodChoice(option.id)}
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: 5,
+                  border: '1px solid #8a6a3a',
+                  background: '#4a3f1f',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

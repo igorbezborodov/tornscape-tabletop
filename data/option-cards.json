@@ -369,7 +369,7 @@
     "imageUrl": "https://assets.torn-world.com/images/spells/arist_hammer.webp"
   },
   {
-    "slug": "enchant weapon",
+    "slug": "enchant_weapon",
     "kind": "spell",
     "name": "Зачаровать Оружие",
     "points": null,
@@ -390,7 +390,7 @@
   {
     "slug": "searing_beam",
     "kind": "spell",
-    "name": "searing_beam",
+    "name": "Опаляющий Луч",
     "points": null,
     "faithCost": 4,
     "domains": [
@@ -409,7 +409,7 @@
   {
     "slug": "word_of_power",
     "kind": "spell",
-    "name": "word_of_power",
+    "name": "Слово Власти",
     "points": null,
     "faithCost": 8,
     "domains": [
@@ -428,7 +428,7 @@
   {
     "slug": "light_mirage",
     "kind": "spell",
-    "name": "light_mirage",
+    "name": "Световой Мираж",
     "points": null,
     "faithCost": 4,
     "domains": [
@@ -447,7 +447,7 @@
   {
     "slug": "quicksand",
     "kind": "spell",
-    "name": "quicksand",
+    "name": "Зыбучие Пески",
     "points": null,
     "faithCost": 3,
     "domains": [
@@ -466,7 +466,7 @@
   {
     "slug": "masters_word",
     "kind": "spell",
-    "name": "masters_word",
+    "name": "Слово Хозяина",
     "points": null,
     "faithCost": 4,
     "domains": [
@@ -778,7 +778,7 @@
   {
     "slug": "feast_of_zurbags",
     "kind": "spell",
-    "name": "feast_of_zurbags",
+    "name": "Пир Зурбагов",
     "points": null,
     "faithCost": 8,
     "domains": [
@@ -797,7 +797,7 @@
   {
     "slug": "revelry_breakthrough",
     "kind": "spell",
-    "name": "revelry_breakthrough",
+    "name": "Прорыв Разгула",
     "points": null,
     "faithCost": 3,
     "domains": [
@@ -816,7 +816,7 @@
   {
     "slug": "power_of_hooves",
     "kind": "spell",
-    "name": "power_of_hooves",
+    "name": "Мощь Копыт",
     "points": null,
     "faithCost": 3,
     "domains": [
@@ -835,7 +835,7 @@
   {
     "slug": "thick_skin",
     "kind": "spell",
-    "name": "thick_skin",
+    "name": "Толстая Шкура",
     "points": null,
     "faithCost": 3,
     "domains": [
@@ -854,7 +854,7 @@
   {
     "slug": "roasting_ritual",
     "kind": "spell",
-    "name": "roasting_ritual",
+    "name": "Обряд Жаровен",
     "points": null,
     "faithCost": 3,
     "domains": [
@@ -1750,7 +1750,7 @@
   {
     "slug": "strike_from_the_shadows",
     "kind": "spell",
-    "name": "Месть Шипов",
+    "name": "Удар из Тени",
     "points": null,
     "faithCost": {
       "life": 2,
