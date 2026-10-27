@@ -1171,9 +1171,18 @@ const nextDeployingPlayer = (units: Unit[], after: PlayerId): PlayerId | null =>
  * Если все выпавшие значения обоих игроков равны, они заново совершают бросок
  * трех Кубиков Атаки».
  */
-const rollInitiativePair = (): { rolls: InitiativeRoll[]; winner: PlayerId; equal: boolean } => {
+const rollInitiativePair = (
+  bonus: Record<PlayerId, number> = { player1: 0, player2: 0 },
+): { rolls: InitiativeRoll[]; winner: PlayerId; equal: boolean } => {
   const rollFor = (player: PlayerId): InitiativeRoll => {
-    const dice = rollPool({ attack: 3, agility: 0, mastery: 0 });
+    const extra = bonus[player] ?? 0;
+    const rolled = rollPool({ attack: 3 + extra, agility: 0, mastery: 0 });
+    const score = (die: (typeof rolled)[number]) =>
+      die.face === 'critical' ? 2 : die.face === 'success' ? 1 : 0;
+    const dice =
+      extra > 0
+        ? [...rolled].sort((a, b) => score(b) - score(a)).slice(0, 3)
+        : rolled;
     return {
       player,
       dice,
@@ -1268,6 +1277,8 @@ type GameState = {
   /** Победитель броска инициативы — активируется первым. */
   initiativeWinner: PlayerId | null;
   initiativeRolls: InitiativeRoll[];
+  /** «Провидение»: дополнительные кубики к следующему броску инициативы. */
+  initiativeBonus: Record<PlayerId, number>;
   /** Текущая Активация: Маркеры Времени, выбранное Действие, цели. */
   activation: ActivationState | null;
   /** Результат последней атаки — для панели с 11 шагами. */
@@ -2418,7 +2429,7 @@ const NO_TARGET_GOD_CARDS = new Set([
   'spoilage', 'counterattack', 'shield_of_fire',
   'interference', 'luck', 'reconnaissance',
   'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist',
-  'call_of_the_aether', 'ritual_of_pain',
+  'call_of_the_aether', 'ritual_of_pain', 'providence', 'denial',
 ]);
 const ALLY_TARGET_GOD_CARDS = new Set([
   'sun_mark',
@@ -2524,6 +2535,7 @@ const SUPPORTED_GOD_CARDS = new Set([
   'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist', 'call_of_the_aether',
   'blades_of_flame', 'searing_beam', 'ritual_of_pain',
   'hungry_twin', 'woody_twin', 'plant_a_seed', 'death_march',
+  'word_of_power', 'madness', 'providence', 'denial',
 ]);
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -2548,6 +2560,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   phase: 'startOfTurn',
   initiativeWinner: null,
   initiativeRolls: [],
+  initiativeBonus: { player1: 0, player2: 0 },
   activation: null,
   pendingAttack: null,
   pendingAttackStage: null,
@@ -2622,6 +2635,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       currentPlayer: 'player1',
       initiativeWinner: null,
       initiativeRolls: [],
+      initiativeBonus: { player1: 0, player2: 0 },
       activeUnitId: null,
       activation: null,
       reachable: [],
@@ -3283,6 +3297,85 @@ export const useGameStore = create<GameState>((set, get) => ({
             : 'Перебрасываются все неуспешные Кубики Атаки.',
         );
         break;
+      case 'word_of_power':
+        if (target) {
+          set({ currentPlayer: player });
+          entries.push(
+            `«Слово Власти»: ${playerTitle(player)} контролирует активацию «${target.name}» до её конца.`,
+          );
+        }
+        break;
+      case 'madness': {
+        if (target) {
+          const melee = target.attackTiles.find(tile => tile.kind === 'meleeAttack');
+          const victim = deployedUnits(units)
+            .filter(unit => unit.id !== target.id)
+            .sort(
+              (a, b) =>
+                unitDistance(target, a, state.hexsonCenters) -
+                unitDistance(target, b, state.hexsonCenters),
+            )[0];
+          if (!melee || !victim) {
+            entries.push('«Безумие»: у цели нет Атаки Ближнего Боя или подходящей жертвы.');
+            break;
+          }
+          const madAttack = resolveAttack(
+            {
+              action: melee,
+              kind: 'melee',
+              attackerEffects: target.effects,
+              defenderEffects: victim.effects,
+              defenderKeywords: victim.keywords,
+              defenderWounded: victim.hp < victim.maxHp,
+              defenderStatuses: victim.statuses,
+              defender: {
+                name: victim.name,
+                size: victim.size,
+                defensePool: scenarioDefensePool(victim),
+                maxHp: victim.maxHp,
+                properties: unitProperties(victim),
+              },
+            },
+            victim.name,
+          );
+          if (madAttack.damageToDefender > 0) {
+            applyDamage(victim.id, madAttack.damageToDefender);
+          }
+          units = units.map(unit =>
+            unit.id === target.id
+              ? { ...unit, timeMarkers: Math.max(0, unit.timeMarkers - 1) }
+              : unit,
+          );
+          entries.push(
+            `«Безумие»: «${target.name}» атакует «${victim.name}». ${madAttack.summary}`,
+          );
+        }
+        break;
+      }
+      case 'providence':
+        entries.push(
+          `«Провидение»: ${playerTitle(player)} получает +3 кубика к следующему броску инициативы.`,
+        );
+        break;
+      case 'denial': {
+        const targetCard = state.godStack[state.godStack.length - 1];
+        if (!targetCard) {
+          entries.push('«Отказ»: нет разыгранной Карты Бога для отмены.');
+          break;
+        }
+        set({
+          godStack: state.godStack.slice(0, -1),
+          godDiscard: {
+            ...state.godDiscard,
+            [targetCard.player]: [
+              ...state.godDiscard[targetCard.player],
+              targetCard.card,
+            ],
+          },
+        });
+        entries.push(`«Отказ»: «${targetCard.card.name}» отменена и отправлена в сброс.`);
+        break;
+      }
       case 'woody_twin': {
         if (target) {
           const slot = freeAdjacentHex({ ...state, units }, target);
@@ -4081,6 +4174,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         });
       }
     }
+    if (card.slug === 'providence') {
+      const current = get();
+      set({
+        initiativeBonus: {
+          ...current.initiativeBonus,
+          [player]: (current.initiativeBonus[player] ?? 0) + 3,
+        },
+      });
+    }
     if (card.slug === 'reconnaissance') {
       const current = get();
       set({ currentPlayer: otherPlayer(current.currentPlayer) });
@@ -4245,6 +4347,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       phase: 'startOfTurn',
       initiativeWinner: null,
       initiativeRolls: [],
+      initiativeBonus: { player1: 0, player2: 0 },
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
@@ -4327,6 +4430,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       deployingPlayer: null,
       setupInitiativeWinner: null,
       initiativeRolls: [],
+      initiativeBonus: { player1: 0, player2: 0 },
     });
 
     addLogs([
@@ -4349,13 +4453,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    const { rolls, winner, equal } = rollInitiativePair();
+    const { rolls, winner, equal } = rollInitiativePair(state.initiativeBonus);
     const [p1, p2] = rolls.slice(-2);
 
     set({
       setupInitiativeWinner: winner,
       setupStage: 'attacker',
       initiativeRolls: rolls,
+      initiativeBonus: { player1: 0, player2: 0 },
     });
 
     addLogs([
@@ -4616,6 +4721,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       deployingPlayer: null,
       initiativeWinner: null,
       initiativeRolls: [],
+      initiativeBonus: { player1: 0, player2: 0 },
     });
 
     addLogs([
@@ -4933,6 +5039,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           turn: state.turn + 1,
           initiativeWinner: null,
           initiativeRolls: [],
+          initiativeBonus: { player1: 0, player2: 0 },
           currentPlayer: state.attacker ?? 'player1',
           activeUnitId: null,
           activation: null,
@@ -4976,7 +5083,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    const { rolls, winner, equal } = rollInitiativePair();
+    const { rolls, winner, equal } = rollInitiativePair(state.initiativeBonus);
     const pairs = rolls.length / 2;
     const p1 = rolls[rolls.length - 2];
     const p2 = rolls[rolls.length - 1];
@@ -4984,6 +5091,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       initiativeWinner: winner,
       initiativeRolls: rolls,
+      initiativeBonus: { player1: 0, player2: 0 },
       currentPlayer: winner,
     });
 
