@@ -1279,6 +1279,14 @@ type GameState = {
   initiativeRolls: InitiativeRoll[];
   /** «Провидение»: дополнительные кубики к следующему броску инициативы. */
   initiativeBonus: Record<PlayerId, number>;
+  /** «Не-Жизнь»: следующая проверка Зомби автоматически успешна. */
+  unlifeAutoSuccess: boolean;
+  /** Последнее завершённое перемещение — для «Пламенной Земли». */
+  lastMove: {
+    unitId: string;
+    player: PlayerId;
+    hexes: number;
+  } | null;
   /** Текущая Активация: Маркеры Времени, выбранное Действие, цели. */
   activation: ActivationState | null;
   /** Результат последней атаки — для панели с 11 шагами. */
@@ -1332,7 +1340,8 @@ type GameState = {
       | 'ritualPain'
       | 'tornado'
       | 'teleport'
-      | 'bellyEmptying';
+      | 'bellyEmptying'
+      | 'ghostGate';
     options: HexCoord[];
     targetId?: string;
   } | null;
@@ -1711,6 +1720,21 @@ const damageUnit = (
       units: state.units.map(unit => (unit.id === unitId ? damaged : unit)),
       stats: state.stats,
       logs,
+    };
+  }
+
+  if (hp <= 0 && target.unlifeAutoSuccess) {
+    return {
+      units: state.units.map(unit =>
+        unit.id === unitId
+          ? { ...target, hp: 1, unlifeAutoSuccess: false }
+          : unit,
+      ),
+      stats: state.stats,
+      logs: [
+        ...logs,
+        `«Не-Жизнь»: проверка Зомби автоматически успешна — «${target.name}» остаётся с 1 Жизнью.`,
+      ],
     };
   }
 
@@ -2433,12 +2457,14 @@ const NO_TARGET_GOD_CARDS = new Set([
   'interference', 'luck', 'reconnaissance',
   'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist',
   'call_of_the_aether', 'ritual_of_pain', 'providence', 'denial',
-  'tornado',
+  'tornado', 'ghost_gate',
 ]);
 const ALLY_TARGET_GOD_CARDS = new Set([
   'sun_mark',
   'will_of_light',
   'strengthen_the_armor',
+  'gift_of_life',
+  'unlife',
 ]);
 
 const godCardNeedsTarget = (card: GodCardInput): boolean =>
@@ -2541,6 +2567,10 @@ const SUPPORTED_GOD_CARDS = new Set([
   'hungry_twin', 'woody_twin', 'plant_a_seed', 'death_march',
   'word_of_power', 'madness', 'providence', 'denial',
   'tornado', 'teleport', 'power_of_hooves', 'belly_emptying', 'sudden_attack',
+  'flight', 'blurred_appearance', 'gift_of_life', 'thick_skin',
+  'vargat_gift', 'arist_hammer', 'blackthorn_champion',
+  'wrath_of_blackthorn', 'seeds_of_death', 'strike_from_the_shadows',
+  'unlife', 'ghost_gate', 'flaming_earth', 'revelry_breakthrough',
 ]);
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -2566,6 +2596,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   initiativeWinner: null,
   initiativeRolls: [],
   initiativeBonus: { player1: 0, player2: 0 },
+  unlifeAutoSuccess: false,
+  lastMove: null,
   activation: null,
   pendingAttack: null,
   pendingAttackStage: null,
@@ -2641,6 +2673,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeWinner: null,
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
+  unlifeAutoSuccess: false,
+  lastMove: null,
       activeUnitId: null,
       activation: null,
       reachable: [],
@@ -3302,9 +3336,221 @@ export const useGameStore = create<GameState>((set, get) => ({
             : 'Перебрасываются все неуспешные Кубики Атаки.',
         );
         break;
+      case 'flaming_earth': {
+        if (target) {
+          const move = state.lastMove;
+          if (!move || move.unitId !== target.id || move.hexes <= 0) {
+            entries.push('«Пламенная Земля»: цель не совершала Шаг или Бег.');
+            break;
+          }
+          const dice = rollPool({
+            attack: 0,
+            agility: 0,
+            mastery: 0,
+            defense: move.hexes,
+          });
+          const failed = dice.filter(
+            die => die.face !== 'success' && die.face !== 'critical',
+          ).length;
+          entries.push(
+            `«Пламенная Земля»: ${describeDice(dice)} — провалов ${failed}.`,
+          );
+          if (failed > 0) applyDamage(target.id, failed);
+        }
+        break;
+      }
+      case 'revelry_breakthrough':
+        if (target) {
+          addMarkers(target.id, ['slowed']);
+          applyDamage(target.id, 1);
+          entries.push(
+            '«Прорыв Разгула»: цель считается попавшей в Вихрь Разрушения; применён урон и Замедление.',
+          );
+        }
+        break;
+      case 'unlife':
+        if (target) {
+          units = units.map(unit =>
+            unit.id === target.id ? { ...unit, unlifeAutoSuccess: true } : unit,
+          );
+          entries.push(`«${target.name}»: следующая проверка Зомби автоматически успешна.`);
+        }
+        break;
+      case 'flight':
+        if (target) {
+          units = units.map(unit =>
+            unit.id === target.id
+              ? {
+                  ...unit,
+                  flightLevel: 2,
+                  movement: unit.movement + 1,
+                  runMovement:
+                    unit.runMovement !== undefined
+                      ? unit.runMovement + 1
+                      : undefined,
+                  movementBonus: (unit.movementBonus ?? 0) + 1,
+                  runBonus:
+                    unit.runMovement !== undefined
+                      ? (unit.runBonus ?? 0) + 1
+                      : unit.runBonus,
+                }
+              : unit,
+          );
+          entries.push(`«${target.name}» получает Полёт-Уровень 2 и +1 к движению.`);
+        }
+        break;
+      case 'blurred_appearance':
+        if (target) {
+          units = units.map(unit =>
+            unit.id === target.id
+              ? { ...unit, untargetableByRangedUntilActivation: true }
+              : unit,
+          );
+          entries.push(`«${target.name}» не может быть целью Дистанционных Атак.`);
+        }
+        break;
+      case 'gift_of_life':
+        if (target) {
+          if (target.keywords?.some(keyword => /Нежить/i.test(keyword))) {
+            applyDamage(target.id, 1);
+            entries.push(`Дар Жизни: «${target.name}» получает 1 урон.`);
+          } else {
+            heal(target.id, 1);
+            entries.push(`Дар Жизни: «${target.name}» восстанавливает 1 Жизнь.`);
+          }
+        }
+        break;
+      case 'thick_skin':
+        units = units.map(unit =>
+          unit.player === player &&
+          unit.keywords?.some(keyword => /Зурбаг/i.test(keyword))
+            ? { ...unit, ignoreArmorRules: true }
+            : unit,
+        );
+        entries.push('Союзники Зурбаг игнорируют Бронебойность, Пробивание и Сокрушительный Урон.');
+        break;
+      case 'vargat_gift':
+        if (target) {
+          units = units.map(unit =>
+            unit.id === target.id
+              ? {
+                  ...unit,
+                  meleeAttackBonus: (unit.meleeAttackBonus ?? 0) + 1,
+                  movement: unit.movement + 1,
+                  movementBonus: (unit.movementBonus ?? 0) + 1,
+                  rampageOnKill: true,
+                }
+              : unit,
+          );
+          entries.push(`«${target.name}» получает бонусы Дара Варгата.`);
+        }
+        break;
+      case 'arist_hammer':
+        if (target) {
+          const hammerTile: ActionTile = {
+            id: 'arist_hammer',
+            name: 'Молот Ариста',
+            kind: 'meleeAttack',
+            timeCost: 1,
+            range: 1,
+            damage: 3,
+            pool: { attack: 2, agility: 0, mastery: 1 },
+          };
+          units = units.map(unit =>
+            unit.id === target.id
+              ? { ...unit, temporaryActionTiles: [...(unit.temporaryActionTiles ?? []), hammerTile] }
+              : unit,
+          );
+          entries.push(`«${target.name}» получает действие «Молот Ариста».`);
+        }
+        break;
+      case 'blackthorn_champion':
+        if (target) {
+          units = units.map(unit =>
+            unit.id === target.id
+              ? {
+                  ...unit,
+                  meleeAttackBonus: (unit.meleeAttackBonus ?? 0) + 1,
+                  deathConduitLevel: (unit.deathConduitLevel ?? 0) + 1,
+                }
+              : unit,
+          );
+          entries.push(`«${target.name}» усиливает Проводник Смерти.`);
+        }
+        break;
+      case 'wrath_of_blackthorn':
+        units = units.map(unit =>
+          unit.deathConduitLevel !== undefined
+            ? { ...unit, deathConduitLevel: unit.deathConduitLevel + 1 }
+            : unit,
+        );
+        entries.push('Все Проводники Смерти усилены; Вихри обращены к Жизни.');
+        break;
+      case 'seeds_of_death':
+        if (target) {
+          applyDamage(target.id, 1);
+          const after = units.find(unit => unit.id === target.id);
+          if (!after || after.hp <= 0 || after.dead) {
+            const slot = freeAdjacentHex({ ...state, units }, target);
+            if (slot) {
+              units = [
+                ...units,
+                makeSummonedUnit(summonTemplates.alraune, player, slot, 'Альраун, Семя Терновника'),
+              ];
+              entries.push('Семена Смерти: призван Альраун.');
+            }
+          }
+        }
+        break;
+      case 'strike_from_the_shadows':
+        if (target) {
+          const slot = freeAdjacentHex({ ...state, units }, target);
+          if (!slot) {
+            entries.push('«Удар из Тени»: нет свободного Гекса рядом с целью.');
+            break;
+          }
+          units = units.map(unit =>
+            unit.id === target.id
+              ? { ...unit, position: slot, deployed: true, reserve: false, activated: true }
+              : unit,
+          );
+          const melee = target.attackTiles.find(tile => tile.kind === 'meleeAttack');
+          const enemy = deployedUnits(units)
+            .filter(unit => unit.player !== player)
+            .sort(
+              (a, b) =>
+                unitDistance(target, a, state.hexsonCenters) -
+                unitDistance(target, b, state.hexsonCenters),
+            )[0];
+          if (melee && enemy) {
+            const ambush = resolveAttack(
+              {
+                action: melee,
+                kind: 'melee',
+                attackerEffects: target.effects,
+                defenderEffects: enemy.effects,
+                defenderKeywords: enemy.keywords,
+                defenderWounded: enemy.hp < enemy.maxHp,
+                defenderStatuses: enemy.statuses,
+                defender: {
+                  name: enemy.name,
+                  size: enemy.size,
+                  defensePool: scenarioDefensePool(enemy),
+                  maxHp: enemy.maxHp,
+                  properties: unitProperties(enemy),
+                },
+              },
+              enemy.name,
+            );
+            if (ambush.damageToDefender > 0) applyDamage(enemy.id, ambush.damageToDefender);
+            entries.push(ambush.summary);
+          }
+        }
+        break;
       case 'tornado':
       case 'teleport':
       case 'belly_emptying':
+      case 'ghost_gate':
         entries.push('Выберите Гексон/Гекс на поле.');
         break;
       case 'power_of_hooves':
@@ -4201,6 +4447,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         'tornado',
         'teleport',
         'belly_emptying',
+        'ghost_gate',
       ].includes(card.slug)
     ) {
       const current = get();
@@ -4263,12 +4510,22 @@ export const useGameStore = create<GameState>((set, get) => ({
                           ? 'teleport'
                           : card.slug === 'belly_emptying'
                             ? 'bellyEmptying'
-                            : (card.slug as 'quicksand' | 'rift' | 'decay'),
+                            : card.slug === 'ghost_gate'
+                              ? 'ghostGate'
+                              : (card.slug as 'quicksand' | 'rift' | 'decay'),
             options,
             targetId: card.slug === 'teleport' ? target?.id : undefined,
           },
         });
       }
+    }
+    if (card.slug === 'wrath_of_blackthorn') {
+      const current = get();
+      set({
+        whirlwinds: current.whirlwinds.map(whirlwind =>
+          whirlwind.domain ? { ...whirlwind, domain: 'rouna' as const } : whirlwind,
+        ),
+      });
     }
     if (card.slug === 'providence') {
       const current = get();
@@ -4444,6 +4701,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeWinner: null,
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
+  unlifeAutoSuccess: false,
+  lastMove: null,
       pendingAttack: null,
       pendingAttackStage: null,
       pendingStep11: null,
@@ -4527,6 +4786,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       setupInitiativeWinner: null,
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
+  unlifeAutoSuccess: false,
+  lastMove: null,
     });
 
     addLogs([
@@ -4557,6 +4818,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       setupStage: 'attacker',
       initiativeRolls: rolls,
       initiativeBonus: { player1: 0, player2: 0 },
+  unlifeAutoSuccess: false,
+  lastMove: null,
     });
 
     addLogs([
@@ -4818,6 +5081,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeWinner: null,
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
+  unlifeAutoSuccess: false,
+  lastMove: null,
     });
 
     addLogs([
@@ -5136,6 +5401,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           initiativeWinner: null,
           initiativeRolls: [],
           initiativeBonus: { player1: 0, player2: 0 },
+  unlifeAutoSuccess: false,
+  lastMove: null,
           currentPlayer: state.attacker ?? 'player1',
           activeUnitId: null,
           activation: null,
@@ -5165,6 +5432,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             rangedDamageBonus: 0,
             defenseBonusVsType: {},
             untargetableByRangedUntilActivation: false,
+            flightLevel: 0,
+            ignoreArmorRules: false,
+            rampageOnKill: false,
+            deathConduitLevel: 0,
+            temporaryActionTiles: [],
           })),
         });
         break;
@@ -5188,6 +5460,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeWinner: winner,
       initiativeRolls: rolls,
       initiativeBonus: { player1: 0, player2: 0 },
+  unlifeAutoSuccess: false,
+  lastMove: null,
       currentPlayer: winner,
     });
 
@@ -6299,7 +6573,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       units,
       stats,
       faithMarkers: moveFaith,
-        faithByDomain: moveFaithByDomain,
+      faithByDomain: moveFaithByDomain,
+      lastMove: {
+        unitId: unit.id,
+        player: unit.player,
+        hexes: Math.max(0, path.length - 1),
+      },
       terrain: terrainAfterMove,
       scenarioMarkers: syncScenarioMarkers(
         scenarioMarkers,
@@ -7799,6 +8078,30 @@ export const useGameStore = create<GameState>((set, get) => ({
         };
       });
       logs.push('Опустошение Брюха: союзники Брумгар получают статус Голод.');
+    } else if (pending.kind === 'ghostGate') {
+      const affected = units.filter(
+        unit =>
+          unit.hp > 0 &&
+          !unit.dead &&
+          hexKey(hexsonOf(unit.position, state.hexsonCenters)) === centerKey,
+      );
+      for (const unit of affected) {
+        const evasion = rollPool({ attack: 0, agility: 1, mastery: 0 });
+        if (countAnySuccess(evasion) === 0) {
+          units = units.map(item =>
+            item.id === unit.id
+              ? {
+                  ...item,
+                  deployed: false,
+                  reserve: true,
+                  activated: true,
+                  timeMarkers: 0,
+                }
+              : item,
+          );
+          logs.push(`«${unit.name}» не прошла Проверку Уклонения и убрана с поля.`);
+        }
+      }
     } else if (pending.kind === 'ritualPain') {
       const targets = units.filter(
         unit =>
@@ -7926,6 +8229,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         rangedDamageBonus: 0,
         defenseBonusVsType: {},
         untargetableByRangedUntilActivation: false,
+        flightLevel: 0,
+        ignoreArmorRules: false,
+        rampageOnKill: false,
+        deathConduitLevel: 0,
+        unlifeAutoSuccess: false,
+        temporaryActionTiles: [],
       };
       // Реакция «Защита» и «Замедление» действуют до конца Активации,
       // поэтому снимаем их со всех миниатюр, а не только с активной.

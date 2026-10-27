@@ -31,7 +31,9 @@ export const isPanicImmune = (unit: Unit): boolean =>
 
 /** «Полёт»: 1 или 2 уровень; движение игнорирует эффекты ландшафта. */
 export const flightLevel = (unit: Unit): number => {
+  if ((unit.flightLevel ?? 0) >= 2) return 2;
   if (hasAbility(unit, 'ПОЛЁТ - УРОВЕНЬ 2')) return 2;
+  if ((unit.flightLevel ?? 0) >= 1) return 1;
   if (hasAbility(unit, 'ПОЛЁТ - УРОВЕНЬ 1')) return 1;
   if (
     unit.scenarioArtifact === 'skyWings' ||

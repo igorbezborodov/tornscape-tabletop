@@ -321,6 +321,18 @@ export type Unit = {
   rangedDamageBonus?: number;
   /** «Световой Мираж»/«Размытый Облик»: нельзя выбрать целью Дистанционной Атаки. */
   untargetableByRangedUntilActivation?: boolean;
+  /** «Полёт»: уровень полёта до конца Активации. */
+  flightLevel?: number;
+  /** «Толстая Шкура»: игнорирует Бронебойность, Пробивание и Сокрушительный Урон. */
+  ignoreArmorRules?: boolean;
+  /** «Дар Варгата»: при убийстве получить Разгул. */
+  rampageOnKill?: boolean;
+  /** «Проводник Смерти»: уровень способности. */
+  deathConduitLevel?: number;
+  /** «Не-Жизнь»: следующая проверка Зомби автоматически успешна. */
+  unlifeAutoSuccess?: boolean;
+  /** Временные Плитки Действий, добавленные Картой Бога. */
+  temporaryActionTiles?: ActionTile[];
   /** «Воля Света»/«Укрепить Доспех»: бонус Защиты против видов урона. */
   defenseBonusVsType?: Partial<Record<DamageType, number>>;
   /** Иммунитет к видам урона от Карт Богов до конца Активации. */

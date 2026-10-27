@@ -8,6 +8,7 @@ const NO_TARGET = new Set([
   'interference', 'luck', 'reconnaissance',
   'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist',
   'call_of_the_aether', 'ritual_of_pain', 'providence', 'denial',
+  'tornado', 'ghost_gate',
 ]);
 
 const needsTarget = (card: GodCardInput): boolean =>
@@ -57,7 +58,7 @@ const GodHandPanel = () => {
       /Союзн/i.test(
         `${pendingGodCard.conditionText ?? ''} ${pendingGodCard.effectText ?? ''}`,
       ) ||
-      ['sun_mark', 'will_of_light', 'strengthen_the_armor'].includes(
+      ['sun_mark', 'will_of_light', 'strengthen_the_armor', 'gift_of_life', 'unlife'].includes(
         pendingGodCard.slug,
       );
     return units.filter(unit => {
@@ -67,9 +68,12 @@ const GodHandPanel = () => {
         Boolean(pendingStep11?.dyingIds.includes(unit.id));
       const returnTarget =
         pendingGodCard.slug === 'return' && canReturnUnit(unit, actor, turn);
+      const reserveAmbush =
+        pendingGodCard.slug === 'strike_from_the_shadows' && unit.reserve;
       if (
         !dyingTarget &&
         !returnTarget &&
+        !reserveAmbush &&
         (unit.hp <= 0 || unit.dead || !unit.deployed)
       ) {
         return false;

@@ -111,7 +111,11 @@ export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
     if (cardKinds.has(tile.kind)) return false;
     return unit.cardActions ? universalKinds.has(tile.kind) : true;
   });
-  const all = [...unit.attackTiles, ...generated];
+  const all = [
+    ...unit.attackTiles,
+    ...(unit.temporaryActionTiles ?? []),
+    ...generated,
+  ];
   // «Проклятый Рог Бехиора»: носитель не может совершать Бег.
   const withArtifactRestrictions =
     unit.scenarioArtifact === 'cursedHorn'
