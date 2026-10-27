@@ -3118,6 +3118,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     let faith = { ...state.faithMarkers };
     let faithByDomain = { ...state.faithByDomain };
     let cardEffects = [...state.cardEffects];
+    let godDiscard = { ...state.godDiscard };
     const entries = ['«' + card.name + '» разыграна за ' + cost + ' Веры.'];
     const applyDamage = (id: string, amount: number) => {
       const result = damageUnit({ ...state, units, stats }, id, amount);
@@ -3725,17 +3726,32 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
           break;
         }
-        set({
-          godStack: state.godStack.slice(0, -1),
-          godDiscard: {
-            ...state.godDiscard,
-            [targetCard.player]: [
-              ...state.godDiscard[targetCard.player],
-              targetCard.card,
-            ],
-          },
-        });
-        entries.push(`«Отказ»: «${targetCard.card.name}» отменена и отправлена в сброс.`);
+        if (!canPayGodCard(player, targetCard.card, faithByDomain)) {
+          entries.push(
+            `«Отказ»: не хватает Веры для оплаты X = ${godCardCost(targetCard.card)}.`,
+          );
+          break;
+        }
+        const cancelCost = godCardCost(targetCard.card);
+        if (cancelCost > 0) {
+          faith = { ...faith, [player]: Math.max(0, faith[player] - cancelCost) };
+          faithByDomain = payGodCardDomain(
+            player,
+            targetCard.card,
+            faithByDomain,
+          );
+        }
+        godDiscard = {
+          ...godDiscard,
+          [targetCard.player]: [
+            ...godDiscard[targetCard.player],
+            targetCard.card,
+          ],
+        };
+        set({ godStack: state.godStack.slice(0, -1) });
+        entries.push(
+          `«Отказ»: «${targetCard.card.name}» отменена за X = ${cancelCost} Веры и отправлена в сброс.`,
+        );
         break;
       }
       case 'woody_twin': {
@@ -4420,7 +4436,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       faithMarkers: faith,
       faithByDomain,
       cardEffects,
-      godDiscard: { ...state.godDiscard, [player]: [...state.godDiscard[player], card] },
+      godDiscard: {
+        ...godDiscard,
+        [player]: [...godDiscard[player], card],
+      },
       pendingGodCard: null,
       resolvingGodCardPlayer: null,
     });
