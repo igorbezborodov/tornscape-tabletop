@@ -327,6 +327,9 @@ const deployedUnits = (units: Unit[]): Unit[] =>
   units.filter(unit => unit.deployed && !unit.dead && unit.hp > 0);
 
 /** Бонус Защиты от Карт Богов, зависящий от вида урона. */
+const hasEquipmentSlug = (unit: Unit, slug: string): boolean =>
+  Boolean(unit.equipment?.some(item => item.slug === slug && !item.discarded));
+
 const typedDefenseBonus = (unit: Unit, damageType: DamageType | undefined): number => {
   const type = damageType ?? 'physical';
   return (
@@ -501,7 +504,12 @@ const canPerformFreeAttack = (
   distance: number,
 ): boolean => {
   if (unit.hp <= 0 || unit.dead || !unit.deployed) return false;
-  if (unit.stateMarkers.length > 0) return false;
+  if (
+    unit.stateMarkers.length > 0 &&
+    !hasEquipmentSlug(unit, 'blades_of_bloodthirst')
+  ) {
+    return false;
+  }
   if (unit.freeAttacksUsed.includes(activeUnitId)) return false;
   if (reactionsBlockedInWhirlwind(state.whirlwinds, unit.position)) return false;
   const terrain = terrainAt(state.terrain, unit.position);
@@ -1687,9 +1695,31 @@ const onUnitDeath = (
             ) <= 1
           );
         });
-      if (commandAura) {
+      const championGlove =
+        item.keywords?.some(keyword => /Зурбаг/i.test(keyword)) &&
+        units.some(other => {
+          if (
+            other.player !== item.player ||
+            other.hp <= 0 ||
+            other.dead ||
+            !hasEquipmentSlug(other, 'champions_glove')
+          ) {
+            return false;
+          }
+          return (
+            minHexsonDistanceBetween(
+              unitFootprint(item, state.hexsonCenters),
+              unitFootprint(other, state.hexsonCenters),
+            ) <= 2
+          );
+        });
+      if (commandAura || championGlove) {
         logs.push(
-          `«${item.name}»: Тест на Панику автоматически пройден (в 1 Гексоне от Лейтенанта/Сержанта).`,
+          `«${item.name}»: Тест на Панику автоматически пройден${
+            championGlove
+              ? ' («Перчатка Чемпиона» в пределах 2 Гексонов)'
+              : ' (в 1 Гексоне от Лейтенанта/Сержанта)'
+          }.`,
         );
         return item;
       }
@@ -2859,6 +2889,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       'food_supplies',
       'reinforced_plates',
       'stasis_pendant',
+      'improved_serum',
     ]);
     if (!supported.has(slug)) {
       log('«' + equipment.name + '»: сбрасываемый эффект пока не автоматизирован.', 'Снаряжение');
@@ -2915,6 +2946,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else if (slug === 'seal_fire_defence') {
       next = { ...next, defenseBonus: next.defenseBonus + 2 };
       entries.push('+2 Защиты до конца Активации.');
+    } else if (slug === 'improved_serum') {
+      next = { ...next, unlifeAutoSuccess: true };
+      entries.push('Следующая проверка Сыворотки Не-Жизни автоматически успешна.');
     } else if (slug === 'reinforced_plates') {
       next = { ...next, ignoreArmorRules: true };
       entries.push('Игнорирует Бронебойность и Пробивание до конца Активации.');
