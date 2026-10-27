@@ -2902,6 +2902,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       'improved_serum',
       'fate_cards',
       'portal_stone',
+      'wild_force_pendant',
     ]);
     if (!supported.has(slug)) {
       log('«' + equipment.name + '»: сбрасываемый эффект пока не автоматизирован.', 'Снаряжение');
@@ -2961,6 +2962,47 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else if (slug === 'improved_serum') {
       next = { ...next, unlifeAutoSuccess: true };
       entries.push('Следующая проверка Сыворотки Не-Жизни автоматически успешна.');
+    } else if (slug === 'wild_force_pendant') {
+      const cover = [...state.terrain.entries()]
+        .map(([key, terrain]) => {
+          const [q, r] = key.split(',').map(Number);
+          return { key, terrain, hex: { q, r } };
+        })
+        .filter(
+          item =>
+            item.terrain.type === 'ruins' ||
+            item.terrain.type === 'etherCrystals',
+        )
+        .sort(
+          (a, b) =>
+            hexDistance(unit.position, a.hex) -
+            hexDistance(unit.position, b.hex),
+        )[0];
+      if (!cover) {
+        log('«Кулон Дикой Силы»: на поле нет Объёмного Ландшафта.', 'Снаряжение');
+        return;
+      }
+      const terrain = new Map(state.terrain);
+      terrain.delete(cover.key);
+      let units = state.units;
+      let stats = state.stats;
+      const targets = units.filter(
+        item =>
+          item.id !== unit.id &&
+          item.hp > 0 &&
+          !item.dead &&
+          hexDistance(item.position, cover.hex) <= 1,
+      );
+      for (const target of targets) {
+        const applied = damageUnit({ ...state, units, stats }, target.id, 1);
+        units = applied.units;
+        stats = applied.stats;
+        entries.push(...applied.logs);
+      }
+      set({ units, stats, terrain });
+      entries.push(
+        `«Кулон Дикой Силы»: уничтожен Объёмный Ландшафт в ${cover.key}; задето миниатюр: ${targets.length}.`,
+      );
     } else if (slug === 'portal_stone') {
       const partner = state.units.find(
         item =>
