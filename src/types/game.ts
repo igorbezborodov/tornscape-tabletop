@@ -353,6 +353,10 @@ export type Unit = {
   cardActions?: boolean;
   /** Лидер Экспедиции: его гибель triggers Тест на Панику у всего отряда. */
   isLeader: boolean;
+  /** «Походное Снаряжение»: миниатюра-предмет, а не боевая миниатюра. */
+  isItem?: boolean;
+  /** Предмет связан с этой миниатюрой после действия «Взять Предмет». */
+  boundToUnitId?: string | null;
   /** Роль в сценарии: Лейтенант/Сержант («Кровь и Пламя») или Цель Охоты. */
   scenarioRole?: 'lieutenant' | 'sergeant' | 'huntTarget';
   /** Артефакт сценария, который несёт миниатюра (пока действует его свойство). */
@@ -385,6 +389,14 @@ export type Unit = {
   defenseAgilityBonus?: number;
   /** «Слово Войны»: бонус Кубиков Атаки Ближнего Боя до конца Хода. */
   meleeAttackBonus?: number;
+  /** Бонус Кубиков Атаки Ближнего Боя до конца Активации. */
+  meleeAttackBonusUntilActivation?: number;
+  /** Бонус Кубиков Мастерства к Атаке Ближнего Боя до конца Активации. */
+  meleeMasteryBonusUntilActivation?: number;
+  /** Бонус Кубиков Ловкости к Атаке Ближнего Боя до конца Активации. */
+  meleeAgilityBonusUntilActivation?: number;
+  /** «Дар Варгата»: получить «Разгул» в конце Активации за убийство. */
+  pendingRampageAtActivationEnd?: boolean;
   /** «Слово Войны»: бонус Кубиков Дистанционной Атаки до конца Хода. */
   rangedAttackBonus?: number;
   /** «Ускорение»: временный бонус к Шагу до конца Активации. */
@@ -403,10 +415,12 @@ export type Unit = {
   ignoreArmorRules?: boolean;
   /** «Укреплённые Пластины»: игнорирует только Бронебойность и Пробивание. */
   ignoreArmorPiercing?: boolean;
-  /** «Дар Варгата»: при убийстве получить Разгул. */
-  rampageOnKill?: boolean;
   /** «Проводник Смерти»: уровень способности. */
   deathConduitLevel?: number;
+  /** Временный бонус к уровню «Проводника Смерти» до конца Активации. */
+  deathConduitBonus?: number;
+  /** «Чемпион Терновника»: Вытягивание Жизни у Атак Ближнего Боя до конца Активации. */
+  meleeLifeDrainUntilActivation?: boolean;
   /** Ход, в котором уже срабатывала способность «Зомби». */
   zombieSaveTurn?: number;
   /** Ход, в котором уже срабатывала «Сыворотка Не-Жизни». */

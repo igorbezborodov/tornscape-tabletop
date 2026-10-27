@@ -195,9 +195,13 @@ if (state.currentPlayer !== attacker) {
   throw new Error('первый ход открывает Атакующий Игрок');
 }
 
-const activePick = state.units.find(
+const deployedForAttacker = state.units.filter(
   unit => unit.player === attacker && unit.hp > 0 && unit.deployed,
 );
+const activePick =
+  deployedForAttacker.find(unit =>
+    unit.attackTiles.some(tile => tile.kind === 'meleeAttack'),
+  ) ?? deployedForAttacker[0];
 if (!activePick) throw new Error('нет выставленных миниатюр для активации');
 
 // Шаги 1–4: проверки, Маркеры Времени, срабатывание Маркеров Состояний.
@@ -232,32 +236,118 @@ console.log(`Перемещение выполнено, Маркеров Вре�
 
 // Шаги 7–11: атака. Сближаем миниатюры вручную, чтобы не зависеть от расстановки.
 const attackerId = activePick.id;
-const enemy = state.units.find(unit => unit.player === other && unit.hp > 0);
+const enemy = state.units.find(
+  unit =>
+    unit.player === other &&
+    unit.hp > 0 &&
+    unit.deployed &&
+    !unit.dead,
+);
 if (!enemy) throw new Error('у соперника нет миниатюр');
 
 const attackerNow = state.units.find(unit => unit.id === attackerId);
 if (!attackerNow) throw new Error('атакующий потерялся');
 
-const occupied = (hex: { q: number; r: number }) =>
-  state.units.some(unit => !unit.dead && unit.position.q === hex.q && unit.position.r === hex.r);
-const spot = hexNeighbors(enemy.position).find(hex => !occupied(hex));
-if (!spot) throw new Error('нет свободного гекса рядом с целью');
+const currentState = store.getState();
+const occupiedByOthers = (hex: { q: number; r: number }, ignoreIds: string[]) =>
+  currentState.units.some(
+    unit =>
+      !unit.dead &&
+      unit.deployed &&
+      !ignoreIds.includes(unit.id) &&
+      unit.position.q === hex.q &&
+      unit.position.r === hex.r,
+  );
+const safeHex = currentState.grid.find(
+  hex =>
+    hexKey(hex) !== hexKey(enemy.position) &&
+    !currentState.terrain.has(hexKey(hex)) &&
+    !currentState.whirlwinds.some(
+      whirlwind => hexKey(whirlwind.position) === hexKey(hex),
+    ) &&
+    !occupiedByOthers(hex, [attackerId, enemy.id]),
+);
+if (!safeHex) throw new Error('нет свободного равнинного гекса для атаки');
+const enemySpot = hexNeighbors(safeHex).find(
+  hex =>
+    !currentState.terrain.has(hexKey(hex)) &&
+    !currentState.whirlwinds.some(
+      whirlwind => hexKey(whirlwind.position) === hexKey(hex),
+    ) &&
+    !occupiedByOthers(hex, [attackerId, enemy.id]),
+);
+if (!enemySpot) throw new Error('нет свободного гекса рядом с целью');
 
 store.setState(current => ({
-  units: current.units.map(unit =>
-    unit.id === attackerId ? { ...unit, position: spot, timeMarkers: 3 } : unit,
-  ),
+  units: current.units.map(unit => {
+    if (unit.id === attackerId) {
+      return {
+        ...unit,
+        position: safeHex,
+        timeMarkers: 3,
+        hp: Math.max(1, unit.hp),
+        dead: false,
+        activated: false,
+        stateMarkers: [],
+        statuses: [],
+      };
+    }
+    if (unit.id === enemy.id) {
+      return {
+        ...unit,
+        position: enemySpot,
+        deployed: true,
+        reserve: false,
+        dead: false,
+        hp: Math.max(1, unit.hp),
+      };
+    }
+    return unit;
+  }),
+  activeUnitId: attackerId,
+  currentPlayer: attackerNow.player,
+  activation: {
+    unitId: attackerId,
+    owner: attackerNow.player,
+    controller: attackerNow.player,
+    usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
+    selectedActionId: null,
+    reachable: [],
+    targetIds: [],
+    hazardsTriggered: [],
+    selectedTargetId: null,
+    counterOptions: [],
+    pendingCounters: [],
+    startPosition: safeHex,
+  },
+  phase: 'activation',
+  pendingStep11: null,
+  pendingAttack: null,
+  pendingAttackStage: null,
 }));
 state = store.getState();
 
-const attackTile = activeActions(state).find(
-  tile => tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
-);
+const attackerForAttack = state.units.find(unit => unit.id === attackerId);
+if (!attackerForAttack) throw new Error('атакующий потерялся после перемещения');
+const availableAttacks = attackerForAttack.attackTiles;
+const attackTile =
+  availableAttacks.find(tile => tile.kind === 'meleeAttack') ??
+  availableAttacks.find(tile => tile.kind === 'rangedAttack');
 if (!attackTile) throw new Error('нет Плитки Атаки');
 
-state.selectAction(attackTile.id);
-state = store.getState();
-const targetIds = state.activation?.targetIds ?? [];
+let targetIds: string[] = [];
+for (let orientation = 0; orientation < 6; orientation += 1) {
+  store.setState(current => ({
+    units: current.units.map(unit =>
+      unit.id === attackerId ? { ...unit, orientation } : unit,
+    ),
+  }));
+  state = store.getState();
+  state.selectAction(attackTile.id);
+  state = store.getState();
+  targetIds = state.activation?.targetIds ?? [];
+  if (targetIds.includes(enemy.id)) break;
+}
 console.log(`«${attackTile.name}»: доступных целей ${targetIds.length}`);
 if (!targetIds.includes(enemy.id)) throw new Error('цель в радиусе не найдена');
 

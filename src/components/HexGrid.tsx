@@ -113,6 +113,8 @@ const HexGrid = () => {
     chooseGodHex,
     chooseEtherealOption,
     chooseInvestigateWhirlwind,
+    pendingTakeItem,
+    selectTakeItemTarget,
     deployUnit,
     deployToReserve,
     deployToFlank,
@@ -129,6 +131,7 @@ const HexGrid = () => {
   const [pendingMoveAnchor, setPendingMoveAnchor] = useState<HexCoord | null>(null);
   const [pendingReturnHex, setPendingReturnHex] = useState<HexCoord | null>(null);
   const [pendingGodHexChoice, setPendingGodHexChoice] = useState<HexCoord | null>(null);
+  const [pendingGodWhirlwindId, setPendingGodWhirlwindId] = useState<string | null>(null);
   const [pendingGhostGateHex, setPendingGhostGateHex] = useState<HexCoord | null>(null);
   const [legendOpen, setLegendOpen] = useState(true);
 
@@ -139,7 +142,11 @@ const HexGrid = () => {
     () =>
       isDeployment && deployingPlayer
         ? units.filter(
-            item => item.player === deployingPlayer && !item.deployed && !item.reserve,
+            item =>
+              item.player === deployingPlayer &&
+              !item.isItem &&
+              !item.deployed &&
+              !item.reserve,
           )
         : [],
     [isDeployment, deployingPlayer, units],
@@ -278,16 +285,55 @@ const HexGrid = () => {
   const hexKind = hexRequest?.payload?.hexKind as string | undefined;
   const hexOptions = useMemo(
     () =>
-      (hexRequest?.options ?? []).map(option => {
-        const [q, r] = option.id.split(',').map(Number);
-        return { q, r };
-      }),
+      (hexRequest?.options ?? [])
+        .filter(option => !option.id.startsWith('whirlwind:'))
+        .map(option => {
+          const [q, r] = option.id.split(',').map(Number);
+          return { q, r };
+        }),
     [hexRequest],
   );
 
+  const whirlwindOptions = useMemo(
+    () =>
+      (hexRequest?.options ?? [])
+        .filter(option => option.id.startsWith('whirlwind:'))
+        .flatMap(option => {
+          const id = option.id.slice('whirlwind:'.length);
+          const whirlwind = whirlwinds.find(item => item.id === id);
+          return whirlwind ? [{ id, position: whirlwind.position }] : [];
+        }),
+    [hexRequest, whirlwinds],
+  );
+
+  const whirlwindOptionByHex = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const option of whirlwindOptions) {
+      map.set(hexKey(option.position), option.id);
+    }
+    return map;
+  }, [whirlwindOptions]);
+
   useEffect(() => {
     setPendingGodHexChoice(null);
+    setPendingGodWhirlwindId(null);
   }, [hexRequest?.id]);
+
+  const takeItemCandidatesByHex = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const candidate of pendingTakeItem?.candidates ?? []) {
+      const key = hexKey(candidate.hex);
+      map.set(key, [...(map.get(key) ?? []), candidate.id]);
+    }
+    return map;
+  }, [pendingTakeItem]);
+
+  const selectedTakeItemHex = useMemo(() => {
+    const selected = pendingTakeItem?.candidates.find(
+      candidate => candidate.id === pendingTakeItem.selectedId,
+    );
+    return selected ? hexKey(selected.hex) : null;
+  }, [pendingTakeItem]);
 
   const godHexKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -301,8 +347,22 @@ const HexGrid = () => {
           : hexKey(hexsonOf(option, hexsonCenters)),
       );
     }
+    for (const option of whirlwindOptions) {
+      keys.add(hexKey(option.position));
+    }
     return keys;
-  }, [hexKind, hexOptions, hexRequest, hexsonCenters]);
+  }, [hexKind, hexOptions, hexRequest, hexsonCenters, whirlwindOptions]);
+
+  const pendingGodHexKey = pendingGodHexChoice
+    ? hexKey(pendingGodHexChoice)
+    : null;
+  const hasTerrainAtPendingHex = Boolean(
+    pendingGodHexKey &&
+      hexRequest?.options.some(option => option.id === pendingGodHexKey),
+  );
+  const hasWhirlwindAtPendingHex = Boolean(
+    pendingGodHexKey && whirlwindOptionByHex.has(pendingGodHexKey),
+  );
 
   const etherealHexRequest = useMemo(
     () =>
@@ -655,6 +715,19 @@ const HexGrid = () => {
       return;
     }
 
+    // 0г. «Взять предмет»: выбор объекта на подсвеченном Гексе.
+    if (pendingTakeItem) {
+      const candidateIds = takeItemCandidatesByHex.get(key);
+      if (candidateIds && candidateIds.length > 0) {
+        const currentIndex = pendingTakeItem.selectedId
+          ? candidateIds.indexOf(pendingTakeItem.selectedId)
+          : -1;
+        const nextId = candidateIds[(currentIndex + 1) % candidateIds.length];
+        selectTakeItemTarget(nextId);
+      }
+      return;
+    }
+
     // 0д. Выбор Эфирного Вихря для действия «Исследовать».
     if (investigateWhirlwindRequest) {
       const whirlwindId = investigateWhirlwindByHex.get(key);
@@ -674,7 +747,10 @@ const HexGrid = () => {
         hexKind === 'rift' || hexKind === 'decay' || hexKind === 'teleport'
           ? key
           : hexKey(hexsonOf(hex, hexsonCenters));
-      if (godHexKeys.has(choiceKey)) setPendingGodHexChoice(hex);
+      if (godHexKeys.has(choiceKey)) {
+        setPendingGodHexChoice(hex);
+        setPendingGodWhirlwindId(whirlwindOptionByHex.get(choiceKey) ?? null);
+      }
       return;
     }
 
@@ -749,6 +825,9 @@ const HexGrid = () => {
     if (etherealHexKeys.has(key)) fill = '#3f6a5a';
     // Выбор Вихря для Исследования подсвечивает весь занимаемый им Гексон.
     if (investigateWhirlwindByHex.has(key)) fill = '#6a4f8a';
+    // «Взять предмет»: подсветка объектов рядом с миниатюрой.
+    if (takeItemCandidatesByHex.has(key)) fill = '#3f6a4a';
+    if (selectedTakeItemHex === key) fill = '#6a8f5a';
     // Выход с фланга: доступные Гексы на краю поля.
     if (flankHexKeys.has(key)) fill = '#4a6f9a';
     return fill;
@@ -1559,7 +1638,41 @@ const HexGrid = () => {
           {pendingGodHexChoice && (
             <div style={{ marginTop: 8 }}>
               Выбрано: {pendingGodHexChoice.q},{pendingGodHexChoice.r}
+              {pendingGodWhirlwindId
+                ? ' — Эфирный Вихрь'
+                : hasTerrainAtPendingHex
+                  ? ' — элемент ландшафта'
+                  : ''}
             </div>
+          )}
+          {hasWhirlwindAtPendingHex && hasTerrainAtPendingHex && (
+            <button
+              type="button"
+              onClick={() =>
+                setPendingGodWhirlwindId(current =>
+                  current
+                    ? null
+                    : (pendingGodHexKey
+                        ? whirlwindOptionByHex.get(pendingGodHexKey) ?? null
+                        : null),
+                )
+              }
+              style={{
+                marginTop: 6,
+                width: '100%',
+                padding: '6px 8px',
+                borderRadius: 6,
+                border: '1px solid #8a6a3a',
+                background: '#3a2f1f',
+                color: '#fff',
+                cursor: 'pointer',
+                fontSize: 12,
+              }}
+            >
+              {pendingGodWhirlwindId
+                ? 'Сделать целью элемент ландшафта'
+                : 'Сделать целью Эфирный Вихрь'}
+            </button>
           )}
           <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
             <button
@@ -1567,8 +1680,12 @@ const HexGrid = () => {
               disabled={!pendingGodHexChoice}
               onClick={() => {
                 if (pendingGodHexChoice) {
-                  chooseGodHex(pendingGodHexChoice);
+                  chooseGodHex(
+                    pendingGodHexChoice,
+                    pendingGodWhirlwindId ?? undefined,
+                  );
                   setPendingGodHexChoice(null);
+                  setPendingGodWhirlwindId(null);
                 }
               }}
               style={{
@@ -1587,7 +1704,10 @@ const HexGrid = () => {
             </button>
             <button
               type="button"
-              onClick={() => setPendingGodHexChoice(null)}
+              onClick={() => {
+                setPendingGodHexChoice(null);
+                setPendingGodWhirlwindId(null);
+              }}
               style={{
                 flex: 1,
                 padding: '7px 8px',

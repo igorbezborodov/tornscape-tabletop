@@ -46,7 +46,7 @@ const MIN_MOVEMENT = 1;
  * Огромные миниатюры защищены, если источник не Огромный.
  */
 export const canReceiveStateMarker = (target: Unit, sourceIsHuge = false): boolean =>
-  target.size !== 'huge' || sourceIsHuge;
+  !target.isItem && (target.size !== 'huge' || sourceIsHuge);
 
 /** Добавляет Маркер Состояния, если он ещё не висит на миниатюре. */
 export const addStateMarker = (
@@ -54,6 +54,13 @@ export const addStateMarker = (
   marker: StateMarker,
   sourceIsHuge = false,
 ): { unit: Unit; applied: boolean; reason?: string } => {
+  if (unit.isItem) {
+    return {
+      unit,
+      applied: false,
+      reason: `«${unit.name}» — Походное Снаряжение: не получает Маркеры Состояний.`,
+    };
+  }
   if (!canReceiveStateMarker(unit, sourceIsHuge)) {
     return {
       unit,

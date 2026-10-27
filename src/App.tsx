@@ -15,6 +15,10 @@ import PotionPanel from './components/PotionPanel';
 import FlankEntryPanel from './components/FlankEntryPanel';
 import LifeConduitPanel from './components/LifeConduitPanel';
 import DeathConduitPanel from './components/DeathConduitPanel';
+import ForetellPanel from './components/ForetellPanel';
+import SpoilagePanel from './components/SpoilagePanel';
+import FeastPanel from './components/FeastPanel';
+import TakeItemPanel from './components/TakeItemPanel';
 import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
@@ -811,6 +815,10 @@ function App() {
           <PotionPanel />
           <LifeConduitPanel />
           <DeathConduitPanel />
+          <ForetellPanel />
+          <SpoilagePanel />
+          <FeastPanel />
+          <TakeItemPanel />
           <FlankEntryPanel />
           <SurfacePanel />
           <StrikeShadowPanel />
