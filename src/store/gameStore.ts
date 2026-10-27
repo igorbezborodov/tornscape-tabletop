@@ -2308,6 +2308,7 @@ const NO_TARGET_GOD_CARDS = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
   'dictates_of_life', 'feast_of_zurbags', 'word_of_war', 'punishment',
   'spoilage', 'counterattack', 'shield_of_fire',
+  'interference', 'luck', 'reconnaissance',
 ]);
 const ALLY_TARGET_GOD_CARDS = new Set([
   'sun_mark',
@@ -2408,6 +2409,8 @@ const SUPPORTED_GOD_CARDS = new Set([
   'roasting_ritual', 'dictates_of_life', 'back_to_nature', 'breath_of_death',
   'word_of_death', 'approach_of_doom', 'extinction', 'spoilage',
   'break_the_armor', 'sun_mark', 'counterattack', 'shield_of_fire',
+  'interference', 'luck', 'current_of_chaos', 'ray_of_chaos',
+  'wave_of_fear', 'masters_word', 'spur', 'feast', 'reconnaissance',
 ]);
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -2809,6 +2812,21 @@ export const useGameStore = create<GameState>((set, get) => ({
         return;
       }
     }
+    if (card.slug === 'interference' || card.slug === 'luck') {
+      const attackStage = state.pendingAttackStage;
+      if (
+        !attackStage ||
+        !['attackAgility', 'attackerReroll', 'defenderReroll'].includes(
+          attackStage.phase,
+        )
+      ) {
+        log(
+          `«${card.name}»: играется после Броска Атаки, до Броска Защиты.`,
+          'Карты Богов',
+        );
+        return;
+      }
+    }
     if (card.slug === 'shield_of_fire') {
       const attackStage = state.pendingAttackStage;
       const defender = attackStage
@@ -3142,6 +3160,203 @@ export const useGameStore = create<GameState>((set, get) => ({
       case 'counterattack':
         entries.push('Успехи Кубиков Защиты будут считаться Критическими для ответного урона.');
         break;
+      case 'interference':
+      case 'luck':
+        entries.push(
+          card.slug === 'interference'
+            ? 'Перебрасываются все успешные Кубики Атаки.'
+            : 'Перебрасываются все неуспешные Кубики Атаки.',
+        );
+        break;
+      case 'current_of_chaos': {
+        if (target) {
+          const rolled = [0, 1].map(
+            () => STATE_MARKER_ORDER[Math.floor(Math.random() * STATE_MARKER_ORDER.length)],
+          );
+          addMarkers(target.id, rolled);
+          entries.push(
+            `Течение Хаоса: выпали «${rolled
+              .map(marker => STATE_MARKER_LABEL[marker])
+              .join('», «')}».`,
+          );
+        }
+        break;
+      }
+      case 'ray_of_chaos': {
+        if (target) {
+          const marker =
+            STATE_MARKER_ORDER[Math.floor(Math.random() * STATE_MARKER_ORDER.length)];
+          addMarkers(target.id, [marker]);
+          const rayDamageType: DamageType =
+            marker === 'burning'
+              ? 'fire'
+              : marker === 'poisoned'
+                ? 'poison'
+                : 'physical';
+          const rayTile: ActionTile = {
+            id: 'ray_of_chaos',
+            name: 'Луч Хаоса',
+            kind: 'rangedAttack',
+            timeCost: 0,
+            range: 1,
+            damage: 2,
+            damageType: rayDamageType,
+            pool: { attack: 1, agility: 0, mastery: 0 },
+          };
+          const rayResult = resolveAttack(
+            {
+              action: rayTile,
+              kind: 'ranged',
+              defenderEffects: target.effects,
+              defenderKeywords: target.keywords,
+              defenderWounded: target.hp < target.maxHp,
+              defenderStatuses: target.statuses,
+              defenseBonus:
+                target.defenseBonus +
+                statusDefenseBonus(target) +
+                typedDefenseBonus(target, rayDamageType),
+              defender: {
+                name: target.name,
+                size: target.size,
+                defensePool: scenarioDefensePool(target),
+                maxHp: target.maxHp,
+                properties: unitProperties(target),
+              },
+            },
+            target.name,
+          );
+          if (rayResult.damageToDefender > 0) {
+            applyDamage(target.id, rayResult.damageToDefender);
+          }
+          entries.push(rayResult.summary);
+        }
+        break;
+      }
+      case 'wave_of_fear': {
+        const targetIds = deployedUnits(units).map(unit => unit.id);
+        for (const id of targetIds) {
+          const current = units.find(unit => unit.id === id);
+          if (!current || current.hp <= 0) continue;
+          const hadPanic = current.stateMarkers.includes('panic');
+          if (isPanicImmune(current)) {
+            entries.push(`«${current.name}»: Тест на Панику автоматически пройден.`);
+            continue;
+          }
+          const dice = rollPool({
+            attack: 0,
+            agility: 0,
+            mastery: 0,
+            defense: panicDefenseDice(current, units, state.hexsonCenters),
+          });
+          if (countAnySuccess(dice) === 0) {
+            const applied = addStateMarker(current, 'panic');
+            units = units.map(unit => (unit.id === id ? applied.unit : unit));
+            entries.push(`«${current.name}»: Тест на Панику провален, Маркер «Паника».`);
+          } else {
+            entries.push(`«${current.name}»: Тест на Панику пройден.`);
+          }
+          if (hadPanic) applyDamage(id, 1);
+        }
+        break;
+      }
+      case 'masters_word':
+        if (target) {
+          const hasController =
+            target.abilities?.some(ability =>
+              /Оптический Контролёр/i.test(`${ability.name} ${ability.text}`),
+            ) ||
+            target.keywords?.some(keyword => /Оптический Контролёр/i.test(keyword));
+          if (!hasController) {
+            entries.push('«Слово Хозяина»: цель не имеет правила Оптический Контролёр.');
+            break;
+          }
+          units = units.map(unit =>
+            unit.id === target.id
+              ? {
+                  ...unit,
+                  activated: false,
+                  timeMarkers: 1,
+                  reactivations: Math.max(1, unit.reactivations),
+                }
+              : unit,
+          );
+          entries.push(`«${target.name}» реактивируется с 1 Маркером Времени.`);
+        }
+        break;
+      case 'spur':
+        if (target && !target.keywords?.some(keyword => /Персонаж/i.test(keyword))) {
+          const dice = rollPool({ attack: 4, agility: 0, mastery: 0 });
+          const successes = countAnySuccess(dice);
+          entries.push(`«Подстегнуть»: ${describeDice(dice)} — успехов ${successes}.`);
+          if (successes > 0) applyDamage(target.id, successes);
+          const after = units.find(unit => unit.id === target.id);
+          if (after && after.hp > 0 && !after.dead) {
+            units = units.map(unit =>
+              unit.id === target.id
+                ? {
+                    ...unit,
+                    activated: false,
+                    timeMarkers: 1,
+                    reactivations: Math.max(1, unit.reactivations),
+                  }
+                : unit,
+            );
+            entries.push(`«${target.name}» реактивируется.`);
+          }
+        }
+        break;
+      case 'feast':
+        if (target) {
+          const brugmar = target.keywords?.some(keyword => /Брумгар/i.test(keyword));
+          if (!brugmar) {
+            entries.push('«Пир»: цель должна быть Брумгаром.');
+            break;
+          }
+          if (!target.statuses.includes('rampage')) {
+            units = units.map(unit =>
+              unit.id === target.id
+                ? { ...unit, statuses: [...unit.statuses, 'rampage' as const] }
+                : unit,
+            );
+            entries.push(`«${target.name}» получает статус «Разгул».`);
+          }
+          const marker = target.stateMarkers[0];
+          if (marker) {
+            const recipient = units.find(
+              unit =>
+                unit.id !== target.id &&
+                unit.player === target.player &&
+                unit.hp > 0 &&
+                !unit.dead &&
+                unitDistance(unit, target, state.hexsonCenters) <= 3,
+            );
+            if (recipient) {
+              units = units.map(unit => {
+                if (unit.id === target.id) {
+                  return {
+                    ...unit,
+                    stateMarkers: unit.stateMarkers.filter(item => item !== marker),
+                  };
+                }
+                if (unit.id === recipient.id) {
+                  return addStateMarker(unit, marker).unit;
+                }
+                return unit;
+              });
+              entries.push(
+                `Маркер «${STATE_MARKER_LABEL[marker]}» перенесён на «${recipient.name}».`,
+              );
+            }
+          }
+        }
+        break;
+      case 'reconnaissance':
+        entries.push(
+          `Разведка: рука оппонента — ${
+            state.godHand[otherPlayer(player)].map(item => item.name).join(', ') || 'пуста'
+          }.`,
+        );
+        break;
       case 'shield_of_fire': {
         const attackStage = state.pendingAttackStage;
         const defenderUnit = attackStage
@@ -3407,6 +3622,39 @@ export const useGameStore = create<GameState>((set, get) => ({
           },
         });
       }
+    }
+    if (card.slug === 'interference' || card.slug === 'luck') {
+      const current = get();
+      const attackStage = current.pendingAttackStage;
+      if (attackStage) {
+        const rerollSuccess = card.slug === 'interference';
+        const attackDice = attackStage.attackDice.map(die => {
+          if (die.type !== 'attack') return die;
+          const successful = die.face === 'success' || die.face === 'critical';
+          return successful === rerollSuccess ? rerollDie(die) : die;
+        });
+        const steps = [
+          ...attackStage.steps,
+          {
+            step: 2,
+            title: card.name,
+            detail: `${rerollSuccess ? 'Переброшены все успешные' : 'Переброшены все неуспешные'} Кубики Атаки → ${describeDice(attackDice)}`,
+          },
+        ];
+        const staged = { ...attackStage.staged, attackDice, steps };
+        set({
+          pendingAttackStage: {
+            ...attackStage,
+            attackDice,
+            steps,
+            staged,
+          },
+        });
+      }
+    }
+    if (card.slug === 'reconnaissance') {
+      const current = get();
+      set({ currentPlayer: otherPlayer(current.currentPlayer) });
     }
     if (card.slug === 'break_the_armor') {
       const current = get();

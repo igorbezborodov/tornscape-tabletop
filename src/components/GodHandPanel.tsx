@@ -5,6 +5,7 @@ import type { GodCardInput } from '../types/game';
 const NO_TARGET = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
   'punishment', 'spoilage', 'counterattack', 'shield_of_fire',
+  'interference', 'luck', 'reconnaissance',
 ]);
 
 const needsTarget = (card: GodCardInput): boolean =>
