@@ -344,6 +344,19 @@ const overloadProfile = (unit: Unit) => {
   };
 };
 
+const poisonArrowsProtects = (state: GameState, attacker: Unit): boolean =>
+  state.units.some(
+    unit =>
+      unit.player === attacker.player &&
+      unit.hp > 0 &&
+      !unit.dead &&
+      hasEquipmentSlug(unit, 'poison_arrows') &&
+      minHexsonDistanceBetween(
+        unitFootprint(unit, state.hexsonCenters),
+        unitFootprint(attacker, state.hexsonCenters),
+      ) <= 1,
+  );
+
 const symbolOfFaithProtects = (state: GameState, target: Unit): boolean =>
   state.units.some(
     unit =>
@@ -564,9 +577,16 @@ const resolveFreeAttack = (
 ): CombatOutcome | null => {
   const targetAtPass = passHex ? { ...targetUnit, position: passHex } : targetUnit;
   const distance = unitDistance(freeAttacker, targetAtPass, state.hexsonCenters);
-  const tile = freeAttackTileFor(freeAttacker, distance);
+  let tile = freeAttackTileFor(freeAttacker, distance);
   if (!tile || !canPerformFreeAttack(state, freeAttacker, activeUnitId, distance)) {
     return null;
+  }
+  if (
+    tile.kind === 'rangedAttack' &&
+    !tile.effectOnCritical &&
+    poisonArrowsProtects(state, freeAttacker)
+  ) {
+    tile = { ...tile, effectOnCritical: 'poisoned' };
   }
 
   const target = state.units.find(item => item.id === targetUnit.id);
@@ -7821,7 +7841,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     const attackerTerrain = terrainAt(state.terrain, attacker.position);
     const baseTile = actionById(attacker, activation.selectedActionId, attackerTerrain);
     if (!baseTile) return;
-    const tile = scenarioActionTile(attacker, baseTile);
+    let tile = scenarioActionTile(attacker, baseTile);
+    if (
+      tile.kind === 'rangedAttack' &&
+      !tile.effectOnCritical &&
+      poisonArrowsProtects(state, attacker)
+    ) {
+      tile = { ...tile, effectOnCritical: 'poisoned' };
+    }
 
     const legality = checkActionLegality(attacker, tile, activation.usage);
     if (!legality.allowed) {
@@ -8271,10 +8298,16 @@ export const useGameStore = create<GameState>((set, get) => ({
           isInWhirlwind(whirlwind, reactor.position) ||
           isInWhirlwind(whirlwind, attacker.position),
       );
+      const effectiveCounterTile =
+        counterTile.kind === 'rangedAttack' &&
+        !counterTile.effectOnCritical &&
+        poisonArrowsProtects(state, reactor)
+          ? { ...counterTile, effectOnCritical: 'poisoned' as const }
+          : counterTile;
       const counterResult = resolveAttack(
         {
-          action: counterTile,
-          kind: counterTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
+          action: effectiveCounterTile,
+          kind: effectiveCounterTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
           ignoreDefenseDice: Boolean(attacker.noShieldDiceUntilActivation),
           damageBonus:
             counterTile.kind === 'rangedAttack'
