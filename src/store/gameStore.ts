@@ -220,6 +220,10 @@ const unitFromRoster = (
 const deployedUnits = (units: Unit[]): Unit[] =>
   units.filter(unit => unit.deployed && !unit.dead && unit.hp > 0);
 
+/** Бонус Защиты от Карт Богов, зависящий от вида урона. */
+const typedDefenseBonus = (unit: Unit, damageType: DamageType | undefined): number =>
+  unit.defenseBonusVsType?.[damageType ?? 'physical'] ?? 0;
+
 /**
  * Варианты выставления миниатюры из Резерва: только своя Зона Расстановки,
  * без чужих следов и Объёмного Ландшафта. Опасный ландшафт допустим —
@@ -425,6 +429,7 @@ const resolveFreeAttack = (
   const defenseBonus =
     target.defenseBonus +
     statusDefenseBonus(target) +
+    typedDefenseBonus(target, tile.damageType) +
     bigMiniatureDefenseBonus(target, freeAttacker, state.terrain, state.hexsonCenters);
   const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
   const result = resolveAttack(
@@ -432,6 +437,11 @@ const resolveFreeAttack = (
       action: tile,
       kind: tile.kind === 'meleeAttack' ? 'melee' : 'ranged',
       freeAttack: true,
+      ignoreDefenseDice: Boolean(target.noShieldDiceUntilActivation),
+      damageBonus:
+        tile.kind === 'rangedAttack'
+          ? (freeAttacker.rangedDamageBonus ?? 0)
+          : 0,
       defenseBonus,
       attackerEffects: freeAttacker.effects,
       defenderEffects: target.effects,
@@ -2297,8 +2307,14 @@ const payGodCardDomain = (
 const NO_TARGET_GOD_CARDS = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
   'dictates_of_life', 'feast_of_zurbags', 'word_of_war', 'punishment',
-  'spoilage',
+  'spoilage', 'counterattack', 'shield_of_fire',
 ]);
+const ALLY_TARGET_GOD_CARDS = new Set([
+  'sun_mark',
+  'will_of_light',
+  'strengthen_the_armor',
+]);
+
 const godCardNeedsTarget = (card: GodCardInput): boolean =>
   !NO_TARGET_GOD_CARDS.has(card.slug) &&
   !/все Миниатюры|все Союзники|все Пехотные|все Большие/i.test(card.effectText ?? '');
@@ -2391,6 +2407,7 @@ const SUPPORTED_GOD_CARDS = new Set([
   'shackles_of_light', 'word_of_war', 'acceleration', 'feast_of_zurbags',
   'roasting_ritual', 'dictates_of_life', 'back_to_nature', 'breath_of_death',
   'word_of_death', 'approach_of_doom', 'extinction', 'spoilage',
+  'break_the_armor', 'sun_mark', 'counterattack', 'shield_of_fire',
 ]);
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -2758,9 +2775,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     ) {
       return;
     }
-    const allyCard = /Союзн/i.test(
-      `${card.conditionText ?? ''} ${card.effectText ?? ''}`,
-    );
+    const allyCard =
+      /Союзн/i.test(`${card.conditionText ?? ''} ${card.effectText ?? ''}`) ||
+      ALLY_TARGET_GOD_CARDS.has(card.slug);
     if (target && allyCard && target.player !== player) {
       log('Карта выбирает целью союзную миниатюру.', 'Карты Богов');
       return;
@@ -2768,6 +2785,55 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (target && !allyCard && target.player === player && !/любой Миниатюры/i.test(card.effectText ?? '')) {
       log('Карта выбирает целью вражескую миниатюру.', 'Карты Богов');
       return;
+    }
+    if (card.slug === 'counterattack') {
+      const attackStage = state.pendingAttackStage;
+      const defender = attackStage
+        ? state.units.find(unit => unit.id === attackStage.targetId)
+        : undefined;
+      if (
+        !attackStage ||
+        !defender ||
+        defender.player !== player ||
+        !(
+          attackStage.phase === 'comparison' ||
+          attackStage.phase === 'defenseAgility' ||
+          attackStage.phase === 'defenderDefenseReroll' ||
+          attackStage.phase === 'attackerDefenseReroll'
+        )
+      ) {
+        log(
+          '«Контрудар»: играется защищающимся после Броска Защиты.',
+          'Карты Богов',
+        );
+        return;
+      }
+    }
+    if (card.slug === 'shield_of_fire') {
+      const attackStage = state.pendingAttackStage;
+      const defender = attackStage
+        ? state.units.find(unit => unit.id === attackStage.targetId)
+        : undefined;
+      const attackSuccesses = attackStage
+        ? attackStage.attackDice.filter(
+            die =>
+              die.type === 'attack' &&
+              (die.face === 'success' || die.face === 'critical'),
+          ).length
+        : 0;
+      if (
+        !attackStage ||
+        !defender ||
+        defender.player !== player ||
+        attackStage.phase === 'damage' ||
+        attackSuccesses === 0
+      ) {
+        log(
+          '«Щит Огня»: играется защищающимся после Броска Атаки, если есть успехи.',
+          'Карты Богов',
+        );
+        return;
+      }
     }
     if (card.slug === 'shackles_of_light' && target) {
       if (
@@ -2942,6 +3008,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             defenseBonus:
               killer.defenseBonus +
               statusDefenseBonus(killer) +
+              typedDefenseBonus(killer, meleeTile.damageType) +
               bigMiniatureDefenseBonus(killer, target, state.terrain, state.hexsonCenters),
             defender: {
               name: killer.name,
@@ -3013,9 +3080,141 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (target) units = units.map(unit => unit.id === target.id ? { ...unit, concentration: unit.concentration + 2 } : unit);
         break;
       case 'will_of_light':
-      case 'strengthen_the_armor':
-        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, defenseBonus: unit.defenseBonus + 2 } : unit);
+        if (target) {
+          units = units.map(unit =>
+            unit.id === target.id
+              ? {
+                  ...unit,
+                  defenseBonusVsType: {
+                    ...unit.defenseBonusVsType,
+                    fire: (unit.defenseBonusVsType?.fire ?? 0) + 2,
+                    cold: (unit.defenseBonusVsType?.cold ?? 0) + 2,
+                    electric: (unit.defenseBonusVsType?.electric ?? 0) + 2,
+                    poison: (unit.defenseBonusVsType?.poison ?? 0) + 2,
+                  },
+                }
+              : unit,
+          );
+        }
         break;
+      case 'strengthen_the_armor':
+        if (target) {
+          units = units.map(unit =>
+            unit.id === target.id
+              ? {
+                  ...unit,
+                  defenseBonusVsType: {
+                    ...unit.defenseBonusVsType,
+                    physical: (unit.defenseBonusVsType?.physical ?? 0) + 2,
+                  },
+                }
+              : unit,
+          );
+        }
+        break;
+      case 'break_the_armor':
+        if (target) {
+          units = units.map(unit =>
+            unit.id === target.id
+              ? { ...unit, noShieldDiceUntilActivation: true }
+              : unit,
+          );
+          entries.push(
+            `«${target.name}» до конца Активации не использует Кубики Защиты.`,
+          );
+        }
+        break;
+      case 'sun_mark':
+        if (target) {
+          units = units.map(unit =>
+            unit.id === target.id
+              ? {
+                  ...unit,
+                  rangedDamageBonus: (unit.rangedDamageBonus ?? 0) + 1,
+                }
+              : unit,
+          );
+          entries.push(
+            `«${target.name}»: +1 к урону Дистанционных Атак до конца Активации.`,
+          );
+        }
+        break;
+      case 'counterattack':
+        entries.push('Успехи Кубиков Защиты будут считаться Критическими для ответного урона.');
+        break;
+      case 'shield_of_fire': {
+        const attackStage = state.pendingAttackStage;
+        const defenderUnit = attackStage
+          ? units.find(unit => unit.id === attackStage.targetId)
+          : undefined;
+        const attackerUnit = attackStage
+          ? units.find(unit => unit.id === attackStage.attackerId)
+          : undefined;
+        const successes = attackStage
+          ? attackStage.attackDice.filter(
+              die =>
+                die.type === 'attack' &&
+                (die.face === 'success' || die.face === 'critical'),
+            ).length
+          : 0;
+        if (!attackStage || !defenderUnit || !attackerUnit || successes <= 0) {
+          entries.push('«Щит Огня»: нет подходящей атаки для ответа.');
+          break;
+        }
+        const shieldTile: ActionTile = {
+          id: 'shield_of_fire',
+          name: 'Щит Огня',
+          kind: 'meleeAttack',
+          timeCost: 0,
+          range: 1,
+          damage: successes,
+          pool: { attack: 2, agility: 0, mastery: 0 },
+        };
+        const shieldResult = resolveAttack(
+          {
+            action: shieldTile,
+            kind: 'melee',
+            attackerEffects: defenderUnit.effects,
+            defenderEffects: attackerUnit.effects,
+            defenderKeywords: attackerUnit.keywords,
+            defenderWounded: attackerUnit.hp < attackerUnit.maxHp,
+            defenderStatuses: attackerUnit.statuses,
+            defenseBonus:
+              attackerUnit.defenseBonus +
+              statusDefenseBonus(attackerUnit) +
+              typedDefenseBonus(attackerUnit, 'physical') +
+              bigMiniatureDefenseBonus(
+                attackerUnit,
+                defenderUnit,
+                state.terrain,
+                state.hexsonCenters,
+              ),
+            defender: {
+              name: attackerUnit.name,
+              size: attackerUnit.size,
+              defensePool: scenarioDefensePool(attackerUnit),
+              maxHp: attackerUnit.maxHp,
+              properties: unitProperties(attackerUnit),
+            },
+          },
+          attackerUnit.name,
+        );
+        entries.push(
+          `«Щит Огня»: ${defenderUnit.name} отвечает по ${attackerUnit.name} с уроном ${successes}.`,
+        );
+        if (shieldResult.damageToDefender > 0) {
+          const applied = damageUnit(
+            { ...state, units, stats },
+            attackerUnit.id,
+            shieldResult.damageToDefender,
+          );
+          units = applied.units;
+          stats = applied.stats;
+          entries.push(...applied.logs);
+        }
+        entries.push(shieldResult.summary);
+        break;
+      }
       case 'agility':
         if (target) units = units.map(unit => unit.id === target.id ? { ...unit, defenseBonus: unit.defenseBonus + 3 } : unit);
         break;
@@ -3186,6 +3385,59 @@ export const useGameStore = create<GameState>((set, get) => ({
       const attackStage = current.pendingAttackStage;
       if (attackStage && attackStage.ctx.kind === 'melee') {
         const ctx = { ...attackStage.ctx, redirectDamageToAttacker: true };
+        set({
+          pendingAttackStage: {
+            ...attackStage,
+            ctx,
+            staged: { ...attackStage.staged, ctx },
+          },
+        });
+      }
+    }
+    if (card.slug === 'counterattack') {
+      const current = get();
+      const attackStage = current.pendingAttackStage;
+      if (attackStage) {
+        const ctx = { ...attackStage.ctx, defenseSuccessesAsCriticals: true };
+        set({
+          pendingAttackStage: {
+            ...attackStage,
+            ctx,
+            staged: { ...attackStage.staged, ctx },
+          },
+        });
+      }
+    }
+    if (card.slug === 'break_the_armor') {
+      const current = get();
+      const attackStage = current.pendingAttackStage;
+      if (attackStage && attackStage.targetId === target?.id) {
+        const ctx = { ...attackStage.ctx, ignoreDefenseDice: true };
+        set({
+          pendingAttackStage: {
+            ...attackStage,
+            ctx,
+            staged: { ...attackStage.staged, ctx },
+          },
+        });
+      }
+    }
+    if (card.slug === 'sun_mark') {
+      const current = get();
+      const attackStage = current.pendingAttackStage;
+      const marked = target
+        ? current.units.find(unit => unit.id === target.id)
+        : undefined;
+      if (
+        attackStage &&
+        marked &&
+        attackStage.attackerId === marked.id &&
+        attackStage.ctx.kind === 'ranged'
+      ) {
+        const ctx = {
+          ...attackStage.ctx,
+          damageBonus: marked.rangedDamageBonus ?? 0,
+        };
         set({
           pendingAttackStage: {
             ...attackStage,
@@ -4026,6 +4278,9 @@ export const useGameStore = create<GameState>((set, get) => ({
             rangedAttackBonus: 0,
             movementBonus: 0,
             runBonus: 0,
+            noShieldDiceUntilActivation: false,
+            rangedDamageBonus: 0,
+            defenseBonusVsType: {},
           })),
         });
         break;
@@ -5580,6 +5835,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const defenseBonus =
       target.defenseBonus +
       statusDefenseBonus(target) +
+      typedDefenseBonus(target, tile.damageType) +
       bigMiniatureDefenseBonus(target, attacker, state.terrain, state.hexsonCenters);
 
     const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
@@ -5596,6 +5852,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       kind: tile.kind === 'meleeAttack' || tile.kind === 'counterAttack' ? 'melee' : 'ranged',
       evasion,
       noDefense: noDamage,
+      ignoreDefenseDice: Boolean(target.noShieldDiceUntilActivation),
+      damageBonus:
+        tile.kind === 'rangedAttack' ? (attacker.rangedDamageBonus ?? 0) : 0,
       poorVisibility,
       attackerEffects: attacker.effects,
       defenderEffects: target.effects,
@@ -5731,6 +5990,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         {
           action: counterTile,
           kind: counterTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
+          ignoreDefenseDice: Boolean(attacker.noShieldDiceUntilActivation),
+          damageBonus:
+            counterTile.kind === 'rangedAttack'
+              ? (reactor.rangedDamageBonus ?? 0)
+              : 0,
           poorVisibility: counterPoorVisibility,
           attackerEffects: reactor.effects,
           defenderEffects: attacker.effects,
@@ -5749,6 +6013,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           defenseBonus:
             attacker.defenseBonus +
             statusDefenseBonus(attacker) +
+            typedDefenseBonus(attacker, counterTile.damageType) +
             bigMiniatureDefenseBonus(attacker, reactor, state.terrain, state.hexsonCenters),
           defender: {
             name: attacker.name,
@@ -6599,6 +6864,9 @@ export const useGameStore = create<GameState>((set, get) => ({
             : undefined,
         movementBonus: 0,
         runBonus: 0,
+        noShieldDiceUntilActivation: false,
+        rangedDamageBonus: 0,
+        defenseBonusVsType: {},
       };
       // Реакция «Защита» и «Замедление» действуют до конца Активации,
       // поэтому снимаем их со всех миниатюр, а не только с активной.
@@ -7008,6 +7276,7 @@ const resolveGroupAttack = (
   const defenseBonus =
     second.defenseBonus +
     statusDefenseBonus(second) +
+    typedDefenseBonus(second, tile.damageType) +
     bigMiniatureDefenseBonus(second, attacker, state.terrain, state.hexsonCenters);
   const meleeTile = second.attackTiles.find(item => item.kind === 'meleeAttack');
   const groupDice = blanks.map(rerollDie);
@@ -7016,6 +7285,8 @@ const resolveGroupAttack = (
       action: tile,
       kind: 'ranged',
       initialAttackDice: groupDice,
+      ignoreDefenseDice: Boolean(second.noShieldDiceUntilActivation),
+      damageBonus: attacker.rangedDamageBonus ?? 0,
       defenseBonus,
       attackerEffects: attacker.effects,
       defenderEffects: second.effects,

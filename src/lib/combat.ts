@@ -69,6 +69,12 @@ export type AttackContext = {
   defenseCriticalStrategy?: 'cancelCritical' | 'counter';
   /** «Кара»: весь урон Атаки Ближнего Боя получает атакующий. */
   redirectDamageToAttacker?: boolean;
+  /** «Сломать Доспех»: защищающийся не использует Кубики Защиты. */
+  ignoreDefenseDice?: boolean;
+  /** «Метка Солнца» и другие бонусы к урону. */
+  damageBonus?: number;
+  /** «Контрудар»: Успехи Защиты считаются Критическими для ответного урона. */
+  defenseSuccessesAsCriticals?: boolean;
   /** Атака без Урона: защищающийся не совершает Бросок Защиты. */
   noDefense?: boolean;
   /** Готовый результат переброса (групповая Дистанционная Атака). */
@@ -248,7 +254,7 @@ const rerollFaces = (
 export const resolveAttack = (ctx: AttackContext, targetName: string): AttackResult => {
   const steps: CombatStepLog[] = [...(ctx.existingSteps ?? [])];
   const action = ctx.action;
-  let damageValue = action.damage ?? 0;
+  let damageValue = (action.damage ?? 0) + (ctx.damageBonus ?? 0);
   const isMelee = ctx.kind === 'melee';
   const defenderName = ctx.defender?.name ?? targetName;
   const sources = attackSources(action, isMelee ? 'melee' : 'ranged');
@@ -438,9 +444,12 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       detail: 'Атака без Урона: защищающийся не совершает Бросок Защиты.',
     });
   } else {
+    const shieldDefense = ctx.ignoreDefenseDice
+      ? 0
+      : shield.defense + defenseBonus;
     defenseDice = ctx.evasion
       ? rollDefensePool({ defense: 0, agility: shieldAgility })
-      : rollDefensePool({ defense: shield.defense + defenseBonus, agility: shieldAgility });
+      : rollDefensePool({ defense: shieldDefense, agility: shieldAgility });
 
     steps.push({
       step: 6,
@@ -522,12 +531,17 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
 
   // --- Шаг 10: Сравнение значений -------------------------------------------
   const remaining = [...attackDice];
-  const defenseCriticals = ctx.noDefense ? [] : defenseDice.filter(die => die.face === 'critical');
-  const defenseSuccesses = ctx.noDefense
+  const defenseCriticals = ctx.noDefense
     ? []
-    : ctx.evasion
-      ? defenseDice.filter(die => die.face === 'success')
-      : defenseDice.filter(die => die.type === 'defense' && die.face === 'success');
+    : ctx.defenseSuccessesAsCriticals
+      ? defenseDice.filter(die => die.face === 'success' || die.face === 'critical')
+      : defenseDice.filter(die => die.face === 'critical');
+  const defenseSuccesses =
+    ctx.noDefense || ctx.defenseSuccessesAsCriticals
+      ? []
+      : ctx.evasion
+        ? defenseDice.filter(die => die.face === 'success')
+        : defenseDice.filter(die => die.type === 'defense' && die.face === 'success');
 
   // Успех Защиты отменяет только обычный Успех Атаки.
   let cancelBudget = defenseSuccesses.length;
@@ -1032,9 +1046,12 @@ export const advanceStagedAttack = (
           detail: 'Атака без Урона: защищающийся не совершает Бросок Защиты.',
         });
       } else {
+        const shieldDefense = next.ctx.ignoreDefenseDice
+          ? 0
+          : shield.defense + defenseBonus;
         next.defenseDice = next.ctx.evasion
           ? rollDefensePool({ defense: 0, agility: shieldAgility })
-          : rollDefensePool({ defense: shield.defense + defenseBonus, agility: shieldAgility });
+          : rollDefensePool({ defense: shieldDefense, agility: shieldAgility });
         next.steps.push({
           step: 6,
           title: 'Бросок Защиты',

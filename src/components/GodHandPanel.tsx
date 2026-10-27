@@ -4,7 +4,7 @@ import type { GodCardInput } from '../types/game';
 
 const NO_TARGET = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
-  'punishment', 'spoilage',
+  'punishment', 'spoilage', 'counterattack', 'shield_of_fire',
 ]);
 
 const needsTarget = (card: GodCardInput): boolean =>
@@ -50,9 +50,13 @@ const GodHandPanel = () => {
   const hand = godHand[actor];
   const targets = useMemo(() => {
     if (!pendingGodCard) return [];
-    const ally = /Союзн/i.test(
-      `${pendingGodCard.conditionText ?? ''} ${pendingGodCard.effectText ?? ''}`,
-    );
+    const ally =
+      /Союзн/i.test(
+        `${pendingGodCard.conditionText ?? ''} ${pendingGodCard.effectText ?? ''}`,
+      ) ||
+      ['sun_mark', 'will_of_light', 'strengthen_the_armor'].includes(
+        pendingGodCard.slug,
+      );
     return units.filter(unit => {
       const dyingTarget =
         (pendingGodCard.slug === 'restlessness' ||

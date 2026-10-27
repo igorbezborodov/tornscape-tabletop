@@ -315,6 +315,12 @@ export type Unit = {
   movementBonus?: number;
   /** «Ускорение»: временный бонус к Бегу до конца Активации. */
   runBonus?: number;
+  /** «Сломать Доспех»: цель не бросает Кубики Защиты до конца Активации. */
+  noShieldDiceUntilActivation?: boolean;
+  /** «Метка Солнца»: +1 к урону Дистанционных Атак до конца Активации. */
+  rangedDamageBonus?: number;
+  /** «Воля Света»/«Укрепить Доспех»: бонус Защиты против видов урона. */
+  defenseBonusVsType?: Partial<Record<DamageType, number>>;
   /** Иммунитет к видам урона от Карт Богов до конца Активации. */
   damageImmunities?: DamageType[];
   /** Штраф к Шагу/Бегу от Маркера «Замедление» до конца активации. */
