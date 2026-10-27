@@ -36,7 +36,6 @@ const GodHandPanel = () => {
     units,
     pendingGodCard,
     pendingStep11,
-    pendingGodChoice,
     chooseGodChoice,
     selectionStack,
     openSelection,
@@ -86,6 +85,9 @@ const GodHandPanel = () => {
   }, [pendingGodCard, pendingStep11, turn, units, actor]);
 
   const activeSelection = selectionStack[selectionStack.length - 1];
+  const godChoiceRequest = [...selectionStack]
+    .reverse()
+    .find(request => request.payload?.purpose === 'godChoice');
   useEffect(() => {
     if (setupStage !== 'complete' || matchFinished) return;
     if (!pendingGodCard) {
@@ -163,7 +165,7 @@ const GodHandPanel = () => {
         </div>
       )}
 
-      {pendingGodChoice && (
+      {godChoiceRequest && (
         <div
           style={{
             marginBottom: 8,
@@ -174,10 +176,10 @@ const GodHandPanel = () => {
           }}
         >
           <div style={{ fontWeight: 'bold', marginBottom: 4 }}>
-            {pendingGodChoice.cardName}: выбор эффекта
+            {godChoiceRequest.title}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {pendingGodChoice.options.map(option => (
+            {godChoiceRequest.options.map(option => (
               <button
                 key={option.id}
                 type="button"

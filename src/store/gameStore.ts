@@ -1334,16 +1334,6 @@ type GameState = {
     unitId: string;
     player: PlayerId;
   } | null;
-  /** Выбор эффекта Карты Бога («Порча», «Назад к Природе»). */
-  pendingGodChoice: {
-    id: string;
-    player: PlayerId;
-    cardName: string;
-    kind: 'spoilage' | 'nature';
-    options: Array<{ id: string; label: string }>;
-    cards?: GodCardInput[];
-    targetId?: string;
-  } | null;
   /** Выбор Гекса/Гексона для Карты Бога. */
   pendingGodHex: {
     id: string;
@@ -2629,7 +2619,6 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingAttackStage: null,
   pendingStep11: null,
   pendingReturn: null,
-  pendingGodChoice: null,
   pendingGodHex: null,
   defenseChoice: 'defend',
   stats: { player1: emptyStats(), player2: emptyStats() },
@@ -2710,7 +2699,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodChoice: null,
       pendingGodHex: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
@@ -2770,7 +2758,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   prepareGodCard: slug => {
     const state = get();
-    if (state.pendingGodChoice || state.pendingGodHex) {
+    if (state.pendingGodHex || currentSelection(state.selectionStack)?.payload?.purpose === 'godChoice') {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -2944,7 +2932,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const card = state.pendingGodCard;
     if (!card) return;
-    if (state.pendingGodChoice || state.pendingGodHex) {
+    if (state.pendingGodHex || currentSelection(state.selectionStack)?.payload?.purpose === 'godChoice') {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -4649,16 +4637,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       const opponent = otherPlayer(player);
       const hand = current.godHand[opponent];
       if (hand.length > 0) {
-        set({
-          pendingGodChoice: {
-            id: `spoilage-${Date.now()}`,
+        current.openSelection({
+          kind: 'option',
+          title: `${card.name}: выберите карту из руки противника`,
+          required: true,
+          options: hand.map((item, index) => ({
+            id: `card-${index}`,
+            label: item.name,
+          })),
+          payload: {
+            purpose: 'godChoice',
+            choiceKind: 'spoilage',
             player,
-            cardName: card.name,
-            kind: 'spoilage',
-            options: hand.map((item, index) => ({
-              id: `card-${index}`,
-              label: item.name,
-            })),
             cards: hand,
           },
         });
@@ -4678,14 +4668,16 @@ export const useGameStore = create<GameState>((set, get) => ({
           options.push({ id: 'damage-machine', label: '2 урона Машине' });
         }
         if (options.length > 0) {
-          set({
-            pendingGodChoice: {
-              id: `nature-${Date.now()}`,
+          current.openSelection({
+            kind: 'option',
+            title: `${card.name}: выберите один эффект`,
+            required: true,
+            options,
+            payload: {
+              purpose: 'godChoice',
+              choiceKind: 'nature',
               player,
-              cardName: card.name,
-              kind: 'nature',
               targetId: enemy.id,
-              options,
             },
           });
         }
@@ -4755,7 +4747,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodChoice: null,
       pendingGodHex: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
@@ -5305,7 +5296,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodChoice: null,
       pendingGodHex: null,
     });
 
@@ -5331,7 +5321,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала выставьте возвращённую миниатюру в своей Зоне Расстановки.', 'Возвращение');
       return;
     }
-    if (state.pendingGodChoice || state.pendingGodHex) {
+    if (state.pendingGodHex || currentSelection(state.selectionStack)?.payload?.purpose === 'godChoice') {
       log('Сначала разрешите выбор Карты Богов.', 'Карты Богов');
       return;
     }
@@ -5466,7 +5456,6 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingAttackStage: null,
           pendingStep11: null,
       pendingReturn: null,
-      pendingGodChoice: null,
       pendingGodHex: null,
           stats: scenarioResult.stats,
           scenarioMarkers: scenarioResult.scenarioMarkers,
@@ -5808,7 +5797,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodChoice: null,
       pendingGodHex: null,
     });
 
@@ -7682,7 +7670,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodChoice: null,
       pendingGodHex: null,
       activation: nextActivation,
       reachable: [],
@@ -7860,7 +7847,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats,
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodChoice: null,
       pendingGodHex: null,
       godPriority: null,
       activation: nextActivation,
@@ -7966,7 +7952,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       units: state.units.map(item => (item.id === unit.id ? returned : item)),
       stats,
       pendingReturn: null,
-      pendingGodChoice: null,
       pendingGodHex: null,
     });
     log(
@@ -7978,11 +7963,23 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   chooseGodChoice: choiceId => {
     const state = get();
-    const pending = state.pendingGodChoice;
-    if (!pending || !pending.options.some(option => option.id === choiceId)) return;
+    const request = currentSelection(state.selectionStack);
+    if (!request) return;
+    const payload = request.payload as
+      | {
+          purpose?: string;
+          choiceKind?: 'spoilage' | 'nature';
+          player?: PlayerId;
+          targetId?: string;
+        }
+      | undefined;
+    if (payload?.purpose !== 'godChoice' || !payload.player) return;
+    if (!request.options.some(option => option.id === choiceId)) return;
+    const close = () =>
+      set({ selectionStack: popSelection(state.selectionStack) });
 
-    if (pending.kind === 'spoilage') {
-      const opponent = otherPlayer(pending.player);
+    if (payload.choiceKind === 'spoilage') {
+      const opponent = otherPlayer(payload.player);
       const index = Number(choiceId.replace('card-', ''));
       const hand = state.godHand[opponent];
       const removed = hand[index];
@@ -7996,9 +7993,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           ...state.godDiscard,
           [opponent]: [...state.godDiscard[opponent], removed],
         },
-        pendingGodChoice: null,
-      pendingGodHex: null,
       });
+      close();
       log(
         `«Порча»: из руки противника в сброс отправлена «${removed.name}».`,
         'Карты Богов',
@@ -8006,17 +8002,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    const target = pending.targetId
-      ? state.units.find(unit => unit.id === pending.targetId)
+    const target = payload.targetId
+      ? state.units.find(unit => unit.id === payload.targetId)
       : undefined;
     if (!target) {
-      set({ pendingGodChoice: null });
+      close();
       return;
     }
     if (choiceId === 'destroy-equipment') {
       const equipment = (target.equipment ?? []).find(item => !item.discarded);
       if (!equipment) {
-        set({ pendingGodChoice: null });
+        close();
         return;
       }
       set({
@@ -8030,9 +8026,8 @@ export const useGameStore = create<GameState>((set, get) => ({
               }
             : unit,
         ),
-        pendingGodChoice: null,
-      pendingGodHex: null,
       });
+      close();
       log(
         `«Назад к Природе»: уничтожено снаряжение «${equipment.name}» у «${target.name}».`,
         'Карты Богов',
@@ -8044,9 +8039,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({
         units: applied.units,
         stats: applied.stats,
-        pendingGodChoice: null,
-      pendingGodHex: null,
       });
+      close();
       addLogs(applied.logs.map(text => ({ text, step: 'Карты Богов' })));
     }
   },

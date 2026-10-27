@@ -20,7 +20,7 @@ export type SelectionRequest = {
   selectedId?: string;
   required?: boolean;
   /** Произвольные данные шага: слаг карты, тип эффекта и т.п. */
-  payload?: Record<string, string | number | boolean>;
+  payload?: Record<string, unknown>;
 };
 
 export const makeSelectionRequest = (
