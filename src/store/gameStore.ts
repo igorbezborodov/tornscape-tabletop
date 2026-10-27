@@ -8305,6 +8305,17 @@ export const useGameStore = create<GameState>((set, get) => ({
         ) {
           return null;
         }
+        if (
+          tile.firstStrike &&
+          !result.immune &&
+          result.damageToDefender >= target.hp
+        ) {
+          log(
+            `Первый Удар: «${target.name}» погибает до Встречных Атак.`,
+            'Шаг 6',
+          );
+          return null;
+        }
         return { reactor, tile: counterTile };
       })
       .filter(
@@ -8476,6 +8487,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats = counterDefenderFaith.stats;
     }
 
+    const circularTargets = tile.circular
+      ? deployedUnits(units).filter(
+          unit =>
+            unit.player !== attacker.player &&
+            unit.id !== target.id &&
+            unitDistance(attacker, unit, state.hexsonCenters) <= tile.range,
+        )
+      : [];
+
     // Иммунитет от Карт Богов и перенаправление «Кары» проверяются до урона.
     const damageTargetNow = units.find(item => item.id === target.id);
     let damageToDefender = result.damageToDefender;
@@ -8544,6 +8564,59 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
     } else {
       entries.push(createNewLog('Шаг 11: урон не нанесён — все успехи Атаки отменены.', 'Шаг 11'));
+    }
+
+    for (const secondary of circularTargets) {
+      const current = units.find(unit => unit.id === secondary.id);
+      if (!current || current.hp <= 0 || current.dead) continue;
+      const circular = resolveAttack(
+        {
+          action: tile,
+          kind: 'melee',
+          attackerEffects: attacker.effects,
+          defenderEffects: current.effects,
+          defenderKeywords: current.keywords,
+          defenderWounded: current.hp < current.maxHp,
+          defenderStatuses: current.statuses,
+          defenseBonus:
+            current.defenseBonus +
+            statusDefenseBonus(current) +
+            typedDefenseBonus(current, tile.damageType) +
+            bigMiniatureDefenseBonus(
+              current,
+              attacker,
+              state.terrain,
+              state.hexsonCenters,
+            ),
+          defender: {
+            name: current.name,
+            size: current.size,
+            defensePool: scenarioDefensePool(current),
+            maxHp: current.maxHp,
+            properties: unitProperties(current),
+            ignoreArmorRules: current.ignoreArmorRules,
+            equipmentBonuses: current.equipmentBonuses,
+          },
+        },
+        current.name,
+      );
+      if (circular.damageToDefender > 0) {
+        const applied = damageUnit(
+          { ...state, units, stats },
+          current.id,
+          circular.damageToDefender,
+          { deferDeath: true },
+        );
+        units = applied.units;
+        stats = applied.stats;
+        entries.push(
+          createNewLog(
+            `Круговая Атака: «${current.name}» получает ${circular.damageToDefender} урона.`,
+            'Шаг 11',
+          ),
+          ...applied.logs.map(text => createNewLog(text, 'Шаг 11')),
+        );
+      }
     }
 
     if (

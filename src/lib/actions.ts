@@ -157,6 +157,15 @@ export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
     ) {
       next = { ...next, lifeDrain: true };
     }
+    if (
+      tile.kind === 'meleeAttack' &&
+      /Секир/i.test(tile.name) &&
+      unit.equipment?.some(
+        item => item.slug === 'axe_harverster' && !item.discarded,
+      )
+    ) {
+      next = { ...next, firstStrike: true, circular: true };
+    }
     return next;
   });
   // «Проклятый Рог Бехиора»: носитель не может совершать Бег.
