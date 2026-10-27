@@ -10,6 +10,8 @@ import SurfacePanel from './components/SurfacePanel';
 import StrikeShadowPanel from './components/StrikeShadowPanel';
 import DeathSavePanel from './components/DeathSavePanel';
 import InvestigateWhirlwindPanel from './components/InvestigateWhirlwindPanel';
+import EquipmentChoicePanel from './components/EquipmentChoicePanel';
+import PotionPanel from './components/PotionPanel';
 import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
@@ -802,6 +804,8 @@ function App() {
 
           <FaithChoicePanel />
           <SealCancellationPanel />
+          <EquipmentChoicePanel />
+          <PotionPanel />
           <SurfacePanel />
           <StrikeShadowPanel />
           <DeathSavePanel />

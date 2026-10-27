@@ -80,6 +80,8 @@ export type AttackContext = {
   godCardAttack?: boolean;
   /** «Изгоняющий Символ Веры»: перебросить успешные Кубики Атаки. */
   rerollSuccessfulAttackDice?: boolean;
+  /** «Парирование»: перебросить 1 успешный Кубик Атаки врага. */
+  parry?: boolean;
   /** «Перегрузка»: бонусы к урону, кубикам и Пробиванию. */
   overloadDamage?: number;
   overloadAttack?: number;
@@ -406,6 +408,22 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
         step: 2,
         title: 'Изгоняющий Символ Веры',
         detail: `Переброшены все успешные Кубики Атаки (${successful}) → ${describeDice(attackDice)}`,
+      });
+    }
+  }
+
+  if (ctx.parry) {
+    const parried = attackDice.find(
+      die =>
+        die.type === 'attack' &&
+        (die.face === 'success' || die.face === 'critical'),
+    );
+    if (parried) {
+      attackDice = rerollFaces(attackDice, 'attack', ['success', 'critical'], 1);
+      steps.push({
+        step: 2,
+        title: 'Парирование',
+        detail: `Переброшен 1 успешный Кубик Атаки → ${describeDice(attackDice)}`,
       });
     }
   }
@@ -1033,12 +1051,27 @@ export const beginStagedAttack = (
   pool.mastery += setup.effectPools.mastery;
   pool.agility +=
     setup.effectPools.agility + (ctx.attackerBonuses?.equipmentAgility ?? 0);
-  const attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
+  let attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
   steps.push({
     step: 2,
     title: 'Бросок Атаки',
     detail: `Пул: ${pool.attack}⚔ ${pool.agility}🌀 ${pool.mastery}✴ → ${describeDice(attackDice)}`,
   });
+  if (ctx.parry) {
+    const parried = attackDice.find(
+      die =>
+        die.type === 'attack' &&
+        (die.face === 'success' || die.face === 'critical'),
+    );
+    if (parried) {
+      attackDice = rerollFaces(attackDice, 'attack', ['success', 'critical'], 1);
+      steps.push({
+        step: 2,
+        title: 'Парирование',
+        detail: `Переброшен 1 успешный Кубик Атаки → ${describeDice(attackDice)}`,
+      });
+    }
+  }
   return {
     ctx,
     targetName,

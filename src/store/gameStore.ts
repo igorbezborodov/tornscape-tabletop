@@ -43,6 +43,7 @@ import {
   HOSTILE_DOMAINS,
   STATE_MARKER_LABEL,
   STATE_MARKER_ORDER,
+  TERRAIN_LABEL,
   isHazardTerrain,
 } from '../types/game';
 import {
@@ -569,6 +570,24 @@ const deployedUnits = (units: Unit[]): Unit[] =>
 /** Бонус Защиты от Карт Богов, зависящий от вида урона. */
 const hasEquipmentSlug = (unit: Unit, slug: string): boolean =>
   Boolean(unit.equipment?.some(item => item.slug === slug && !item.discarded));
+
+/** Зелья: общее подтверждение применения; конкретный Маркер у части зелий. */
+const POTION_SLUGS = new Set([
+  'antidote',
+  'will_potion',
+  'frost_potion',
+  'clarity_potion',
+  'warming_potion',
+  'healing_potion',
+  'potion_of_purity',
+]);
+const POTION_MARKER: Record<string, StateMarker> = {
+  antidote: 'poisoned',
+  will_potion: 'panic',
+  frost_potion: 'burning',
+  clarity_potion: 'stunned',
+  warming_potion: 'slowed',
+};
 
 const overloadProfile = (unit: Unit) => {
   const ability = unit.abilities?.find(item => /ПЕРЕГРУЗ/i.test(item.name));
@@ -2135,6 +2154,11 @@ type GameState = {
   playGodCard: (targetId?: string) => void;
   cancelGodCard: () => void;
   resolveFaithChoice: (id: string, domain: DomainSlug) => void;
+  /** «Печать Истовой Веры»: выбрать домен для полученного Маркера Веры. */
+  chooseSealFaithDomain: (domain: DomainSlug) => void;
+  /** Подтвердить применение зелья; для «Зелья Чистоты» — выбранный Маркер. */
+  confirmPotionUse: (marker?: StateMarker) => void;
+  cancelPotionUse: () => void;
   chooseWhirlwindDomain: (domain: DomainSlug) => void;
   /** Стабилизация и розыгрыш Попадания в Вихрь после выбора домена. */
   resolveWhirlwindHit: (
@@ -2145,6 +2169,8 @@ type GameState = {
   passGodPriority: () => void;
   /** Сбросить снаряжение и применить его разовый эффект. */
   discardEquipment: (unitId: string, slug: string) => void;
+  /** Выбрать цель для сбрасываемого снаряжения. */
+  chooseEquipmentChoice: (optionId: string) => void;
   /** Применить или отклонить «Печать Искоренения Ереси». */
   resolveFaithActionCancellation: (optionId: string) => void;
   /** Выставить миниатюру после действия «Выйти на поверхность». */
@@ -2156,6 +2182,21 @@ type GameState = {
   faithByDomain: Record<PlayerId, Record<DomainSlug, number>>;
   /** Криты мультиприверженных миниатюр ждут выбора цвета Веры. */
   pendingFaithChoices: PendingFaithChoice[];
+  /** «Печать Истовой Веры» ждёт выбора домена для Маркера Веры. */
+  pendingSealFaith: {
+    unitId: string;
+    player: PlayerId;
+    unitName: string;
+  } | null;
+  /** Зелье ждёт подтверждения; для «Зелья Чистоты» — ещё и выбора Маркера. */
+  pendingPotion: {
+    unitId: string;
+    player: PlayerId;
+    unitName: string;
+    slug: string;
+    name: string;
+    markers: StateMarker[];
+  } | null;
   /** Действие за Веру, эффект которого может отменить «Печать Искоренения Ереси». */
   pendingFaithAction: {
     unitId: string;
@@ -2878,12 +2919,27 @@ const damageUnit = (
         unitDistance(unit, target, state.hexsonCenters) <= 1,
     );
     if (ally) {
-      const applied = damageUnit(state, ally.id, damage);
+      const stateWithoutSeal: GameState = {
+        ...state,
+        units: state.units.map(unit =>
+          unit.id === target.id
+            ? {
+                ...unit,
+                equipment: (unit.equipment ?? []).map(item =>
+                  item.slug === 'garkrand_seal'
+                    ? { ...item, discarded: true }
+                    : item,
+                ),
+              }
+            : unit,
+        ),
+      };
+      const applied = damageUnit(stateWithoutSeal, ally.id, damage);
       return {
         units: applied.units,
         stats: applied.stats,
         logs: [
-          `«Печать Сотника»: «${target.name}» переносит ${damage} урона на «${ally.name}».`,
+          `«Печать Сотника»: «${target.name}» сбрасывает печать и переносит ${damage} урона на «${ally.name}».`,
           ...applied.logs,
         ],
       };
@@ -3379,6 +3435,8 @@ const canSwitchActivation = (state: GameState): boolean => {
     state.pendingFaithAction ||
     state.pendingSurface ||
     state.pendingFaithChoices.length > 0 ||
+    state.pendingSealFaith ||
+    state.pendingPotion ||
     state.pendingGodCard ||
     state.ethereal.context ||
     state.ethereal.draws.length > 0 ||
@@ -4310,6 +4368,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   godDiscard: { player1: [], player2: [] },
   pendingGodCard: null,
   pendingFaithChoices: [],
+  pendingSealFaith: null,
+  pendingPotion: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -4398,6 +4458,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       godDiscard: { player1: [], player2: [] },
       pendingGodCard: null,
       pendingFaithChoices: [],
+      pendingSealFaith: null,
+      pendingPotion: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -4499,15 +4561,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     const equipment = unit?.equipment?.find(item => item.slug === slug && !item.discarded);
     if (!unit || !equipment) return;
     if (state.setupStage !== 'complete' || state.matchFinished) return;
-    const markerNames: Record<string, StateMarker> = {
-      antidote: 'poisoned',
-      will_potion: 'panic',
-      frost_potion: 'burning',
-      clarity_potion: 'stunned',
-      warming_potion: 'slowed',
-    };
+    if (unit.hp <= 0 || unit.dead) {
+      log('Снаряжение нельзя применить к погибшей миниатюре.', 'Снаряжение');
+      return;
+    }
     const supported = new Set([
-      ...Object.keys(markerNames),
+      ...Object.keys(POTION_MARKER),
       'healing_potion',
       'potion_of_purity',
       'seal_faith',
@@ -4529,6 +4588,31 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('«' + equipment.name + '»: сбрасываемый эффект пока не автоматизирован.', 'Снаряжение');
       return;
     }
+    if (POTION_SLUGS.has(slug)) {
+      if (state.pendingPotion) {
+        log('Сначала подтвердите применение текущего зелья.', 'Снаряжение');
+        return;
+      }
+      if (slug === 'potion_of_purity' && unit.stateMarkers.length === 0) {
+        log('«Зелье Чистоты»: у носителя нет Маркеров Состояния.', 'Снаряжение');
+        return;
+      }
+      set({
+        pendingPotion: {
+          unitId: unit.id,
+          player: unit.player,
+          unitName: unit.name,
+          slug,
+          name: equipment.name,
+          markers: [...unit.stateMarkers],
+        },
+      });
+      log(
+        `«${equipment.name}»: подтвердите применение${slug === 'potion_of_purity' ? ' и выберите снимаемый Маркер' : ''}.`,
+        'Снаряжение',
+      );
+      return;
+    }
     if (slug === 'absorption_sphere') {
       const request = currentSelection(state.selectionStack);
       if (
@@ -4545,54 +4629,73 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
+    const openTargetChoice = (
+      kind: string,
+      title: string,
+      options: Array<{ id: string; label: string }>,
+    ): void => {
+      get().openSelection({
+        kind: 'option',
+        title,
+        required: true,
+        options,
+        payload: {
+          purpose: 'equipmentChoice',
+          kind,
+          unitId: unit.id,
+          slug,
+        },
+      });
+    };
+
     let next: Unit = { ...unit };
     let faithByDomain = { ...state.faithByDomain };
     let faithMarkers = { ...state.faithMarkers };
     const entries: string[] = ['«' + equipment.name + '» сброшена.'];
     let rerollInitiative = false;
-    const marker = markerNames[slug];
-    if (marker) {
-      const had = next.stateMarkers.includes(marker);
-      next = removeStateMarker(next, marker);
-      next = { ...next, defenseBonus: next.defenseBonus + 1 };
-      entries.push(
-        had
-          ? 'Снят Маркер «' + STATE_MARKER_LABEL[marker] + '»; +1 Защиты до конца Активации.'
-          : '+1 Защиты до конца Активации.',
-      );
-    } else if (slug === 'healing_potion') {
-      if (next.stateMarkers.includes('bleeding')) {
-        next = removeStateMarker(next, 'bleeding');
-        entries.push('Снят Маркер «Кровотечение».');
-      } else {
-        next = { ...next, hp: Math.min(next.maxHp, next.hp + 2) };
-        entries.push('Восстановлено 2 Жизни.');
+    let pendingSealFaith = state.pendingSealFaith;
+    if (slug === 'seal_faith') {
+      if (state.activation?.unitId !== unit.id) {
+        log(
+          '«Печать Истовой Веры»: сбрасывается только во время Активации носителя.',
+          'Снаряжение',
+        );
+        return;
       }
-    } else if (slug === 'potion_of_purity') {
-      const first = next.stateMarkers[0];
-      if (first) next = removeStateMarker(next, first);
-      entries.push(first ? 'Снят Маркер «' + STATE_MARKER_LABEL[first] + '».' : 'Маркеров нет.');
-    } else if (slug === 'seal_faith') {
+      if (state.pendingSealFaith) {
+        log('Сначала выберите домен для предыдущей Печати Истовой Веры.', 'Снаряжение');
+        return;
+      }
       if (next.timeMarkers < 1) {
         log('«Печать Истовой Веры»: нужен 1 Маркер Времени.', 'Снаряжение');
         return;
       }
       next = { ...next, timeMarkers: next.timeMarkers - 1 };
-      const domain = next.domain ?? 'torgvar';
-      faithMarkers = { ...faithMarkers, [unit.player]: faithMarkers[unit.player] + 1 };
-      faithByDomain = {
-        ...faithByDomain,
-        [unit.player]: {
-          ...faithByDomain[unit.player],
-          [domain]: faithByDomain[unit.player][domain] + 1,
-        },
+      pendingSealFaith = {
+        unitId: unit.id,
+        player: unit.player,
+        unitName: unit.name,
       };
-      entries.push('Получен 1 Маркер Веры домена ' + domain + '.');
+      entries.push('Потрачен 1 Маркер Времени; выберите домен для Маркера Веры.');
     } else if (slug === 'seal_chasm_wings') {
-      next = { ...next, movement: next.movement + 1, runMovement: (next.runMovement ?? next.movement * 2) + 1 };
+      const hadRun = next.runMovement !== undefined;
+      next = {
+        ...next,
+        movement: next.movement + 1,
+        runMovement: (next.runMovement ?? next.movement * 2) + 1,
+        movementBonus: (next.movementBonus ?? 0) + 1,
+        runBonus: hadRun ? (next.runBonus ?? 0) + 1 : next.runBonus,
+      };
       entries.push('Шаг и Бег +1 Гексон до конца Активации.');
     } else if (slug === 'call_of_the_roots') {
-      next = { ...next, movement: next.movement + 2, runMovement: (next.runMovement ?? next.movement * 2) + 2 };
+      const hadRun = next.runMovement !== undefined;
+      next = {
+        ...next,
+        movement: next.movement + 2,
+        runMovement: (next.runMovement ?? next.movement * 2) + 2,
+        movementBonus: (next.movementBonus ?? 0) + 2,
+        runBonus: hadRun ? (next.runBonus ?? 0) + 2 : next.runBonus,
+      };
       entries.push('Шаг и Бег +2 Гекса до конца Активации.');
     } else if (slug === 'seal_fire_defence') {
       next = { ...next, defenseBonus: next.defenseBonus + 2 };
@@ -4689,48 +4792,25 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
       entries.push('«Неизбежное Слияние»: носитель трансформирован в Валафара.');
     } else if (slug === 'wild_force_pendant') {
-      const cover = [...state.terrain.entries()]
-        .map(([key, terrain]) => {
-          const [q, r] = key.split(',').map(Number);
-          return { key, terrain, hex: { q, r } };
-        })
-        .filter(
-          item =>
-            item.terrain.type === 'ruins' ||
-            item.terrain.type === 'etherCrystals',
-        )
-        .sort(
-          (a, b) =>
-            hexDistance(unit.position, a.hex) -
-            hexDistance(unit.position, b.hex),
-        )[0];
-      if (!cover) {
+      const covers = [...state.terrain.entries()].filter(
+        ([, terrain]) =>
+          terrain.type === 'ruins' || terrain.type === 'etherCrystals',
+      );
+      if (covers.length === 0) {
         log('«Кулон Дикой Силы»: на поле нет Объёмного Ландшафта.', 'Снаряжение');
         return;
       }
-      const terrain = new Map(state.terrain);
-      terrain.delete(cover.key);
-      let units = state.units;
-      let stats = state.stats;
-      const targets = units.filter(
-        item =>
-          item.id !== unit.id &&
-          item.hp > 0 &&
-          !item.dead &&
-          hexDistance(item.position, cover.hex) <= 1,
+      openTargetChoice(
+        'wildForce',
+        '«Кулон Дикой Силы»: выберите Объёмный Ландшафт',
+        covers.map(([key, terrain]) => ({
+          id: key,
+          label: `${TERRAIN_LABEL[terrain.type]} ${key}`,
+        })),
       );
-      for (const target of targets) {
-        const applied = damageUnit({ ...state, units, stats }, target.id, 1);
-        units = applied.units;
-        stats = applied.stats;
-        entries.push(...applied.logs);
-      }
-      set({ units, stats, terrain });
-      entries.push(
-        `«Кулон Дикой Силы»: уничтожен Объёмный Ландшафт в ${cover.key}; задето миниатюр: ${targets.length}.`,
-      );
+      return;
     } else if (slug === 'portal_stone') {
-      const partner = state.units.find(
+      const partners = state.units.filter(
         item =>
           item.player === unit.player &&
           item.id !== unit.id &&
@@ -4738,19 +4818,16 @@ export const useGameStore = create<GameState>((set, get) => ({
           !item.dead &&
           (/Абгорр/i.test(item.name) || /Чазз/i.test(item.name)),
       );
-      if (!partner) {
+      if (partners.length === 0) {
         log('«Портальный камень»: нет союзного Абгорра или Чазза.', 'Снаряжение');
         return;
       }
-      const units = state.units.map(item => {
-        if (item.id === unit.id) return { ...item, position: partner.position };
-        if (item.id === partner.id) return { ...item, position: unit.position };
-        return item;
-      });
-      set({ units });
-      entries.push(
-        `«Портальный камень»: «${unit.name}» и «${partner.name}» поменялись местами.`,
+      openTargetChoice(
+        'portalStone',
+        '«Портальный камень»: выберите союзника для обмена местами',
+        partners.map(item => ({ id: item.id, label: item.name })),
       );
+      return;
     } else if (slug === 'fate_cards') {
       const stage = state.pendingAttackStage;
       const pendingRoll = state.pendingActionRoll;
@@ -4796,31 +4873,27 @@ export const useGameStore = create<GameState>((set, get) => ({
       next = { ...next, ignoreArmorPiercing: true };
       entries.push('Игнорирует Бронебойность и Пробивание до конца Активации.');
     } else if (slug === 'stasis_pendant') {
-      const targetWhirlwind = state.whirlwinds
-        .filter(whirlwind =>
+      const candidates = state.whirlwinds.filter(
+        whirlwind =>
           whirlwind.position &&
-          hexDistance(
+          hexsonDistance(
             hexsonOf(unit.position, state.hexsonCenters),
             whirlwind.position,
           ) <= 1,
-        )
-        .sort(
-          (a, b) =>
-            hexDistance(hexsonOf(unit.position, state.hexsonCenters), a.position) -
-            hexDistance(hexsonOf(unit.position, state.hexsonCenters), b.position),
-        )[0];
-      if (!targetWhirlwind) {
+      );
+      if (candidates.length === 0) {
         log('«Кулон Эфирного Стасиса»: в пределах 1 Гексона нет Вихря.', 'Снаряжение');
         return;
       }
-      set({
-        whirlwinds: state.whirlwinds.map(whirlwind =>
-          whirlwind.id === targetWhirlwind.id
-            ? { ...whirlwind, skipNextMove: true }
-            : whirlwind,
-        ),
-      });
-      entries.push('Ближайший Вихрь пропустит следующее движение в Фазе V.');
+      openTargetChoice(
+        'stasisPendant',
+        '«Кулон Эфирного Стасиса»: выберите Вихрь',
+        candidates.map(whirlwind => ({
+          id: whirlwind.id,
+          label: `Вихрь ${whirlwind.position.q},${whirlwind.position.r} · Эфир ${whirlwind.etherCrystals}`,
+        })),
+      );
+      return;
     } else if (slug === 'food_supplies') {
       next = { ...next, statuses: [...new Set([...next.statuses, 'rampage' as const])] };
       entries.push('Получен статус «Разгул».');
@@ -4833,11 +4906,129 @@ export const useGameStore = create<GameState>((set, get) => ({
       units: state.units.map(item => (item.id === unit.id ? next : item)),
       faithMarkers,
       faithByDomain,
+      pendingSealFaith,
     });
     addLogs(entries.map(text => ({ text, step: 'Снаряжение' })));
     if (rerollInitiative) {
       set({ initiativeWinner: null, initiativeRolls: [] });
       get().rollInitiative();
+    }
+  },
+
+  chooseEquipmentChoice: optionId => {
+    const state = get();
+    const request = currentSelection(state.selectionStack);
+    const payload = request?.payload as
+      | { purpose?: string; kind?: string; unitId?: string; slug?: string }
+      | undefined;
+    if (
+      !request ||
+      payload?.purpose !== 'equipmentChoice' ||
+      !payload.kind ||
+      !payload.unitId ||
+      !payload.slug ||
+      !request.options.some(option => option.id === optionId)
+    ) {
+      return;
+    }
+    const unit = state.units.find(item => item.id === payload.unitId);
+    if (!unit) return;
+
+    const discardItem = (target: Unit): Unit => ({
+      ...target,
+      equipment: (target.equipment ?? []).map(item =>
+        item.slug === payload.slug
+          ? { ...item, discarded: true }
+          : item,
+      ),
+    });
+
+    if (payload.kind === 'portalStone') {
+      const partner = state.units.find(
+        item => item.id === optionId && item.id !== unit.id,
+      );
+      if (!partner) return;
+      const units = state.units.map(item => {
+        if (item.id === unit.id) {
+          return { ...discardItem(item), position: partner.position };
+        }
+        if (item.id === partner.id) {
+          return { ...item, position: unit.position };
+        }
+        return item;
+      });
+      set({
+        units,
+        selectionStack: popSelection(state.selectionStack),
+      });
+      log(
+        `«Портальный камень»: «${unit.name}» и «${partner.name}» поменялись местами.`,
+        'Снаряжение',
+      );
+      return;
+    }
+
+    if (payload.kind === 'stasisPendant') {
+      const whirlwind = state.whirlwinds.find(item => item.id === optionId);
+      if (!whirlwind) return;
+      set({
+        units: state.units.map(item =>
+          item.id === unit.id ? discardItem(item) : item,
+        ),
+        whirlwinds: state.whirlwinds.map(item =>
+          item.id === whirlwind.id ? { ...item, skipNextMove: true } : item,
+        ),
+        selectionStack: popSelection(state.selectionStack),
+      });
+      log(
+        `«Кулон Эфирного Стасиса»: Вихрь ${whirlwind.position.q},${whirlwind.position.r} пропустит следующее движение.`,
+        'Снаряжение',
+      );
+      return;
+    }
+
+    if (payload.kind === 'wildForce') {
+      if (!state.terrain.has(optionId)) return;
+      const [q, r] = optionId.split(',').map(Number);
+      const terrain = new Map(state.terrain);
+      terrain.delete(optionId);
+      let units = state.units;
+      let stats = state.stats;
+      const targets = units.filter(
+        item =>
+          item.id !== unit.id &&
+          item.hp > 0 &&
+          !item.dead &&
+          hexDistance(item.position, { q, r }) <= 1,
+      );
+      const damageLogs: string[] = [];
+      for (const target of targets) {
+        const applied = damageUnit(
+          { ...state, units, stats },
+          target.id,
+          1,
+        );
+        units = applied.units;
+        stats = applied.stats;
+        damageLogs.push(...applied.logs);
+      }
+      units = units.map(item =>
+        item.id === unit.id ? discardItem(item) : item,
+      );
+      set({
+        units,
+        stats,
+        terrain,
+        selectionStack: popSelection(state.selectionStack),
+      });
+      addLogs([
+        {
+          text: `«Кулон Дикой Силы»: уничтожен Объёмный Ландшафт в ${optionId}; задето миниатюр: ${targets.length}.`,
+          step: 'Снаряжение',
+        },
+        ...damageLogs.map(text => ({ text, step: 'Снаряжение' })),
+      ]);
+      return;
     }
   },
 
@@ -5146,6 +5337,103 @@ export const useGameStore = create<GameState>((set, get) => ({
       `${playerTitle(choice.player)}: Вера за «${choice.unitName}» направлена в домен ${domain}.`,
       'Вера',
     );
+  },
+
+  chooseSealFaithDomain: domain => {
+    const state = get();
+    const pending = state.pendingSealFaith;
+    if (!pending || !(domain in DOMAIN_LABEL)) return;
+    const faithByDomain = {
+      ...state.faithByDomain,
+      [pending.player]: {
+        ...state.faithByDomain[pending.player],
+        [domain]: state.faithByDomain[pending.player][domain] + 1,
+      },
+    };
+    const faithMarkers = {
+      ...state.faithMarkers,
+      [pending.player]: state.faithMarkers[pending.player] + 1,
+    };
+    set({
+      faithByDomain,
+      faithMarkers,
+      pendingSealFaith: null,
+    });
+    log(
+      `«Печать Истовой Веры»: «${pending.unitName}» получает 1 Маркер Веры домена «${DOMAIN_LABEL[domain]}».`,
+      'Снаряжение',
+    );
+  },
+
+  confirmPotionUse: marker => {
+    const state = get();
+    const pending = state.pendingPotion;
+    if (!pending) return;
+    const unit = state.units.find(item => item.id === pending.unitId);
+    if (!unit || unit.hp <= 0 || unit.dead) {
+      set({ pendingPotion: null });
+      log('Зелье не применено: миниатюра погибла до подтверждения.', 'Снаряжение');
+      return;
+    }
+    const equipment = unit.equipment?.find(
+      item => item.slug === pending.slug && !item.discarded,
+    );
+    if (!equipment) {
+      set({ pendingPotion: null });
+      return;
+    }
+
+    let next: Unit = { ...unit };
+    const entries: string[] = [`«${pending.name}» сброшена.`];
+    if (pending.slug === 'potion_of_purity') {
+      if (!marker || !pending.markers.includes(marker)) return;
+      if (!next.stateMarkers.includes(marker)) {
+        set({ pendingPotion: null });
+        return;
+      }
+      next = removeStateMarker(next, marker);
+      entries.push(`Снят Маркер «${STATE_MARKER_LABEL[marker]}».`);
+    } else if (pending.slug === 'healing_potion') {
+      if (next.stateMarkers.includes('bleeding')) {
+        next = removeStateMarker(next, 'bleeding');
+        entries.push('Снят Маркер «Кровотечение».');
+      } else {
+        next = { ...next, hp: Math.min(next.maxHp, next.hp + 2) };
+        entries.push('Восстановлено 2 Жизни.');
+      }
+    } else {
+      const markerToRemove = POTION_MARKER[pending.slug];
+      if (markerToRemove) {
+        const had = next.stateMarkers.includes(markerToRemove);
+        next = removeStateMarker(next, markerToRemove);
+        next = { ...next, defenseBonus: next.defenseBonus + 1 };
+        entries.push(
+          had
+            ? `Снят Маркер «${STATE_MARKER_LABEL[markerToRemove]}»; +1 Защиты до конца Активации.`
+            : '+1 Защиты до конца Активации.',
+        );
+      }
+    }
+
+    next = {
+      ...next,
+      equipment: (next.equipment ?? []).map(item =>
+        item.slug === pending.slug ? { ...item, discarded: true } : item,
+      ),
+    };
+    set({
+      units: state.units.map(item =>
+        item.id === unit.id ? next : item,
+      ),
+      pendingPotion: null,
+    });
+    addLogs(entries.map(text => ({ text, step: 'Снаряжение' })));
+  },
+
+  cancelPotionUse: () => {
+    if (!get().pendingPotion) return;
+    set({ pendingPotion: null });
+    log('Применение зелья отменено.', 'Снаряжение');
   },
 
   resolveWhirlwindHit: (context, domain, options = {}) => {
@@ -7319,8 +7607,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   godDeck: { player1: [], player2: [] },
   godHand: { player1: [], player2: [] },
   godDiscard: { player1: [], player2: [] },
-  pendingGodCard: null,
+      pendingGodCard: null,
       pendingFaithChoices: [],
+      pendingSealFaith: null,
+      pendingPotion: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -8001,6 +8291,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
       return;
     }
+    if (state.pendingSealFaith) {
+      log('Сначала выберите домен для «Печати Истовой Веры».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingPotion) {
+      log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -8381,6 +8679,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingFaithAction) {
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingSealFaith) {
+      log('Сначала выберите домен для «Печати Истовой Веры».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingPotion) {
+      log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
       return;
     }
     if (state.pendingSurface) {
@@ -8979,6 +9285,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingFaithAction) {
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingSealFaith) {
+      log('Сначала выберите домен для «Печати Истовой Веры».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingPotion) {
+      log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
       return;
     }
     if (state.pendingSurface) {
@@ -11102,6 +11416,24 @@ export const useGameStore = create<GameState>((set, get) => ({
     } = buildAttackContextFor(state, attacker, target, tile, {
       evasion: options.evasion,
     });
+    const parryCounter = (activation.pendingCounters ?? [])
+      .map(counter => {
+        const reactor = state.units.find(item => item.id === counter.unitId);
+        const counterTile = reactor?.attackTiles.find(
+          item => item.id === counter.tileId,
+        );
+        return { reactor, tile: counterTile };
+      })
+      .find(
+        entry =>
+          entry.reactor?.id === target.id &&
+          entry.tile?.parry &&
+          !tile.assault &&
+          (tile.damage ?? 0) < target.maxHp,
+      );
+    if (parryCounter) {
+      attackContext.parry = true;
+    }
     const overload =
       activation.overload && tile.kind === 'meleeAttack'
         ? overloadProfile(attacker)
@@ -11254,6 +11586,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           action: effectiveCounterTile,
           kind: effectiveCounterTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
           ignoreDefenseDice: Boolean(attacker.noShieldDiceUntilActivation),
+          parry:
+            Boolean(tile.parry) &&
+            !counterTile.assault &&
+            (counterTile.damage ?? 0) < attacker.maxHp,
           damageBonus:
             counterTile.kind === 'rangedAttack'
               ? (reactor.rangedDamageBonus ?? 0)
@@ -15178,6 +15514,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
       return;
     }
+    if (state.pendingSealFaith) {
+      log('Сначала выберите домен для «Печати Истовой Веры».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingPotion) {
+      log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -15516,6 +15860,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
       return;
     }
+    if (state.pendingSealFaith) {
+      log('Сначала выберите домен для «Печати Истовой Веры».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingPotion) {
+      log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -15652,6 +16004,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingFaithAction) {
       log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingSealFaith) {
+      log('Сначала выберите домен для «Печати Истовой Веры».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingPotion) {
+      log('Сначала подтвердите применение «Зелья Чистоты».', 'Снаряжение');
       return;
     }
     if (state.pendingSurface) {

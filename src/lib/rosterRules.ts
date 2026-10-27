@@ -1117,6 +1117,8 @@ const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {
     damage: 2,
     damageType: 'electric',
     pool: { attack: 3, mastery: 3, agility: 3 },
+    fastAttack: true,
+    parry: true,
     description: 'Атака Ближнего Боя; Парирование; Быстрая Атака.',
   },
   sword_despis: {
@@ -1128,6 +1130,7 @@ const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {
     damage: 2,
     damageType: 'physical',
     pool: { attack: 3, mastery: 3, agility: 3 },
+    parry: true,
     description: 'Атака Ближнего Боя; Парирование.',
   },
   chaos_grenade: {
@@ -1179,6 +1182,7 @@ const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {
     damage: 1,
     damageType: 'physical',
     pool: { attack: 4, mastery: 2, agility: 1 },
+    armorPiercing: 1,
     description: 'Дистанционная Атака; Бронебойный.',
   },
 };

@@ -1,15 +1,23 @@
 import { playerTitle, useGameStore } from '../store/gameStore';
-import { DOMAIN_LABEL } from '../types/game';
+import { DOMAIN_LABEL, type DomainSlug } from '../types/game';
 
 const FaithChoicePanel = () => {
   const {
     pendingFaithChoices,
+    pendingSealFaith,
     pendingWhirlwindDomain,
     resolveFaithChoice,
+    chooseSealFaithDomain,
     chooseWhirlwindDomain,
   } = useGameStore();
 
-  if (pendingFaithChoices.length === 0 && !pendingWhirlwindDomain) return null;
+  if (
+    pendingFaithChoices.length === 0 &&
+    !pendingSealFaith &&
+    !pendingWhirlwindDomain
+  ) {
+    return null;
+  }
 
   const buttonStyle = {
     padding: '6px 10px',
@@ -31,6 +39,33 @@ const FaithChoicePanel = () => {
         fontSize: 13,
       }}
     >
+      {pendingSealFaith && (
+        <div
+          style={{
+            marginBottom:
+              pendingFaithChoices.length > 0 || pendingWhirlwindDomain ? 12 : 0,
+          }}
+        >
+          <b>Печать Истовой Веры</b>
+          <div style={{ opacity: 0.8, margin: '4px 0 8px' }}>
+            «{pendingSealFaith.unitName}» тратит 1 Маркер Времени. Выберите
+            домен для полученного Маркера Веры.
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {(Object.keys(DOMAIN_LABEL) as DomainSlug[]).map(domain => (
+              <button
+                key={domain}
+                type="button"
+                onClick={() => chooseSealFaithDomain(domain)}
+                style={buttonStyle}
+              >
+                {DOMAIN_LABEL[domain]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {pendingWhirlwindDomain && (
         <div style={{ marginBottom: pendingFaithChoices.length > 0 ? 12 : 0 }}>
           <b>Приверженность для взаимодействия с Вихрем</b>
