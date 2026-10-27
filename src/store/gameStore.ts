@@ -70,6 +70,11 @@ import {
 } from '../lib/footprint';
 import { rollPool, describeDice, countAnySuccess, countCriticals, rerollDie } from '../lib/dice';
 import {
+  expireCardEffects,
+  makeCardEffectId,
+  type RegisteredCardEffect,
+} from '../lib/cardEffects';
+import {
   advanceStagedAttack,
   beginStagedAttack,
   groupAttackDice,
@@ -1281,6 +1286,8 @@ type GameState = {
   initiativeBonus: Record<PlayerId, number>;
   /** «Не-Жизнь»: следующая проверка Зомби автоматически успешна. */
   unlifeAutoSuccess: boolean;
+  /** Зарегистрированные отложенные эффекты Карт Богов. */
+  cardEffects: RegisteredCardEffect[];
   /** Последнее завершённое перемещение — для «Пламенной Земли». */
   lastMove: {
     unitId: string;
@@ -2597,6 +2604,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   initiativeRolls: [],
   initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
+  cardEffects: [],
   lastMove: null,
   activation: null,
   pendingAttack: null,
@@ -2674,6 +2682,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
+  cardEffects: [],
   lastMove: null,
       activeUnitId: null,
       activation: null,
@@ -3067,6 +3076,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     let stats = state.stats;
     let faith = { ...state.faithMarkers };
     let faithByDomain = { ...state.faithByDomain };
+    let cardEffects = [...state.cardEffects];
     const entries = ['«' + card.name + '» разыграна за ' + cost + ' Веры.'];
     const applyDamage = (id: string, amount: number) => {
       const result = damageUnit({ ...state, units, stats }, id, amount);
@@ -3489,17 +3499,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       case 'seeds_of_death':
         if (target) {
           applyDamage(target.id, 1);
-          const after = units.find(unit => unit.id === target.id);
-          if (!after || after.hp <= 0 || after.dead) {
-            const slot = freeAdjacentHex({ ...state, units }, target);
-            if (slot) {
-              units = [
-                ...units,
-                makeSummonedUnit(summonTemplates.alraune, player, slot, 'Альраун, Семя Терновника'),
-              ];
-              entries.push('Семена Смерти: призван Альраун.');
-            }
-          }
+          cardEffects = [
+            ...cardEffects,
+            {
+              id: makeCardEffectId(),
+              cardSlug: card.slug,
+              cardName: card.name,
+              player,
+              trigger: 'activationEnd',
+              duration: 'activation',
+              targetUnitId: target.id,
+              data: { source: 'seeds_of_death' },
+            },
+          ];
+          entries.push('Семена Смерти: если цель погибнет до конца Активации, будет призван Альраун.');
         }
         break;
       case 'strike_from_the_shadows':
@@ -4374,6 +4387,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       faithMarkers: faith,
       faithByDomain,
+      cardEffects,
       godDiscard: { ...state.godDiscard, [player]: [...state.godDiscard[player], card] },
       pendingGodCard: null,
       resolvingGodCardPlayer: null,
@@ -4702,6 +4716,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
+  cardEffects: [],
   lastMove: null,
       pendingAttack: null,
       pendingAttackStage: null,
@@ -4787,6 +4802,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
+  cardEffects: [],
   lastMove: null,
     });
 
@@ -4819,6 +4835,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: rolls,
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
+  cardEffects: [],
   lastMove: null,
     });
 
@@ -5082,6 +5099,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
+  cardEffects: [],
   lastMove: null,
     });
 
@@ -5402,6 +5420,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           initiativeRolls: [],
           initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
+  cardEffects: expireCardEffects(state.cardEffects, 'turn'),
   lastMove: null,
           currentPlayer: state.attacker ?? 'player1',
           activeUnitId: null,
@@ -5461,6 +5480,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: rolls,
       initiativeBonus: { player1: 0, player2: 0 },
   unlifeAutoSuccess: false,
+  cardEffects: [],
   lastMove: null,
       currentPlayer: winner,
     });
@@ -8211,6 +8231,31 @@ export const useGameStore = create<GameState>((set, get) => ({
       endEffectLogs.push(...endEffects.logs);
     }
 
+    // Отложенные эффекты «до конца Активации».
+    const cardEffectLogs: string[] = [];
+    let cardEffects = state.cardEffects;
+    for (const effect of cardEffects.filter(
+      item => item.trigger === 'activationEnd',
+    )) {
+      if (effect.cardSlug !== 'seeds_of_death' || !effect.targetUnitId) continue;
+      const target = units.find(item => item.id === effect.targetUnitId);
+      if (!target || target.hp > 0) continue;
+      const slot = freeAdjacentHex({ ...state, units }, target);
+      if (slot) {
+        units = [
+          ...units,
+          makeSummonedUnit(
+            summonTemplates.alraune,
+            effect.player,
+            slot,
+            'Альраун, Семя Терновника',
+          ),
+        ];
+        cardEffectLogs.push('Семена Смерти: призван Альраун, Семя Терновника.');
+      }
+    }
+    cardEffects = expireCardEffects(cardEffects, 'activation');
+
     const activeUnit = units.find(item => item.id === activation.unitId);
     const expire = activeUnit ? expireStatusesAtEndOfActivation(activeUnit) : null;
     units = units.map(item => {
@@ -8291,6 +8336,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeUnitId: null,
       activation: null,
       reachable: [],
+      cardEffects,
       currentPlayer: bothDone ? current : nextPlayer,
       phase: bothDone ? 'whirlwindMovement' : 'activation',
     });
@@ -8298,6 +8344,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     addLogs([
       ...hazardLogs.map(text => ({ text, step: 'Шаг 8' })),
       ...endEffectLogs.map(text => ({ text, step: 'Шаг 8' })),
+      ...cardEffectLogs.map(text => ({ text, step: 'Карты Богов' })),
       ...(expire?.logs ?? []),
       { text: `Активация завершена.`, step: 'Шаг 8' },
       ...(bothDone
