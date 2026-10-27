@@ -37,6 +37,7 @@ const GodHandPanel = () => {
     pendingGodCard,
     pendingStep11,
     chooseGodChoice,
+    chooseForcedActionTarget,
     selectionStack,
     openSelection,
     selectSelectionOption,
@@ -88,6 +89,9 @@ const GodHandPanel = () => {
   const godChoiceRequest = [...selectionStack]
     .reverse()
     .find(request => request.payload?.purpose === 'godChoice');
+  const madnessRequest = [...selectionStack]
+    .reverse()
+    .find(request => request.payload?.purpose === 'madnessTarget');
   useEffect(() => {
     if (setupStage !== 'complete' || matchFinished) return;
     if (!pendingGodCard) {
@@ -162,6 +166,42 @@ const GodHandPanel = () => {
           >
             {godPasses === 0 ? 'Пропустить ответ' : 'Разрешить верхнюю карту'}
           </button>
+        </div>
+      )}
+
+      {madnessRequest && (
+        <div
+          style={{
+            marginBottom: 8,
+            padding: 10,
+            borderRadius: 6,
+            background: '#2f2a1e',
+            border: '1px solid #c9a227',
+          }}
+        >
+          <div style={{ fontWeight: 'bold', marginBottom: 4 }}>
+            {madnessRequest.title}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {madnessRequest.options.map(option => (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => chooseForcedActionTarget(option.id)}
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: 5,
+                  border: '1px solid #8a6a3a',
+                  background: '#4a3f1f',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

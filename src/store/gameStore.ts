@@ -1283,6 +1283,11 @@ type ActivationState = {
   counterOptions: CounterOption[];
   /** Заявленные Встречные Атаки — разрешаются одновременно с основной. */
   pendingCounters: Array<{ unitId: string; tileId: string }>;
+  /** «Безумие»: обязательная атака по выбранной цели. */
+  forcedAction?: {
+    kind: 'meleeAttack';
+    candidateIds: string[];
+  };
 };
 
 type GameState = {
@@ -1452,6 +1457,8 @@ type GameState = {
   placeReturnedUnit: (hex: HexCoord) => boolean;
   /** Выбор эффекта «Порчи» или «Назад к Природе». */
   chooseGodChoice: (choiceId: string) => void;
+  /** «Безумие»: подтвердить цель вынужденной атаки. */
+  chooseForcedActionTarget: (targetId: string) => void;
   /** Выбор Гекса/Гексона для Карты Бога. */
   chooseGodHex: (hex: HexCoord) => void;
   /** Отправить событие зарегистрированным эффектам Карт Богов. */
@@ -2743,7 +2750,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   prepareGodCard: slug => {
     const state = get();
-    if (['godHex', 'godChoice', 'returnHex'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
+    if (['godHex', 'godChoice', 'returnHex', 'madnessTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -2917,7 +2924,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const card = state.pendingGodCard;
     if (!card) return;
-    if (['godHex', 'godChoice', 'returnHex'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
+    if (['godHex', 'godChoice', 'returnHex', 'madnessTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -3671,54 +3678,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
         }
         break;
-      case 'madness': {
-        if (target) {
-          const melee = target.attackTiles.find(tile => tile.kind === 'meleeAttack');
-          const victim = deployedUnits(units)
-            .filter(unit => unit.id !== target.id)
-            .sort(
-              (a, b) =>
-                unitDistance(target, a, state.hexsonCenters) -
-                unitDistance(target, b, state.hexsonCenters),
-            )[0];
-          if (!melee || !victim) {
-            entries.push('«Безумие»: у цели нет Атаки Ближнего Боя или подходящей жертвы.');
-            break;
-          }
-          const madAttack = resolveAttack(
-            {
-              action: melee,
-              kind: 'melee',
-              attackerEffects: target.effects,
-              defenderEffects: victim.effects,
-              defenderKeywords: victim.keywords,
-              defenderWounded: victim.hp < victim.maxHp,
-              defenderStatuses: victim.statuses,
-              defender: {
-                name: victim.name,
-                size: victim.size,
-                defensePool: scenarioDefensePool(victim),
-                maxHp: victim.maxHp,
-                properties: unitProperties(victim),
-        ignoreArmorRules: victim.ignoreArmorRules,
-              },
-            },
-            victim.name,
-          );
-          if (madAttack.damageToDefender > 0) {
-            applyDamage(victim.id, madAttack.damageToDefender);
-          }
-          units = units.map(unit =>
-            unit.id === target.id
-              ? { ...unit, timeMarkers: Math.max(0, unit.timeMarkers - 1) }
-              : unit,
-          );
-          entries.push(
-            `«Безумие»: «${target.name}» атакует «${victim.name}». ${madAttack.summary}`,
-          );
-        }
+      case 'madness':
+        entries.push('«Безумие»: выберите ближайшую миниатюру для вынужденной атаки.');
         break;
-      }
       case 'providence':
         entries.push(
           `«Провидение»: ${playerTitle(player)} получает +3 кубика к следующему броску инициативы.`,
@@ -4584,6 +4546,55 @@ export const useGameStore = create<GameState>((set, get) => ({
         ),
       });
     }
+    if (card.slug === 'madness' && target) {
+      const current = get();
+      const melee = target.attackTiles.find(tile => tile.kind === 'meleeAttack');
+      if (current.activation?.unitId === target.id && melee) {
+        const near = deployedUnits(current.units)
+          .filter(unit => unit.id !== target.id)
+          .map(unit => ({
+            unit,
+            distance: unitDistance(target, unit, current.hexsonCenters),
+          }))
+          .filter(entry => entry.distance <= melee.range);
+        if (near.length > 0) {
+          const closest = Math.min(...near.map(entry => entry.distance));
+          const candidates = near
+            .filter(entry => entry.distance === closest)
+            .map(entry => entry.unit);
+          set({
+            activation: {
+              ...current.activation,
+              forcedAction: {
+                kind: 'meleeAttack',
+                candidateIds: candidates.map(unit => unit.id),
+              },
+            },
+          });
+          current.openSelection({
+            kind: 'unit',
+            title: 'Безумие: выберите цель вынужденной атаки',
+            required: true,
+            options: candidates.map(unit => ({
+              id: unit.id,
+              label: `${unit.name} (${unit.hp}/${unit.maxHp})`,
+            })),
+            payload: {
+              purpose: 'madnessTarget',
+              unitId: target.id,
+              player: target.player,
+            },
+          });
+        } else {
+          addLogs([
+            {
+              text: '«Безумие»: в пределах Атаки Ближнего Боя нет целей.',
+              step: 'Карты Богов',
+            },
+          ]);
+        }
+      }
+    }
     if (card.slug === 'providence') {
       const current = get();
       set({
@@ -5386,7 +5397,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   advancePhase: () => {
     const state = get();
     if (state.matchFinished) return;
-    if (['godHex', 'godChoice', 'returnHex'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
+    if (['godHex', 'godChoice', 'returnHex', 'madnessTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор Карты Богов.', 'Карты Богов');
       return;
     }
@@ -5875,6 +5886,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     const activation = state.activation;
     if (!activation) {
       log('Сначала выберите миниатюру для Активации.', 'Фаза IV');
+      return;
+    }
+    if (activation.forcedAction) {
+      log('Сначала завершите вынужденную атаку «Безумия».', 'Карты Богов');
       return;
     }
 
@@ -8112,6 +8127,84 @@ export const useGameStore = create<GameState>((set, get) => ({
       close();
       addLogs(applied.logs.map(text => ({ text, step: 'Карты Богов' })));
     }
+  },
+
+  chooseForcedActionTarget: targetId => {
+    const state = get();
+    const request = currentSelection(state.selectionStack);
+    const payload = request?.payload as
+      | { purpose?: string; unitId?: string }
+      | undefined;
+    const activation = state.activation;
+    if (
+      !request ||
+      payload?.purpose !== 'madnessTarget' ||
+      !payload.unitId ||
+      !activation?.forcedAction?.candidateIds.includes(targetId)
+    ) {
+      return;
+    }
+    const actor = state.units.find(unit => unit.id === payload.unitId);
+    const victim = state.units.find(unit => unit.id === targetId);
+    const melee = actor?.attackTiles.find(tile => tile.kind === 'meleeAttack');
+    if (!actor || !victim || !melee) return;
+    if (unitDistance(actor, victim, state.hexsonCenters) > melee.range) {
+      log('«Безумие»: выбранная цель вне дистанции Атаки Ближнего Боя.', 'Карты Богов');
+      return;
+    }
+    const result = resolveAttack(
+      {
+        action: melee,
+        kind: 'melee',
+        attackerEffects: actor.effects,
+        defenderEffects: victim.effects,
+        defenderKeywords: victim.keywords,
+        defenderWounded: victim.hp < victim.maxHp,
+        defenderStatuses: victim.statuses,
+        defenseBonus:
+          victim.defenseBonus +
+          statusDefenseBonus(victim) +
+          typedDefenseBonus(victim, melee.damageType) +
+          bigMiniatureDefenseBonus(victim, actor, state.terrain, state.hexsonCenters),
+        defender: {
+          name: victim.name,
+          size: victim.size,
+          defensePool: scenarioDefensePool(victim),
+          maxHp: victim.maxHp,
+          properties: unitProperties(victim),
+          ignoreArmorRules: victim.ignoreArmorRules,
+        },
+      },
+      victim.name,
+    );
+    let units = state.units.map(unit =>
+      unit.id === actor.id
+        ? { ...unit, timeMarkers: Math.max(0, unit.timeMarkers - 1) }
+        : unit,
+    );
+    let stats = state.stats;
+    if (result.damageToDefender > 0) {
+      const applied = damageUnit({ ...state, units, stats }, victim.id, result.damageToDefender);
+      units = applied.units;
+      stats = applied.stats;
+    }
+    set({
+      units,
+      stats,
+      activation: {
+        ...activation,
+        usage: { ...activation.usage, attackUsed: true },
+        forcedAction: undefined,
+      },
+      selectionStack: popSelection(state.selectionStack),
+    });
+    addLogs([
+      {
+        text: `«Безумие»: «${actor.name}» атакует «${victim.name}». ${result.summary}`,
+        step: 'Карты Богов',
+      },
+    ]);
+    if (isSideWiped(units)) get().finishMatch();
   },
 
   chooseGodHex: hex => {
