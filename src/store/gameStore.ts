@@ -2890,6 +2890,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       'reinforced_plates',
       'stasis_pendant',
       'improved_serum',
+      'fate_cards',
     ]);
     if (!supported.has(slug)) {
       log('«' + equipment.name + '»: сбрасываемый эффект пока не автоматизирован.', 'Снаряжение');
@@ -2949,6 +2950,35 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else if (slug === 'improved_serum') {
       next = { ...next, unlifeAutoSuccess: true };
       entries.push('Следующая проверка Сыворотки Не-Жизни автоматически успешна.');
+    } else if (slug === 'fate_cards') {
+      const stage = state.pendingAttackStage;
+      if (!stage || stage.attackerId !== unit.id) {
+        log(
+          '«Карты Судьбы»: можно сбросить только во время атаки носителя.',
+          'Снаряжение',
+        );
+        return;
+      }
+      const attackDice = stage.attackDice.map(die =>
+        die.type === 'attack' ? rerollDie(die) : die,
+      );
+      const steps = [
+        ...stage.steps,
+        {
+          step: 2,
+          title: 'Карты Судьбы',
+          detail: `Все Кубики Атаки переброшены → ${describeDice(attackDice)}`,
+        },
+      ];
+      set({
+        pendingAttackStage: {
+          ...stage,
+          attackDice,
+          steps,
+          staged: { ...stage.staged, attackDice, steps },
+        },
+      });
+      entries.push('«Карты Судьбы»: все Кубики Атаки носителя переброшены.');
     } else if (slug === 'reinforced_plates') {
       next = { ...next, ignoreArmorRules: true };
       entries.push('Игнорирует Бронебойность и Пробивание до конца Активации.');
