@@ -1336,6 +1336,12 @@ type GameState = {
     opponentDice: InitiativeRoll['dice'];
     selected: number[];
   } | null;
+  /** Бросок неатакующего действия (например, «Исследовать») до применения. */
+  pendingActionRoll: {
+    unitId: string;
+    actionId: string;
+    dice: InitiativeRoll['dice'];
+  } | null;
   /** «Не-Жизнь»: следующая проверка Зомби автоматически успешна. */
   unlifeAutoSuccess: boolean;
   /** «Призрачные Врата»: убранные миниатюры ждут возврата в конце Хода. */
@@ -1466,6 +1472,7 @@ type GameState = {
   rollInitiative: () => void;
   chooseInitiativeDie: (index: number) => void;
   confirmInitiativeChoice: () => void;
+  continueActionRoll: () => void;
 
   beginActivation: (unitId: string) => void;
   selectAction: (actionId: string) => void;
@@ -2669,6 +2676,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   initiativeRolls: [],
   initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
+  pendingActionRoll: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -2748,6 +2756,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
+  pendingActionRoll: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -2952,33 +2961,45 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push('Следующая проверка Сыворотки Не-Жизни автоматически успешна.');
     } else if (slug === 'fate_cards') {
       const stage = state.pendingAttackStage;
-      if (!stage || stage.attackerId !== unit.id) {
+      const pendingRoll = state.pendingActionRoll;
+      if (stage && stage.attackerId === unit.id) {
+        const attackDice = stage.attackDice.map(die =>
+          die.type === 'attack' ? rerollDie(die) : die,
+        );
+        const steps = [
+          ...stage.steps,
+          {
+            step: 2,
+            title: 'Карты Судьбы',
+            detail: `Все Кубики Атаки переброшены → ${describeDice(attackDice)}`,
+          },
+        ];
+        set({
+          pendingAttackStage: {
+            ...stage,
+            attackDice,
+            steps,
+            staged: { ...stage.staged, attackDice, steps },
+          },
+        });
+        entries.push('«Карты Судьбы»: все Кубики Атаки носителя переброшены.');
+      } else if (pendingRoll && pendingRoll.unitId === unit.id) {
+        const dice = pendingRoll.dice.map(die =>
+          die.type === 'attack' ? rerollDie(die) : die,
+        );
+        set({
+          pendingActionRoll: { ...pendingRoll, dice },
+        });
+        entries.push(
+          `«Карты Судьбы»: Кубики Атаки действия переброшены → ${describeDice(dice)}.`,
+        );
+      } else {
         log(
-          '«Карты Судьбы»: можно сбросить только во время атаки носителя.',
+          '«Карты Судьбы»: можно сбросить только во время действия носителя с Кубиками Атаки.',
           'Снаряжение',
         );
         return;
       }
-      const attackDice = stage.attackDice.map(die =>
-        die.type === 'attack' ? rerollDie(die) : die,
-      );
-      const steps = [
-        ...stage.steps,
-        {
-          step: 2,
-          title: 'Карты Судьбы',
-          detail: `Все Кубики Атаки переброшены → ${describeDice(attackDice)}`,
-        },
-      ];
-      set({
-        pendingAttackStage: {
-          ...stage,
-          attackDice,
-          steps,
-          staged: { ...stage.staged, attackDice, steps },
-        },
-      });
-      entries.push('«Карты Судьбы»: все Кубики Атаки носителя переброшены.');
     } else if (slug === 'reinforced_plates') {
       next = { ...next, ignoreArmorRules: true };
       entries.push('Игнорирует Бронебойность и Пробивание до конца Активации.');
@@ -4975,6 +4996,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
+  pendingActionRoll: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -5062,6 +5084,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
+  pendingActionRoll: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -5099,6 +5122,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: rolls,
       initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
+  pendingActionRoll: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -5379,6 +5403,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: [],
       initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
+  pendingActionRoll: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -5581,6 +5606,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите выбор Карты Богов.', 'Карты Богов');
       return;
     }
+    if (state.pendingActionRoll) {
+      log('Сначала завершите текущий бросок действия.', 'Шаг 6');
+      return;
+    }
 
     switch (state.phase) {
       case 'startOfTurn': {
@@ -5710,6 +5739,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           initiativeRolls: [],
           initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
+  pendingActionRoll: null,
   unlifeAutoSuccess: false,
   cardEffects: expireCardEffects(state.cardEffects, 'turn'),
   lastMove: null,
@@ -5796,6 +5826,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       initiativeRolls: rolls,
       initiativeBonus: { player1: 0, player2: 0 },
   pendingInitiativeChoice: null,
+  pendingActionRoll: null,
   unlifeAutoSuccess: false,
   cardEffects: [],
   pendingGhostGate: null,
@@ -5887,6 +5918,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           : pending.player;
     set({
       pendingInitiativeChoice: null,
+  pendingActionRoll: null,
       initiativeWinner: winner,
       initiativeRolls: [provRoll, oppRoll],
       currentPlayer: winner,
@@ -5905,6 +5937,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         step: 'Фаза III',
       },
     ]);
+  },
+
+  continueActionRoll: () => {
+    const pending = get().pendingActionRoll;
+    if (!pending) return;
+    get().selectAction(pending.actionId);
   },
 
   beginActivation: unitId => {
@@ -6162,6 +6200,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала завершите окно Шага 11.', 'Шаг 11');
       return;
     }
+    if (
+      state.pendingActionRoll &&
+      state.pendingActionRoll.actionId !== actionId
+    ) {
+      log('Сначала завершите текущий бросок действия.', 'Шаг 6');
+      return;
+    }
     const activation = state.activation;
     if (!activation) {
       log('Сначала выберите миниатюру для Активации.', 'Фаза IV');
@@ -6353,22 +6398,42 @@ export const useGameStore = create<GameState>((set, get) => ({
           state.whirlwindDomainOverride ??
           (unit.faithDomains?.length === 1 ? unit.faithDomains[0] : unit.domain);
         const pool = tile.pool ?? { attack: 1, agility: 0, mastery: 0 };
-        const dice = rollPool(pool);
-        if (
-          hasEquipmentSlug(unit, 'aether_compass') &&
-          !unit.aetherCompassUsed
-        ) {
-          const blankAttack = dice.findIndex(
-            die => die.type === 'attack' && die.face === 'blank',
-          );
-          if (blankAttack >= 0) {
-            const before = dice[blankAttack];
-            dice[blankAttack] = rerollDie(before);
-            aetherCompassUsed = true;
-            entries.push(
-              `Эфирный Компас: переброшен красный кубик ${describeDice([before])} → ${describeDice([dice[blankAttack]])}.`,
+        const pendingRoll =
+          state.pendingActionRoll?.unitId === unit.id &&
+          state.pendingActionRoll.actionId === tile.id
+            ? [...state.pendingActionRoll.dice]
+            : null;
+        let dice: InitiativeRoll['dice'];
+        if (pendingRoll) {
+          dice = pendingRoll;
+        } else {
+          dice = rollPool(pool);
+          if (
+            hasEquipmentSlug(unit, 'aether_compass') &&
+            !unit.aetherCompassUsed
+          ) {
+            const blankAttack = dice.findIndex(
+              die => die.type === 'attack' && die.face === 'blank',
             );
+            if (blankAttack >= 0) {
+              const before = dice[blankAttack];
+              dice[blankAttack] = rerollDie(before);
+              aetherCompassUsed = true;
+              entries.push(
+                `Эфирный Компас: переброшен красный кубик ${describeDice([before])} → ${describeDice([dice[blankAttack]])}.`,
+              );
+            }
           }
+          set({
+            pendingActionRoll: {
+              unitId: unit.id,
+              actionId: tile.id,
+              dice,
+            },
+          });
+          entries.push(`Бросок действия «${tile.name}»: ${describeDice(dice)}.`);
+          addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
+          return;
         }
         const interactionCriticals = dice.filter(die => die.face === 'critical').length;
         if (
@@ -6600,6 +6665,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         faithMarkers,
         faithByDomain,
         whirlwindDomainOverride: null,
+        pendingActionRoll: null,
         units: state.units.map(item => {
           if (item.id !== unit.id) return item;
           const carriedArtifact = scenarioMarkers.find(
@@ -9180,6 +9246,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeUnitId: null,
       activation: null,
       reachable: [],
+      pendingActionRoll: null,
       selectionStack: state.selectionStack.filter(
         request =>
           request.payload?.purpose !== 'attackTarget' &&

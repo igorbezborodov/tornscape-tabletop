@@ -85,6 +85,8 @@ function App() {
     pendingInitiativeChoice,
     chooseInitiativeDie,
     confirmInitiativeChoice,
+    pendingActionRoll,
+    continueActionRoll,
     scenario,
     stats,
     faithMarkers,
@@ -813,6 +815,27 @@ function App() {
                 )}
                 {pendingAttack.result.mustEvade && ' · цель обязана была уклоняться'}
               </div>
+            </div>
+          )}
+
+          {pendingActionRoll && (
+            <div style={{ ...panelStyle, border: '1px solid #8a6ac9' }}>
+              <h3 style={{ marginTop: 0, fontSize: 17 }}>Бросок действия</h3>
+              <div style={{ fontSize: 14, marginBottom: 8 }}>
+                {units.find(unit => unit.id === pendingActionRoll.unitId)?.name ??
+                  'Миниатюра'}
+                : {describeDice(pendingActionRoll.dice)}
+              </div>
+              <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 8 }}>
+                Можно сбросить «Карты Судьбы» для переброса кубиков Атаки.
+              </div>
+              <button
+                type="button"
+                onClick={continueActionRoll}
+                style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px' }}
+              >
+                Продолжить действие
+              </button>
             </div>
           )}
 
