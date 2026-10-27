@@ -2857,6 +2857,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       'call_of_the_roots',
       'seal_fire_defence',
       'food_supplies',
+      'reinforced_plates',
+      'stasis_pendant',
     ]);
     if (!supported.has(slug)) {
       log('«' + equipment.name + '»: сбрасываемый эффект пока не автоматизирован.', 'Снаряжение');
@@ -2913,6 +2915,35 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else if (slug === 'seal_fire_defence') {
       next = { ...next, defenseBonus: next.defenseBonus + 2 };
       entries.push('+2 Защиты до конца Активации.');
+    } else if (slug === 'reinforced_plates') {
+      next = { ...next, ignoreArmorRules: true };
+      entries.push('Игнорирует Бронебойность и Пробивание до конца Активации.');
+    } else if (slug === 'stasis_pendant') {
+      const targetWhirlwind = state.whirlwinds
+        .filter(whirlwind =>
+          whirlwind.position &&
+          hexDistance(
+            hexsonOf(unit.position, state.hexsonCenters),
+            whirlwind.position,
+          ) <= 1,
+        )
+        .sort(
+          (a, b) =>
+            hexDistance(hexsonOf(unit.position, state.hexsonCenters), a.position) -
+            hexDistance(hexsonOf(unit.position, state.hexsonCenters), b.position),
+        )[0];
+      if (!targetWhirlwind) {
+        log('«Кулон Эфирного Стасиса»: в пределах 1 Гексона нет Вихря.', 'Снаряжение');
+        return;
+      }
+      set({
+        whirlwinds: state.whirlwinds.map(whirlwind =>
+          whirlwind.id === targetWhirlwind.id
+            ? { ...whirlwind, skipNextMove: true }
+            : whirlwind,
+        ),
+      });
+      entries.push('Ближайший Вихрь пропустит следующее движение в Фазе V.');
     } else if (slug === 'food_supplies') {
       next = { ...next, statuses: [...new Set([...next.statuses, 'rampage' as const])] };
       entries.push('Получен статус «Разгул».');
@@ -9167,6 +9198,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const moved = state.whirlwinds.map(whirlwind => {
+      if (whirlwind.skipNextMove) {
+        return {
+          whirlwind: { ...whirlwind, skipNextMove: false },
+          log: `Вихрь в ${hexKey(whirlwind.position)} пропускает движение (Кулон Эфирного Стасиса).`,
+        };
+      }
       if (whirlwind.isMaelstrom && maelstromPosition) {
         return {
           whirlwind: { ...whirlwind, position: maelstromPosition },

@@ -530,6 +530,8 @@ export type Whirlwind = {
   special?: boolean;
   /** Вихрь стоял на поле с начала партии (сценарии 2, 10, 15, 16). */
   initial?: boolean;
+  /** «Кулон Эфирного Стасиса»: пропустить следующее движение в Фазе V. */
+  skipNextMove?: boolean;
 };
 
 /**

@@ -1053,6 +1053,18 @@ const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {
     pool: { attack: 3, mastery: 3, agility: 3 },
     description: 'Атака Ближнего Боя; Парирование.',
   },
+  black_lute: {
+    id: 'equip:black_lute',
+    name: 'Чёрная Лютня',
+    kind: 'rangedAttack',
+    timeCost: 1,
+    range: 2,
+    damage: 1,
+    damageType: 'physical',
+    pool: { attack: 2, mastery: 0, agility: 0 },
+    description: 'Дистанционная Атака; Эфирная.',
+    ether: true,
+  },
   ap_shells: {
     id: 'equip:ap_shells',
     name: 'Бронебойные снаряды',
