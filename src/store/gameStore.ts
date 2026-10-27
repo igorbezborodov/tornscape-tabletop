@@ -5910,7 +5910,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (!isAttackAction(tile)) {
       const remainingSelections = state.selectionStack.filter(
-        request => request.payload?.purpose !== 'attackTarget',
+        request =>
+          request.payload?.purpose !== 'attackTarget' &&
+          request.payload?.purpose !== 'moveDestination',
       );
       if (remainingSelections.length !== state.selectionStack.length) {
         set({ selectionStack: remainingSelections });
@@ -6351,6 +6353,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         profile.canStop,
       );
 
+      const otherSelections = get().selectionStack.filter(
+        request =>
+          request.payload?.purpose !== 'attackTarget' &&
+          request.payload?.purpose !== 'moveDestination',
+      );
       set({
         activation: {
           ...activation,
@@ -6362,6 +6369,19 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingCounters: [],
         },
         reachable,
+        selectionStack: [
+          ...otherSelections,
+          makeSelectionRequest({
+            kind: 'hex',
+            title: `${tile.name}: выберите окончание движения`,
+            required: true,
+            options: reachable.map(hex => ({
+              id: hexKey(hex),
+              label: `${hex.q},${hex.r}`,
+            })),
+            payload: { purpose: 'moveDestination' },
+          }),
+        ],
       });
       log(
         `Шаг 5: «${unit.name}» заявляет «${tile.name}» (${range} ${isHexsonMover(unit.size) ? 'гексон.' : 'гекс.'}).`,
@@ -6461,7 +6481,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
 
       const otherSelections = get().selectionStack.filter(
-        request => request.payload?.purpose !== 'attackTarget',
+        request =>
+          request.payload?.purpose !== 'attackTarget' &&
+          request.payload?.purpose !== 'moveDestination',
       );
       set({
         activation: {
@@ -6747,6 +6769,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         units,
         state.hexsonCenters,
         state.terrain,
+      ),
+      selectionStack: state.selectionStack.filter(
+        request => request.payload?.purpose !== 'moveDestination',
       ),
       activation: {
         ...activation,
@@ -8657,7 +8682,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       activation: null,
       reachable: [],
       selectionStack: state.selectionStack.filter(
-        request => request.payload?.purpose !== 'attackTarget',
+        request =>
+          request.payload?.purpose !== 'attackTarget' &&
+          request.payload?.purpose !== 'moveDestination',
       ),
       cardEffects,
       currentPlayer: bothDone ? current : nextPlayer,

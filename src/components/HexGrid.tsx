@@ -93,6 +93,7 @@ const HexGrid = () => {
     deployingPlayer,
     placeReturnedUnit,
     selectionStack,
+    selectSelectionOption,
     chooseGodHex,
     deployUnit,
     deployToReserve,
@@ -517,6 +518,7 @@ const HexGrid = () => {
     // 2. Заявлено перемещение — клик по любому Гексу следа двигает миниатюру.
     const moveAnchor = reachableAnchorByHex.get(key);
     if (activation?.selectedActionId && moveAnchor) {
+      selectSelectionOption(hexKey(moveAnchor));
       setPendingMoveAnchor(moveAnchor);
       return;
     }
