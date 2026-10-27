@@ -1788,6 +1788,42 @@ const damageUnit = (
   let hp = Math.max(0, target.hp - damage);
   const logs = [`«${target.name}» получает ${damage} урона (Жизни ${hp}/${target.maxHp}).`];
 
+  if (hp <= 0 && hasEquipmentSlug(target, 'scions_mask')) {
+    const imp = state.units.find(
+      unit =>
+        unit.id !== target.id &&
+        unit.player === target.player &&
+        unit.hp > 0 &&
+        !unit.dead &&
+        (/Имп/i.test(unit.name) ||
+          unit.keywords?.some(keyword => /Имп/i.test(keyword))),
+    );
+    if (imp && unitDistance(imp, target, state.hexsonCenters) <= 3) {
+      const death = onUnitDeath(
+        { ...state, units: state.units },
+        imp,
+      );
+      return {
+        units: death.units.map(unit =>
+          unit.id === target.id
+            ? {
+                ...unit,
+                hp: 1,
+                dead: false,
+                position: imp.position,
+              }
+            : unit,
+        ),
+        stats: death.stats,
+        logs: [
+          ...logs,
+          `«Маска Отпрыска»: вместо «${target.name}» погибает «${imp.name}»; носитель занимает его место.`,
+          ...death.logs,
+        ],
+      };
+    }
+  }
+
   // «Камень Ноктиис»: если носитель должен умереть, один раз в ход
   // бросается Кубик Защиты; успех оставляет миниатюру с 1 Жизнью.
   if (
