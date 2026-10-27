@@ -694,6 +694,25 @@ const resolveFreeAttack = (
     }
   }
 
+  if (
+    !result.stateMarker &&
+    !result.immune &&
+    tile.kind === 'rangedAttack' &&
+    tile.effectOnCritical === 'poisoned' &&
+    result.attackDice.some(
+      die => die.type === 'attack' && die.face === 'critical',
+    )
+  ) {
+    const targetNow = units.find(item => item.id === target.id);
+    if (targetNow && targetNow.hp > 0) {
+      const applied = addStateMarker(targetNow, 'poisoned', freeAttacker.size === 'huge');
+      if (applied.applied) {
+        units = units.map(item => (item.id === target.id ? applied.unit : item));
+        logs.push('«Ядовитые Стрелы»: цель получает Маркер «Отравление» за критический успех.');
+      }
+    }
+  }
+
   if (result.effectMarkers.length > 0 || result.effectStatuses.length > 0) {
     const applied = applyCombatEffectConditions(
       units,
@@ -8639,6 +8658,30 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
         } else if (applied.reason) {
           entries.push(createNewLog(applied.reason, 'Шаг 11'));
+        }
+      }
+    }
+
+    if (
+      !result.stateMarker &&
+      !result.immune &&
+      tile.kind === 'rangedAttack' &&
+      tile.effectOnCritical === 'poisoned' &&
+      result.attackDice.some(
+        die => die.type === 'attack' && die.face === 'critical',
+      )
+    ) {
+      const targetNow = units.find(item => item.id === target.id);
+      if (targetNow && targetNow.hp > 0) {
+        const applied = addStateMarker(targetNow, 'poisoned', attacker.size === 'huge');
+        if (applied.applied) {
+          units = units.map(item => (item.id === target.id ? applied.unit : item));
+          entries.push(
+            createNewLog(
+              '«Ядовитые Стрелы»: цель получает Маркер «Отравление» за критический успех.',
+              'Шаг 11',
+            ),
+          );
         }
       }
     }
