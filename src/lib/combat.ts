@@ -116,6 +116,7 @@ export type AttackContext = {
     /** «Дар Варгата»: бонус Мастерства/Ловкости к Атаке Ближнего Боя. */
     meleeMasteryBonus?: number;
     meleeAgilityBonus?: number;
+    rangedMasteryBonus?: number;
     rangedAttackBonus?: number;
     /** Снаряжение: +N зелёных кубиков к любой Атаке. */
     equipmentAgility?: number;
@@ -373,6 +374,8 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   if (isMelee) {
     pool.mastery += ctx.attackerBonuses?.meleeMasteryBonus ?? 0;
     pool.agility += ctx.attackerBonuses?.meleeAgilityBonus ?? 0;
+  } else {
+    pool.mastery += ctx.attackerBonuses?.rangedMasteryBonus ?? 0;
   }
   pool.attack += effectPools.attack + (ctx.overloadAttack ?? 0);
   pool.mastery += effectPools.mastery;
@@ -960,6 +963,8 @@ export const previewAttackPool = (ctx: AttackContext): DicePool => {
   if (ctx.kind === 'melee') {
     pool.mastery += ctx.attackerBonuses?.meleeMasteryBonus ?? 0;
     pool.agility += ctx.attackerBonuses?.meleeAgilityBonus ?? 0;
+  } else {
+    pool.mastery += ctx.attackerBonuses?.rangedMasteryBonus ?? 0;
   }
   pool.attack += setup.effectPools.attack + (ctx.overloadAttack ?? 0);
   pool.mastery += setup.effectPools.mastery;
@@ -1061,6 +1066,8 @@ export const beginStagedAttack = (
   if (ctx.kind === 'melee') {
     pool.mastery += ctx.attackerBonuses?.meleeMasteryBonus ?? 0;
     pool.agility += ctx.attackerBonuses?.meleeAgilityBonus ?? 0;
+  } else {
+    pool.mastery += ctx.attackerBonuses?.rangedMasteryBonus ?? 0;
   }
   pool.attack += setup.effectPools.attack + (ctx.overloadAttack ?? 0);
   pool.mastery += setup.effectPools.mastery;

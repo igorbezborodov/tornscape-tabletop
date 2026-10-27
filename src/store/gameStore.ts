@@ -120,6 +120,7 @@ import {
   expireStatusesAtStartOfTurn,
   gainStatus,
   removeStateMarker,
+  setStateMarkerAppliedListener,
   statusDefenseBonus,
   terrainActivationEffect,
   triggerStateMarkers,
@@ -1190,7 +1191,11 @@ const resolveFreeAttack = (
         meleeAttackBonus: meleeAttackBonusFor(freeAttacker),
         meleeMasteryBonus: freeAttacker.meleeMasteryBonusUntilActivation ?? 0,
         meleeAgilityBonus: freeAttacker.meleeAgilityBonusUntilActivation ?? 0,
-        rangedAttackBonus: freeAttacker.rangedAttackBonus ?? 0,
+        rangedAttackBonus:
+          (freeAttacker.rangedAttackBonus ?? 0) +
+          (freeAttacker.rangedAttackBonusUntilActivation ?? 0),
+        rangedMasteryBonus:
+          freeAttacker.rangedMasteryBonusUntilActivation ?? 0,
         equipmentAgility: freeAttacker.equipmentBonuses?.attackAgility ?? 0,
       },
       defender: {
@@ -1411,7 +1416,11 @@ const resolveEtherealMelee = (
         meleeAttackBonus: meleeAttackBonusFor(attacker),
         meleeMasteryBonus: attacker.meleeMasteryBonusUntilActivation ?? 0,
         meleeAgilityBonus: attacker.meleeAgilityBonusUntilActivation ?? 0,
-        rangedAttackBonus: attacker.rangedAttackBonus ?? 0,
+        rangedAttackBonus:
+          (attacker.rangedAttackBonus ?? 0) +
+          (attacker.rangedAttackBonusUntilActivation ?? 0),
+        rangedMasteryBonus:
+          attacker.rangedMasteryBonusUntilActivation ?? 0,
         equipmentAgility: attacker.equipmentBonuses?.attackAgility ?? 0,
       },
       defender: {
@@ -2336,6 +2345,8 @@ type GameState = {
   resolveTakeItem: () => void;
   /** «Взять предмет»: отказаться без траты Маркера Времени. */
   cancelTakeItem: () => void;
+  /** «Разгул»: отменить Маркер Состояния и потерять статус или оставить его. */
+  resolveRampageCancel: (entryId: string, cancel: boolean) => void;
   chooseWhirlwindDomain: (domain: DomainSlug) => void;
   /** Стабилизация и розыгрыш Попадания в Вихрь после выбора домена. */
   resolveWhirlwindHit: (
@@ -2424,6 +2435,13 @@ type GameState = {
     }>;
     selectedId: string | null;
   } | null;
+  /** «Разгул»: можно отменить полученный Маркер Состояния и потерять статус. */
+  pendingRampageCancel: Array<{
+    id: string;
+    unitId: string;
+    unitName: string;
+    marker: StateMarker;
+  }> | null;
   /** Действие за Веру, эффект которого может отменить «Печать Искоренения Ереси». */
   pendingFaithAction: {
     unitId: string;
@@ -2741,6 +2759,213 @@ const autoDeployItemUnits = (
     );
   }
   return { units, logs };
+};
+
+type BoilerKind = 'soup' | 'fish' | 'sausage';
+
+const boilerKindOf = (item: Unit): BoilerKind | null => {
+  if (/Суп|Бул-Рагв/i.test(item.name)) return 'soup';
+  if (/Рыб/i.test(item.name)) return 'fish';
+  if (/Колбас/i.test(item.name)) return 'sausage';
+  return null;
+};
+
+const isBoilerItem = (item: Unit): boolean =>
+  Boolean(item.isItem && boilerKindOf(item));
+
+const isCondenserItem = (item: Unit): boolean =>
+  Boolean(
+    item.isItem &&
+      (/Конденсатор Молн/i.test(item.name) ||
+        item.abilities?.some(ability => /УДАР МОЛНИИ/i.test(ability.name))),
+  );
+
+/**
+ * Действия, которые миниатюры-предметы дают союзникам:
+ *  - Котлы — Брумгарам в пределах 3 Гексов;
+ *  - Конденсатор — связанной с ним миниатюре.
+ */
+const itemActionTilesFor = (state: GameState, unit: Unit): ActionTile[] => {
+  if (unit.isItem) return [];
+  const tiles: ActionTile[] = [];
+  for (const item of state.units) {
+    if (
+      !item.isItem ||
+      item.player !== unit.player ||
+      !item.deployed ||
+      item.dead ||
+      item.hp <= 0
+    ) {
+      continue;
+    }
+    const distance = minHexDistanceBetween(
+      unitFootprint(unit, state.hexsonCenters),
+      unitFootprint(item, state.hexsonCenters),
+    );
+    if (
+      isBoilerItem(item) &&
+      unit.keywords?.some(keyword => /Брумгар/i.test(keyword)) &&
+      distance <= 3
+    ) {
+      const kind = boilerKindOf(item)!;
+      tiles.push({
+        id: `item-boiler:${kind}:${item.id}`,
+        name: 'Опустошить котёл',
+        kind: 'itemAction',
+        timeCost: 1,
+        range: 0,
+        description: `${item.name} · получить Разгул и бросить 1 красный кубик.`,
+      });
+    }
+    if (isCondenserItem(item) && item.boundToUnitId === unit.id) {
+      const lightning = item.attackTiles.find(tile =>
+        /УДАР МОЛНИИ/i.test(tile.name),
+      );
+      if (lightning) {
+        tiles.push({
+          ...lightning,
+          id: `item-lightning:${item.id}`,
+          description: `${lightning.description ?? ''} · ${item.name}`.trim(),
+        });
+      }
+    }
+  }
+  return tiles;
+};
+
+/**
+ * «Заряженное оружие»: после Атаки союзника рядом с Конденсатором Молний
+ * враг становится целью дополнительной электрической атаки.
+ */
+const resolveChargedWeapon = (
+  state: GameState,
+  attackerId: string,
+  targetId: string,
+): { units: Unit[]; stats: Record<PlayerId, PlayerScenarioStats>; logs: string[] } | null => {
+  const attacker = state.units.find(unit => unit.id === attackerId);
+  const target = state.units.find(unit => unit.id === targetId);
+  const activation = state.activation;
+  if (
+    !attacker ||
+    attacker.isItem ||
+    attacker.dead ||
+    attacker.hp <= 0 ||
+    !target ||
+    target.dead ||
+    target.hp <= 0 ||
+    !activation ||
+    activation.unitId !== attacker.id ||
+    activation.owner !== attacker.player
+  ) {
+    return null;
+  }
+  const condenser = state.units.find(item => {
+    if (
+      !isCondenserItem(item) ||
+      item.player !== attacker.player ||
+      !item.deployed ||
+      item.dead ||
+      item.hp <= 0
+    ) {
+      return false;
+    }
+    if (item.boundToUnitId === attacker.id) return true;
+    return (
+      minHexDistanceBetween(
+        unitFootprint(attacker, state.hexsonCenters),
+        unitFootprint(item, state.hexsonCenters),
+      ) <= 1
+    );
+  });
+  if (!condenser) return null;
+  const profile =
+    condenser.attackTiles.find(tile => /ЗАРЯЖЕННОЕ ОРУЖИЕ/i.test(tile.name)) ??
+    ({
+      id: `charged-weapon-${condenser.id}`,
+      name: 'Заряженное оружие',
+      kind: 'rangedAttack',
+      timeCost: 0,
+      range: 0,
+      damage: 2,
+      damageType: 'electric',
+      pool: { attack: 2, mastery: 0, agility: 0 },
+      chain: 'small',
+    } satisfies ActionTile);
+  const defenseBonus =
+    target.defenseBonus +
+    statusDefenseBonus(target) +
+    typedDefenseBonus(target, profile.damageType) +
+    bigMiniatureDefenseBonus(
+      target,
+      condenser,
+      state.terrain,
+      state.hexsonCenters,
+    );
+  const defenseArc = defenseArcFor(target, condenser, state.hexsonCenters);
+  const result = resolveAttack(
+    {
+      action: profile,
+      kind: profile.kind === 'meleeAttack' ? 'melee' : 'ranged',
+      defenseBonus,
+      attackerEffects: condenser.effects,
+      defenderEffects: target.effects,
+      defenderKeywords: target.keywords,
+      defenderWounded: target.hp < target.maxHp,
+      defenderStatuses: target.statuses,
+      defender: {
+        name: target.name,
+        size: target.size,
+        defensePool: scenarioDefensePool(target, defenseArc),
+        meleeAction: target.attackTiles.find(
+          tile => tile.kind === 'meleeAttack',
+        ),
+        maxHp: target.maxHp,
+        properties: unitProperties(target),
+        ignoreArmorRules: target.ignoreArmorRules,
+        ignoreArmorPiercing: target.ignoreArmorPiercing,
+        equipmentBonuses: target.equipmentBonuses,
+      },
+      attackerBonuses: {
+        concentration: 0,
+        hunger: false,
+        nearEtherCrystals: false,
+      },
+    },
+    target.name,
+  );
+  if (result.damageToDefender <= 0) {
+    return {
+      units: state.units,
+      stats: state.stats,
+      logs: [
+        `«Заряженное оружие»: «${target.name}» — ${result.summary}`,
+      ],
+    };
+  }
+  const applied = damageUnit(
+    state,
+    target.id,
+    result.damageToDefender,
+    { killer: condenser },
+  );
+  const chain = resolveChainFollowUps(
+    { ...state, units: applied.units, stats: applied.stats },
+    applied.units,
+    applied.stats,
+    condenser,
+    target,
+    profile,
+    result.damageToDefender > 0,
+  );
+  return {
+    units: chain.units,
+    stats: chain.stats,
+    logs: [
+      `«Заряженное оружие»: «${condenser.name}» атакует «${target.name}» — ${result.summary}`,
+      ...applied.logs,
+      ...chain.logs,
+    ],
+  };
 };
 
 /** Пул Защиты с учётом артефактов сценария. */
@@ -3866,6 +4091,7 @@ const canSwitchActivation = (state: GameState): boolean => {
     state.pendingSpoilage ||
     state.pendingFeast ||
     state.pendingTakeItem ||
+    Boolean(state.pendingRampageCancel?.length) ||
     state.pendingGodCard ||
     state.ethereal.context ||
     state.ethereal.draws.length > 0 ||
@@ -3965,7 +4191,11 @@ const buildAttackContextFor = (
         meleeAttackBonus: meleeAttackBonusFor(attacker),
         meleeMasteryBonus: attacker.meleeMasteryBonusUntilActivation ?? 0,
         meleeAgilityBonus: attacker.meleeAgilityBonusUntilActivation ?? 0,
-        rangedAttackBonus: attacker.rangedAttackBonus ?? 0,
+        rangedAttackBonus:
+          (attacker.rangedAttackBonus ?? 0) +
+          (attacker.rangedAttackBonusUntilActivation ?? 0),
+        rangedMasteryBonus:
+          attacker.rangedMasteryBonusUntilActivation ?? 0,
         equipmentAgility: attacker.equipmentBonuses?.attackAgility ?? 0,
       },
       defenseBonus,
@@ -4088,6 +4318,8 @@ const resolveChainFollowUps = (
     const nearest = deployedUnits(currentUnits)
       .filter(
         candidate =>
+          candidate.player === primaryTarget.player &&
+          candidate.player !== attacker.player &&
           candidate.id !== attacker.id &&
           candidate.id !== previous.id &&
           distanceTo(previous, candidate) <= limit,
@@ -4859,6 +5091,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingSpoilage: null,
   pendingFeast: null,
   pendingTakeItem: null,
+  pendingRampageCancel: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -4956,6 +5189,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingSpoilage: null,
       pendingFeast: null,
       pendingTakeItem: null,
+      pendingRampageCancel: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -5010,6 +5244,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingTakeItem) {
       log('Сначала подтвердите или отмените «Взять предмет».', 'Шаг 6');
+      return;
+    }
+    if (state.pendingRampageCancel?.length) {
+      log(
+        'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
+        'Статусы',
+      );
       return;
     }
     if (['godHex', 'godChoice', 'returnHex', 'madnessTarget', 'denialTarget', 'strikeShadowTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
@@ -5067,6 +5308,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingTakeItem) {
       log('Сначала подтвердите или отмените «Взять предмет».', 'Шаг 6');
+      return;
+    }
+    if (state.pendingRampageCancel?.length) {
+      log(
+        'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
+        'Статусы',
+      );
       return;
     }
     const unit = state.units.find(item => item.id === unitId);
@@ -6246,6 +6494,74 @@ export const useGameStore = create<GameState>((set, get) => ({
     log('«Взять предмет»: действие отменено.', 'Шаг 6');
   },
 
+  resolveRampageCancel: (entryId, cancel) => {
+    const state = get();
+    const entries = state.pendingRampageCancel ?? [];
+    const entry = entries.find(item => item.id === entryId);
+    if (!entry) return;
+    const normalize = (list: typeof entries) =>
+      list.length > 0 ? list : null;
+    const unit = state.units.find(item => item.id === entry.unitId);
+    if (
+      !unit ||
+      unit.dead ||
+      unit.hp <= 0 ||
+      !unit.statuses.includes('rampage')
+    ) {
+      set({
+        pendingRampageCancel: normalize(
+          entries.filter(item => item.id !== entryId),
+        ),
+      });
+      log(
+        'Окно «Разгула» больше не актуально: миниатюра не имеет статуса.',
+        'Статусы',
+      );
+      return;
+    }
+    if (!cancel) {
+      set({
+        pendingRampageCancel: normalize(
+          entries.filter(item => item.id !== entryId),
+        ),
+      });
+      log(
+        `«${unit.name}» оставляет Маркер «${STATE_MARKER_LABEL[entry.marker]}» и сохраняет «Разгул».`,
+        'Статусы',
+      );
+      return;
+    }
+    if (!unit.stateMarkers.includes(entry.marker)) {
+      set({
+        pendingRampageCancel: normalize(
+          entries.filter(item => item.id !== entryId),
+        ),
+      });
+      log(
+        `Маркер «${STATE_MARKER_LABEL[entry.marker]}» уже снят — «Разгул» не отменяется.`,
+        'Статусы',
+      );
+      return;
+    }
+    const updated: Unit = {
+      ...unit,
+      stateMarkers: unit.stateMarkers.filter(marker => marker !== entry.marker),
+      statuses: unit.statuses.filter(status => status !== 'rampage'),
+    };
+    set({
+      units: state.units.map(item =>
+        item.id === unit.id ? updated : item,
+      ),
+      pendingRampageCancel: normalize(
+        entries.filter(item => item.unitId !== unit.id),
+      ),
+    });
+    log(
+      `«${unit.name}» отменяет Маркер «${STATE_MARKER_LABEL[entry.marker]}» и теряет «Разгул».`,
+      'Статусы',
+    );
+  },
+
   resolveTakeItem: () => {
     const state = get();
     const pending = state.pendingTakeItem;
@@ -6416,6 +6732,31 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push(
         `«${unit.name}» берёт предмет «${item.name}»: он становится связанным и занимает ${hexKey(slot)}.`,
       );
+      const carrierAfter = units.find(entry => entry.id === unit.id);
+      if (carrierAfter) {
+        const granted = itemActionTilesFor(
+          { ...state, units },
+          carrierAfter,
+        ).filter(
+          tile =>
+            !(carrierAfter.temporaryActionTiles ?? []).some(
+              existing => existing.id === tile.id,
+            ),
+        );
+        if (granted.length > 0) {
+          units = units.map(entry =>
+            entry.id === unit.id
+              ? {
+                  ...entry,
+                  temporaryActionTiles: [
+                    ...(entry.temporaryActionTiles ?? []),
+                    ...granted,
+                  ],
+                }
+              : entry,
+          );
+        }
+      }
       success = true;
     }
 
@@ -6600,6 +6941,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingTakeItem) {
       log('Сначала подтвердите или отмените «Взять предмет».', 'Шаг 6');
+      return;
+    }
+    if (state.pendingRampageCancel?.length) {
+      log(
+        'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
+        'Статусы',
+      );
       return;
     }
     if (['godHex', 'godChoice', 'returnHex', 'madnessTarget', 'denialTarget', 'strikeShadowTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
@@ -9117,6 +9465,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingSpoilage: null,
       pendingFeast: null,
       pendingTakeItem: null,
+      pendingRampageCancel: null,
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -9947,6 +10296,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала подтвердите или отмените «Взять предмет».', 'Шаг 6');
       return;
     }
+    if (state.pendingRampageCancel?.length) {
+      log(
+        'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
+        'Статусы',
+      );
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -10152,6 +10508,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             meleeAttackBonusUntilActivation: 0,
             meleeMasteryBonusUntilActivation: 0,
             meleeAgilityBonusUntilActivation: 0,
+            rangedAttackBonusUntilActivation: 0,
+            rangedMasteryBonusUntilActivation: 0,
             meleeLifeDrainUntilActivation: false,
             pendingRampageAtActivationEnd: false,
             temporaryActionTiles: [],
@@ -10382,6 +10740,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingTakeItem) {
       log('Сначала подтвердите или отмените «Взять предмет».', 'Шаг 6');
+      return;
+    }
+    if (state.pendingRampageCancel?.length) {
+      log(
+        'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
+        'Статусы',
+      );
       return;
     }
     if (state.pendingSurface) {
@@ -10853,6 +11218,22 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     }
 
+    const grantedItemTiles = itemActionTilesFor(state, working).filter(
+      tile =>
+        !(working.temporaryActionTiles ?? []).some(
+          existing => existing.id === tile.id,
+        ),
+    );
+    if (grantedItemTiles.length > 0) {
+      working = {
+        ...working,
+        temporaryActionTiles: [
+          ...(working.temporaryActionTiles ?? []),
+          ...grantedItemTiles,
+        ],
+      };
+    }
+
     set({
       units: state.units.map(item => (item.id === unit.id ? working : item)),
       activeUnitId: unit.id,
@@ -11035,6 +11416,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingTakeItem) {
       log('Сначала подтвердите или отмените «Взять предмет».', 'Шаг 6');
+      return;
+    }
+    if (state.pendingRampageCancel?.length) {
+      log(
+        'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
+        'Статусы',
+      );
       return;
     }
     if (state.pendingSurface) {
@@ -11738,6 +12126,135 @@ export const useGameStore = create<GameState>((set, get) => ({
         `«${unit.name}» открывает Врата: в ${hexKey(slot)} призван «${spec.name}».`,
         'Шаг 6',
       );
+      return;
+    }
+
+    if (tile.kind === 'itemAction') {
+      const [, , itemId] = tile.id.split(':');
+      const item = state.units.find(entry => entry.id === itemId);
+      const kind = item ? boilerKindOf(item) : null;
+      if (
+        !item ||
+        !item.isItem ||
+        !item.deployed ||
+        item.dead ||
+        item.hp <= 0 ||
+        item.player !== unit.player ||
+        !kind ||
+        !unit.keywords?.some(keyword => /Брумгар/i.test(keyword)) ||
+        minHexDistanceBetween(
+          unitFootprint(unit, state.hexsonCenters),
+          unitFootprint(item, state.hexsonCenters),
+        ) > 3
+      ) {
+        log(
+          '«Опустошить котёл»: предмет больше не доступен этой миниатюре.',
+          'Шаг 6',
+        );
+        return;
+      }
+      const gained = gainStatus(unit, 'rampage');
+      let next = gained.unit;
+      const dice = rollPool({ attack: 1, agility: 0, mastery: 0 });
+      const die = dice[0];
+      const faceKey =
+        die?.face === 'critical'
+          ? 'rune'
+          : die?.face === 'success'
+            ? 'sword'
+            : 'circle';
+      const entries: string[] = [
+        gained.log,
+        `«${unit.name}» опустошает «${item.name}»: ${describeDice(dice)} — ${
+          faceKey === 'rune'
+            ? 'руна'
+            : faceKey === 'sword'
+              ? 'меч'
+              : 'круг'
+        }.`,
+      ];
+      if (kind === 'soup') {
+        const healed = faceKey === 'circle' ? 1 : 2;
+        next = {
+          ...next,
+          hp: Math.min(next.maxHp, next.hp + healed),
+          ...(faceKey === 'rune' ? { stateMarkers: [] } : {}),
+        };
+        entries.push(
+          faceKey === 'rune'
+            ? `«${next.name}» восстанавливает ${healed} Жизни и снимает все Маркеры Состояний.`
+            : `«${next.name}» восстанавливает ${healed} Жизни.`,
+        );
+      } else if (kind === 'fish') {
+        const bonus = faceKey === 'circle' ? 2 : faceKey === 'sword' ? 3 : 4;
+        next = {
+          ...next,
+          movement: next.movement + bonus,
+          runMovement:
+            next.runMovement !== undefined
+              ? next.runMovement + bonus
+              : undefined,
+          movementBonus: (next.movementBonus ?? 0) + bonus,
+          runBonus: (next.runBonus ?? 0) + bonus,
+        };
+        entries.push(
+          `«${next.name}» получает +${bonus} Гекса к Шагу и Бегу до конца Активации.`,
+        );
+      } else {
+        const attackBonus = faceKey === 'sword' ? 0 : 1;
+        const masteryBonus = faceKey === 'circle' ? 0 : 1;
+        next = {
+          ...next,
+          meleeAttackBonusUntilActivation:
+            (next.meleeAttackBonusUntilActivation ?? 0) + attackBonus,
+          rangedAttackBonusUntilActivation:
+            (next.rangedAttackBonusUntilActivation ?? 0) + attackBonus,
+          meleeMasteryBonusUntilActivation:
+            (next.meleeMasteryBonusUntilActivation ?? 0) + masteryBonus,
+          rangedMasteryBonusUntilActivation:
+            (next.rangedMasteryBonusUntilActivation ?? 0) + masteryBonus,
+        };
+        entries.push(
+          `«${next.name}» получает бонусы к Атакам до конца Активации: +${attackBonus} Кубик Атаки и +${masteryBonus} Кубик Мастерства.`,
+        );
+      }
+      const units = state.units.map(entry => {
+        if (entry.id === unit.id) {
+          return {
+            ...next,
+            timeMarkers: next.timeMarkers - tile.timeCost,
+          };
+        }
+        if (entry.id === item.id) {
+          return {
+            ...entry,
+            deployed: false,
+            boundToUnitId: null,
+            reserve: false,
+          };
+        }
+        return entry;
+      });
+      set({
+        units,
+        activation: {
+          ...activation,
+          usage: {
+            ...activation.usage,
+            actionIds: [...activation.usage.actionIds, tile.id],
+            timeSpent: activation.usage.timeSpent + tile.timeCost,
+          },
+          selectedActionId: null,
+          reachable: [],
+          targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
+        },
+        reachable: [],
+      });
+      entries.push(`«${item.name}» убран с игрового поля.`);
+      addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
       return;
     }
 
@@ -13381,7 +13898,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             meleeAttackBonus: meleeAttackBonusFor(reactor),
             meleeMasteryBonus: reactor.meleeMasteryBonusUntilActivation ?? 0,
             meleeAgilityBonus: reactor.meleeAgilityBonusUntilActivation ?? 0,
-            rangedAttackBonus: reactor.rangedAttackBonus ?? 0,
+            rangedAttackBonus:
+              (reactor.rangedAttackBonus ?? 0) +
+              (reactor.rangedAttackBonusUntilActivation ?? 0),
+            rangedMasteryBonus:
+              reactor.rangedMasteryBonusUntilActivation ?? 0,
             equipmentAgility: reactor.equipmentBonuses?.attackAgility ?? 0,
           },
           defenseBonus:
@@ -14848,6 +15369,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const attacker = units.find(item => item.id === pending.attackerId);
+    let chargedLogs: string[] = [];
+    if (attacker) {
+      const charged = resolveChargedWeapon(
+        { ...state, units, stats },
+        attacker.id,
+        pending.targetId,
+      );
+      if (charged) {
+        units = charged.units;
+        stats = charged.stats;
+        chargedLogs = charged.logs;
+      }
+    }
     const tile = activation
       ? attacker?.attackTiles.find(item => item.id === activation.selectedActionId)
       : undefined;
@@ -14878,6 +15412,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activation: nextActivation,
       reachable: [],
       logs: [
+        ...chargedLogs.map(text => createNewLog(text, 'Шаг 11')),
         ...deathLogs.map(text => createNewLog(text, 'Шаг 11')),
         ...state.logs,
       ].slice(0, 300),
@@ -17446,6 +17981,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала подтвердите или отмените «Взять предмет».', 'Шаг 6');
       return;
     }
+    if (state.pendingRampageCancel?.length) {
+      log(
+        'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
+        'Статусы',
+      );
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -17577,6 +18119,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         meleeAttackBonusUntilActivation: 0,
         meleeMasteryBonusUntilActivation: 0,
         meleeAgilityBonusUntilActivation: 0,
+        rangedAttackBonusUntilActivation: 0,
+        rangedMasteryBonusUntilActivation: 0,
         meleeLifeDrainUntilActivation: false,
         pendingRampageAtActivationEnd: false,
         temporaryActionTiles: [],
@@ -17823,6 +18367,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала подтвердите или отмените «Взять предмет».', 'Шаг 6');
       return;
     }
+    if (state.pendingRampageCancel?.length) {
+      log(
+        'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
+        'Статусы',
+      );
+      return;
+    }
     if (state.pendingSurface) {
       log('Сначала выберите место Выхода на поверхность.', 'Снаряжение');
       return;
@@ -17991,6 +18542,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingTakeItem) {
       log('Сначала подтвердите или отмените «Взять предмет».', 'Шаг 6');
+      return;
+    }
+    if (state.pendingRampageCancel?.length) {
+      log(
+        'Сначала решите, отменяет ли «Разгул» полученный Маркер Состояния.',
+        'Статусы',
+      );
       return;
     }
     if (state.pendingSurface) {
@@ -18413,7 +18971,11 @@ const resolveGroupAttack = (
         meleeAttackBonus: meleeAttackBonusFor(attacker),
         meleeMasteryBonus: attacker.meleeMasteryBonusUntilActivation ?? 0,
         meleeAgilityBonus: attacker.meleeAgilityBonusUntilActivation ?? 0,
-        rangedAttackBonus: attacker.rangedAttackBonus ?? 0,
+        rangedAttackBonus:
+          (attacker.rangedAttackBonus ?? 0) +
+          (attacker.rangedAttackBonusUntilActivation ?? 0),
+        rangedMasteryBonus:
+          attacker.rangedMasteryBonusUntilActivation ?? 0,
         equipmentAgility: attacker.equipmentBonuses?.attackAgility ?? 0,
       },
       defender: {
@@ -18516,3 +19078,33 @@ const resolveGroupAttack = (
     killed: isUnitDead(secondAfter),
   };
 };
+
+// «Разгул» может отменить только что полученный Маркер Состояния. Уведомление
+// приходит из чистого addStateMarker, чтобы покрыть и атаки, и ландшафт, и карты.
+setStateMarkerAppliedListener((unit, marker) => {
+  if (unit.isItem || !unit.statuses.includes('rampage')) return;
+  useGameStore.setState(state => {
+    if (state.matchFinished) return {};
+    const entries = state.pendingRampageCancel ?? [];
+    if (
+      entries.some(
+        entry => entry.unitId === unit.id && entry.marker === marker,
+      )
+    ) {
+      return {};
+    }
+    return {
+      pendingRampageCancel: [
+        ...entries,
+        {
+          id: `rampage-${unit.id}-${marker}-${Date.now()}-${Math.random()
+            .toString(36)
+            .slice(2, 6)}`,
+          unitId: unit.id,
+          unitName: unit.name,
+          marker,
+        },
+      ],
+    };
+  });
+});

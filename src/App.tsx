@@ -19,6 +19,7 @@ import ForetellPanel from './components/ForetellPanel';
 import SpoilagePanel from './components/SpoilagePanel';
 import FeastPanel from './components/FeastPanel';
 import TakeItemPanel from './components/TakeItemPanel';
+import RampageCancelPanel from './components/RampageCancelPanel';
 import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
@@ -819,6 +820,7 @@ function App() {
           <SpoilagePanel />
           <FeastPanel />
           <TakeItemPanel />
+          <RampageCancelPanel />
           <FlankEntryPanel />
           <SurfacePanel />
           <StrikeShadowPanel />

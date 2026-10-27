@@ -42,6 +42,19 @@ export const MAX_TIME_MARKERS = 3;
 const MIN_MOVEMENT = 1;
 
 /**
+ * Уведомление о новом Маркере Состояния. Используется движком для окна
+ * «Разгул может отменить Маркер»; сама таблица Маркеров остаётся чистой.
+ */
+type StateMarkerAppliedListener = (unit: Unit, marker: StateMarker) => void;
+let stateMarkerAppliedListener: StateMarkerAppliedListener | null = null;
+
+export const setStateMarkerAppliedListener = (
+  listener: StateMarkerAppliedListener | null,
+): void => {
+  stateMarkerAppliedListener = listener;
+};
+
+/**
  * Может ли миниатюра получить Маркер Состояния.
  * Огромные миниатюры защищены, если источник не Огромный.
  */
@@ -101,10 +114,9 @@ export const addStateMarker = (
     return { unit, applied: false, reason: `Маркер «${STATE_MARKER_LABEL[marker]}» уже есть.` };
   }
 
-  return {
-    unit: { ...unit, stateMarkers: [...unit.stateMarkers, marker] },
-    applied: true,
-  };
+  const next = { ...unit, stateMarkers: [...unit.stateMarkers, marker] };
+  stateMarkerAppliedListener?.(next, marker);
+  return { unit: next, applied: true };
 };
 
 /** Снимает Маркер Состояния. */

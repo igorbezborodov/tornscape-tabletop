@@ -181,6 +181,7 @@ export type ActionKind =
   | 'counterAttack'
   | 'reaction'
   | 'equipment'
+  | 'itemAction'
   | 'burrow'
   | 'surface'
   | 'summon';
@@ -198,6 +199,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   counterAttack: 'Встречная атака',
   reaction: 'Реакция',
   equipment: 'Снаряжение',
+  itemAction: 'Действие предмета',
   burrow: 'Уйти под землю',
   surface: 'Выйти на поверхность',
   summon: 'Призыв',
@@ -391,8 +393,12 @@ export type Unit = {
   meleeAttackBonus?: number;
   /** Бонус Кубиков Атаки Ближнего Боя до конца Активации. */
   meleeAttackBonusUntilActivation?: number;
+  /** Бонус Кубиков Атаки Дистанционной Атаки до конца Активации. */
+  rangedAttackBonusUntilActivation?: number;
   /** Бонус Кубиков Мастерства к Атаке Ближнего Боя до конца Активации. */
   meleeMasteryBonusUntilActivation?: number;
+  /** Бонус Кубиков Мастерства к Дистанционной Атаке до конца Активации. */
+  rangedMasteryBonusUntilActivation?: number;
   /** Бонус Кубиков Ловкости к Атаке Ближнего Боя до конца Активации. */
   meleeAgilityBonusUntilActivation?: number;
   /** «Дар Варгата»: получить «Разгул» в конце Активации за убийство. */
