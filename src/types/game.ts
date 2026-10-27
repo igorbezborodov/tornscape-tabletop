@@ -179,6 +179,7 @@ export type ActionKind =
   | 'rangedAttack'
   | 'healWounds'
   | 'counterAttack'
+  | 'reaction'
   | 'equipment'
   | 'burrow'
   | 'surface';
@@ -194,6 +195,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   rangedAttack: 'Дистанционная атака',
   healWounds: 'Перевязать раны',
   counterAttack: 'Встречная атака',
+  reaction: 'Реакция',
   equipment: 'Снаряжение',
   burrow: 'Уйти под землю',
   surface: 'Выйти на поверхность',
@@ -254,6 +256,15 @@ export type ActionTile = {
  * Поля `hp/maxHp/size/defensePool/attackTiles` — статические параметры карточки,
  * остальные поля меняются в ходе партии.
  */
+/** Вид спасения от смерти, который сейчас ожидает реакции. */
+export type DeathSaveAbility = 'zombie' | 'serum';
+
+/** Проваленный бросок спасения: карты могут сделать его успешным. */
+export type PendingDeathSave = {
+  ability: DeathSaveAbility;
+  roll: DieResult[];
+};
+
 export type EquipmentBonuses = {
   /** +1 зелёный кубик к любой Атаке. */
   attackAgility?: number;
@@ -279,6 +290,8 @@ export type Unit = {
   id: string;
   name: string;
   player: PlayerId;
+  /** Исходный владелец на время «Слова Власти» / взятия под контроль. */
+  originalPlayer?: PlayerId;
   /** Слаг фракции из БД (krigmark, angelin, ...). */
   faction: string;
   /** Портрет юнита из каталога: на поле заменяет подпись из первых букв. */
@@ -356,6 +369,8 @@ export type Unit = {
   concentration: number;
   /** Бонус Кубиков Защиты от Реакции «Защита» до конца активации. */
   defenseBonus: number;
+  /** Бонус Кубиков Ловкости от Реакции «Защита» до конца активации. */
+  defenseAgilityBonus?: number;
   /** «Слово Войны»: бонус Кубиков Атаки Ближнего Боя до конца Хода. */
   meleeAttackBonus?: number;
   /** «Слово Войны»: бонус Кубиков Дистанционной Атаки до конца Хода. */
@@ -374,12 +389,21 @@ export type Unit = {
   flightLevel?: number;
   /** «Толстая Шкура»: игнорирует Бронебойность, Пробивание и Сокрушительный Урон. */
   ignoreArmorRules?: boolean;
+  /** «Укреплённые Пластины»: игнорирует только Бронебойность и Пробивание. */
+  ignoreArmorPiercing?: boolean;
   /** «Дар Варгата»: при убийстве получить Разгул. */
   rampageOnKill?: boolean;
   /** «Проводник Смерти»: уровень способности. */
   deathConduitLevel?: number;
-  /** «Не-Жизнь»: следующая проверка Зомби автоматически успешна. */
-  unlifeAutoSuccess?: boolean;
+  /** Ход, в котором уже срабатывала способность «Зомби». */
+  zombieSaveTurn?: number;
+  /** Ход, в котором уже срабатывала «Сыворотка Не-Жизни». */
+  serumSaveTurn?: number;
+  /**
+   * Проваленный бросок спасения от смерти. Миниатюра уже с 0 Жизней, но ещё
+   * не убита: открыто окно «Не-Жизни» и «Усиленной Сыворотки».
+   */
+  pendingDeathSave?: PendingDeathSave;
   /** Временные Плитки Действий, добавленные Картой Бога. */
   temporaryActionTiles?: ActionTile[];
   /** «Воля Света»/«Укрепить Доспех»: бонус Защиты против видов урона. */
@@ -408,6 +432,8 @@ export type Unit = {
   deployed: boolean;
   /** «Уйти под землю»: миниатюра вне поля до действия «Выйти на поверхность». */
   underground?: boolean;
+  /** «Призрачные Врата»: миниатюра убрана до конца Хода. */
+  ghostGateRemoved?: boolean;
   /** Гекс/Гексон, где миниатюра ушла под землю. */
   burrowOrigin?: HexCoord;
   /** Ориентация следа на момент ухода под землю. */
@@ -565,6 +591,8 @@ export type Whirlwind = {
   allegiance: PlayerId | null;
   /** Домен, к которому вихрь привержен. */
   domain: DomainSlug | null;
+  /** Направление стороны «Успех + Успех» (индекс направления Гексонов 0–5). */
+  orientation?: number;
   /** Вихрь-смерч (сценарий 16): приверженность определяется при каждом взаимодействии. */
   isMaelstrom?: boolean;
   /** Вихрь из схемы сценария: двигается только по правилам сценария. */

@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { canReturnUnit, playerTitle, useGameStore } from '../store/gameStore';
+import { hasAbility } from '../lib/abilities';
 import { DOMAIN_LABEL } from '../types/game';
 import type { DomainSlug, GodCardInput } from '../types/game';
 
@@ -80,7 +81,9 @@ const GodHandPanel = () => {
       const returnTarget =
         pendingGodCard.slug === 'return' && canReturnUnit(unit, actor, turn);
       const reserveAmbush =
-        pendingGodCard.slug === 'strike_from_the_shadows' && unit.reserve;
+        pendingGodCard.slug === 'strike_from_the_shadows' &&
+        unit.reserve &&
+        hasAbility(unit, 'ЛЕСНАЯ ЗАСАДА');
       if (
         !dyingTarget &&
         !returnTarget &&

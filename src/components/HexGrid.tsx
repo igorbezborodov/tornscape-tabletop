@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import { useGameStore } from '../store/gameStore';
-import { HEX_SIZE, hexKey, hexPath, hexToPixel, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
+import { attackForecastFor, useGameStore } from '../store/gameStore';
+import { HEX_SIZE, HEXSON_DIRS, hexKey, hexPath, hexToPixel, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
 import { footprintAt, isHexsonMover, orientationCount, unitFootprint } from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
 import {
@@ -8,8 +8,11 @@ import {
   SCENARIO_MARKER_LABEL,
   STATE_MARKER_ICON,
   TERRAIN_ICON,
+  DAMAGE_TYPE_LABEL,
+  DOMAIN_LABEL,
   isCoverTerrain,
   isHazardTerrain,
+  type DomainSlug,
   type HexCoord,
   type TerrainData,
   type Unit,
@@ -38,6 +41,14 @@ const TERRAIN_FONT = HEX_SIZE * 0.44;
 const MARKER_FONT = HEX_SIZE * 0.3;
 const WHIRLWIND_RADIUS = HEX_SIZE * 2.1;
 const WHIRLWIND_STROKE = HEX_SIZE * 0.1;
+
+/** Цвета Приверженности — как жетоны Веры на карточках миниатюр. */
+const DOMAIN_COLOR: Record<DomainSlug, string> = {
+  torgvar: '#c9a227',
+  otraaks: '#c0392b',
+  rouna: '#4a9a55',
+  noktiis: '#2e2639',
+};
 
 // Зум относительно точки (px, py) в координатах viewBox
 const zoomAbout = (view: ViewBox, baseW: number, px: number, py: number, factor: number): ViewBox => {
@@ -76,6 +87,7 @@ const buttonStyle: CSSProperties = {
 };
 
 const HexGrid = () => {
+  const gameState = useGameStore();
   const {
     grid,
     hexsonCenters,
@@ -105,8 +117,7 @@ const HexGrid = () => {
     beginActivation,
     moveActiveUnit,
     selectAttackTarget,
-    declareReaction,
-  } = useGameStore();
+  } = gameState;
 
   const [selectedDeployId, setSelectedDeployId] = useState<string | null>(null);
   const [pendingMoveAnchor, setPendingMoveAnchor] = useState<HexCoord | null>(null);
@@ -318,6 +329,8 @@ const HexGrid = () => {
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; lastX: number; lastY: number; moved: boolean } | null>(null);
   const suppressClickRef = useRef(false);
   const [isPanning, setIsPanning] = useState(false);
+  const [hoveredUnitId, setHoveredUnitId] = useState<string | null>(null);
+  const attackForecast = useMemo(() => attackForecastFor(gameState), [gameState]);
 
   const unitsByHex = useMemo(() => {
     const m = new Map<string, Unit>();
@@ -595,12 +608,6 @@ const HexGrid = () => {
         selectAttackTarget(markerAt.id);
         return;
       }
-      // Одиночная Реакция «Защита» заявляется до атаки, поэтому клик по себе
-      // трактуется как подготовка к защите.
-      if (unitAt && activation && unitAt.id === activation.unitId) {
-        declareReaction(unitAt.id, 'defend');
-        return;
-      }
       return;
     }
 
@@ -650,6 +657,87 @@ const HexGrid = () => {
     return fill;
   };
 
+  const attackTooltip = (() => {
+    if (!hoveredUnitId || !attackForecast) return null;
+    if (hoveredUnitId !== activation?.unitId) return null;
+    const hovered = units.find(unit => unit.id === hoveredUnitId);
+    if (!hovered) return null;
+    const footprint =
+      hovered.size === 'big' ||
+      hovered.size === 'largeInfantry' ||
+      hovered.size === 'huge'
+        ? unitFootprint(hovered, hexsonCenters)
+        : null;
+    const circle = footprint
+      ? getInscribedCircleForHexes(footprint.hexes, HEX_SIZE)
+      : null;
+    const anchor = circle
+      ? circle.center
+      : hexToPixel(hovered.position);
+    const iconRadius = circle?.radius ?? UNIT_RADIUS;
+    const width = Math.min(460, view.w * 0.72);
+    const scale = width / 460;
+    const padding = 16 * scale;
+    const headerFont = 16 * scale;
+    const fontSize = 14 * scale;
+    const lineHeight = 22 * scale;
+    const headerY = padding + headerFont;
+    const lineStart = headerY + 14 * scale + fontSize;
+    const lines = [
+      `Кубики атакующего: ${attackForecast.attack.attack}⚔ ${attackForecast.attack.agility}🌀 ${attackForecast.attack.mastery}✴`,
+      `Урон: ${attackForecast.damage} · ${
+        attackForecast.kind === 'melee' ? 'Ближний бой' : 'Дистанционная'
+      } · ${DAMAGE_TYPE_LABEL[attackForecast.damageType]}` +
+        (attackForecast.appliedPiercing > 0
+          ? ` · Бронебойность −${attackForecast.appliedPiercing}`
+          : '') +
+        (attackForecast.breaching ? ' · Пробивание' : ''),
+      attackForecast.mustEvade
+        ? 'Защита цели: недоступна (Сокрушительный Урон)'
+        : `Защита цели: ${attackForecast.defense}🛡 ${attackForecast.agility}🌀`,
+      `Уклонение: ${attackForecast.evasionAgility}🌀` +
+        (attackForecast.mustEvade ? ' (обязательно)' : ''),
+    ];
+    const height =
+      lineStart + (lines.length - 1) * lineHeight + padding;
+    const gap = Math.min(HEX_SIZE * 0.55, width * 0.06);
+    const margin = Math.min(HEX_SIZE * 0.35, width * 0.03);
+    // Миниатюра лежит в группе, повёрнутой на -40°. Тултип рисуем вне её,
+    // поэтому переводим позицию миниатюры в экранные координаты поля.
+    const mapRad = (-ICON_COUNTER_ROTATION * Math.PI) / 180;
+    const relX = anchor.x - centerX;
+    const relY = anchor.y - centerY;
+    const screenX =
+      centerX + relX * Math.cos(mapRad) - relY * Math.sin(mapRad);
+    const screenY =
+      centerY + relX * Math.sin(mapRad) + relY * Math.cos(mapRad);
+    const above = screenY - iconRadius - gap - height;
+    const flip = above < view.y + margin;
+    const preferredTop = flip ? screenY + iconRadius + gap : above;
+    const left = Math.max(
+      view.x + margin,
+      Math.min(view.x + view.w - width - margin, screenX - width / 2),
+    );
+    const top = Math.max(
+      view.y + margin,
+      Math.min(view.y + view.h - height - margin, preferredTop),
+    );
+    return {
+      left,
+      top,
+      width,
+      height,
+      lines,
+      padding,
+      headerFont,
+      fontSize,
+      lineHeight,
+      headerY,
+      lineStart,
+      header: `Атака: «${attackForecast.actionName}»`,
+    };
+  })();
+
   return (
     <div style={{ position: 'relative', userSelect: 'none' }}>
       <svg
@@ -659,6 +747,7 @@ const HexGrid = () => {
         onPointerMove={handlePointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
+        onPointerLeave={() => setHoveredUnitId(null)}
         onClickCapture={e => {
           if (suppressClickRef.current) {
             suppressClickRef.current = false;
@@ -693,6 +782,16 @@ const HexGrid = () => {
                 stroke="#3a4a5d"
                 strokeWidth={GRID_STROKE}
                 onClick={() => handleClick(hex)}
+                onPointerEnter={() => {
+                  if (unit) setHoveredUnitId(unit.id);
+                }}
+                onPointerLeave={() => {
+                  if (unit) {
+                    setHoveredUnitId(current =>
+                      current === unit.id ? null : current,
+                    );
+                  }
+                }}
               />
             );
           })}
@@ -1006,6 +1105,35 @@ const HexGrid = () => {
                   : whirlwind.allegiance === 'player2'
                     ? '#d05a5a'
                     : '#b0a0e0';
+              const domain = whirlwind.domain;
+              const domainColor = domain ? DOMAIN_COLOR[domain] : null;
+              const dotX = x + WHIRLWIND_RADIUS * 0.72;
+              const dotY = y - WHIRLWIND_RADIUS * 0.72;
+              const dotRadius = HEX_SIZE * 0.27;
+              const orientation =
+                (((whirlwind.orientation ?? 2) % HEXSON_DIRS.length) +
+                  HEXSON_DIRS.length) %
+                HEXSON_DIRS.length;
+              const arrowVector = hexToPixel(HEXSON_DIRS[orientation]);
+              const arrowLength = Math.hypot(arrowVector.x, arrowVector.y) || 1;
+              const ux = arrowVector.x / arrowLength;
+              const uy = arrowVector.y / arrowLength;
+              const arrowStart = {
+                x: x + ux * WHIRLWIND_RADIUS * 0.54,
+                y: y + uy * WHIRLWIND_RADIUS * 0.54,
+              };
+              const arrowEnd = {
+                x: x + ux * WHIRLWIND_RADIUS * 0.92,
+                y: y + uy * WHIRLWIND_RADIUS * 0.92,
+              };
+              const arrowHeadBack = {
+                x: arrowEnd.x - ux * HEX_SIZE * 0.34,
+                y: arrowEnd.y - uy * HEX_SIZE * 0.34,
+              };
+              const arrowHeadSide = {
+                x: -uy * HEX_SIZE * 0.18,
+                y: ux * HEX_SIZE * 0.18,
+              };
               return (
                 <g key={`whirlwind-${whirlwind.id}`}>
                   <circle
@@ -1017,31 +1145,160 @@ const HexGrid = () => {
                     strokeWidth={WHIRLWIND_STROKE}
                     strokeDasharray={`${HEX_SIZE * 0.3} ${HEX_SIZE * 0.2}`}
                   />
+
+                  {whirlwind.isMaelstrom && (
+                    <text
+                      x={x - WHIRLWIND_RADIUS * 0.78}
+                      y={y - WHIRLWIND_RADIUS * 0.7}
+                      textAnchor="middle"
+                      fontSize={HEX_SIZE * 0.22}
+                      fontWeight="bold"
+                      fill="#ffbd66"
+                      transform={`rotate(${ICON_COUNTER_ROTATION} ${x - WHIRLWIND_RADIUS * 0.78} ${y - WHIRLWIND_RADIUS * 0.7})`}
+                    >
+                      СМЕРЧ
+                    </text>
+                  )}
+
+                  {/* Красная стрелка — сторона «Успех + Успех» на плитке Вихря. */}
+                  <g>
+                    <title>Направление «Успех + Успех»</title>
+                    <line
+                      x1={arrowStart.x}
+                      y1={arrowStart.y}
+                      x2={arrowEnd.x}
+                      y2={arrowEnd.y}
+                      stroke="#4a0f12"
+                      strokeWidth={HEX_SIZE * 0.14}
+                      strokeLinecap="round"
+                    />
+                    <line
+                      x1={arrowStart.x}
+                      y1={arrowStart.y}
+                      x2={arrowEnd.x}
+                      y2={arrowEnd.y}
+                      stroke="#e5484d"
+                      strokeWidth={HEX_SIZE * 0.08}
+                      strokeLinecap="round"
+                    />
+                    <polygon
+                      points={[
+                        `${arrowEnd.x},${arrowEnd.y}`,
+                        `${arrowHeadBack.x + arrowHeadSide.x},${arrowHeadBack.y + arrowHeadSide.y}`,
+                        `${arrowHeadBack.x - arrowHeadSide.x},${arrowHeadBack.y - arrowHeadSide.y}`,
+                      ].join(' ')}
+                      fill="#e5484d"
+                      stroke="#4a0f12"
+                      strokeWidth={HEX_SIZE * 0.035}
+                      strokeLinejoin="round"
+                    />
+                  </g>
+
+                  {/* Большое число оставшихся Кристаллов Эфира. */}
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={WHIRLWIND_RADIUS * 0.48}
+                    fill="rgba(14, 10, 24, 0.48)"
+                  />
                   <text
                     x={x}
-                    y={y - WHIRLWIND_RADIUS * 0.82}
+                    y={y + HEX_SIZE * 0.06}
                     textAnchor="middle"
-                    fontSize={HEX_SIZE * 0.62}
-                    transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - WHIRLWIND_RADIUS * 0.82})`}
+                    dominantBaseline="middle"
+                    fontSize={HEX_SIZE * 1.12}
+                    fontWeight="bold"
+                    fill="#f2e9ff"
+                    transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y + HEX_SIZE * 0.06})`}
                   >
-                    {whirlwind.isMaelstrom ? '🌪️' : '🌀'}
+                    {whirlwind.etherCrystals}
                   </text>
                   <text
                     x={x}
-                    y={y + WHIRLWIND_RADIUS * 0.95}
+                    y={y + WHIRLWIND_RADIUS * 0.4}
                     textAnchor="middle"
-                    fontSize={HEX_SIZE * 0.34}
+                    fontSize={HEX_SIZE * 0.2}
+                    letterSpacing={HEX_SIZE * 0.03}
                     fill="#d8ccff"
-                    transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y + WHIRLWIND_RADIUS * 0.95})`}
+                    opacity={0.8}
+                    transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y + WHIRLWIND_RADIUS * 0.4})`}
                   >
-                    💎 {whirlwind.etherCrystals}
+                    ЭФИР
                   </text>
+
+                  {/* Приверженность Вихря: цвет жетона Веры соответствующего домена. */}
+                  <g>
+                    <title>
+                      {domain
+                        ? `Приверженность: ${DOMAIN_LABEL[domain]}`
+                        : 'Приверженность: без домена'}
+                    </title>
+                    <circle
+                      cx={dotX}
+                      cy={dotY}
+                      r={dotRadius}
+                      fill={domainColor ?? 'rgba(255, 255, 255, 0.08)'}
+                      stroke={domain ? '#f2e9ff' : '#8a7aa8'}
+                      strokeWidth={HEX_SIZE * 0.045}
+                      strokeDasharray={
+                        domain ? undefined : `${HEX_SIZE * 0.08} ${HEX_SIZE * 0.06}`
+                      }
+                    />
+                    {domainColor && (
+                      <circle
+                        cx={dotX - dotRadius * 0.28}
+                        cy={dotY - dotRadius * 0.28}
+                        r={dotRadius * 0.24}
+                        fill="rgba(255, 255, 255, 0.45)"
+                      />
+                    )}
+                  </g>
                 </g>
               );
             })}
           </g>
 
         </g>
+
+        {/* Тултип атаки: пул кубиков для решения защищающегося. */}
+        {attackTooltip && (
+          <g style={{ pointerEvents: 'none' }}>
+            <rect
+              x={attackTooltip.left}
+              y={attackTooltip.top}
+              width={attackTooltip.width}
+              height={attackTooltip.height}
+              rx={12}
+              fill="rgba(10, 18, 32, 0.96)"
+              stroke="#88bbee"
+              strokeWidth={HEX_SIZE * 0.035}
+            />
+            <text
+              x={attackTooltip.left + attackTooltip.padding}
+              y={attackTooltip.top + attackTooltip.headerY}
+              fontSize={attackTooltip.headerFont}
+              fontWeight="bold"
+              fill="#dbeafe"
+            >
+              {attackTooltip.header}
+            </text>
+            {attackTooltip.lines.map((line, index) => (
+              <text
+                key={`attack-tooltip-${index}`}
+                x={attackTooltip.left + attackTooltip.padding}
+                y={
+                  attackTooltip.top +
+                  attackTooltip.lineStart +
+                  index * attackTooltip.lineHeight
+                }
+                fontSize={attackTooltip.fontSize}
+                fill={index === 0 ? '#f2dba4' : '#dbeafe'}
+              >
+                {line}
+              </text>
+            ))}
+          </g>
+        )}
       </svg>
 
       {/* «Возвращение»: выставление убитой миниатюры в своей зоне. */}
@@ -1507,7 +1764,9 @@ const HexGrid = () => {
             <div>{SCENARIO_MARKER_ICON.bound} {SCENARIO_MARKER_LABEL.bound} — снимается по условию</div>
             <div>{SCENARIO_MARKER_ICON.prisoner} {SCENARIO_MARKER_LABEL.prisoner}</div>
             <div>{SCENARIO_MARKER_ICON.common} {SCENARIO_MARKER_LABEL.common} — открывается по сценарию</div>
-            <div>🌀 Эфирный Вихрь · 🌪️ Смерч · 💎 запас Эфира</div>
+            <div>🌀 Эфирный Вихрь · 🌪️ Смерч · число в центре — запас Эфира</div>
+            <div>Цветной кружок у Вихря — Приверженность: 🟡 Торгвар · 🔴 Отраакс · 🟢 Роуна · ⚫ Ноктиис</div>
+            <div>↖ Красная стрелка — направление «Успех + Успех»</div>
             <div>◇ золотой ромб — Маркер Времени</div>
             <div>Серый пунктир на жетоне — уже активирована</div>
           </div>

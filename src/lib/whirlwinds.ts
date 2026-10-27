@@ -34,13 +34,19 @@ const nextWhirlwindId = (): string => {
 /** Создаёт нейтральный Вихрь в указанном Гексоне. */
 export const createWhirlwind = (
   position: HexCoord,
-  options: { etherCrystals?: number; domain?: DomainSlug | null; isMaelstrom?: boolean } = {},
+  options: {
+    etherCrystals?: number;
+    domain?: DomainSlug | null;
+    isMaelstrom?: boolean;
+    orientation?: number;
+  } = {},
 ): Whirlwind => ({
   id: nextWhirlwindId(),
   position,
   etherCrystals: options.etherCrystals ?? DEFAULT_ETHER_CRYSTALS,
   allegiance: null,
   domain: options.domain ?? null,
+  orientation: options.orientation ?? 2,
   isMaelstrom: options.isMaelstrom ?? false,
 });
 

@@ -7,8 +7,10 @@ import FaithChoicePanel from './components/FaithChoicePanel';
 import EtherealPanel from './components/EtherealPanel';
 import SealCancellationPanel from './components/SealCancellationPanel';
 import SurfacePanel from './components/SurfacePanel';
+import StrikeShadowPanel from './components/StrikeShadowPanel';
+import DeathSavePanel from './components/DeathSavePanel';
 import UnitBattleCard from './components/UnitBattleCard';
-import { activeActions, playerTitle, useGameStore } from './store/gameStore';
+import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
 import { scenarioById } from './lib/scenarios';
 import {
@@ -127,6 +129,8 @@ function App() {
     : undefined;
   const pendingTargetId = activation?.selectedTargetId ?? null;
   const targetConfirmed = activation?.targetConfirmed ?? false;
+  const attackForecast = attackForecastFor(state);
+  const reactionChoices = reactionChoicesFor(state);
   const pendingCounterIds = new Set(
     (activation?.pendingCounters ?? []).map(counter => counter.unitId),
   );
@@ -598,46 +602,6 @@ function App() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '400px', maxWidth: '100%' }}>
           {renderPhaseControls()}
 
-          {/* Выбор защищающегося перед атакой */}
-          <div style={panelStyle}>
-            <div style={{ fontSize: 13, opacity: 0.75, marginBottom: 6 }}>
-              Защищающийся объявляет до броска атакующего:
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                onClick={() => state.setDefenseChoice('defend')}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 6,
-                  color: '#fff',
-                  fontSize: 14,
-                  cursor: 'pointer',
-                  flex: 1,
-                  borderColor: state.defenseChoice === 'defend' ? '#c9a227' : '#55708a',
-                  background: state.defenseChoice === 'defend' ? '#4a5a2f' : '#33506d',
-                }}
-              >
-                Защита
-              </button>
-              <button
-                onClick={() => state.setDefenseChoice('evasion')}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 6,
-                  color: '#fff',
-                  fontSize: 14,
-                  cursor: 'pointer',
-                  flex: 1,
-                  borderColor: state.defenseChoice === 'evasion' ? '#c9a227' : '#55708a',
-                  background: state.defenseChoice === 'evasion' ? '#4a5a2f' : '#33506d',
-                }}
-                title="Бросок только Кубиками Ловкости; каждый успех отменяет обычный Успех Атаки."
-              >
-                Уклонение
-              </button>
-            </div>
-          </div>
-
           {/* Шаг 6: цель атаки — карточка, состояние и заявление Встречных Атак */}
           {pendingTargetId && selectedTarget && (
             <div style={{ ...panelStyle, border: '1px solid #c9a227', maxHeight: '80vh', overflowY: 'auto' }}>
@@ -695,13 +659,128 @@ function App() {
                       ))}
                     </div>
                   )}
+                  {reactionChoices.length > 0 ? (
+                    <div style={{ marginTop: 10 }}>
+                      <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 5 }}>
+                        Реакции защищающегося:
+                      </div>
+                      {reactionChoices.map(choice => (
+                        <div key={choice.unitId} style={{ marginBottom: 7 }}>
+                          <div style={{ fontSize: 13, opacity: 0.9, marginBottom: 4 }}>
+                            «{choice.name}»:
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            {choice.tiles.map(tile => (
+                              <button
+                                key={`${choice.unitId}-${tile.id}`}
+                                type="button"
+                                onClick={() =>
+                                  declareReaction(choice.unitId, 'action', tile.id)
+                                }
+                                style={{
+                                  padding: '6px 8px',
+                                  borderRadius: 6,
+                                  border: '1px solid #6f8ab0',
+                                  background: '#2f4560',
+                                  color: '#fff',
+                                  cursor: 'pointer',
+                                  fontSize: 13,
+                                }}
+                                title={tile.description}
+                              >
+                                {tile.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8 }}>
+                      Других Реакций нет.
+                    </div>
+                  )}
+                  {attackForecast && (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        padding: 8,
+                        borderRadius: 6,
+                        background: '#1f2d3d',
+                      }}
+                    >
+                      <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 6 }}>
+                        {attackForecast.mustEvade
+                          ? 'Сокрушительный Урон: доступно только Уклонение.'
+                          : 'Способ Броска Защиты:'}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          disabled={attackForecast.mustEvade}
+                          onClick={() => state.setDefenseChoice('defend')}
+                          style={{
+                            flex: 1,
+                            padding: '6px 8px',
+                            borderRadius: 5,
+                            fontSize: 13,
+                            color: '#fff',
+                            cursor: attackForecast.mustEvade
+                              ? 'not-allowed'
+                              : 'pointer',
+                            opacity: attackForecast.mustEvade ? 0.4 : 1,
+                            border:
+                              !attackForecast.mustEvade &&
+                              state.defenseChoice === 'defend'
+                                ? '1px solid #c9a227'
+                                : '1px solid #55708a',
+                            background:
+                              !attackForecast.mustEvade &&
+                              state.defenseChoice === 'defend'
+                                ? '#4a5a2f'
+                                : '#33506d',
+                          }}
+                        >
+                          Защита · {attackForecast.defense}🛡{' '}
+                          {attackForecast.agility}🌀
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => state.setDefenseChoice('evasion')}
+                          style={{
+                            flex: 1,
+                            padding: '6px 8px',
+                            borderRadius: 5,
+                            fontSize: 13,
+                            color: '#fff',
+                            cursor: 'pointer',
+                            border:
+                              attackForecast.mustEvade ||
+                              state.defenseChoice === 'evasion'
+                                ? '1px solid #c9a227'
+                                : '1px solid #55708a',
+                            background:
+                              attackForecast.mustEvade ||
+                              state.defenseChoice === 'evasion'
+                                ? '#4a5a2f'
+                                : '#33506d',
+                          }}
+                        >
+                          Уклонение · {attackForecast.evasionAgility}🌀
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
               <button
                 type="button"
                 onClick={() =>
                   targetConfirmed
-                    ? confirmAttack(pendingTargetId, { skipReactions: true })
+                    ? confirmAttack(pendingTargetId, {
+                        skipReactions: true,
+                        evasion: state.defenseChoice === 'evasion',
+                      })
                     : confirmAttack(pendingTargetId)
                 }
                 style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px', marginTop: 10 }}
@@ -714,6 +793,8 @@ function App() {
           <FaithChoicePanel />
           <SealCancellationPanel />
           <SurfacePanel />
+          <StrikeShadowPanel />
+          <DeathSavePanel />
           <EtherealPanel />
 
           {/* Инициатива */}

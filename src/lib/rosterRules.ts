@@ -933,11 +933,24 @@ const standardKindOf = (name: string): ActionKind | null => {
 /** Преобразует плитку из карточного JSON в игровую Плитку Действия. */
 export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
   const standardKind = standardKindOf(action.name);
-  const kind: ActionKind =
-    action.kind === 'meleeAttack' || action.kind === 'rangedAttack'
-      ? action.kind
-      : standardKind ?? ((action.damage ?? 0) > 0 ? 'meleeAttack' : 'investigate');
   const description = [...action.properties, action.text].filter(Boolean).join(' · ');
+  const isReactionCard = action.kind === 'reaction';
+  let kind: ActionKind;
+  if (action.kind === 'meleeAttack' || action.kind === 'rangedAttack') {
+    kind = action.kind;
+  } else if (isReactionCard && (action.damage ?? 0) > 0) {
+    // Reaction-плитки не печатают вид атаки отдельным полем. Дальнобойные
+    // профили (Встречный выстрел, Залп пистолетов) имеют дистанцию > 1.
+    kind = (action.range ?? 0) > 1 ? 'rangedAttack' : 'meleeAttack';
+  } else if (standardKind) {
+    kind = standardKind;
+  } else if (isReactionCard) {
+    kind = /Кубик\S*\s+(Защиты|Ловкости)/i.test(description)
+      ? 'defend'
+      : 'reaction';
+  } else {
+    kind = (action.damage ?? 0) > 0 ? 'meleeAttack' : 'investigate';
+  }
   const damage = action.damage ?? 0;
   const isAttack = kind === 'meleeAttack' || kind === 'rangedAttack';
   const pushMatch = description.match(/Толчок\s*:\s*(\d+)/i);
@@ -962,9 +975,9 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     id: action.id,
     name: action.name,
     kind,
-    timeCost: action.timeCost ?? 1,
+    timeCost: isReactionCard ? 0 : (action.timeCost ?? 1),
     range: action.range ?? 0,
-    reaction: action.kind === 'reaction' || kind === 'defend',
+    reaction: isReactionCard || kind === 'defend',
     damage: isAttack ? damage : undefined,
     damageType: damageTypeOf(action.damageType),
     pool:
