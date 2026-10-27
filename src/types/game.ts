@@ -253,6 +253,8 @@ export type EquipmentBonuses = {
   rangedTimeReduction?: number;
   /** Бонус Защиты против видов урона. */
   defenseVsType?: Partial<Record<DamageType, number>>;
+  /** +1 Защиты от атак Карт Богов. */
+  defenseVsGodCards?: number;
   /** Враги в смежных Гексах не могут заявлять Встречную Атаку. */
   noCounter?: boolean;
   /** Начинает игру со статусом «Разгул». */

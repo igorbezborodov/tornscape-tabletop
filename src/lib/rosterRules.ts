@@ -1139,6 +1139,9 @@ const EQUIPMENT_STAT_MODIFIERS: Record<string, {
   assassins_pendant: {
     bonuses: { noCounter: true },
   },
+  ring_of_resistance: {
+    bonuses: { defenseVsGodCards: 1 },
+  },
   food_supplies: {
     bonuses: { startRampage: true },
   },
@@ -1167,6 +1170,8 @@ const mergeEquipmentBonuses = (
         (right.defenseVsType?.[type as DamageType] ?? 0),
     ]),
   ) as Partial<Record<DamageType, number>>,
+  defenseVsGodCards:
+    (left.defenseVsGodCards ?? 0) + (right.defenseVsGodCards ?? 0),
   noCounter: Boolean(left.noCounter || right.noCounter),
   startRampage: Boolean(left.startRampage || right.startRampage),
 });

@@ -28,6 +28,7 @@ import type {
   DieFace,
   DieResult,
   DicePool,
+  EquipmentBonuses,
   MiniSize,
   MiniStatus,
   StateMarker,
@@ -75,6 +76,8 @@ export type AttackContext = {
   damageBonus?: number;
   /** «Контрудар»: Успехи Защиты считаются Критическими для ответного урона. */
   defenseSuccessesAsCriticals?: boolean;
+  /** Атака совершена Картой Бога. */
+  godCardAttack?: boolean;
   /** Атака без Урона: защищающийся не совершает Бросок Защиты. */
   noDefense?: boolean;
   /** Готовый результат переброса (групповая Дистанционная Атака). */
@@ -136,8 +139,18 @@ export type AttackContext = {
     properties?: UnitProperties;
     /** «Толстая Шкура»: игнорирует Бронебойность, Пробивание и Сокрушительный Урон. */
     ignoreArmorRules?: boolean;
+    /** Пассивные бонусы снаряжения защищающегося. */
+    equipmentBonuses?: EquipmentBonuses;
   };
 };
+
+const GOD_CARD_ATTACK_IDS = new Set([
+  'roasting_ritual',
+  'blades_of_flame',
+  'searing_beam',
+  'ray_of_chaos',
+  'shield_of_fire',
+]);
 
 export type CombatStepLog = {
   step: number;
@@ -437,7 +450,12 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   // --- Шаг 6: Бросок Защиты -------------------------------------------------
   const shield: DefensePool = ctx.defender?.defensePool ?? { defense: 0, agility: 0 };
   const defenseBonus =
-    (ctx.defenseBonus ?? 0) + defenseFromProperties + defenseEffectPools.defense;
+    (ctx.defenseBonus ?? 0) +
+    defenseFromProperties +
+    defenseEffectPools.defense +
+    (ctx.godCardAttack || GOD_CARD_ATTACK_IDS.has(action.id)
+      ? (ctx.defender?.equipmentBonuses?.defenseVsGodCards ?? 0)
+      : 0);
   const shieldAgility = shield.agility + defenseEffectPools.agility;
 
   // Уклонение: бросаются только Кубики Ловкости из щита (правило «Уклонение»).
@@ -1060,7 +1078,13 @@ export const advanceStagedAttack = (
     case 'defenseRoll': {
       const shield: DefensePool = next.ctx.defender?.defensePool ?? { defense: 0, agility: 0 };
       const defenseBonus =
-        (next.ctx.defenseBonus ?? 0) + setup.defenseFromProperties + setup.defenseEffectPools.defense;
+        (next.ctx.defenseBonus ?? 0) +
+        setup.defenseFromProperties +
+        setup.defenseEffectPools.defense +
+        (next.ctx.godCardAttack ||
+        GOD_CARD_ATTACK_IDS.has(next.ctx.action.id)
+          ? (next.ctx.defender?.equipmentBonuses?.defenseVsGodCards ?? 0)
+          : 0);
       const shieldAgility = shield.agility + setup.defenseEffectPools.agility;
       if (next.ctx.noDefense) {
         next.defenseDice = [];
