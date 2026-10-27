@@ -78,6 +78,8 @@ export type AttackContext = {
   defenseSuccessesAsCriticals?: boolean;
   /** Атака совершена Картой Бога. */
   godCardAttack?: boolean;
+  /** «Изгоняющий Символ Веры»: перебросить успешные Кубики Атаки. */
+  rerollSuccessfulAttackDice?: boolean;
   /** Атака без Урона: защищающийся не совершает Бросок Защиты. */
   noDefense?: boolean;
   /** Готовый результат переброса (групповая Дистанционная Атака). */
@@ -357,6 +359,27 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
         : '') +
       (immune ? ' Иммунитет цели: урон и эффекты не будут применены.' : ''),
   });
+
+  if (ctx.rerollSuccessfulAttackDice) {
+    const successful = attackDice.filter(
+      die =>
+        die.type === 'attack' &&
+        (die.face === 'success' || die.face === 'critical'),
+    ).length;
+    if (successful > 0) {
+      attackDice = rerollFaces(
+        attackDice,
+        'attack',
+        ['success', 'critical'],
+        successful,
+      );
+      steps.push({
+        step: 2,
+        title: 'Изгоняющий Символ Веры',
+        detail: `Переброшены все успешные Кубики Атаки (${successful}) → ${describeDice(attackDice)}`,
+      });
+    }
+  }
 
   // --- Шаг 3: Ловкость атакующего -------------------------------------------
   attackDice = applyAgility(attackDice, ['attack', 'mastery']);

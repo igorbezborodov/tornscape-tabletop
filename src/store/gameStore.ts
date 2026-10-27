@@ -330,6 +330,16 @@ const deployedUnits = (units: Unit[]): Unit[] =>
 const hasEquipmentSlug = (unit: Unit, slug: string): boolean =>
   Boolean(unit.equipment?.some(item => item.slug === slug && !item.discarded));
 
+const symbolOfFaithProtects = (state: GameState, target: Unit): boolean =>
+  state.units.some(
+    unit =>
+      unit.player === target.player &&
+      unit.hp > 0 &&
+      !unit.dead &&
+      hasEquipmentSlug(unit, 'symbol_of_faith') &&
+      unitDistance(unit, target, state.hexsonCenters) <= 1,
+  );
+
 const typedDefenseBonus = (unit: Unit, damageType: DamageType | undefined): number => {
   const type = damageType ?? 'physical';
   return (
@@ -4301,6 +4311,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               action: rayTile,
               kind: 'ranged',
               defenderEffects: target.effects,
+              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, target),
               defenderKeywords: target.keywords,
               defenderWounded: target.hp < target.maxHp,
               defenderStatuses: target.statuses,
@@ -4470,6 +4481,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               action: bladeTile,
               kind: 'melee',
               defenderEffects: target.effects,
+              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, target),
               defenderKeywords: target.keywords,
               defenderWounded: target.hp < target.maxHp,
               defenderStatuses: target.statuses,
@@ -4513,6 +4525,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               action: beamTile,
               kind: 'ranged',
               defenderEffects: target.effects,
+              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, target),
               defenderKeywords: target.keywords,
               defenderWounded: target.hp < target.maxHp,
               defenderStatuses: target.statuses,
@@ -4593,6 +4606,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           {
             action: shieldTile,
             kind: 'melee',
+            rerollSuccessfulAttackDice: symbolOfFaithProtects(state, attackerUnit),
             attackerEffects: defenderUnit.effects,
             defenderEffects: attackerUnit.effects,
             defenderKeywords: attackerUnit.keywords,
@@ -4673,6 +4687,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               action: ritual,
               kind: 'melee',
               defenderEffects: target.effects,
+              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, target),
               defenderKeywords: target.keywords,
               defenderWounded: target.hp < target.maxHp,
               defenderStatuses: target.statuses,
