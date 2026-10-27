@@ -337,7 +337,10 @@ const symbolOfFaithProtects = (state: GameState, target: Unit): boolean =>
       unit.hp > 0 &&
       !unit.dead &&
       hasEquipmentSlug(unit, 'symbol_of_faith') &&
-      unitDistance(unit, target, state.hexsonCenters) <= 1,
+      minHexsonDistanceBetween(
+        unitFootprint(unit, state.hexsonCenters),
+        unitFootprint(target, state.hexsonCenters),
+      ) <= 1,
   );
 
 const typedDefenseBonus = (unit: Unit, damageType: DamageType | undefined): number => {
