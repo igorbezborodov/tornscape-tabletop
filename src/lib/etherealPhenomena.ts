@@ -156,6 +156,8 @@ export type EtherealDraw = {
   id: string;
   card: EtherealPhenomenonSlug;
   side: EtherealSide;
+  /** Проверка «Сферы Поглощения» уже предложена для этого эффекта. */
+  cancellationChecked?: boolean;
 };
 
 export type EtherealContext = {

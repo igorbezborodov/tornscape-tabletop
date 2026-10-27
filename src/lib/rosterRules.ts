@@ -1079,6 +1079,7 @@ const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {
     timeCost: 3,
     range: 1,
     description: 'Реактивация союзного Кефера; стоимость 2 чёрных ромба.',
+    faithCost: { domain: 'noktiis', amount: 2 },
   },
   black_lute: {
     id: 'equip:black_lute',

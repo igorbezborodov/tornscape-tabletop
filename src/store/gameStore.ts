@@ -932,6 +932,20 @@ const resolveEtherealMelee = (
   };
 };
 
+/** Вражеские носители «Печати Искоренения Ереси» в 3 Гексонах от действующей миниатюры. */
+const sealBearersFor = (state: GameState, actor: Unit): Unit[] =>
+  deployedUnits(state.units).filter(
+    unit =>
+      unit.player !== actor.player &&
+      unit.hp > 0 &&
+      !unit.dead &&
+      hasEquipmentSlug(unit, 'seal_of_the_eradication_of_heresy') &&
+      minHexsonDistanceBetween(
+        unitFootprint(unit, state.hexsonCenters),
+        unitFootprint(actor, state.hexsonCenters),
+      ) <= 3,
+  );
+
 /** Маркер блокируется Защитой от соответствующего источника. */
 const etherealMarkerBlocked = (unit: Unit, marker: StateMarker): boolean =>
   isMarkerBlockedByDefense(unitProperties(unit), marker);
@@ -1667,6 +1681,8 @@ type GameState = {
   passGodPriority: () => void;
   /** Сбросить снаряжение и применить его разовый эффект. */
   discardEquipment: (unitId: string, slug: string) => void;
+  /** Применить или отклонить «Печать Искоренения Ереси». */
+  resolveFaithActionCancellation: (optionId: string) => void;
   /** Победные Очки и статистика сценария. */
   stats: Record<PlayerId, PlayerScenarioStats>;
   faithMarkers: Record<PlayerId, number>;
@@ -1674,6 +1690,19 @@ type GameState = {
   faithByDomain: Record<PlayerId, Record<DomainSlug, number>>;
   /** Криты мультиприверженных миниатюр ждут выбора цвета Веры. */
   pendingFaithChoices: PendingFaithChoice[];
+  /** Действие за Веру, эффект которого может отменить «Печать Искоренения Ереси». */
+  pendingFaithAction: {
+    unitId: string;
+    actionId: string;
+    player: PlayerId;
+    unitName: string;
+    actionName: string;
+    timeCost: number;
+    faithCost: Partial<Record<DomainSlug, number>>;
+    bearerIds: string[];
+  } | null;
+  /** После отказа от Печати действие продолжается без повторных Свободных Атак. */
+  sealResumeKey: string | null;
   /** Выбор Приверженности перед взаимодействием с Вихрем. */
   godStack: Array<{ id: string; card: GodCardInput; player: PlayerId; targetId?: string }>;
   godPriority: PlayerId | null;
@@ -3093,6 +3122,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   godDiscard: { player1: [], player2: [] },
   pendingGodCard: null,
   pendingFaithChoices: [],
+  pendingFaithAction: null,
+  sealResumeKey: null,
   godStack: [],
   godPriority: null,
   godPasses: 0,
@@ -3176,6 +3207,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       godDiscard: { player1: [], player2: [] },
       pendingGodCard: null,
       pendingFaithChoices: [],
+  pendingFaithAction: null,
+  sealResumeKey: null,
       godStack: [],
       godPriority: null,
       godPasses: 0,
@@ -3297,9 +3330,26 @@ export const useGameStore = create<GameState>((set, get) => ({
       'wild_force_pendant',
       'inevitable_merger',
       'planned_ambush',
+      'absorption_sphere',
     ]);
     if (!supported.has(slug)) {
       log('«' + equipment.name + '»: сбрасываемый эффект пока не автоматизирован.', 'Снаряжение');
+      return;
+    }
+    if (slug === 'absorption_sphere') {
+      const request = currentSelection(state.selectionStack);
+      if (
+        request?.payload?.purpose === 'ethereal' &&
+        request.payload.stage === 'absorption' &&
+        request.options.some(option => option.id === unit.id)
+      ) {
+        get().chooseEtherealOption(unit.id);
+        return;
+      }
+      log(
+        '«Сфера Поглощения»: сбрасывается в момент негативного эффекта Вихря в пределах 2 Гексонов.',
+        'Снаряжение',
+      );
       return;
     }
     let next: Unit = { ...unit };
@@ -3593,6 +3643,108 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({ initiativeWinner: null, initiativeRolls: [] });
       get().rollInitiative();
     }
+  },
+
+  resolveFaithActionCancellation: optionId => {
+    const state = get();
+    const pending = state.pendingFaithAction;
+    if (!pending) return;
+    if (optionId === 'decline') {
+      set({
+        pendingFaithAction: null,
+        sealResumeKey: `${pending.unitId}:${pending.actionId}`,
+      });
+      log(
+        `«Печать Искоренения Ереси» не применена — действие «${pending.actionName}» продолжается.`,
+        'Снаряжение',
+      );
+      get().selectAction(pending.actionId);
+      return;
+    }
+
+    const bearer = state.units.find(
+      item => item.id === optionId && pending.bearerIds.includes(item.id),
+    );
+    const actor = state.units.find(item => item.id === pending.unitId);
+    const activation = state.activation;
+    if (!bearer || !actor || !activation) return;
+    if (actor.timeMarkers < pending.timeCost) {
+      log('«Печать Искоренения Ереси»: недостаточно Маркеров Времени у действующей миниатюры.', 'Снаряжение');
+      return;
+    }
+    if (
+      !canPayDomainCost(
+        pending.player,
+        pending.faithCost,
+        state.faithByDomain,
+      )
+    ) {
+      log('«Печать Искоренения Ереси»: действующей миниатюре не хватает Веры.', 'Снаряжение');
+      return;
+    }
+
+    const totalFaith = Object.values(pending.faithCost).reduce(
+      (sum, amount) => sum + (amount ?? 0),
+      0,
+    );
+    const faithByDomain = payDomainCost(
+      pending.player,
+      pending.faithCost,
+      state.faithByDomain,
+    );
+    const faithMarkers = {
+      ...state.faithMarkers,
+      [pending.player]: Math.max(
+        0,
+        state.faithMarkers[pending.player] - totalFaith,
+      ),
+    };
+    const units = state.units.map(item => {
+      if (item.id === actor.id) {
+        return {
+          ...item,
+          timeMarkers: Math.max(0, item.timeMarkers - pending.timeCost),
+        };
+      }
+      if (item.id === bearer.id) {
+        return {
+          ...item,
+          equipment: (item.equipment ?? []).map(equipment =>
+            equipment.slug === 'seal_of_the_eradication_of_heresy'
+              ? { ...equipment, discarded: true }
+              : equipment,
+          ),
+        };
+      }
+      return item;
+    });
+
+    set({
+      units,
+      faithByDomain,
+      faithMarkers,
+      pendingFaithAction: null,
+      sealResumeKey: null,
+      activation: {
+        ...activation,
+        usage: {
+          actionIds: [...activation.usage.actionIds, pending.actionId],
+          attackUsed: activation.usage.attackUsed,
+          timeSpent: activation.usage.timeSpent + pending.timeCost,
+        },
+        selectedActionId: null,
+        reachable: [],
+        targetIds: [],
+        selectedTargetId: null,
+        counterOptions: [],
+        pendingCounters: [],
+      },
+      reachable: [],
+    });
+    log(
+      `«Печать Искоренения Ереси»: «${bearer.name}» сбрасывает печать и отменяет эффект действия «${pending.actionName}» у «${actor.name}». Стоимость действия оплачена.`,
+      'Снаряжение',
+    );
   },
 
   resolveFaithChoice: (id, domain) => {
@@ -5684,6 +5836,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   godDiscard: { player1: [], player2: [] },
   pendingGodCard: null,
       pendingFaithChoices: [],
+  pendingFaithAction: null,
+  sealResumeKey: null,
       godStack: [],
       godPriority: null,
       godPasses: 0,
@@ -6108,8 +6262,12 @@ export const useGameStore = create<GameState>((set, get) => ({
   activateFromReserve: (unitId, hex) => {
     const state = get();
     if (state.phase !== 'activation' || state.setupStage !== 'complete') return false;
-    if (state.ethereal.context || state.pendingWhirlwindDomain) {
-      log('Сначала разрешите взаимодействие с Вихрем.', 'Эфирный Вихрь');
+    if (
+      state.ethereal.context ||
+      state.pendingWhirlwindDomain ||
+      state.pendingFaithAction
+    ) {
+      log('Сначала разрешите текущий выбор.', 'Снаряжение');
       return false;
     }
 
@@ -6293,6 +6451,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingWhirlwindDomain) {
       log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
+      return;
+    }
+    if (state.pendingFaithAction) {
+      log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
       return;
     }
 
@@ -6643,6 +6805,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingWhirlwindDomain) {
       log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
+      return;
+    }
+    if (state.pendingFaithAction) {
+      log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
       return;
     }
 
@@ -6999,6 +7165,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
       return;
     }
+    if (state.pendingFaithAction) {
+      log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
+      return;
+    }
     if (
       state.pendingActionRoll &&
       state.pendingActionRoll.actionId !== actionId
@@ -7019,12 +7189,44 @@ export const useGameStore = create<GameState>((set, get) => ({
     const unit = state.units.find(item => item.id === activation.unitId);
     if (!unit) return;
 
+    const sealActionKey = `${activation.unitId}:${actionId}`;
+    const resumingSeal = state.sealResumeKey === sealActionKey;
+    if (resumingSeal) set({ sealResumeKey: null });
+
     const terrain = terrainAt(state.terrain, unit.position);
     const tile = actionById(unit, actionId, terrain);
     if (!tile) {
       log(`Действие «${actionId}» недоступно этой миниатюре.`, 'Шаг 5');
       return;
     }
+
+    const offerSealForFaithAction = (): boolean => {
+      if (resumingSeal) return false;
+      const bearers = sealBearersFor(state, unit);
+      if (bearers.length === 0) return false;
+      const faithCost: Partial<Record<DomainSlug, number>> = tile.faithCost
+        ? { [tile.faithCost.domain]: tile.faithCost.amount }
+        : {};
+      set({
+        pendingFaithAction: {
+          unitId: unit.id,
+          actionId: tile.id,
+          player: unit.player,
+          unitName: unit.name,
+          actionName: tile.name,
+          timeCost: tile.timeCost,
+          faithCost,
+          bearerIds: bearers.map(item => item.id),
+        },
+      });
+      addLogs([
+        {
+          text: `«${unit.name}» совершает действие за Веру «${tile.name}». Вражеская «Печать Искоренения Ереси» может отменить его эффект.`,
+          step: 'Снаряжение',
+        },
+      ]);
+      return true;
+    };
 
     const legality = checkActionLegality(unit, tile, activation.usage);
     if (!legality.allowed) {
@@ -7057,7 +7259,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
-    if (engaged && !isAttackAction(tile) && tile.kind !== 'concentrate') {
+    if (
+      engaged &&
+      !resumingSeal &&
+      !isAttackAction(tile) &&
+      tile.kind !== 'concentrate'
+    ) {
       const outcome = performFreeAttacks(
         state,
         unit.id,
@@ -7243,8 +7450,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         log('«Запас Семян»: нет свободного смежного Гекса.', 'Снаряжение');
         return;
       }
+      if (offerSealForFaithAction()) return;
       const units = [
-        ...state.units,
+        ...state.units.map(item =>
+          item.id === unit.id
+            ? { ...item, timeMarkers: item.timeMarkers - tile.timeCost }
+            : item,
+        ),
         makeSummonedUnit(summonTemplates.alraune, unit.player, slot),
       ];
       const faithByDomain = {
@@ -7254,9 +7466,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           rouna: state.faithByDomain[unit.player].rouna - 1,
         },
       };
+      const faithMarkers = {
+        ...state.faithMarkers,
+        [unit.player]: Math.max(0, state.faithMarkers[unit.player] - 1),
+      };
       set({
         units,
         faithByDomain,
+        faithMarkers,
         activation: {
           ...activation,
           usage: {
@@ -7297,16 +7514,24 @@ export const useGameStore = create<GameState>((set, get) => ({
         log('«Сигнальный Прибор»: нет союзного Кефера.', 'Снаряжение');
         return;
       }
-      const units = state.units.map(item =>
-        item.id === kefer.id
-          ? {
-              ...item,
-              activated: false,
-              timeMarkers: 1,
-              reactivations: Math.max(1, item.reactivations),
-            }
-          : item,
-      );
+      if (offerSealForFaithAction()) return;
+      const units = state.units.map(item => {
+        if (item.id === kefer.id) {
+          return {
+            ...item,
+            activated: false,
+            timeMarkers: 1,
+            reactivations: Math.max(1, item.reactivations),
+          };
+        }
+        if (item.id === unit.id) {
+          return {
+            ...item,
+            timeMarkers: item.timeMarkers - tile.timeCost,
+          };
+        }
+        return item;
+      });
       set({
         units,
         faithByDomain: {
@@ -7315,6 +7540,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             ...state.faithByDomain[unit.player],
             noktiis: state.faithByDomain[unit.player].noktiis - 2,
           },
+        },
+        faithMarkers: {
+          ...state.faithMarkers,
+          [unit.player]: Math.max(0, state.faithMarkers[unit.player] - 2),
         },
         activation: {
           ...activation,
@@ -10516,6 +10745,58 @@ export const useGameStore = create<GameState>((set, get) => ({
     const sideLabel = draw.side === 'positive' ? 'Положительный' : 'Отрицательный';
     const intro = `«${card.name}», ${sideLabel.toLowerCase()} эффект`;
     const effectText = card[draw.side].replace(/\s*\.\s*$/, '');
+
+    // «Сфера Поглощения»: можно сбросить до применения негативного эффекта.
+    if (draw.side === 'negative' && !draw.cancellationChecked) {
+      const sourcePosition =
+        state.whirlwinds.find(item => item.id === context.whirlwindId)?.position ??
+        whirlwindPosition;
+      const bearers = sourcePosition
+        ? deployedUnits(state.units).filter(
+            item =>
+              hasEquipmentSlug(item, 'absorption_sphere') &&
+              etherealFootprintWithin(state, item, sourcePosition, 2),
+          )
+        : [];
+      if (bearers.length > 0) {
+        const checkedDraw = { ...draw, cancellationChecked: true };
+        const current = get();
+        set({
+          ethereal: {
+            ...current.ethereal,
+            draws: [checkedDraw, ...current.ethereal.draws.slice(1)],
+          },
+        });
+        addLogs([
+          {
+            text: `${intro}: ${effectText}. Есть «Сфера Поглощения» в пределах 2 Гексонов — можно отменить эффект.`,
+            step: 'Эфирные Явления',
+          },
+        ]);
+        get().openSelection({
+          kind: 'option',
+          title: `«${card.name}»: применить «Сферу Поглощения»?`,
+          required: true,
+          options: [
+            ...bearers.map(item => ({
+              id: item.id,
+              label: `«${item.name}» — сбросить «Сферу Поглощения»`,
+            })),
+            { id: 'decline', label: 'Не отменять эффект' },
+          ],
+          payload: {
+            purpose: 'ethereal',
+            stage: 'absorption',
+            drawId: draw.id,
+            unitId: unit.id,
+            player: context.player,
+            whirlwindId: context.whirlwindId,
+          },
+        });
+        return;
+      }
+    }
+
     let units = state.units;
     let stats = state.stats;
     let faithMarkers = { ...state.faithMarkers };
@@ -11014,6 +11295,50 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!request.options.some(option => option.id === optionId)) return;
     const unit = state.units.find(item => item.id === payload.unitId);
     if (!unit) return;
+
+    if (payload.stage === 'absorption') {
+      const bearer =
+        optionId === 'decline'
+          ? undefined
+          : state.units.find(item => item.id === optionId);
+      const current = get();
+      if (bearer) {
+        const units = current.units.map(item =>
+          item.id === bearer.id
+            ? {
+                ...item,
+                equipment: (item.equipment ?? []).map(equipment =>
+                  equipment.slug === 'absorption_sphere'
+                    ? { ...equipment, discarded: true }
+                    : equipment,
+                ),
+              }
+            : item,
+        );
+        set({
+          units,
+          selectionStack: popSelection(current.selectionStack),
+          ethereal: {
+            ...current.ethereal,
+            draws: current.ethereal.draws.slice(1),
+          },
+        });
+        log(
+          `«Сфера Поглощения»: «${bearer.name}» сбрасывает снаряжение и отменяет негативный эффект Вихря.`,
+          'Эфирные Явления',
+        );
+      } else {
+        set({
+          selectionStack: popSelection(current.selectionStack),
+        });
+        log(
+          '«Сфера Поглощения» не использована — эффект применяется.',
+          'Эфирные Явления',
+        );
+      }
+      get().resolveNextEthereal();
+      return;
+    }
 
     const finishChoice = (patch: Partial<GameState> = {}): void => {
       const current = get();
@@ -11539,6 +11864,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
       return;
     }
+    if (state.pendingFaithAction) {
+      log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
+      return;
+    }
     const activation = state.activation;
     if (!activation) return;
 
@@ -11817,6 +12146,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
       return;
     }
+    if (state.pendingFaithAction) {
+      log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
+      return;
+    }
     // Правило Фазы V: Вихри двигаются только в «Движение Вихрей».
     if (state.phase !== 'whirlwindMovement') {
       log('Эфирные Вихри двигаются только в Фазе V.', 'Фаза V');
@@ -11941,6 +12274,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingWhirlwindDomain) {
       log('Сначала выберите домен для взаимодействия с Вихрем.', 'Эфирный Вихрь');
+      return;
+    }
+    if (state.pendingFaithAction) {
+      log('Сначала разрешите «Печать Искоренения Ереси».', 'Снаряжение');
       return;
     }
     if (state.phase === 'activation') {
