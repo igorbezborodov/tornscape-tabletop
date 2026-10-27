@@ -5908,6 +5908,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(legality.reason ?? 'Действие недоступно.', 'Шаг 5');
       return;
     }
+    if (!isAttackAction(tile)) {
+      const remainingSelections = state.selectionStack.filter(
+        request => request.payload?.purpose !== 'attackTarget',
+      );
+      if (remainingSelections.length !== state.selectionStack.length) {
+        set({ selectionStack: remainingSelections });
+      }
+    }
 
     // Связан в Ближнем Бою: заявление любого действия, кроме Атаки или
     // Концентрации, провоцирует Свободные Атаки до его отыгрыша.
@@ -6452,6 +6460,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
       }
 
+      const otherSelections = get().selectionStack.filter(
+        request => request.payload?.purpose !== 'attackTarget',
+      );
       set({
         activation: {
           ...activation,
@@ -6466,6 +6477,31 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingCounters: [],
         },
         reachable: [],
+        selectionStack:
+          targetNames.length > 0
+            ? [
+                ...otherSelections,
+                makeSelectionRequest({
+                  kind: 'unit',
+                  title: `${tile.name}: выберите цель`,
+                  required: true,
+                  options: [
+                    ...targets.map(target => ({
+                      id: target.id,
+                      label: `${target.name} (${target.hp}/${target.maxHp})`,
+                    })),
+                    ...markerTargets.map(marker => ({
+                      id: marker.id,
+                      label:
+                        marker.kind === 'undead'
+                          ? 'Эфирная Нежить'
+                          : 'Связанный Маркер-Пленник',
+                    })),
+                  ],
+                  payload: { purpose: 'attackTarget' },
+                }),
+              ]
+            : otherSelections,
       });
 
       if (targetNames.length > 0) {
@@ -6820,6 +6856,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Эта цель недоступна для выбранного Действия.', 'Шаг 6');
       return;
     }
+    const attackSelection = [...state.selectionStack]
+      .reverse()
+      .find(request => request.payload?.purpose === 'attackTarget');
     set({
       activation: {
         ...activation,
@@ -6829,6 +6868,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         pendingCounters: [],
       },
       reachable: [],
+      selectionStack: attackSelection
+        ? selectOption(state.selectionStack, targetId)
+        : state.selectionStack,
     });
     log('Цель выбрана. Подтвердите атаку или выберите другую цель.', 'Шаг 6');
   },
@@ -7123,6 +7165,13 @@ export const useGameStore = create<GameState>((set, get) => ({
           return;
         }
       }
+    }
+
+    const withoutAttackSelection = get().selectionStack.filter(
+      request => request.payload?.purpose !== 'attackTarget',
+    );
+    if (withoutAttackSelection.length !== get().selectionStack.length) {
+      set({ selectionStack: withoutAttackSelection });
     }
 
     const visibility = canSee(attacker, target, state.terrain, state.hexsonCenters);
@@ -8607,6 +8656,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeUnitId: null,
       activation: null,
       reachable: [],
+      selectionStack: state.selectionStack.filter(
+        request => request.payload?.purpose !== 'attackTarget',
+      ),
       cardEffects,
       currentPlayer: bothDone ? current : nextPlayer,
       phase: bothDone ? 'whirlwindMovement' : 'activation',

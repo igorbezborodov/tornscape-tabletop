@@ -439,9 +439,21 @@ const HexGrid = () => {
   };
 
   // Подсветка легальных целей текущего Действия Атаки.
+  const attackTargetRequest = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(request => request.payload?.purpose === 'attackTarget'),
+    [selectionStack],
+  );
   const targetSet = useMemo(
-    () => new Set(activation?.targetIds ?? []),
-    [activation?.targetIds],
+    () =>
+      new Set(
+        attackTargetRequest
+          ? attackTargetRequest.options.map(option => option.id)
+          : (activation?.targetIds ?? []),
+      ),
+    [activation?.targetIds, attackTargetRequest],
   );
   const isAttackPending = targetSet.size > 0;
 
