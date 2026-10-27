@@ -931,6 +931,14 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
   const damage = action.damage ?? 0;
   const isAttack = kind === 'meleeAttack' || kind === 'rangedAttack';
   const pushMatch = description.match(/Толчок\s*:\s*(\d+)/i);
+  const armorPiercing: 1 | 2 | undefined = /Бронебойн\S*\s*(Ур\.?\s*2|Уровень\s*2)/i.test(
+    description,
+  )
+    ? 2
+    : /Бронебойн/i.test(description)
+      ? 1
+      : undefined;
+  const breaching = /Пробивание/i.test(description);
   const areaMatch = description.match(/Атака\s+по\s+(площади|региону|полю)/i);
   const area = areaMatch
     ? areaMatch[1].toLowerCase().startsWith('площ')
@@ -958,6 +966,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     noDamageAttack: isAttack && damage === 0,
     assault: /штурмов/i.test(description),
     fastAttack: /быстр\S*\s+атак/i.test(description),
+    armorPiercing,
+    breaching,
     push: pushMatch ? Number(pushMatch[1]) : undefined,
     area,
     description: description || undefined,

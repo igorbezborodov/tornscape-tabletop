@@ -569,6 +569,7 @@ const resolveFreeAttack = (
         meleeAction: meleeTile,
         maxHp: target.maxHp,
         properties: unitProperties(target),
+        ignoreArmorRules: target.ignoreArmorRules,
       },
     },
     target.name,
@@ -3193,6 +3194,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               ),
               maxHp: killer.maxHp,
               properties: unitProperties(killer),
+        ignoreArmorRules: killer.ignoreArmorRules,
             },
           },
           killer.name,
@@ -3542,6 +3544,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                   defensePool: scenarioDefensePool(enemy),
                   maxHp: enemy.maxHp,
                   properties: unitProperties(enemy),
+        ignoreArmorRules: enemy.ignoreArmorRules,
                 },
               },
               enemy.name,
@@ -3612,6 +3615,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                   defensePool: scenarioDefensePool(enemy),
                   maxHp: enemy.maxHp,
                   properties: unitProperties(enemy),
+        ignoreArmorRules: enemy.ignoreArmorRules,
                 },
               },
               enemy.name,
@@ -3661,6 +3665,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 defensePool: scenarioDefensePool(victim),
                 maxHp: victim.maxHp,
                 properties: unitProperties(victim),
+        ignoreArmorRules: victim.ignoreArmorRules,
               },
             },
             victim.name,
@@ -3827,6 +3832,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                   defensePool: scenarioDefensePool(enemy),
                   maxHp: enemy.maxHp,
                   properties: unitProperties(enemy),
+        ignoreArmorRules: enemy.ignoreArmorRules,
                 },
               },
               enemy.name,
@@ -3903,6 +3909,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 defensePool: scenarioDefensePool(target),
                 maxHp: target.maxHp,
                 properties: unitProperties(target),
+        ignoreArmorRules: target.ignoreArmorRules,
               },
             },
             target.name,
@@ -4070,6 +4077,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 defensePool: scenarioDefensePool(target),
                 maxHp: target.maxHp,
                 properties: unitProperties(target),
+        ignoreArmorRules: target.ignoreArmorRules,
               },
             },
             target.name,
@@ -4111,6 +4119,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 defensePool: scenarioDefensePool(target),
                 maxHp: target.maxHp,
                 properties: unitProperties(target),
+        ignoreArmorRules: target.ignoreArmorRules,
               },
             },
             target.name,
@@ -4197,6 +4206,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               defensePool: scenarioDefensePool(attackerUnit),
               maxHp: attackerUnit.maxHp,
               properties: unitProperties(attackerUnit),
+        ignoreArmorRules: attackerUnit.ignoreArmorRules,
             },
           },
           attackerUnit.name,
@@ -4265,6 +4275,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 defensePool: scenarioDefensePool(target),
                 maxHp: target.maxHp,
                 properties: unitProperties(target),
+        ignoreArmorRules: target.ignoreArmorRules,
               },
             },
             target.name,
@@ -7080,7 +7091,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // «Сокрушительный Урон»: при уроне не меньше максимума Жизней работает
     // только Уклонение, поэтому оно применяется принудительно.
-    const crushing = !noDamage && (tile.damage ?? 0) >= target.maxHp;
+    const crushing =
+      !noDamage &&
+      !target.ignoreArmorRules &&
+      (tile.damage ?? 0) >= target.maxHp;
     const evasion = !noDamage && (Boolean(options.evasion) || crushing);
     const fearBlocks = blocksConcentration(target, attacker);
 
@@ -7113,6 +7127,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         meleeAction: meleeTile,
         maxHp: target.maxHp,
         properties: unitProperties(target),
+        ignoreArmorRules: target.ignoreArmorRules,
       },
     };
 
@@ -7259,6 +7274,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             meleeAction: attacker.attackTiles.find(item => item.kind === 'meleeAttack'),
             maxHp: attacker.maxHp,
             properties: unitProperties(attacker),
+        ignoreArmorRules: attacker.ignoreArmorRules,
           },
         },
         attacker.name,
@@ -8842,6 +8858,7 @@ const resolveGroupAttack = (
         meleeAction: meleeTile,
         maxHp: second.maxHp,
         properties: unitProperties(second),
+        ignoreArmorRules: second.ignoreArmorRules,
       },
     },
     second.name,

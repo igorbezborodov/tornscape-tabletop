@@ -132,6 +132,8 @@ export type AttackContext = {
     maxHp?: number;
     /** Разобранные свойства карты: Защиты, Уязвимости, Иммунитеты. */
     properties?: UnitProperties;
+    /** «Толстая Шкура»: игнорирует Бронебойность, Пробивание и Сокрушительный Урон. */
+    ignoreArmorRules?: boolean;
   };
 };
 
@@ -444,9 +446,14 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       detail: 'Атака без Урона: защищающийся не совершает Бросок Защиты.',
     });
   } else {
-    const shieldDefense = ctx.ignoreDefenseDice
+    let shieldDefense = ctx.ignoreDefenseDice
       ? 0
       : shield.defense + defenseBonus;
+    const armorPiercing = ctx.defender?.ignoreArmorRules
+      ? 0
+      : (action.armorPiercing ?? 0);
+    if (armorPiercing === 1) shieldDefense = Math.max(1, shieldDefense - 1);
+    if (armorPiercing === 2) shieldDefense = Math.max(0, shieldDefense - 2);
     defenseDice = ctx.evasion
       ? rollDefensePool({ defense: 0, agility: shieldAgility })
       : rollDefensePool({ defense: shieldDefense, agility: shieldAgility });
@@ -472,6 +479,18 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       title: 'Использование Ловкости (защищающийся)',
       detail: `После перебросов: ${describeDice(defenseDice)}`,
     });
+    if (
+      action.breaching &&
+      !ctx.defender?.ignoreArmorRules &&
+      attackDice.some(die => die.type === 'attack' && die.face === 'critical')
+    ) {
+      defenseDice = rerollFaces(defenseDice, 'defense', ['success'], 1);
+      steps.push({
+        step: 7,
+        title: 'Пробивание',
+        detail: `Переброшен один Успех Защиты → ${describeDice(defenseDice)}`,
+      });
+    }
 
     // --- Шаги 8–9: перебросы --------------------------------------------------
     const defenderStep8 =
@@ -667,6 +686,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const mustEvade =
     !immune &&
     !ctx.noDefense &&
+    !ctx.defender?.ignoreArmorRules &&
     action.damage !== undefined &&
     ctx.defender?.maxHp !== undefined &&
     action.damage >= ctx.defender.maxHp;
@@ -1046,9 +1066,14 @@ export const advanceStagedAttack = (
           detail: 'Атака без Урона: защищающийся не совершает Бросок Защиты.',
         });
       } else {
-        const shieldDefense = next.ctx.ignoreDefenseDice
+        let shieldDefense = next.ctx.ignoreDefenseDice
           ? 0
           : shield.defense + defenseBonus;
+        const armorPiercing = next.ctx.defender?.ignoreArmorRules
+          ? 0
+          : (next.ctx.action.armorPiercing ?? 0);
+        if (armorPiercing === 1) shieldDefense = Math.max(1, shieldDefense - 1);
+        if (armorPiercing === 2) shieldDefense = Math.max(0, shieldDefense - 2);
         next.defenseDice = next.ctx.evasion
           ? rollDefensePool({ defense: 0, agility: shieldAgility })
           : rollDefensePool({ defense: shieldDefense, agility: shieldAgility });
@@ -1077,6 +1102,21 @@ export const advanceStagedAttack = (
           ? `Ловкость не использована: ${describeDice(next.defenseDice)}`
           : `После перебросов: ${describeDice(next.defenseDice)}`,
       });
+      if (
+        next.ctx.action.breaching &&
+        !next.ctx.defender?.ignoreArmorRules &&
+        next.attackDice.some(die => die.type === 'attack' && die.face === 'critical')
+      ) {
+        const before = next.defenseDice;
+        next.defenseDice = rerollFaces(next.defenseDice, 'defense', ['success'], 1);
+        if (before !== next.defenseDice) {
+          next.steps.push({
+            step: 7,
+            title: 'Пробивание',
+            detail: `Переброшен один Успех Защиты → ${describeDice(next.defenseDice)}`,
+          });
+        }
+      }
       next.phase = 'defenderDefenseReroll';
       break;
     }
