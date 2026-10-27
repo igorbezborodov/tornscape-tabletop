@@ -1053,6 +1053,16 @@ const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {
     pool: { attack: 3, mastery: 3, agility: 3 },
     description: 'Атака Ближнего Боя; Парирование.',
   },
+  chaos_grenade: {
+    id: 'equip:chaos_grenade',
+    name: 'Граната Хаоса',
+    kind: 'equipment',
+    timeCost: 1,
+    range: 3,
+    area: 'area',
+    pool: { attack: 1, agility: 1, mastery: 0 },
+    description: 'Атака по Площади; при успехе все цели получают случайный Маркер Состояния.',
+  },
   seed_stock: {
     id: 'equip:seed_stock',
     name: 'Запас Семян',

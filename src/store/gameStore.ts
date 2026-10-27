@@ -6648,6 +6648,77 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
+    if (tile.id === 'equip:chaos_grenade') {
+      if (unit.timeMarkers < tile.timeCost) {
+        log('«Граната Хаоса»: недостаточно Маркеров Времени.', 'Снаряжение');
+        return;
+      }
+      const enemies = deployedUnits(state.units).filter(
+        item => item.player !== unit.player,
+      );
+      if (enemies.length === 0) {
+        log('«Граната Хаоса»: нет врагов.', 'Снаряжение');
+        return;
+      }
+      const center = enemies
+        .map(enemy => hexsonOf(enemy.position, state.hexsonCenters))
+        .sort(
+          (a, b) =>
+            hexDistance(unit.position, a) - hexDistance(unit.position, b),
+        )[0];
+      const centerKey = hexKey(center);
+      const affected = enemies.filter(
+        enemy =>
+          hexKey(hexsonOf(enemy.position, state.hexsonCenters)) === centerKey,
+      );
+      const dice = rollPool(tile.pool ?? { attack: 1, agility: 1, mastery: 0 });
+      let units = state.units;
+      if (countAnySuccess(dice) > 0) {
+        const marker =
+          STATE_MARKER_ORDER[Math.floor(Math.random() * STATE_MARKER_ORDER.length)];
+        for (const enemy of affected) {
+          const current = units.find(item => item.id === enemy.id);
+          if (!current) continue;
+          const applied = addStateMarker(current, marker);
+          units = units.map(item => (item.id === enemy.id ? applied.unit : item));
+        }
+        log(
+          `«Граната Хаоса»: ${describeDice(dice)}; все цели в Гексоне получают Маркер «${STATE_MARKER_LABEL[marker]}».`,
+          'Снаряжение',
+        );
+      } else {
+        log(`«Граната Хаоса»: ${describeDice(dice)} — успеха нет.`, 'Снаряжение');
+      }
+      const equipment = (unit.equipment ?? []).map(item =>
+        item.slug === 'chaos_grenade' ? { ...item, discarded: true } : item,
+      );
+      units = units.map(item =>
+        item.id === unit.id
+          ? {
+              ...item,
+              equipment,
+              timeMarkers: Math.max(0, item.timeMarkers - tile.timeCost),
+            }
+          : item,
+      );
+      set({
+        units,
+        activation: {
+          ...activation,
+          usage: {
+            ...activation.usage,
+            actionIds: [...activation.usage.actionIds, tile.id],
+            timeSpent: activation.usage.timeSpent + tile.timeCost,
+          },
+          selectedActionId: null,
+          targetIds: [],
+          selectedTargetId: null,
+        },
+        reachable: [],
+      });
+      return;
+    }
+
     if (tile.id === 'equip:seed_stock') {
       if (unit.timeMarkers < tile.timeCost) {
         log('«Запас Семян»: недостаточно Маркеров Времени.', 'Снаряжение');
