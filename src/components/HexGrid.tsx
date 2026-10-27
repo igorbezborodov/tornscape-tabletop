@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { useGameStore } from '../store/gameStore';
-import { HEX_SIZE, hexKey, hexPath, hexToPixel, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
+import { HEX_SIZE, hexKey, hexPath, hexToPixel, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
 import { footprintAt, orientationCount, unitFootprint } from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
 import {
@@ -93,6 +93,8 @@ const HexGrid = () => {
     deployingPlayer,
     pendingReturn,
     placeReturnedUnit,
+    pendingGodHex,
+    chooseGodHex,
     deployUnit,
     deployToReserve,
     rotateUnit,
@@ -107,6 +109,7 @@ const HexGrid = () => {
   const [pendingDeployHex, setPendingDeployHex] = useState<HexCoord | null>(null);
   const [pendingMoveAnchor, setPendingMoveAnchor] = useState<HexCoord | null>(null);
   const [pendingReturnHex, setPendingReturnHex] = useState<HexCoord | null>(null);
+  const [pendingGodHexChoice, setPendingGodHexChoice] = useState<HexCoord | null>(null);
   const [reserveUnitId, setReserveUnitId] = useState<string | null>(null);
   const [legendOpen, setLegendOpen] = useState(true);
 
@@ -148,6 +151,25 @@ const HexGrid = () => {
     if (zone) for (const key of zoneHexKeys(zone)) keys.add(key);
     return keys;
   }, [deploymentZones, pendingReturn]);
+
+  useEffect(() => {
+    setPendingGodHexChoice(null);
+  }, [pendingGodHex?.id]);
+
+  const godHexKeys = useMemo(() => {
+    const keys = new Set<string>();
+    if (!pendingGodHex) return keys;
+    const terrainChoice =
+      pendingGodHex.kind === 'rift' || pendingGodHex.kind === 'decay';
+    for (const option of pendingGodHex.options) {
+      keys.add(
+        terrainChoice
+          ? hexKey(option)
+          : hexKey(hexsonOf(option, hexsonCenters)),
+      );
+    }
+    return keys;
+  }, [hexsonCenters, pendingGodHex]);
 
   useEffect(() => {
     setPendingMoveAnchor(null);
@@ -411,6 +433,16 @@ const HexGrid = () => {
       return;
     }
 
+    // 0г. Карта Бога с выбором Гекса/Гексона.
+    if (pendingGodHex) {
+      const choiceKey =
+        pendingGodHex.kind === 'rift' || pendingGodHex.kind === 'decay'
+          ? key
+          : hexKey(hexsonOf(hex, hexsonCenters));
+      if (godHexKeys.has(choiceKey)) setPendingGodHexChoice(hex);
+      return;
+    }
+
     // 0б. Резерв: клик по гексу своей зоны вводит миниатюру из Резерва.
     if (reserveUnitId) {
       if (activateFromReserve(reserveUnitId, hex)) setReserveUnitId(null);
@@ -475,6 +507,8 @@ const HexGrid = () => {
       else if (terrainAt && isCoverTerrain(terrainAt.type)) fill = '#2a4a2a';
     }
     if (returnZoneKeys.has(key)) fill = '#2f5a45';
+    if (godHexKeys.has(key)) fill = '#4a3f6a';
+    if (pendingGodHexChoice && hexKey(pendingGodHexChoice) === key) fill = '#6a4f8a';
     if (isReachable) fill = '#3a5a80';
     if (pendingFootprintKeys.has(key)) fill = '#4f7a4f';
     if (isTarget) fill = '#7a2a2a';
@@ -930,6 +964,74 @@ const HexGrid = () => {
             <button
               type="button"
               onClick={() => setPendingReturnHex(null)}
+              style={{
+                flex: 1,
+                padding: '7px 8px',
+                borderRadius: 6,
+                border: '1px solid #55708a',
+                background: '#243243',
+                color: '#fff',
+                cursor: 'pointer',
+                fontSize: 12,
+              }}
+            >
+              Сбросить выбор
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pendingGodHex && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 12,
+            left: 12,
+            maxWidth: 340,
+            background: 'rgba(34, 26, 48, 0.96)',
+            border: '1px solid #8a6ac9',
+            borderRadius: 8,
+            padding: 12,
+            fontSize: 13,
+            color: '#e0d0ff',
+          }}
+        >
+          <div style={{ fontWeight: 'bold', fontSize: 15, marginBottom: 6 }}>
+            {pendingGodHex.cardName}
+          </div>
+          <div>Выберите подсвеченный Гекс/Гексон на поле.</div>
+          {pendingGodHexChoice && (
+            <div style={{ marginTop: 8 }}>
+              Выбрано: {pendingGodHexChoice.q},{pendingGodHexChoice.r}
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+            <button
+              type="button"
+              disabled={!pendingGodHexChoice}
+              onClick={() => {
+                if (pendingGodHexChoice) {
+                  chooseGodHex(pendingGodHexChoice);
+                  setPendingGodHexChoice(null);
+                }
+              }}
+              style={{
+                flex: 1,
+                padding: '7px 8px',
+                borderRadius: 6,
+                border: '1px solid #8a6a3a',
+                background: '#4a3f1f',
+                color: '#fff',
+                cursor: pendingGodHexChoice ? 'pointer' : 'not-allowed',
+                opacity: pendingGodHexChoice ? 1 : 0.5,
+                fontSize: 12,
+              }}
+            >
+              Подтвердить
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingGodHexChoice(null)}
               style={{
                 flex: 1,
                 padding: '7px 8px',

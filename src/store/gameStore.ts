@@ -48,6 +48,7 @@ import {
   hexDistance,
   hexKey,
   hexNeighbors,
+  hexesOfHexson,
   hexToPixel,
   hexsonNeighbors,
   hexsonOf,
@@ -123,6 +124,7 @@ import {
   statusesFromOperations,
 } from '../lib/effectRuntime';
 import {
+  createWhirlwind,
   isInWhirlwind,
   moveWhirlwind,
   reactionsBlockedInWhirlwind,
@@ -1216,6 +1218,21 @@ type GameState = {
     cards?: GodCardInput[];
     targetId?: string;
   } | null;
+  /** Выбор Гекса/Гексона для Карты Бога. */
+  pendingGodHex: {
+    id: string;
+    player: PlayerId;
+    cardName: string;
+    kind:
+      | 'quicksand'
+      | 'lightMirage'
+      | 'rift'
+      | 'decay'
+      | 'dustFist'
+      | 'callAether';
+    options: HexCoord[];
+    targetId?: string;
+  } | null;
   /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
   defenseChoice: 'defend' | 'evasion';
   setDefenseChoice: (choice: 'defend' | 'evasion') => void;
@@ -1325,6 +1342,8 @@ type GameState = {
   placeReturnedUnit: (hex: HexCoord) => boolean;
   /** Выбор эффекта «Порчи» или «Назад к Природе». */
   chooseGodChoice: (choiceId: string) => void;
+  /** Выбор Гекса/Гексона для Карты Бога. */
+  chooseGodHex: (hex: HexCoord) => void;
 
   moveWhirlwinds: () => void;
   endTurn: () => void;
@@ -2309,6 +2328,8 @@ const NO_TARGET_GOD_CARDS = new Set([
   'dictates_of_life', 'feast_of_zurbags', 'word_of_war', 'punishment',
   'spoilage', 'counterattack', 'shield_of_fire',
   'interference', 'luck', 'reconnaissance',
+  'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist',
+  'call_of_the_aether',
 ]);
 const ALLY_TARGET_GOD_CARDS = new Set([
   'sun_mark',
@@ -2411,6 +2432,7 @@ const SUPPORTED_GOD_CARDS = new Set([
   'break_the_armor', 'sun_mark', 'counterattack', 'shield_of_fire',
   'interference', 'luck', 'current_of_chaos', 'ray_of_chaos',
   'wave_of_fear', 'masters_word', 'spur', 'feast', 'reconnaissance',
+  'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist', 'call_of_the_aether',
 ]);
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -2441,6 +2463,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingStep11: null,
   pendingReturn: null,
   pendingGodChoice: null,
+  pendingGodHex: null,
   defenseChoice: 'defend',
   stats: { player1: emptyStats(), player2: emptyStats() },
   faithMarkers: { player1: 0, player2: 0 },
@@ -2516,6 +2539,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingStep11: null,
       pendingReturn: null,
       pendingGodChoice: null,
+      pendingGodHex: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -2574,7 +2598,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   prepareGodCard: slug => {
     const state = get();
-    if (state.pendingGodChoice) {
+    if (state.pendingGodChoice || state.pendingGodHex) {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -2748,7 +2772,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const card = state.pendingGodCard;
     if (!card) return;
-    if (state.pendingGodChoice) {
+    if (state.pendingGodChoice || state.pendingGodHex) {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -3167,6 +3191,14 @@ export const useGameStore = create<GameState>((set, get) => ({
             ? 'Перебрасываются все успешные Кубики Атаки.'
             : 'Перебрасываются все неуспешные Кубики Атаки.',
         );
+        break;
+      case 'quicksand':
+      case 'light_mirage':
+      case 'rift':
+      case 'decay':
+      case 'dust_fist':
+      case 'call_of_the_aether':
+        entries.push('Выберите Гексон/элемент ландшафта на поле.');
         break;
       case 'current_of_chaos': {
         if (target) {
@@ -3652,6 +3684,65 @@ export const useGameStore = create<GameState>((set, get) => ({
         });
       }
     }
+    if (
+      [
+        'quicksand',
+        'light_mirage',
+        'rift',
+        'decay',
+        'dust_fist',
+        'call_of_the_aether',
+      ].includes(card.slug)
+    ) {
+      const current = get();
+      const centerHexes = Array.from(current.hexsonCenters).flatMap(centerKey => {
+        const [q, r] = centerKey.split(',').map(Number);
+        return hexesOfHexson({ q, r });
+      });
+      let options = centerHexes;
+      if (card.slug === 'rift' || card.slug === 'decay') {
+        options = current.grid.filter(hex => {
+          const terrain = current.terrain.get(hexKey(hex));
+          return Boolean(terrain && terrain.type !== 'plain');
+        });
+      }
+      if (card.slug === 'call_of_the_aether') {
+        options = Array.from(current.hexsonCenters).flatMap(centerKey => {
+          const [q, r] = centerKey.split(',').map(Number);
+          const center = { q, r };
+          const cells = hexesOfHexson(center);
+          const blocked = cells.some(
+            hex =>
+              isCoverCell(current.terrain, hex) ||
+              current.whirlwinds.some(item => hexKey(item.position) === hexKey(hex)),
+          );
+          const enemyInside = deployedUnits(current.units).some(
+            unit =>
+              unit.player !== player &&
+              hexKey(hexsonOf(unit.position, current.hexsonCenters)) === centerKey,
+          );
+          return blocked || enemyInside ? [] : cells;
+        });
+      }
+      if (options.length > 0) {
+        set({
+          pendingGodHex: {
+            id: `hex-${Date.now()}`,
+            player,
+            cardName: card.name,
+            kind:
+              card.slug === 'light_mirage'
+                ? 'lightMirage'
+                : card.slug === 'dust_fist'
+                  ? 'dustFist'
+                  : card.slug === 'call_of_the_aether'
+                    ? 'callAether'
+                    : (card.slug as 'quicksand' | 'rift' | 'decay'),
+            options,
+          },
+        });
+      }
+    }
     if (card.slug === 'reconnaissance') {
       const current = get();
       set({ currentPlayer: otherPlayer(current.currentPlayer) });
@@ -3821,6 +3912,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingStep11: null,
       pendingReturn: null,
       pendingGodChoice: null,
+      pendingGodHex: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -4355,6 +4447,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingStep11: null,
       pendingReturn: null,
       pendingGodChoice: null,
+      pendingGodHex: null,
     });
 
     addLogs([
@@ -4379,7 +4472,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала выставьте возвращённую миниатюру в своей Зоне Расстановки.', 'Возвращение');
       return;
     }
-    if (state.pendingGodChoice) {
+    if (state.pendingGodChoice || state.pendingGodHex) {
       log('Сначала разрешите выбор Карты Богов.', 'Карты Богов');
       return;
     }
@@ -4511,6 +4604,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingStep11: null,
       pendingReturn: null,
       pendingGodChoice: null,
+      pendingGodHex: null,
           stats: scenarioResult.stats,
           scenarioMarkers: scenarioResult.scenarioMarkers,
           units: scenarioResult.units.map(unit => ({
@@ -4529,6 +4623,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             noShieldDiceUntilActivation: false,
             rangedDamageBonus: 0,
             defenseBonusVsType: {},
+            untargetableByRangedUntilActivation: false,
           })),
         });
         break;
@@ -4841,6 +4936,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingStep11: null,
       pendingReturn: null,
       pendingGodChoice: null,
+      pendingGodHex: null,
     });
 
     addLogs(logs);
@@ -5351,6 +5447,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       const targets = deployedUnits(state.units).filter(target => {
         const isEnemy = target.player !== unit.player;
         if (!isEnemy && !noDamage) return false;
+        if (
+          isEnemy &&
+          tile.kind === 'rangedAttack' &&
+          target.untargetableByRangedUntilActivation
+        ) {
+          return false;
+        }
         if (
           isEnemy &&
           isProtectedByDefenderOfWeak(
@@ -6695,6 +6798,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingStep11: null,
       pendingReturn: null,
       pendingGodChoice: null,
+      pendingGodHex: null,
       activation: nextActivation,
       reachable: [],
       logs: [...entries, ...state.logs].slice(0, 300),
@@ -6863,6 +6967,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingStep11: null,
       pendingReturn: null,
       pendingGodChoice: null,
+      pendingGodHex: null,
       godPriority: null,
       activation: nextActivation,
       reachable: [],
@@ -6968,6 +7073,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats,
       pendingReturn: null,
       pendingGodChoice: null,
+      pendingGodHex: null,
     });
     log(
       `«Возвращение»: «${unit.name}» выставлена в ${hexKey(footprint.anchor)} с 1 Жизнью.`,
@@ -6997,6 +7103,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           [opponent]: [...state.godDiscard[opponent], removed],
         },
         pendingGodChoice: null,
+      pendingGodHex: null,
       });
       log(
         `«Порча»: из руки противника в сброс отправлена «${removed.name}».`,
@@ -7030,6 +7137,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             : unit,
         ),
         pendingGodChoice: null,
+      pendingGodHex: null,
       });
       log(
         `«Назад к Природе»: уничтожено снаряжение «${equipment.name}» у «${target.name}».`,
@@ -7043,9 +7151,103 @@ export const useGameStore = create<GameState>((set, get) => ({
         units: applied.units,
         stats: applied.stats,
         pendingGodChoice: null,
+      pendingGodHex: null,
       });
       addLogs(applied.logs.map(text => ({ text, step: 'Карты Богов' })));
     }
+  },
+
+  chooseGodHex: hex => {
+    const state = get();
+    const pending = state.pendingGodHex;
+    if (!pending) return;
+    if (!pending.options.some(option => hexKey(option) === hexKey(hex))) return;
+    const center = hexsonOf(hex, state.hexsonCenters);
+    const centerKey = hexKey(center);
+    let units = state.units;
+    let stats = state.stats;
+    let terrain = state.terrain;
+    let whirlwinds = state.whirlwinds;
+    const logs: string[] = [];
+
+    if (pending.kind === 'quicksand') {
+      units = units.map(unit => {
+        if (
+          unit.player === pending.player ||
+          (unit.size !== 'infantry' && unit.size !== 'largeInfantry') ||
+          hexKey(hexsonOf(unit.position, state.hexsonCenters)) !== centerKey
+        ) {
+          return unit;
+        }
+        const applied = addStateMarker(unit, 'slowed');
+        if (applied.applied) {
+          logs.push(`«${unit.name}» получает Маркер «Замедлен».`);
+        }
+        return applied.unit;
+      });
+    } else if (pending.kind === 'lightMirage') {
+      units = units.map(unit =>
+        hexKey(hexsonOf(unit.position, state.hexsonCenters)) === centerKey
+          ? { ...unit, untargetableByRangedUntilActivation: true }
+          : unit,
+      );
+      logs.push('Миниатюры в выбранном Гексоне не могут быть целями Дистанционных Атак.');
+    } else if (pending.kind === 'dustFist') {
+      const targets = units.filter(
+        unit =>
+          unit.player !== pending.player &&
+          unit.hp > 0 &&
+          !unit.dead &&
+          hexKey(hexsonOf(unit.position, state.hexsonCenters)) === centerKey,
+      );
+      for (const target of targets) {
+        const applied = damageUnit({ ...state, units, stats }, target.id, 3);
+        units = applied.units;
+        stats = applied.stats;
+        logs.push(...applied.logs);
+      }
+      logs.push('Пылевой Кулак: враги в Гексоне получают 3 урона.');
+    } else if (pending.kind === 'rift') {
+      const destroyed = state.terrain.get(hexKey(hex));
+      const nextTerrain = new Map(state.terrain);
+      nextTerrain.delete(hexKey(hex));
+      terrain = nextTerrain;
+      if (destroyed) logs.push('Элемент ландшафта уничтожен.');
+      const targets = units.filter(
+        unit =>
+          unit.hp > 0 &&
+          !unit.dead &&
+          hexDistance(hexsonOf(unit.position, state.hexsonCenters), center) <= 1,
+      );
+      for (const target of targets) {
+        const applied = damageUnit({ ...state, units, stats }, target.id, 1);
+        units = applied.units;
+        stats = applied.stats;
+        logs.push(...applied.logs);
+      }
+    } else if (pending.kind === 'decay') {
+      const destroyed = state.terrain.get(hexKey(hex));
+      const nextTerrain = new Map(state.terrain);
+      nextTerrain.delete(hexKey(hex));
+      terrain = nextTerrain;
+      if (destroyed) logs.push('Элемент ландшафта уничтожен.');
+    } else if (pending.kind === 'callAether') {
+      whirlwinds = [
+        ...state.whirlwinds,
+        createWhirlwind(center, { etherCrystals: 3 }),
+      ];
+      logs.push(`В Гексоне ${centerKey} создан Эфирный Вихрь с 3 Кристаллами Эфира.`);
+    }
+
+    set({
+      units,
+      stats,
+      terrain,
+      whirlwinds,
+      pendingGodHex: null,
+    });
+    addLogs(logs.map(text => ({ text, step: 'Карты Богов' })));
+    if (isSideWiped(units)) get().finishMatch();
   },
 
   finishActivation: () => {
@@ -7115,6 +7317,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         noShieldDiceUntilActivation: false,
         rangedDamageBonus: 0,
         defenseBonusVsType: {},
+        untargetableByRangedUntilActivation: false,
       };
       // Реакция «Защита» и «Замедление» действуют до конца Активации,
       // поэтому снимаем их со всех миниатюр, а не только с активной.

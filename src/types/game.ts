@@ -319,6 +319,8 @@ export type Unit = {
   noShieldDiceUntilActivation?: boolean;
   /** «Метка Солнца»: +1 к урону Дистанционных Атак до конца Активации. */
   rangedDamageBonus?: number;
+  /** «Световой Мираж»/«Размытый Облик»: нельзя выбрать целью Дистанционной Атаки. */
+  untargetableByRangedUntilActivation?: boolean;
   /** «Воля Света»/«Укрепить Доспех»: бонус Защиты против видов урона. */
   defenseBonusVsType?: Partial<Record<DamageType, number>>;
   /** Иммунитет к видам урона от Карт Богов до конца Активации. */

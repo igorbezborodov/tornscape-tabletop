@@ -6,6 +6,8 @@ const NO_TARGET = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
   'punishment', 'spoilage', 'counterattack', 'shield_of_fire',
   'interference', 'luck', 'reconnaissance',
+  'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist',
+  'call_of_the_aether',
 ]);
 
 const needsTarget = (card: GodCardInput): boolean =>
