@@ -5714,6 +5714,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             rampageOnKill: false,
             deathConduitLevel: 0,
             temporaryActionTiles: [],
+            aetherCompassUsed: false,
           })),
         });
         break;
@@ -6292,6 +6293,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       let faithMarkers = state.faithMarkers;
       let faithByDomain = state.faithByDomain;
       const entries: string[] = [];
+      let aetherCompassUsed = false;
 
       if (tile.kind === 'investigate') {
         const whirlwind = state.whirlwinds.find(item => isInWhirlwind(item, unit.position));
@@ -6322,6 +6324,22 @@ export const useGameStore = create<GameState>((set, get) => ({
           (unit.faithDomains?.length === 1 ? unit.faithDomains[0] : unit.domain);
         const pool = tile.pool ?? { attack: 1, agility: 0, mastery: 0 };
         const dice = rollPool(pool);
+        if (
+          hasEquipmentSlug(unit, 'aether_compass') &&
+          !unit.aetherCompassUsed
+        ) {
+          const blankAttack = dice.findIndex(
+            die => die.type === 'attack' && die.face === 'blank',
+          );
+          if (blankAttack >= 0) {
+            const before = dice[blankAttack];
+            dice[blankAttack] = rerollDie(before);
+            aetherCompassUsed = true;
+            entries.push(
+              `Эфирный Компас: переброшен красный кубик ${describeDice([before])} → ${describeDice([dice[blankAttack]])}.`,
+            );
+          }
+        }
         const interactionCriticals = dice.filter(die => die.face === 'critical').length;
         if (
           interactionCriticals > 0 &&
@@ -6564,6 +6582,9 @@ export const useGameStore = create<GameState>((set, get) => ({
             ...item,
             timeMarkers: item.timeMarkers - tile.timeCost,
             scenarioArtifact: carriedArtifact ?? item.scenarioArtifact,
+            aetherCompassUsed:
+              item.aetherCompassUsed ||
+              (item.id === unit.id && aetherCompassUsed),
           };
         }),
         activation: {
@@ -9066,6 +9087,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         deathConduitLevel: 0,
         unlifeAutoSuccess: false,
         temporaryActionTiles: [],
+            aetherCompassUsed: false,
       };
       // Реакция «Защита» и «Замедление» действуют до конца Активации,
       // поэтому снимаем их со всех миниатюр, а не только с активной.
