@@ -3004,6 +3004,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       'fate_cards',
       'portal_stone',
       'wild_force_pendant',
+      'inevitable_merger',
     ]);
     if (!supported.has(slug)) {
       log('«' + equipment.name + '»: сбрасываемый эффект пока не автоматизирован.', 'Снаряжение');
@@ -3063,6 +3064,81 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else if (slug === 'improved_serum') {
       next = { ...next, unlifeAutoSuccess: true };
       entries.push('Следующая проверка Сыворотки Не-Жизни автоматически успешна.');
+    } else if (slug === 'inevitable_merger') {
+      if (state.turn !== 3 || state.phase !== 'startOfTurn') {
+        log(
+          '«Неизбежное Слияние»: сбрасывается в начале 3-го Хода.',
+          'Снаряжение',
+        );
+        return;
+      }
+      const valafarTiles: ActionTile[] = [
+        {
+          id: 'valafar-axe',
+          name: 'Удар Секирой',
+          kind: 'meleeAttack',
+          timeCost: 1,
+          range: 2,
+          damage: 3,
+          damageType: 'physical',
+          pool: { attack: 3, mastery: 2, agility: 1 },
+          armorPiercing: 2,
+          breaching: true,
+          description: 'Пробивание; Бронебойный Ур.2.',
+        },
+        {
+          id: 'valafar-whirl',
+          name: 'Круговая Атака',
+          kind: 'meleeAttack',
+          timeCost: 1,
+          range: 1,
+          damage: 3,
+          damageType: 'physical',
+          pool: { attack: 2, mastery: 2, agility: 1 },
+          breaching: true,
+          area: 'area',
+          description: 'Пробивание; Круговая атака.',
+        },
+        {
+          id: 'valafar-concentrate',
+          name: 'Концентрация',
+          kind: 'concentrate',
+          timeCost: 1,
+          range: 0,
+          pool: { attack: 1, mastery: 0, agility: 0 },
+        },
+        {
+          id: 'valafar-defend',
+          name: 'Защита',
+          kind: 'defend',
+          timeCost: 0,
+          range: 0,
+          reaction: true,
+        },
+      ];
+      next = {
+        ...next,
+        name: 'Валафар, Кровавый Истязатель',
+        maxHp: 8,
+        hp: 8,
+        movement: 4,
+        runMovement: 7,
+        size: 'infantry',
+        defensePool: { defense: 1, agility: 1 },
+        attackTiles: valafarTiles,
+        cardActions: true,
+        keywords: ['Живой', 'Демон', 'Бездна', 'Воин', 'Персонаж', 'Секира'],
+        abilities: [
+          { name: 'ЗАЩИТА ОТ ОГНЯ УРОВЕНЬ 1', text: '+1 кубик Защиты от огня.' },
+          { name: 'БЕССТРАШИЕ', text: 'Иммунитет к Панике, Страху и Ужасу.' },
+        ],
+        transformed: true,
+        stateMarkers: [],
+        statuses: [],
+        timeMarkers: 2,
+        activated: false,
+      };
+      entries.push('«Неизбежное Слияние»: носитель трансформирован в Валафара.');
     } else if (slug === 'wild_force_pendant') {
       const cover = [...state.terrain.entries()]
         .map(([key, terrain]) => {
