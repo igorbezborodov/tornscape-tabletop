@@ -148,6 +148,15 @@ export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
         next = { ...next, timeCost: Math.max(0, next.timeCost - reduction) };
       }
     }
+    if (
+      tile.kind === 'meleeAttack' &&
+      /Булав/i.test(tile.name) &&
+      unit.equipment?.some(
+        item => item.slug === 'thorny_mace' && !item.discarded,
+      )
+    ) {
+      next = { ...next, lifeDrain: true };
+    }
     return next;
   });
   // «Проклятый Рог Бехиора»: носитель не может совершать Бег.

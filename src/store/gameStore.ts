@@ -8426,6 +8426,38 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push(createNewLog('Шаг 11: урон не нанесён — все успехи Атаки отменены.', 'Шаг 11'));
     }
 
+    if (
+      tile.lifeDrain &&
+      damageToDefender > 0 &&
+      target.keywords?.some(keyword => /Живой/i.test(keyword))
+    ) {
+      const healer = units.find(
+        unit =>
+          unit.player === attacker.player &&
+          unit.hp > 0 &&
+          !unit.dead &&
+          unit.keywords?.some(keyword => /Живой/i.test(keyword)) &&
+          minHexsonDistanceBetween(
+            unitFootprint(unit, state.hexsonCenters),
+            unitFootprint(target, state.hexsonCenters),
+          ) <= 1,
+      );
+      if (healer) {
+        const healed = Math.min(damageToDefender, healer.maxHp - healer.hp);
+        if (healed > 0) {
+          units = units.map(unit =>
+            unit.id === healer.id ? { ...unit, hp: unit.hp + healed } : unit,
+          );
+          entries.push(
+            createNewLog(
+              `Вытягивание Жизни: «${healer.name}» восстанавливает ${healed} Жизней.`,
+              'Шаг 11',
+            ),
+          );
+        }
+      }
+    }
+
     // Ответный урон от Критических Успехов Защиты и Встречных Атак.
     const totalDamageToAttacker = result.damageToAttacker + counterDamageToAttacker;
     if (totalDamageToAttacker > 0) {
