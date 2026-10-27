@@ -2501,13 +2501,55 @@ const godCardDomainCost = (card: GodCardInput): Partial<Record<DomainSlug, numbe
   return {};
 };
 
+const reduceDomainCost = (
+  cost: Partial<Record<DomainSlug, number>>,
+  reduction: number,
+): Partial<Record<DomainSlug, number>> => {
+  if (reduction <= 0) return cost;
+  const entries = Object.entries(cost) as Array<[DomainSlug, number]>;
+  const domain = entries.find(([, amount]) => amount > 0)?.[0];
+  if (!domain) return cost;
+  const remaining = Math.max(0, (cost[domain] ?? 0) - reduction);
+  return { ...cost, [domain]: remaining };
+};
+
+const canPayDomainCost = (
+  player: PlayerId,
+  cost: Partial<Record<DomainSlug, number>>,
+  faithByDomain: Record<PlayerId, Record<DomainSlug, number>>,
+): boolean =>
+  Object.entries(cost).every(
+    ([domain, amount]) =>
+      (faithByDomain[player][domain as DomainSlug] ?? 0) >= amount,
+  );
+
+const payDomainCost = (
+  player: PlayerId,
+  cost: Partial<Record<DomainSlug, number>>,
+  faithByDomain: Record<PlayerId, Record<DomainSlug, number>>,
+): Record<PlayerId, Record<DomainSlug, number>> => ({
+  ...faithByDomain,
+  [player]: {
+    ...faithByDomain[player],
+    ...Object.fromEntries(
+      Object.entries(cost).map(([domain, amount]) => [
+        domain,
+        (faithByDomain[player][domain as DomainSlug] ?? 0) - amount,
+      ]),
+    ),
+  },
+});
+
 const canPayGodCard = (
   player: PlayerId,
   card: GodCardInput,
   faithByDomain: Record<PlayerId, Record<DomainSlug, number>>,
 ): boolean =>
-  Object.entries(godCardDomainCost(card)).every(
-    ([domain, amount]) => (faithByDomain[player][domain as DomainSlug] ?? 0) >= amount,
+  canPayDomainCost(player, godCardDomainCost(card), faithByDomain) ||
+  canPayDomainCost(
+    player,
+    reduceDomainCost(godCardDomainCost(card), 1),
+    faithByDomain,
   );
 
 const payGodCardDomain = (
@@ -3150,12 +3192,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const resolving = Boolean(state.resolvingGodCardPlayer);
     const player = state.resolvingGodCardPlayer ?? state.godPriority ?? state.currentPlayer;
-    const cost = godCardCost(card);
-    if (!resolving && !canPayGodCard(player, card, state.faithByDomain)) {
+    const target = targetId ? state.units.find(unit => unit.id === targetId) : undefined;
+    const amuletReduction =
+      target && hasEquipmentSlug(target, 'amulet_divine_gaze') ? 1 : 0;
+    const domainCost = reduceDomainCost(
+      godCardDomainCost(card),
+      amuletReduction,
+    );
+    const cost = Object.values(domainCost).reduce((sum, value) => sum + value, 0);
+    if (!resolving && !canPayDomainCost(player, domainCost, state.faithByDomain)) {
       log('Не хватает цветных Маркеров Веры.', 'Карты Богов');
       return;
     }
-    const target = targetId ? state.units.find(unit => unit.id === targetId) : undefined;
     if (!target && godCardNeedsTarget(card)) {
       log('Выберите цель Карты Бога.', 'Карты Богов');
       return;
@@ -3292,7 +3340,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         godPriority: otherPlayer(player),
         godPasses: 0,
         faithMarkers: { ...state.faithMarkers, [player]: state.faithMarkers[player] - cost },
-        faithByDomain: payGodCardDomain(player, card, state.faithByDomain),
+        faithByDomain: payDomainCost(player, domainCost, state.faithByDomain),
         godHand: {
           ...state.godHand,
           [player]: cardIndex >= 0 ? hand.filter((_, index) => index !== cardIndex) : hand,
