@@ -93,7 +93,7 @@ const HexGrid = () => {
     deployingPlayer,
     pendingReturn,
     placeReturnedUnit,
-    pendingGodHex,
+    selectionStack,
     chooseGodHex,
     deployUnit,
     deployToReserve,
@@ -152,18 +152,33 @@ const HexGrid = () => {
     return keys;
   }, [deploymentZones, pendingReturn]);
 
+  const hexRequest = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(request => request.payload?.purpose === 'godHex'),
+    [selectionStack],
+  );
+  const hexKind = hexRequest?.payload?.hexKind as string | undefined;
+  const hexOptions = useMemo(
+    () =>
+      (hexRequest?.options ?? []).map(option => {
+        const [q, r] = option.id.split(',').map(Number);
+        return { q, r };
+      }),
+    [hexRequest],
+  );
+
   useEffect(() => {
     setPendingGodHexChoice(null);
-  }, [pendingGodHex?.id]);
+  }, [hexRequest?.id]);
 
   const godHexKeys = useMemo(() => {
     const keys = new Set<string>();
-    if (!pendingGodHex) return keys;
+    if (!hexRequest) return keys;
     const terrainChoice =
-      pendingGodHex.kind === 'rift' ||
-      pendingGodHex.kind === 'decay' ||
-      pendingGodHex.kind === 'teleport';
-    for (const option of pendingGodHex.options) {
+      hexKind === 'rift' || hexKind === 'decay' || hexKind === 'teleport';
+    for (const option of hexOptions) {
       keys.add(
         terrainChoice
           ? hexKey(option)
@@ -171,7 +186,7 @@ const HexGrid = () => {
       );
     }
     return keys;
-  }, [hexsonCenters, pendingGodHex]);
+  }, [hexKind, hexOptions, hexRequest, hexsonCenters]);
 
   useEffect(() => {
     setPendingMoveAnchor(null);
@@ -436,11 +451,9 @@ const HexGrid = () => {
     }
 
     // 0г. Карта Бога с выбором Гекса/Гексона.
-    if (pendingGodHex) {
+    if (hexRequest) {
       const choiceKey =
-        pendingGodHex.kind === 'rift' ||
-        pendingGodHex.kind === 'decay' ||
-        pendingGodHex.kind === 'teleport'
+        hexKind === 'rift' || hexKind === 'decay' || hexKind === 'teleport'
           ? key
           : hexKey(hexsonOf(hex, hexsonCenters));
       if (godHexKeys.has(choiceKey)) setPendingGodHexChoice(hex);
@@ -985,7 +998,7 @@ const HexGrid = () => {
         </div>
       )}
 
-      {pendingGodHex && (
+      {hexRequest && (
         <div
           style={{
             position: 'absolute',
@@ -1001,7 +1014,7 @@ const HexGrid = () => {
           }}
         >
           <div style={{ fontWeight: 'bold', fontSize: 15, marginBottom: 6 }}>
-            {pendingGodHex.cardName}
+            {hexRequest.title}
           </div>
           <div>Выберите подсвеченный Гекс/Гексон на поле.</div>
           {pendingGodHexChoice && (

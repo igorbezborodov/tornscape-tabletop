@@ -1334,26 +1334,6 @@ type GameState = {
     unitId: string;
     player: PlayerId;
   } | null;
-  /** Выбор Гекса/Гексона для Карты Бога. */
-  pendingGodHex: {
-    id: string;
-    player: PlayerId;
-    cardName: string;
-    kind:
-      | 'quicksand'
-      | 'lightMirage'
-      | 'rift'
-      | 'decay'
-      | 'dustFist'
-      | 'callAether'
-      | 'ritualPain'
-      | 'tornado'
-      | 'teleport'
-      | 'bellyEmptying'
-      | 'ghostGate';
-    options: HexCoord[];
-    targetId?: string;
-  } | null;
   /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
   defenseChoice: 'defend' | 'evasion';
   setDefenseChoice: (choice: 'defend' | 'evasion') => void;
@@ -2619,7 +2599,6 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingAttackStage: null,
   pendingStep11: null,
   pendingReturn: null,
-  pendingGodHex: null,
   defenseChoice: 'defend',
   stats: { player1: emptyStats(), player2: emptyStats() },
   faithMarkers: { player1: 0, player2: 0 },
@@ -2699,7 +2678,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodHex: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -2758,7 +2736,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   prepareGodCard: slug => {
     const state = get();
-    if (state.pendingGodHex || currentSelection(state.selectionStack)?.payload?.purpose === 'godChoice') {
+    if (['godHex', 'godChoice'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -2932,7 +2910,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const card = state.pendingGodCard;
     if (!card) return;
-    if (state.pendingGodHex || currentSelection(state.selectionStack)?.payload?.purpose === 'godChoice') {
+    if (['godHex', 'godChoice'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
@@ -4524,12 +4502,19 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
       }
       if (options.length > 0) {
-        set({
-          pendingGodHex: {
-            id: `hex-${Date.now()}`,
+        current.openSelection({
+          kind: 'hex',
+          title: `${card.name}: выберите Гекс`,
+          required: true,
+          options: options.map(hex => ({
+            id: hexKey(hex),
+            label: `${hex.q},${hex.r}`,
+          })),
+          payload: {
+            purpose: 'godHex',
             player,
             cardName: card.name,
-            kind:
+            hexKind:
               card.slug === 'light_mirage'
                 ? 'lightMirage'
                 : card.slug === 'dust_fist'
@@ -4546,8 +4531,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                             ? 'bellyEmptying'
                             : card.slug === 'ghost_gate'
                               ? 'ghostGate'
-                              : (card.slug as 'quicksand' | 'rift' | 'decay'),
-            options,
+                              : card.slug,
             targetId: card.slug === 'teleport' ? target?.id : undefined,
           },
         });
@@ -4747,7 +4731,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodHex: null,
       stats: { player1: emptyStats(), player2: emptyStats() },
       faithMarkers: { player1: 0, player2: 0 },
       faithByDomain: {
@@ -5296,7 +5279,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodHex: null,
     });
 
     addLogs([
@@ -5321,7 +5303,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала выставьте возвращённую миниатюру в своей Зоне Расстановки.', 'Возвращение');
       return;
     }
-    if (state.pendingGodHex || currentSelection(state.selectionStack)?.payload?.purpose === 'godChoice') {
+    if (['godHex', 'godChoice'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор Карты Богов.', 'Карты Богов');
       return;
     }
@@ -5456,7 +5438,6 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingAttackStage: null,
           pendingStep11: null,
       pendingReturn: null,
-      pendingGodHex: null,
           stats: scenarioResult.stats,
           scenarioMarkers: scenarioResult.scenarioMarkers,
           units: scenarioResult.units.map(unit => ({
@@ -5797,7 +5778,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodHex: null,
     });
 
     addLogs(logs);
@@ -7670,7 +7650,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodHex: null,
       activation: nextActivation,
       reachable: [],
       logs: [...entries, ...state.logs].slice(0, 300),
@@ -7847,7 +7826,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats,
       pendingStep11: null,
       pendingReturn: null,
-      pendingGodHex: null,
       godPriority: null,
       activation: nextActivation,
       reachable: [],
@@ -7952,7 +7930,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       units: state.units.map(item => (item.id === unit.id ? returned : item)),
       stats,
       pendingReturn: null,
-      pendingGodHex: null,
     });
     log(
       `«Возвращение»: «${unit.name}» выставлена в ${hexKey(footprint.anchor)} с 1 Жизнью.`,
@@ -8047,9 +8024,22 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   chooseGodHex: hex => {
     const state = get();
-    const pending = state.pendingGodHex;
-    if (!pending) return;
-    if (!pending.options.some(option => hexKey(option) === hexKey(hex))) return;
+    const request = currentSelection(state.selectionStack);
+    const payload = request?.payload as
+      | {
+          purpose?: string;
+          player?: PlayerId;
+          hexKind?: string;
+          targetId?: string;
+        }
+      | undefined;
+    if (!request || payload?.purpose !== 'godHex' || !payload.player) return;
+    if (!request.options.some(option => option.id === hexKey(hex))) return;
+    const pending = {
+      player: payload.player,
+      kind: payload.hexKind ?? '',
+      targetId: payload.targetId,
+    };
     const center = hexsonOf(hex, state.hexsonCenters);
     const centerKey = hexKey(center);
     let units = state.units;
@@ -8222,7 +8212,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats,
       terrain,
       whirlwinds,
-      pendingGodHex: null,
+      selectionStack: popSelection(state.selectionStack),
     });
     addLogs(logs.map(text => ({ text, step: 'Карты Богов' })));
     if (isSideWiped(units)) get().finishMatch();
