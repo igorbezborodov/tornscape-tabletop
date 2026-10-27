@@ -1265,6 +1265,10 @@ type CounterOption = {
 
 type ActivationState = {
   unitId: string;
+  /** Владелец активируемой миниатюры. */
+  owner?: PlayerId;
+  /** Текущий контролер активации (может быть изменён «Словом Власти»). */
+  controller?: PlayerId;
   usage: ActivationUsage;
   selectedActionId: string | null;
   reachable: HexCoord[];
@@ -3018,6 +3022,21 @@ export const useGameStore = create<GameState>((set, get) => ({
         return;
       }
     }
+    if (card.slug === 'word_of_power' && target) {
+      if (
+        !state.activation ||
+        state.activation.unitId !== target.id ||
+        target.player === player ||
+        (target.size !== 'infantry' && target.size !== 'largeInfantry') ||
+        target.keywords?.some(keyword => /Персонаж/i.test(keyword))
+      ) {
+        log(
+          '«Слово Власти»: целью должна быть активная вражеская Пехотная или Крупная Пехотная миниатюра без ключевого слова Персонаж.',
+          'Карты Богов',
+        );
+        return;
+      }
+    }
     if (card.slug === 'shackles_of_light' && target) {
       if (
         !state.activation ||
@@ -3638,8 +3657,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         break;
       }
       case 'word_of_power':
-        if (target) {
-          set({ currentPlayer: player });
+        if (target && state.activation?.unitId === target.id) {
+          set({
+            currentPlayer: player,
+            activation: {
+              ...state.activation,
+              owner: target.player,
+              controller: player,
+            },
+          });
           entries.push(
             `«Слово Власти»: ${playerTitle(player)} контролирует активацию «${target.name}» до её конца.`,
           );
@@ -5325,6 +5351,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeUnitId: unitId,
       activation: {
         unitId,
+        owner: unit.player,
+        controller: unit.player,
         usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
         selectedActionId: null,
         reachable: [],
@@ -5818,6 +5846,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeUnitId: unit.id,
       activation: {
         unitId: unit.id,
+        owner: unit.player,
+        controller: unit.player,
         usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
         selectedActionId: null,
         reachable: [],
@@ -8462,7 +8492,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           !item.activated,
       );
 
-    const current = state.currentPlayer;
+    const current = activation.owner ?? state.currentPlayer;
     const opponent = otherPlayer(current);
 
     let nextPlayer = current;
