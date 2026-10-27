@@ -225,7 +225,7 @@ const unitFaithDomainsForInteraction = (unit: Unit): DomainSlug[] => {
  * Позиция по умолчанию — центр поля; она заменяется при выставлении.
  */
 const summonTemplates: Record<
-  'alraune' | 'untoten' | 'thornling',
+  'alraune' | 'untoten' | 'thornling' | 'marauder' | 'succubus',
   RosterUnitInput
 > = {
   alraune: {
@@ -313,9 +313,76 @@ const summonTemplates: Record<
     ],
     points: 0,
   },
+  marauder: {
+    id: 'summon-marauder',
+    name: 'Дьявол-налётчик',
+    factionSlug: 'otraaks',
+    domain: 'otraaks',
+    faithDomains: ['otraaks'],
+    size: 'infantry',
+    maxHp: 6,
+    movement: 3,
+    runMovement: 7,
+    defensePool: { defense: 1, agility: 1 },
+    attackTiles: [
+      {
+        id: 'marauder-knife',
+        name: 'Удар Кинжалом',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 1,
+        damage: 1,
+        pool: { attack: 3, agility: 1, mastery: 1 },
+      },
+    ],
+    keywords: ['Живой', 'Демон', 'Бездна', 'Плут', 'Кинжал'],
+    points: 0,
+  },
+  succubus: {
+    id: 'summon-succubus',
+    name: 'Суккуб Пороков',
+    factionSlug: 'otraaks',
+    domain: 'otraaks',
+    faithDomains: ['otraaks'],
+    size: 'infantry',
+    maxHp: 6,
+    movement: 4,
+    runMovement: 8,
+    defensePool: { defense: 1, agility: 1 },
+    attackTiles: [
+      {
+        id: 'succubus-whip',
+        name: 'Удар Плетью',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 3,
+        damage: 1,
+        pool: { attack: 4, agility: 1, mastery: 2 },
+      },
+      {
+        id: 'succubus-command',
+        name: 'Ментальный Приказ',
+        kind: 'rangedAttack',
+        timeCost: 1,
+        range: 3,
+        damage: 2,
+        damageType: 'mental',
+        pool: { attack: 2, agility: 1, mastery: 2 },
+      },
+    ],
+    keywords: ['Живой', 'Демон', 'Бездна', 'Суккуб'],
+    points: 0,
+  },
 };
 
 let summonCounter = 0;
+const summonKindByTemplate: Record<string, string> = {
+  'summon-alraune': 'alraune',
+  'summon-untoten': 'untoten',
+  'summon-thornling': 'thornling',
+  'summon-marauder': 'marauder',
+  'summon-succubus': 'succubus',
+};
 const makeSummonedUnit = (
   template: RosterUnitInput,
   player: PlayerId,
@@ -339,16 +406,39 @@ const makeSummonedUnit = (
     summoned:
       summoned ??
       ({
-        kind:
-          template.id === 'summon-alraune'
-            ? 'alraune'
-            : template.id === 'summon-untoten'
-              ? 'untoten'
-              : template.id === 'summon-thornling'
-                ? 'thornling'
-                : 'summon',
+        kind: summonKindByTemplate[template.id] ?? 'summon',
       } satisfies Unit['summoned']),
   };
+};
+
+/** Живые призывы указанного вида, которыми управляет игрок. */
+const activeSummonsOf = (
+  units: Unit[],
+  player: PlayerId,
+  kind: string,
+  sourceUnitId?: string,
+): Unit[] =>
+  units.filter(
+    unit =>
+      unit.player === player &&
+      unit.summoned?.kind === kind &&
+      unit.hp > 0 &&
+      !unit.dead &&
+      (!sourceUnitId || unit.summoned.sourceUnitId === sourceUnitId),
+  );
+
+/** У Монаха-Габриэлита есть подконтрольная призванная миниатюра. */
+const sourceHasActiveSummon = (state: GameState, sourceId: string): boolean => {
+  const source = state.units.find(unit => unit.id === sourceId);
+  if (!source) return false;
+  return state.units.some(
+    unit =>
+      unit.player === source.player &&
+      unit.hp > 0 &&
+      !unit.dead &&
+      unit.summoned?.dependsOnSource === true &&
+      unit.summoned.sourceUnitId === sourceId,
+  );
 };
 
 const freeAdjacentHex = (state: GameState, source: Unit): HexCoord | null => {
@@ -361,6 +451,38 @@ const freeAdjacentHex = (state: GameState, source: Unit): HexCoord | null => {
         !isCoverCell(state.terrain, hex),
     ) ?? null
   );
+};
+
+/** Свободный Гекс в пределах одного Гексона от источника призыва. */
+const freeHexWithinOneHexson = (
+  state: GameState,
+  source: Unit,
+): HexCoord | null => {
+  const occupied = occupiedHexKeys(
+    deployedUnits(state.units),
+    state.hexsonCenters,
+  );
+  const center = hexsonOf(source.position, state.hexsonCenters);
+  const centers = [center, ...hexsonNeighbors(center)];
+  for (const areaCenter of centers) {
+    for (const hex of hexesOfHexson(areaCenter)) {
+      const key = hexKey(hex);
+      if (!inBounds(hex)) continue;
+      if (occupied.has(key)) continue;
+      if (isCoverCell(state.terrain, hex)) continue;
+      if (
+        state.scenarioMarkers.some(
+          marker =>
+            marker.carrierUnitId === null &&
+            hexKey(marker.position) === key,
+        )
+      ) {
+        continue;
+      }
+      return hex;
+    }
+  }
+  return null;
 };
 
 /** «Удар из Тени»: свободные Гексы, смежные с Объёмным Ландшафтом. */
@@ -2561,6 +2683,37 @@ const onUnitDeath = (
     });
   }
 
+  // «Живые Врата»: при гибели источника уничтожаются созданные им призывы.
+  const dependents = units.filter(
+    item =>
+      item.hp > 0 &&
+      !item.dead &&
+      item.summoned?.dependsOnSource === true &&
+      item.summoned.sourceUnitId === unit.id,
+  );
+  if (dependents.length > 0) {
+    const dependentIds = new Set(dependents.map(item => item.id));
+    units = units.map(item =>
+      dependentIds.has(item.id)
+        ? {
+            ...item,
+            hp: 0,
+            dead: true,
+            diedTurn: state.turn,
+            timeMarkers: 0,
+            activated: true,
+            deathFinaleResolved: true,
+          }
+        : item,
+    );
+    logs.push(
+      ...dependents.map(
+        item =>
+          `«${unit.name}» погиб — призванная «${item.name}» уничтожена.`,
+      ),
+    );
+  }
+
   return { units, stats: currentStats, logs };
 };
 
@@ -2829,7 +2982,11 @@ const damageUnit = (
         options.killer.player,
         target.position,
         'Альраун, Семя Терновника',
-        { kind: 'seeds_of_death' },
+        {
+          kind: 'seeds_of_death',
+          sourceUnitId: options.killer.id,
+          sourceName: options.killer.name,
+        },
       ),
       orientation: target.orientation,
       transformed: true,
@@ -3364,6 +3521,15 @@ const reactionEligibilityFor = (
 ): { allowed: boolean; reason: string | null } => {
   if (unit.activated) {
     return { allowed: false, reason: 'миниатюра уже активирована' };
+  }
+  if (
+    hasAbility(unit, 'ЖИВЫЕ «ВРАТА»') &&
+    sourceHasActiveSummon(state, unit.id)
+  ) {
+    return {
+      allowed: false,
+      reason: 'под контролем находится призванная миниатюра',
+    };
   }
   const guardAura = guardCaptainAuraFor(state, unit);
   if (unit.stateMarkers.length > 0 && !guardAura) {
@@ -5931,6 +6097,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             freeAttacksUsed: [],
             summoned: {
               kind: 'woody_twin',
+              sourceUnitId: target.id,
+              sourceName: target.name,
               upkeepDomain: 'rouna',
               upkeepAmount: 1,
             },
@@ -5942,6 +6110,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
       case 'plant_a_seed': {
         if (target) {
+          if (activeSummonsOf(units, player, 'alraune').length >= 2) {
+            entries.push(
+              '«Посадить Семя»: лимит 2 призванных Альраунов уже достигнут.',
+            );
+            break;
+          }
           const slot = freeAdjacentHex({ ...state, units }, target);
           if (!slot) {
             entries.push('«Посадить Семя»: нет свободного смежного Гекса.');
@@ -5953,6 +6127,12 @@ export const useGameStore = create<GameState>((set, get) => ({
               summonTemplates.alraune,
               player,
               slot,
+              summonTemplates.alraune.name,
+              {
+                kind: 'alraune',
+                sourceUnitId: target.id,
+                sourceName: target.name,
+              },
             ),
           ];
           entries.push(`Призван «Альраун, Семя Аэнта» в ${hexKey(slot)}.`);
@@ -5980,6 +6160,12 @@ export const useGameStore = create<GameState>((set, get) => ({
                 summonTemplates.untoten,
                 player,
                 slot,
+                summonTemplates.untoten.name,
+                {
+                  kind: 'untoten',
+                  sourceUnitId: target.id,
+                  sourceName: target.name,
+                },
               ),
             ];
             occupied.add(hexKey(slot));
@@ -6011,7 +6197,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             statuses: [...new Set([...target.statuses, 'hunger' as const])],
             timeMarkers: 0,
             freeAttacksUsed: [],
-            summoned: { kind: 'hungry_twin' },
+            summoned: {
+              kind: 'hungry_twin',
+              sourceUnitId: target.id,
+              sourceName: target.name,
+            },
           };
           units = [...units, twin];
           const melee = twin.attackTiles.find(tile => tile.kind === 'meleeAttack');
@@ -8256,6 +8446,28 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
+      if (
+        hasAbility(target, 'ЖИВЫЕ «ВРАТА»') &&
+        sourceHasActiveSummon(state, target.id)
+      ) {
+        log(
+          `«${target.name}» не может активироваться, пока под контролем находится призванная им миниатюра.`,
+          'Фаза IV',
+        );
+        return;
+      }
+      if (target.summoned?.dependsOnSource) {
+        const source = state.units.find(
+          item => item.id === target.summoned?.sourceUnitId,
+        );
+        if (!source || source.hp <= 0 || source.dead) {
+          log(
+            `«${target.name}» уничтожена: её источник «${target.summoned.sourceName ?? 'неизвестен'}» больше не на поле.`,
+            'Фаза IV',
+          );
+          return;
+        }
+      }
 
       set(snapshot);
       log(
@@ -8292,6 +8504,44 @@ export const useGameStore = create<GameState>((set, get) => ({
         log(`«${unit.name}» уже реактивирована в этом ходу — повторная реактивация запрещена.`, 'Фаза IV');
         return;
       }
+    }
+
+    if (unit.summoned?.dependsOnSource) {
+      const source = state.units.find(
+        item => item.id === unit.summoned?.sourceUnitId,
+      );
+      if (!source || source.hp <= 0 || source.dead) {
+        const units = state.units.map(item =>
+          item.id === unit.id
+            ? {
+                ...item,
+                hp: 0,
+                dead: true,
+                diedTurn: state.turn,
+                timeMarkers: 0,
+                activated: true,
+              }
+            : item,
+        );
+        set({ units, activation: null, activeUnitId: null, reachable: [] });
+        log(
+          `«${unit.name}» уничтожена: её источник «${unit.summoned.sourceName ?? 'неизвестен'}» больше не на поле.`,
+          'Шаг 3',
+        );
+        if (isSideWiped(units)) get().finishMatch();
+        return;
+      }
+    }
+
+    if (
+      hasAbility(unit, 'ЖИВЫЕ «ВРАТА»') &&
+      sourceHasActiveSummon(state, unit.id)
+    ) {
+      log(
+        `«${unit.name}» не может активироваться, пока под контролем находится призванная им миниатюра.`,
+        'Фаза IV',
+      );
+      return;
     }
 
     // Точка отмены: пока не сделано ни одного Действия, выбранную миниатюру
@@ -8495,6 +8745,39 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     } else {
       logs.push({ text: 'Шаг 4: Маркеров Состояний нет.', step: 'Шаг 4' });
+    }
+
+    const summonSourceId = working.summoned?.sourceUnitId;
+    const summonSource = summonSourceId
+      ? state.units.find(item => item.id === summonSourceId)
+      : undefined;
+    if (
+      working.summoned?.dependsOnSource &&
+      (!summonSource || summonSource.hp <= 0 || summonSource.dead)
+    ) {
+      const current = get();
+      const dying = current.units.find(item => item.id === unit.id) ?? working;
+      const death = onUnitDeath(
+        { ...current, units: current.units },
+        dying,
+      );
+      set({
+        units: death.units,
+        stats: death.stats,
+        activation: null,
+        activeUnitId: null,
+        reachable: [],
+      });
+      addLogs([
+        ...logs,
+        {
+          text: `«${working.name}» уничтожена: её источник «${working.summoned.sourceName ?? summonSourceId ?? 'неизвестен'}» больше не на поле.`,
+          step: 'Шаг 3',
+        },
+        ...death.logs.map(text => ({ text, step: 'Шаг 3' })),
+      ]);
+      if (isSideWiped(death.units)) get().finishMatch();
+      return;
     }
 
     const upkeepDomain = working.summoned?.upkeepDomain;
@@ -9182,7 +9465,17 @@ export const useGameStore = create<GameState>((set, get) => ({
             ? { ...item, timeMarkers: item.timeMarkers - tile.timeCost }
             : item,
         ),
-        makeSummonedUnit(summonTemplates.alraune, unit.player, slot),
+        makeSummonedUnit(
+          summonTemplates.alraune,
+          unit.player,
+          slot,
+          summonTemplates.alraune.name,
+          {
+            kind: 'alraune',
+            sourceUnitId: unit.id,
+            sourceName: unit.name,
+          },
+        ),
       ];
       const faithByDomain = {
         ...state.faithByDomain,
@@ -9284,6 +9577,111 @@ export const useGameStore = create<GameState>((set, get) => ({
         reachable: [],
       });
       log(`«Сигнальный Прибор»: «${kefer.name}» реактивирован.`, 'Снаряжение');
+      return;
+    }
+
+    if (tile.kind === 'summon') {
+      const spec = tile.summon;
+      const template = spec
+        ? summonTemplates[spec.kind as keyof typeof summonTemplates]
+        : undefined;
+      if (!spec || !template) {
+        log('Призыв недоступен: у действия не указан шаблон миниатюры.', 'Шаг 6');
+        return;
+      }
+      const active = activeSummonsOf(
+        state.units,
+        unit.player,
+        spec.kind,
+        unit.id,
+      );
+      if (active.length >= spec.limit) {
+        log(
+          `«${tile.name}»: лимит призванных «${spec.name}» (${spec.limit}) уже достигнут.`,
+          'Шаг 6',
+        );
+        return;
+      }
+      const slot = freeHexWithinOneHexson(state, unit);
+      if (!slot) {
+        log('«Открыть Врата»: в пределах одного Гексона нет свободного Гекса.', 'Шаг 6');
+        return;
+      }
+      const cost = tile.faithCost;
+      if (
+        cost &&
+        (state.faithByDomain[unit.player][cost.domain] ?? 0) < cost.amount
+      ) {
+        log(
+          `«${tile.name}»: нужно ${cost.amount} Маркер(а) Веры «${DOMAIN_LABEL[cost.domain]}».`,
+          'Шаг 6',
+        );
+        return;
+      }
+      if (offerSealForFaithAction()) return;
+
+      const faithByDomain = cost
+        ? payDomainCost(
+            unit.player,
+            { [cost.domain]: cost.amount },
+            state.faithByDomain,
+          )
+        : state.faithByDomain;
+      const faithMarkers = cost
+        ? {
+            ...state.faithMarkers,
+            [unit.player]: Math.max(
+              0,
+              state.faithMarkers[unit.player] - cost.amount,
+            ),
+          }
+        : state.faithMarkers;
+      const summoned: Unit = {
+        ...makeSummonedUnit(template, unit.player, slot, spec.name, {
+          kind: spec.kind,
+          sourceUnitId: unit.id,
+          sourceName: unit.name,
+          dependsOnSource: true,
+          upkeepDomain: cost?.domain ?? 'otraaks',
+          upkeepAmount: 1,
+        }),
+        activated: false,
+        timeMarkers: 0,
+      };
+      const units = [
+        ...state.units.map(item =>
+          item.id === unit.id
+            ? {
+                ...item,
+                timeMarkers: Math.max(0, item.timeMarkers - tile.timeCost),
+              }
+            : item,
+        ),
+        summoned,
+      ];
+      set({
+        units,
+        faithByDomain,
+        faithMarkers,
+        activation: {
+          ...activation,
+          usage: {
+            ...activation.usage,
+            actionIds: [...activation.usage.actionIds, tile.id],
+            timeSpent: activation.usage.timeSpent + tile.timeCost,
+          },
+          selectedActionId: null,
+          targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
+        },
+        reachable: [],
+      });
+      log(
+        `«${unit.name}» открывает Врата: в ${hexKey(slot)} призван «${spec.name}».`,
+        'Шаг 6',
+      );
       return;
     }
 
@@ -14871,8 +15269,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (effect.cardSlug !== 'seeds_of_death' || !effect.targetUnitId) continue;
       const target = units.find(item => item.id === effect.targetUnitId);
       if (!target || target.hp > 0) continue;
+      if (activeSummonsOf(units, effect.player, 'alraune').length >= 2) {
+        cardEffectLogs.push(
+          'Семена Смерти: лимит 2 призванных Альраунов уже достигнут.',
+        );
+        continue;
+      }
       const slot = freeAdjacentHex({ ...state, units }, target);
       if (slot) {
+        const source = effect.sourceUnitId
+          ? units.find(item => item.id === effect.sourceUnitId)
+          : undefined;
         units = [
           ...units,
           makeSummonedUnit(
@@ -14880,6 +15287,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             effect.player,
             slot,
             'Альраун, Семя Терновника',
+            {
+              kind: 'alraune',
+              sourceUnitId: source?.id,
+              sourceName: source?.name,
+            },
           ),
         ];
         cardEffectLogs.push('Семена Смерти: призван Альраун, Семя Терновника.');

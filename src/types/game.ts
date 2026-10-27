@@ -182,7 +182,8 @@ export type ActionKind =
   | 'reaction'
   | 'equipment'
   | 'burrow'
-  | 'surface';
+  | 'surface'
+  | 'summon';
 
 export const ACTION_LABEL: Record<ActionKind, string> = {
   step: 'Шаг',
@@ -199,6 +200,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   equipment: 'Снаряжение',
   burrow: 'Уйти под землю',
   surface: 'Выйти на поверхность',
+  summon: 'Призыв',
 };
 
 /**
@@ -249,6 +251,12 @@ export type ActionTile = {
   area?: 'area' | 'region' | 'field';
   /** Атака по цепи: вторая и третья цели. */
   chain?: 'small' | 'large';
+  /** Действие призывает указанную миниатюру. */
+  summon?: {
+    kind: string;
+    name: string;
+    limit: number;
+  };
   description?: string;
 };
 
@@ -429,6 +437,11 @@ export type Unit = {
   /** Призванная миниатюра: источник и плата в начале Активации. */
   summoned?: {
     kind: string;
+    /** Миниатюра, создавшая призыв. */
+    sourceUnitId?: string;
+    sourceName?: string;
+    /** Призыв уничтожается вместе с источником. */
+    dependsOnSource?: boolean;
     upkeepDomain?: DomainSlug;
     upkeepAmount?: number;
   };

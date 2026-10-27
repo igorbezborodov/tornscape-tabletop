@@ -927,6 +927,7 @@ const standardKindOf = (name: string): ActionKind | null => {
   if (lower.includes('взять предмет') || lower.includes('возьмите')) return 'takeItem';
   if (lower.includes('уйти под землю')) return 'burrow';
   if (lower.includes('выйти на поверхность')) return 'surface';
+  if (lower.includes('открыть') && lower.includes('врата')) return 'summon';
   return null;
 };
 
@@ -978,6 +979,26 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
       ? 'small'
       : 'large'
     : undefined;
+  const summonName = description.match(/Призвать\s+([^.]+)/i)?.[1]?.trim();
+  const summonKind = /мародер/i.test(summonName ?? '')
+    ? 'marauder'
+    : /суккуб/i.test(summonName ?? '')
+      ? 'succubus'
+      : null;
+  const summonLimit = Number(
+    description.match(/Лимит\s*:\s*(\d+)/i)?.[1] ?? 1,
+  );
+  const summonFaith = Number(
+    description.match(/Стоимость\s*:\s*(\d+)\s*красн/i)?.[1] ?? 0,
+  );
+  const summon =
+    kind === 'summon' && summonKind
+      ? {
+          kind: summonKind,
+          name: summonKind === 'marauder' ? 'Мародер' : 'Суккуб',
+          limit: Number.isFinite(summonLimit) ? summonLimit : 1,
+        }
+      : undefined;
 
   return {
     id: action.id,
@@ -1005,6 +1026,11 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     area,
     chain,
     circular: /Круговая атака/i.test(description),
+    faithCost:
+      summon && summonFaith > 0
+        ? { domain: 'otraaks', amount: summonFaith }
+        : undefined,
+    summon,
     description: description || undefined,
   };
 };
