@@ -37,6 +37,7 @@ const base = store.getState();
 const attackerBase = base.units.find(unit => unit.player === 'player1')!;
 const targetBase = base.units.find(unit => unit.player === 'player2')!;
 const secondaryBase = base.units.filter(unit => unit.player === 'player2')[1]!;
+const allyBase = base.units.filter(unit => unit.player === 'player1')[1]!;
 const center = base.grid.find(hex => !base.terrain.get(`${hex.q},${hex.r}`))!;
 const targetHex = hexNeighbors(center)[0]!;
 const targetHexson = hexsonOf(targetHex, base.hexsonCenters);
@@ -44,6 +45,13 @@ const secondaryHex = hexesOfHexson(targetHexson).find(
   hex =>
     base.grid.some(cell => cell.q === hex.q && cell.r === hex.r) &&
     !(hex.q === targetHex.q && hex.r === targetHex.r) &&
+    !(hex.q === center.q && hex.r === center.r),
+)!;
+const allyHex = hexesOfHexson(targetHexson).find(
+  hex =>
+    base.grid.some(cell => cell.q === hex.q && cell.r === hex.r) &&
+    !(hex.q === targetHex.q && hex.r === targetHex.r) &&
+    !(hex.q === secondaryHex.q && hex.r === secondaryHex.r) &&
     !(hex.q === center.q && hex.r === center.r),
 )!;
 
@@ -112,12 +120,31 @@ const secondary: Unit = {
   attackTiles: [],
   equipment: [],
 };
+const ally: Unit = {
+  ...allyBase,
+  position: allyHex,
+  size: 'infantry',
+  deployed: true,
+  reserve: false,
+  hp: 20,
+  maxHp: 20,
+  activated: false,
+  stateMarkers: [],
+  statuses: [],
+  keywords: [],
+  abilities: [],
+  effects: [],
+  defensePool: { defense: 0, agility: 0 },
+  attackTiles: [],
+  equipment: [],
+};
 
 store.setState({
   units: base.units.map(unit => {
     if (unit.id === attacker.id) return attacker;
     if (unit.id === target.id) return target;
     if (unit.id === secondary.id) return secondary;
+    if (unit.id === ally.id) return ally;
     return { ...unit, deployed: false, reserve: false, hp: 1 };
   }),
   whirlwinds: [],
@@ -153,16 +180,21 @@ for (let step = 0; step < 12 && store.getState().pendingAttackStage; step += 1) 
 const state = store.getState();
 const targetAfter = state.units.find(unit => unit.id === target.id)!;
 const secondaryAfter = state.units.find(unit => unit.id === secondary.id)!;
+const allyAfter = state.units.find(unit => unit.id === ally.id)!;
 console.log(
   'area result',
   targetAfter.hp,
   secondaryAfter.hp,
+  allyAfter.hp,
   state.pendingAttack?.result.summary,
   state.logs.some(entry => entry.text.includes('Атака по Площади')),
 );
 if (targetAfter.hp >= 20) throw new Error('Основная цель не получила урон');
 if (secondaryAfter.hp >= 20) {
   throw new Error('Вторичная цель не получила урон от Атаки по Площади');
+}
+if (allyAfter.hp !== 20) {
+  throw new Error('Урон по площади задел союзника');
 }
 if (!state.logs.some(entry => entry.text.includes('вторично') || entry.text.includes('Атака по Площади'))) {
   throw new Error('Нет записи об Атаке по Площади');

@@ -3511,7 +3511,16 @@ export type GameState = {
   setDefenseCriticalStrategy: (strategy: 'cancelCritical' | 'counter') => void;
   confirmAttack: (
     targetId: string,
-    options?: { evasion?: boolean; skipReactions?: boolean; skipAgility?: boolean },
+    options?: {
+      evasion?: boolean;
+      skipReactions?: boolean;
+      skipAgility?: boolean;
+      /** Способ Защиты для каждой вторичной цели, выбранный до броска. */
+      secondaryDefense?: Record<string, 'defend' | 'evasion'>;
+      /** Вторичные цели, зафиксированные до броска атакующего. */
+      secondaryAreaTargets?: string[];
+      secondaryChainTargets?: string[];
+    },
   ) => void;
   declareReaction: (
     unitId: string,
@@ -6431,6 +6440,8 @@ const resolveChainFollowUps = (
   tile: ActionTile,
   primaryDamaged: boolean,
   deferDeath = true,
+  plannedTargetIds?: string[],
+  defenseChoices?: Record<string, 'defend' | 'evasion'>,
 ): ChainFollowUpResult => {
   let currentUnits = units;
   let currentStats = stats;
@@ -6455,7 +6466,14 @@ const resolveChainFollowUps = (
     currentUnits.find(unit => unit.id === primaryTarget.id) ?? primaryTarget;
 
   for (let step = 1; step <= 2; step += 1) {
-    const nearest = deployedUnits(currentUnits)
+    const planned = plannedTargetIds?.[step - 1]
+      ? currentUnits.find(unit => unit.id === plannedTargetIds[step - 1])
+      : undefined;
+    const nearest = planned && !planned.dead && planned.hp > 0
+      ? planned
+      : plannedTargetIds
+        ? undefined
+        : deployedUnits(currentUnits)
       .filter(
         candidate =>
           candidate.player === primaryTarget.player &&
@@ -6493,7 +6511,10 @@ const resolveChainFollowUps = (
       attacker,
       nearest,
       chainTile,
-      { reaction: true },
+      {
+        reaction: true,
+        evasion: defenseChoices?.[nearest.id] === 'evasion',
+      },
     );
     const result = resolveAttack(context, nearest.name);
     counterDamage += result.damageToAttacker;
@@ -6534,6 +6555,92 @@ const resolveChainFollowUps = (
     logs,
     counterDamage,
   };
+};
+
+export type SecondaryTargetCandidates = {
+  area: Unit[];
+  chain: Unit[];
+};
+
+/**
+ * Кандидаты вторичных целей, определяемые до броска атакующего:
+ * площадь/регион/поле — по зоне, цепь — по порядку ближайших enemies.
+ * Союзники атакующего в площадь не попадают.
+ */
+export const secondaryTargetCandidates = (
+  state: GameState,
+  attacker: Unit,
+  primaryTarget: Unit,
+  tile: ActionTile,
+): SecondaryTargetCandidates => {
+  const enemies = deployedUnits(state.units).filter(
+    unit =>
+      unit.player !== attacker.player &&
+      unit.id !== attacker.id &&
+      unit.id !== primaryTarget.id,
+  );
+  let area: Unit[] = [];
+  if (tile.area) {
+    const primaryHexson = hexKey(
+      hexsonOf(primaryTarget.position, state.hexsonCenters),
+    );
+    area = enemies.filter(candidate => {
+      if (tile.area === 'field') return true;
+      if (tile.area === 'area') {
+        return (
+          hexKey(hexsonOf(candidate.position, state.hexsonCenters)) ===
+          primaryHexson
+        );
+      }
+      return (
+        minHexsonDistanceBetween(
+          unitFootprint(primaryTarget, state.hexsonCenters),
+          unitFootprint(candidate, state.hexsonCenters),
+        ) <= 2
+      );
+    });
+  }
+
+  let chain: Unit[] = [];
+  if (tile.chain) {
+    const distanceTo = (from: Unit, to: Unit): number =>
+      tile.chain === 'large'
+        ? minHexsonDistanceBetween(
+            unitFootprint(from, state.hexsonCenters),
+            unitFootprint(to, state.hexsonCenters),
+          )
+        : minHexDistanceBetween(
+            unitFootprint(from, state.hexsonCenters),
+            unitFootprint(to, state.hexsonCenters),
+          );
+    const limit = tile.chain === 'large' ? 1 : 2;
+    let previous = primaryTarget;
+    const used = new Set<string>([primaryTarget.id]);
+    for (let step = 1; step <= 2; step += 1) {
+      const nearest = enemies
+        .filter(
+          candidate =>
+            candidate.player === primaryTarget.player &&
+            !used.has(candidate.id) &&
+            !(
+              tile.damageType === 'electric' &&
+              unitProperties(candidate).chainImmuneElectric
+            ) &&
+            distanceTo(previous, candidate) <= limit,
+        )
+        .sort(
+          (a, b) =>
+            distanceTo(previous, a) - distanceTo(previous, b) ||
+            a.id.localeCompare(b.id),
+        )[0];
+      if (!nearest) break;
+      chain.push(nearest);
+      used.add(nearest.id);
+      previous = nearest;
+    }
+  }
+
+  return { area, chain };
 };
 
 /** Варианты Встречной Атаки по активной миниатюре (Шаг 6). */
@@ -19603,8 +19710,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       const primaryHexson = hexKey(
         hexsonOf(target.position, state.hexsonCenters),
       );
+      const plannedArea = options.secondaryAreaTargets
+        ? new Set(options.secondaryAreaTargets)
+        : null;
       const areaTargets = deployedUnits(units).filter(candidate => {
-        if (candidate.id === target.id || candidate.id === attacker.id) {
+        if (
+          candidate.id === target.id ||
+          candidate.id === attacker.id ||
+          candidate.player === attacker.player ||
+          (plannedArea && !plannedArea.has(candidate.id))
+        ) {
           return false;
         }
         if (tile.area === 'field') return true;
@@ -19639,7 +19754,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           attacker,
           current,
           tile,
-          {},
+          {
+            evasion:
+              options.secondaryDefense?.[current.id] === 'evasion',
+          },
         );
         const areaResult = resolveAttack(
           {
@@ -19689,6 +19807,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       target,
       tile,
       damageToDefender > 0 && !damageBlocked,
+      true,
+      options.secondaryChainTargets,
+      options.secondaryDefense,
     );
     units = chain.units;
     stats = chain.stats;

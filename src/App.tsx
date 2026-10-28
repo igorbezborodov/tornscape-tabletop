@@ -32,7 +32,7 @@ import { promptFor } from './agent/prompts';
 import { useAgentConfigStore } from './agent/configStore';
 import UnitBattleCard from './components/UnitBattleCard';
 import DicePool from './components/DicePool';
-import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
+import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, secondaryTargetCandidates, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
 import { scenarioById, scoreMatch } from './lib/scenarios';
 import {
@@ -124,6 +124,9 @@ function App() {
   const [logSaveStatus, setLogSaveStatus] = useState(
     'Итоговый лог сохранится в logs/battle-journal при завершении партии',
   );
+  const [secondaryDefense, setSecondaryDefense] = useState<
+    Record<string, 'defend' | 'evasion'>
+  >({});
 
   useEffect(() => {
     if (!isGameStarted) return;
@@ -218,6 +221,26 @@ function App() {
   const targetConfirmed = activation?.targetConfirmed ?? false;
   const attackForecast = attackForecastFor(state);
   const reactionChoices = reactionChoicesFor(state);
+  const selectedAttackTile = activation?.selectedActionId
+    ? tiles.find(tile => tile.id === activation.selectedActionId)
+    : undefined;
+  const secondaryCandidates =
+    targetConfirmed && active && selectedTarget && selectedAttackTile
+      ? secondaryTargetCandidates(
+          state,
+          active,
+          selectedTarget,
+          selectedAttackTile,
+        )
+      : { area: [], chain: [] };
+  const secondaryTargets = [
+    ...secondaryCandidates.area,
+    ...secondaryCandidates.chain.filter(
+      unit =>
+        !secondaryCandidates.area.some(areaUnit => areaUnit.id === unit.id),
+    ),
+  ];
+
   // Реакции и Встречные Атаки в окне цели показывает только сама цель.
   const targetCounterOptions = pendingTargetId
     ? (activation?.counterOptions ?? []).filter(
@@ -991,6 +1014,122 @@ function App() {
                   )}
                 </>
               )}
+              {targetConfirmed && secondaryTargets.length > 0 && (
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: 10,
+                    borderRadius: 6,
+                    background: '#1f2d3d',
+                    border: '1px solid #55708a',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ fontSize: 13, opacity: 0.85 }}>
+                    Вторичные цели определяются до броска. Для каждой человеческой
+                    цели можно заранее выбрать способ Защиты и Реакцию.
+                  </div>
+                  {secondaryTargets.map((unit, index) => {
+                    const defenderIsBot =
+                      controllers[unit.player]?.kind === 'bot';
+                    const plan = secondaryDefense[unit.id] ?? 'defend';
+                    const reactions = reactionChoices.filter(
+                      choice => choice.unitId === unit.id,
+                    );
+                    return (
+                      <div
+                        key={unit.id}
+                        style={{
+                          padding: 8,
+                          borderRadius: 5,
+                          background: '#26384a',
+                          border: '1px solid #3a5068',
+                        }}
+                      >
+                        <div style={{ fontSize: 13, fontWeight: 'bold' }}>
+                          {index + 1}. «{unit.name}» ·{' '}
+                          {playerTitle(unit.player)}
+                        </div>
+                        {defenderIsBot ? (
+                          <div style={{ fontSize: 12, opacity: 0.7 }}>
+                            Способ Защиты выберет бот.
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', gap: 6, marginTop: 5 }}>
+                            {(['defend', 'evasion'] as const).map(choice => (
+                              <button
+                                key={choice}
+                                type="button"
+                                onClick={() =>
+                                  setSecondaryDefense(current => ({
+                                    ...current,
+                                    [unit.id]: choice,
+                                  }))
+                                }
+                                style={{
+                                  padding: '4px 8px',
+                                  borderRadius: 4,
+                                  fontSize: 12,
+                                  cursor: 'pointer',
+                                  border:
+                                    plan === choice
+                                      ? '1px solid #c9a227'
+                                      : '1px solid #55708a',
+                                  background:
+                                    plan === choice ? '#4a5a2f' : '#33506d',
+                                  color: '#fff',
+                                }}
+                              >
+                                {choice === 'defend' ? 'Защита' : 'Уклонение'}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {!defenderIsBot && reactions.length > 0 && (
+                          <div
+                            style={{
+                              display: 'flex',
+                              gap: 5,
+                              flexWrap: 'wrap',
+                              marginTop: 5,
+                            }}
+                          >
+                            {reactions.flatMap(choice =>
+                              choice.tiles.map(tile => (
+                                <button
+                                  key={`${choice.unitId}-${tile.id}`}
+                                  type="button"
+                                  onClick={() =>
+                                    declareReaction(
+                                      choice.unitId,
+                                      'action',
+                                      tile.id,
+                                    )
+                                  }
+                                  style={{
+                                    padding: '4px 8px',
+                                    borderRadius: 4,
+                                    fontSize: 12,
+                                    cursor: 'pointer',
+                                    border: '1px solid #6f8ab0',
+                                    background: '#2f4560',
+                                    color: '#fff',
+                                  }}
+                                  title={tile.description}
+                                >
+                                  {tile.name}
+                                </button>
+                              )),
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -998,6 +1137,13 @@ function App() {
                     ? confirmAttack(pendingTargetId, {
                         skipReactions: true,
                         evasion: state.defenseChoice === 'evasion',
+                        secondaryDefense,
+                        secondaryAreaTargets: secondaryCandidates.area.map(
+                          unit => unit.id,
+                        ),
+                        secondaryChainTargets: secondaryCandidates.chain.map(
+                          unit => unit.id,
+                        ),
                       })
                     : confirmAttack(pendingTargetId)
                 }
