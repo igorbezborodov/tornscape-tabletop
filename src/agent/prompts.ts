@@ -1,0 +1,837 @@
+import type { GameState } from '../store/gameStore';
+import {
+  DOMAIN_LABEL,
+  STATE_MARKER_LABEL,
+  type DomainSlug,
+  type PlayerId,
+} from '../types/game';
+import { currentSelection } from '../lib/selection';
+import { hexKey } from '../lib/hex';
+import type { AgentOption, AgentPrompt } from './types';
+
+const otherPlayer = (player: PlayerId): PlayerId =>
+  player === 'player1' ? 'player2' : 'player1';
+
+const playerLabel = (player: PlayerId): string =>
+  player === 'player1' ? 'Игрок 1' : 'Игрок 2';
+
+const promptId = (
+  state: GameState,
+  kind: AgentPrompt['kind'],
+  player: PlayerId,
+  suffix = '',
+): string =>
+  `agent:${kind}:${state.turn}:${state.phase}:${player}${suffix ? `:${suffix}` : ''}`;
+
+const makePrompt = (
+  state: GameState,
+  args: Omit<AgentPrompt, 'id'> & { suffix?: string },
+): AgentPrompt => {
+  const { suffix, ...rest } = args;
+  return {
+    ...rest,
+    id: promptId(state, rest.kind, rest.player, suffix),
+  };
+};
+
+const domainOptions = (domains: DomainSlug[]): AgentOption[] =>
+  domains.map(domain => ({
+    id: domain,
+    label: DOMAIN_LABEL[domain],
+  }));
+
+/**
+ * Определяет, какой ввод сейчас ждёт движок и кому он принадлежит.
+ *
+ * Порядок важен: сначала окна, которые блокируют остальные действия, затем
+ * общий стек выборов, затем фазы подготовки и Активации.
+ */
+export const promptFor = (state: GameState): AgentPrompt | null => {
+  const initiative = state.pendingInitiativeChoice;
+  if (initiative) {
+    return makePrompt(state, {
+      kind: 'initiativeChoice',
+      player: initiative.player,
+      title: '«Провидение»: выберите три кубика инициативы',
+      required: true,
+      selectedIds: initiative.selected.map(index => `die:${index}`),
+      options: initiative.dice.map((die, index) => ({
+        id: `die:${index}`,
+        label: `${index + 1}: ${die.face === 'critical' ? 'крит' : die.face === 'success' ? 'успех' : 'ничего'}`,
+      })),
+      payload: {
+        selected: initiative.selected,
+        dice: initiative.dice,
+        opponentDice: initiative.opponentDice,
+      },
+    });
+  }
+
+  const stage = state.pendingAttackStage;
+  if (stage) {
+    const attacker = state.units.find(unit => unit.id === stage.attackerId);
+    const target = state.units.find(unit => unit.id === stage.targetId);
+    const defenderOwns =
+      stage.phase === 'defenderReroll' ||
+      stage.phase === 'defenseRoll' ||
+      stage.phase === 'defenseAgility' ||
+      stage.phase === 'defenderDefenseReroll';
+    const owner = defenderOwns ? (target?.player ?? state.currentPlayer) : (attacker?.player ?? state.currentPlayer);
+    return makePrompt(state, {
+      kind: 'attackStage',
+      player: owner,
+      title: `Атака: этап «${stage.phase}»`,
+      required: true,
+      options: [
+        { id: 'continue', label: 'Продолжить атаку' },
+        { id: 'skipAgility', label: 'Отказаться от Ловкости' },
+      ],
+      payload: {
+        attackerId: stage.attackerId,
+        targetId: stage.targetId,
+        phase: stage.phase,
+        attackDice: stage.attackDice,
+        defenseDice: stage.defenseDice,
+      },
+    });
+  }
+
+  if (state.pendingStep11) {
+    return makePrompt(state, {
+      kind: 'step11',
+      player: state.currentPlayer,
+      title: 'Шаг 11: подтвердите смерти и завершите атаку',
+      required: true,
+      options: [{ id: 'finish', label: 'Завершить Шаг 11' }],
+      payload: {
+        attackerId: state.pendingStep11.attackerId,
+        targetId: state.pendingStep11.targetId,
+        dyingIds: state.pendingStep11.dyingIds,
+      },
+    });
+  }
+
+  const actionRoll = state.pendingActionRoll;
+  if (actionRoll) {
+    const unit = state.units.find(item => item.id === actionRoll.unitId);
+    return makePrompt(state, {
+      kind: 'actionRoll',
+      player: unit?.player ?? state.currentPlayer,
+      title: 'Бросок действия: продолжите после броска',
+      required: true,
+      options: [{ id: 'continue', label: 'Продолжить действие' }],
+      payload: {
+        unitId: actionRoll.unitId,
+        actionId: actionRoll.actionId,
+        dice: actionRoll.dice,
+      },
+    });
+  }
+
+  const ability = state.pendingAbilityChoice;
+  if (ability) {
+    return makePrompt(state, {
+      kind: 'abilityChoice',
+      player: ability.player,
+      title: ability.title,
+      required: true,
+      options: ability.options.map(option => ({
+        id: option.id,
+        label: option.label,
+        detail: option.detail,
+        disabled: option.disabled,
+      })),
+      payload: {
+        abilityId: ability.id,
+        unitId: ability.unitId,
+        description: ability.description,
+      },
+    });
+  }
+
+  const officer = state.pendingOfficerActivation;
+  if (officer) {
+    return makePrompt(state, {
+      kind: 'officer',
+      player: officer.player,
+      title: '«Офицер»: выберите союзников для совместной Активации',
+      required: true,
+      selectedIds: officer.selectedIds.map(id => `unit:${id}`),
+      options: [
+        ...officer.candidates.map(candidate => ({
+          id: `unit:${candidate.id}`,
+          label: candidate.name,
+        })),
+        { id: 'confirm', label: 'Начать совместную Активацию' },
+        { id: 'cancel', label: 'Отказаться' },
+      ],
+      payload: {
+        unitId: officer.unitId,
+        unitName: officer.unitName,
+        keywords: officer.keywords,
+        selectedIds: officer.selectedIds,
+      },
+    });
+  }
+
+  const mulLink = state.pendingMulLink;
+  if (mulLink) {
+    return makePrompt(state, {
+      kind: 'mulLink',
+      player: mulLink.player,
+      title: '«М.У.Л.»: выберите связанного Персонажа',
+      required: true,
+      options: mulLink.candidates.map(candidate => ({
+        id: candidate.id,
+        label: candidate.name,
+      })),
+      payload: { unitId: mulLink.unitId, unitName: mulLink.unitName },
+    });
+  }
+
+  const whirlwindDomain = state.pendingWhirlwindDomain;
+  if (whirlwindDomain) {
+    const unit = state.units.find(item => item.id === whirlwindDomain.unitId);
+    return makePrompt(state, {
+      kind: 'whirlwindDomain',
+      player: unit?.player ?? state.currentPlayer,
+      title: `${whirlwindDomain.unitName}: выберите Приверженность`,
+      required: true,
+      options: domainOptions(whirlwindDomain.domains),
+      payload: {
+        unitId: whirlwindDomain.unitId,
+        domains: whirlwindDomain.domains,
+        resume: whirlwindDomain.resume ?? null,
+      },
+    });
+  }
+
+  const faithAction = state.pendingFaithAction;
+  if (faithAction) {
+    return makePrompt(state, {
+      kind: 'faithAction',
+      player: faithAction.player,
+      title: `«${faithAction.actionName}» за Веру: можно отменить Печатью`,
+      required: true,
+      options: [
+        ...faithAction.bearerIds.map(id => ({
+          id: id,
+          label: `Сбросить Печать: ${state.units.find(unit => unit.id === id)?.name ?? id}`,
+        })),
+        { id: 'decline', label: 'Не отменять действие' },
+      ],
+      payload: {
+        unitId: faithAction.unitId,
+        actionId: faithAction.actionId,
+        actionName: faithAction.actionName,
+      },
+    });
+  }
+
+  const sealFaith = state.pendingSealFaith;
+  if (sealFaith) {
+    return makePrompt(state, {
+      kind: 'sealFaith',
+      player: sealFaith.player,
+      title: `«${sealFaith.unitName}»: выберите домен Маркера Веры`,
+      required: true,
+      options: domainOptions(
+        Object.keys(DOMAIN_LABEL) as DomainSlug[],
+      ),
+      payload: { unitId: sealFaith.unitId, unitName: sealFaith.unitName },
+    });
+  }
+
+  const potion = state.pendingPotion;
+  if (potion) {
+    return makePrompt(state, {
+      kind: 'potion',
+      player: potion.player,
+      title: `${potion.name}: подтвердите применение`,
+      required: true,
+      options: [
+        ...(potion.slug === 'potion_of_purity'
+          ? potion.markers.map(marker => ({
+              id: `marker:${marker}`,
+              label: `Снять «${STATE_MARKER_LABEL[marker]}»`,
+            }))
+          : []),
+        { id: 'confirm', label: 'Применить' },
+        { id: 'cancel', label: 'Отменить' },
+      ],
+      payload: {
+        unitId: potion.unitId,
+        slug: potion.slug,
+        markers: potion.markers,
+      },
+    });
+  }
+
+  const lifeConduit = state.pendingLifeConduit;
+  if (lifeConduit) {
+    const allies = state.units.filter(
+      unit =>
+        unit.player === lifeConduit.player &&
+        unit.id !== lifeConduit.unitId &&
+        unit.hp > 0 &&
+        !unit.dead &&
+        unit.deployed &&
+        !unit.reserve,
+    );
+    return makePrompt(state, {
+      kind: 'lifeConduit',
+      player: lifeConduit.player,
+      title: `«${lifeConduit.unitName}»: передайте Жизни`,
+      required: true,
+      options: [
+        ...allies.flatMap(ally =>
+          Array.from({ length: lifeConduit.amountMax }, (_, index) => {
+            const amount = index + 1;
+            return {
+              id: `${ally.id}:${amount}`,
+              label: `${ally.name}: ${amount} Жизн.`,
+            };
+          }),
+        ),
+        { id: 'cancel', label: 'Не передавать' },
+      ],
+      payload: {
+        unitId: lifeConduit.unitId,
+        kind: lifeConduit.kind,
+        amountMax: lifeConduit.amountMax,
+      },
+    });
+  }
+
+  const deathConduit = state.pendingDeathConduit;
+  if (deathConduit) {
+    return makePrompt(state, {
+      kind: 'deathConduit',
+      player: deathConduit.player,
+      title: `«${deathConduit.sourceName}»: выберите цель ответного урона`,
+      required: true,
+      options: [
+        ...deathConduit.candidateIds.map(id => ({
+          id,
+          label: state.units.find(unit => unit.id === id)?.name ?? id,
+        })),
+        { id: 'cancel', label: 'Не наносить урон' },
+      ],
+      payload: {
+        sourceUnitId: deathConduit.sourceUnitId,
+        level: deathConduit.level,
+      },
+    });
+  }
+
+  const foretell = state.pendingForetell;
+  if (foretell) {
+    return makePrompt(state, {
+      kind: 'foretell',
+      player: foretell.player,
+      title: '«Предсказать»: оставьте карты сверху или отправьте вниз',
+      required: true,
+      options: [
+        { id: 'keep', label: 'Оставить всё' },
+        ...(foretell.godCard
+          ? [{ id: 'god', label: `Карта Бога «${foretell.godCard.name}» вниз` }]
+          : []),
+        ...(foretell.etherealCard
+          ? [{ id: 'ether', label: 'Карта Эфира вниз' }]
+          : []),
+        ...(foretell.godCard && foretell.etherealCard
+          ? [{ id: 'both', label: 'Обе карты вниз' }]
+          : []),
+      ],
+      payload: {
+        godCard: foretell.godCard?.slug ?? null,
+        etherealCard: foretell.etherealCard ?? null,
+      },
+    });
+  }
+
+  const spoilage = state.pendingSpoilage;
+  if (spoilage) {
+    return makePrompt(state, {
+      kind: 'spoilage',
+      player: spoilage.player,
+      title: '«Порча»: выберите карту противника для сброса',
+      required: true,
+      options: spoilage.cards.map((card, index) => ({
+        id: String(index),
+        label: card.name,
+      })),
+      payload: { opponent: spoilage.opponent },
+    });
+  }
+
+  const feast = state.pendingFeast;
+  if (feast) {
+    return makePrompt(state, {
+      kind: 'feast',
+      player: feast.player,
+      title: `«Пир»: перенесите Маркер с «${feast.sourceName}»`,
+      required: true,
+      options: [
+        ...feast.markers.flatMap(marker =>
+          feast.allies.map(ally => ({
+            id: `${marker}:${ally.id}`,
+            label: `«${STATE_MARKER_LABEL[marker]}» → ${ally.name}`,
+          })),
+        ),
+        { id: 'skip', label: 'Не переносить' },
+      ],
+      payload: {
+        sourceUnitId: feast.sourceUnitId,
+        markers: feast.markers,
+        allies: feast.allies,
+      },
+    });
+  }
+
+  const takeItem = state.pendingTakeItem;
+  if (takeItem) {
+    return makePrompt(state, {
+      kind: 'takeItem',
+      player: takeItem.player,
+      title: '«Взять предмет»: выберите объект',
+      required: true,
+      selectedIds: takeItem.selectedId ? [takeItem.selectedId] : [],
+      options: [
+        ...takeItem.candidates.map(candidate => ({
+          id: candidate.id,
+          label: candidate.label,
+        })),
+        { id: 'resolve', label: 'Подтвердить' },
+        { id: 'cancel', label: 'Отменить' },
+      ],
+      payload: {
+        unitId: takeItem.unitId,
+        actionId: takeItem.actionId,
+        selectedId: takeItem.selectedId,
+      },
+    });
+  }
+
+  const rampage = state.pendingRampageCancel?.[0];
+  if (rampage) {
+    return makePrompt(state, {
+      kind: 'rampageCancel',
+      player: state.units.find(unit => unit.id === rampage.unitId)?.player ?? state.currentPlayer,
+      title: `«Разгул»: отменить «${STATE_MARKER_LABEL[rampage.marker]}»?`,
+      required: true,
+      options: [
+        { id: `cancel:${rampage.id}`, label: 'Отменить Маркер и потерять статус' },
+        { id: `keep:${rampage.id}`, label: 'Оставить Маркер' },
+      ],
+      payload: { entryId: rampage.id, unitId: rampage.unitId },
+    });
+  }
+
+  const belly = state.pendingBellyEmptying;
+  if (belly) {
+    return makePrompt(state, {
+      kind: 'bellyEmptying',
+      player: belly.player,
+      title: `«Опустошение Брюха»: «${belly.unitName}» может сместиться`,
+      required: true,
+      options: [
+        ...belly.options.map(hex => ({
+          id: hexKey(hex),
+          label: `Гекс ${hex.q},${hex.r}`,
+        })),
+        { id: 'skip', label: 'Остаться на месте' },
+      ],
+      payload: { unitId: belly.unitId, remainingIds: belly.remainingIds },
+    });
+  }
+
+  const surface = state.pendingSurface;
+  if (surface) {
+    const unit = state.units.find(item => item.id === surface.unitId);
+    return makePrompt(state, {
+      kind: 'surface',
+      player: unit?.player ?? state.currentPlayer,
+      title: `«Выйти на поверхность»: выберите Гекс`,
+      required: true,
+      options: surface.options.map(hex => ({
+        id: hexKey(hex),
+        label: `Гекс ${hex.q},${hex.r}`,
+      })),
+      payload: { unitId: surface.unitId, actionId: surface.actionId },
+    });
+  }
+
+  const faithChoice = state.pendingFaithChoices?.[0];
+  if (faithChoice) {
+    return makePrompt(state, {
+      kind: 'selection',
+      player: faithChoice.player,
+      title: 'Критический успех: выберите цвет Веры',
+      required: true,
+      options: domainOptions(faithChoice.domains),
+      payload: {
+        purpose: 'faithChoice',
+        choiceId: faithChoice.id,
+        unitId: faithChoice.unitId,
+      },
+    });
+  }
+
+  const deathSave = state.units.find(unit => unit.pendingDeathSave && !unit.dead);
+  if (deathSave) {
+    return makePrompt(state, {
+      kind: 'deathSave',
+      player: deathSave.player,
+      title: `«${deathSave.name}»: спасение от смерти`,
+      required: true,
+      options: [
+        { id: 'unlife', label: 'Разыграть «Не-Жизнь»' },
+        { id: 'serum', label: 'Сбросить «Усиленную Сыворотку»' },
+        { id: 'death', label: 'Принять смерть' },
+      ],
+      payload: {
+        unitId: deathSave.id,
+        ability: deathSave.pendingDeathSave?.ability ?? null,
+      },
+    });
+  }
+
+  const selection = currentSelection(state.selectionStack);
+  if (selection) {
+    const payload = selection.payload ?? {};
+    const payloadPlayer =
+      payload.player === 'player1' || payload.player === 'player2'
+        ? payload.player
+        : null;
+    const unitId =
+      typeof payload.unitId === 'string' ? payload.unitId : null;
+    const unit = unitId
+      ? state.units.find(item => item.id === unitId)
+      : undefined;
+    const player =
+      payloadPlayer ?? unit?.player ?? state.currentPlayer;
+    return makePrompt(state, {
+      kind: 'selection',
+      player,
+      title: selection.title,
+      required: selection.required ?? true,
+      selectedIds: selection.selectedId ? [selection.selectedId] : [],
+      options: selection.options.map(option => ({
+        id: option.id,
+        label: option.label,
+        detail: option.detail,
+        disabled: option.disabled,
+      })),
+      payload: {
+        ...payload,
+        selectionId: selection.id,
+        selectionKind: selection.kind,
+      },
+      suffix: selection.id,
+    });
+  }
+
+  if (state.ethereal.context) {
+    return makePrompt(state, {
+      kind: 'ethereal',
+      player: state.ethereal.context.player,
+      title: 'Карты Эфирных Явлений: разрешите следующую карту',
+      required: true,
+      options: [{ id: 'next', label: 'Разыграть следующую карту' }],
+      payload: {
+        whirlwindId: state.ethereal.context.whirlwindId,
+        remaining: state.ethereal.draws.length,
+      },
+    });
+  }
+
+  if (state.godStack.length > 0 || state.pendingGodCard) {
+    const player =
+      state.resolvingGodCardPlayer ??
+      state.godPriority ??
+      state.currentPlayer;
+    return makePrompt(state, {
+      kind: 'godCard',
+      player,
+      title: state.pendingGodCard
+        ? `Карта «${state.pendingGodCard.name}»: выберите цель или подтвердите`
+        : 'Окно Карт Богов: сыграть карту или передать приоритет',
+      required: false,
+      options: [
+        ...state.godHand[player].map(card => ({
+          id: `card:${card.slug}`,
+          label: card.name,
+          detail: card.effectText ?? card.conditionText ?? undefined,
+        })),
+        ...(state.pendingGodCard
+          ? [{ id: 'confirmGodCard', label: 'Подтвердить карту' }]
+          : []),
+        { id: 'pass', label: 'Передать приоритет' },
+      ],
+      payload: {
+        stackSize: state.godStack.length,
+        pendingSlug: state.pendingGodCard?.slug ?? null,
+        priority: state.godPriority,
+      },
+    });
+  }
+
+  if (state.setupStage === 'initiative') {
+    return makePrompt(state, {
+      kind: 'setupInitiative',
+      player: state.currentPlayer,
+      title: 'Шаг 2: бросьте инициативу',
+      required: true,
+      options: [{ id: 'roll', label: 'Бросить инициативу' }],
+    });
+  }
+  if (state.setupStage === 'attacker') {
+    return makePrompt(state, {
+      kind: 'setupAttacker',
+      player: state.setupInitiativeWinner ?? state.currentPlayer,
+      title: 'Выберите Атакующего Игрока',
+      required: true,
+      options: [
+        { id: 'player1', label: 'Игрок 1' },
+        { id: 'player2', label: 'Игрок 2' },
+      ],
+      payload: { initiativeWinner: state.setupInitiativeWinner },
+    });
+  }
+  if (state.setupStage === 'zone') {
+    return makePrompt(state, {
+      kind: 'setupZone',
+      player: state.attacker ?? state.currentPlayer,
+      title: 'Атакующий выбирает Зону Расстановки',
+      required: true,
+      options: state.deploymentZones.map(zone => ({
+        id: zone.id,
+        label: zone.id === 'west' ? 'Западная зона' : 'Восточная зона',
+      })),
+    });
+  }
+  if (state.setupStage === 'deployment') {
+    return makePrompt(state, {
+      kind: 'deployment',
+      player: state.deployingPlayer ?? state.currentPlayer,
+      title: 'Расстановка: выставьте миниатюру или отправьте в Резерв',
+      required: true,
+      options: [],
+      payload: {
+        pendingUnits: state.units
+          .filter(
+            unit =>
+              unit.player === state.deployingPlayer &&
+              !unit.deployed &&
+              !unit.reserve &&
+              !unit.isItem,
+          )
+          .map(unit => unit.id),
+      },
+    });
+  }
+
+  if (state.phase === 'startOfTurn') {
+    return makePrompt(state, {
+      kind: 'startOfTurn',
+      player: state.currentPlayer,
+      title: `Ход ${state.turn}: начало хода`,
+      required: true,
+      options: [{ id: 'advance', label: 'Перейти к Фазе II' }],
+    });
+  }
+  if (state.phase === 'drawGodCard') {
+    return makePrompt(state, {
+      kind: 'drawGodCard',
+      player: state.currentPlayer,
+      title: 'Фаза II: взятие карты Богов',
+      required: true,
+      options: [{ id: 'advance', label: 'Продолжить' }],
+    });
+  }
+  if (state.phase === 'initiative') {
+    return makePrompt(state, {
+      kind: 'initiativeRoll',
+      player: state.currentPlayer,
+      title: 'Фаза III: бросьте инициативу',
+      required: true,
+      options: [{ id: 'roll', label: 'Бросить инициативу' }],
+      payload: { winner: state.initiativeWinner },
+    });
+  }
+
+  if (state.phase === 'activation') {
+    if (!state.activation) {
+      return makePrompt(state, {
+        kind: 'activationSelect',
+        player: state.currentPlayer,
+        title: `Фаза IV: ${playerLabel(state.currentPlayer)} выбирает миниатюру`,
+        required: true,
+        options: [],
+        payload: {
+          availableUnitIds: state.units
+            .filter(
+              unit =>
+                unit.player === state.currentPlayer &&
+                unit.deployed &&
+                !unit.reserve &&
+                !unit.dead &&
+                unit.hp > 0 &&
+                !unit.isItem,
+            )
+            .map(unit => unit.id),
+        },
+      });
+    }
+    const activeUnit = state.units.find(
+      unit => unit.id === state.activation?.unitId,
+    );
+    const owner =
+      state.activation.controller ??
+      state.activation.owner ??
+      activeUnit?.player ??
+      state.currentPlayer;
+    if (state.activation.selectedTargetId && !state.activation.targetConfirmed) {
+      return makePrompt(state, {
+        kind: 'attackConfirm',
+        player: owner,
+        title: 'Подтвердите цель и разрешите атаку',
+        required: true,
+        options: [{ id: 'confirm', label: 'Подтвердить атаку' }],
+        payload: {
+          targetId: state.activation.selectedTargetId,
+          actionId: state.activation.selectedActionId,
+        },
+      });
+    }
+    if (state.activation.selectedActionId) {
+      const tile = state.units
+        .find(unit => unit.id === state.activation?.unitId)
+        ?.attackTiles.find(item => item.id === state.activation?.selectedActionId);
+      if (tile?.kind === 'step' || tile?.kind === 'run') {
+        return makePrompt(state, {
+          kind: 'movement',
+          player: owner,
+          title: 'Шаг 7: выберите Гекс или маршрут',
+          required: true,
+          options: state.activation.reachable.map(hex => ({
+            id: hexKey(hex),
+            label: `Гекс ${hex.q},${hex.r}`,
+          })),
+          payload: { actionId: tile.id, unitId: state.activation.unitId },
+        });
+      }
+      if (state.activation.targetIds.length > 0) {
+        return makePrompt(state, {
+          kind: 'attackTarget',
+          player: owner,
+          title: 'Выберите цель атаки',
+          required: true,
+          options: state.activation.targetIds.map(id => ({
+            id,
+            label:
+              state.units.find(unit => unit.id === id)?.name ?? id,
+          })),
+          payload: {
+            actionId: state.activation.selectedActionId,
+            unitId: state.activation.unitId,
+          },
+        });
+      }
+    }
+    return makePrompt(state, {
+      kind: 'actionSelect',
+      player: owner,
+      title: 'Выберите Действие активной миниатюры',
+      required: true,
+      options: [],
+      payload: {
+        unitId: state.activation.unitId,
+        selectedActionId: state.activation.selectedActionId,
+      },
+    });
+  }
+
+  if (state.phase === 'whirlwindMovement') {
+    if (!state.whirlwindMovement) {
+      return makePrompt(state, {
+        kind: 'whirlwindMovement',
+        player: state.currentPlayer,
+        title: 'Фаза V: начните движение Вихрей',
+        required: true,
+        options: [{ id: 'start', label: 'Начать движение Вихрей' }],
+      });
+    }
+    const movement = state.whirlwindMovement;
+    if (movement.pending) {
+      return makePrompt(state, {
+        kind: 'whirlwindMovement',
+        player: movement.activePlayer,
+        title: 'Фаза V: поверните Вихрь',
+        required: true,
+        options: Array.from({ length: 6 }, (_, orientation) => ({
+          id: `rotate:${orientation}`,
+          label: `Поворот ${orientation + 1}`,
+        })),
+        payload: {
+          stage: 'rotate',
+          pending: movement.pending,
+        },
+      });
+    }
+    if (!movement.selectedId) {
+      return makePrompt(state, {
+        kind: 'whirlwindMovement',
+        player: movement.activePlayer,
+        title: 'Фаза V: выберите Вихрь для движения',
+        required: true,
+        options: movement.remainingIds.map(id => {
+          const whirlwind = state.whirlwinds.find(item => item.id === id);
+          return {
+            id,
+            label: whirlwind
+              ? `Вихрь ${whirlwind.position.q},${whirlwind.position.r}`
+              : id,
+          };
+        }),
+        payload: { stage: 'select' },
+      });
+    }
+    return makePrompt(state, {
+      kind: 'whirlwindMovement',
+      player: movement.activePlayer,
+      title: 'Фаза V: бросьте движение Вихря',
+      required: true,
+      options: [{ id: 'roll', label: 'Бросить движение' }],
+      payload: { stage: 'roll', whirlwindId: movement.selectedId },
+    });
+  }
+
+  if (state.phase === 'endOfTurn') {
+    return makePrompt(state, {
+      kind: 'endOfTurn',
+      player: state.currentPlayer,
+      title: 'Фаза VI: завершите ход',
+      required: true,
+      options: [{ id: 'advance', label: 'Завершить ход' }],
+      payload: {
+        ghostGate: state.pendingGhostGate?.unitIds.length ?? 0,
+      },
+    });
+  }
+
+  return null;
+};
+
+/** Кому принадлежит ввод; `null` — окна нет. */
+export const promptPlayer = (state: GameState): PlayerId | null =>
+  promptFor(state)?.player ?? null;
+
+/** Проверка, что сейчас ходит именно этот игрок (или ждёт его выбор). */
+export const isAgentTurn = (
+  state: GameState,
+  player: PlayerId,
+): boolean => promptPlayer(state) === player;
+
+export { otherPlayer };

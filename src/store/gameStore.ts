@@ -3085,7 +3085,7 @@ type ActivationState = {
   };
 };
 
-type GameState = {
+export type GameState = {
   grid: HexCoord[];
   hexsonCenters: Set<string>;
   terrain: Map<string, TerrainData>;
