@@ -214,7 +214,6 @@ import {
   createWhirlwind,
   isInWhirlwind,
   poorVisibilityHexsons,
-  reactionsBlockedInWhirlwind,
   takeEtherCrystals,
   whirlwindDirectionIndex,
   whirlwindSymbolPairFor,
@@ -1424,9 +1423,8 @@ const canPerformFreeAttack = (
     return false;
   }
   if (unit.freeAttacksUsed.includes(activeUnitId)) return false;
-  if (reactionsBlockedInWhirlwind(state.whirlwinds, unit.position)) return false;
-  const terrain = terrainAt(state.terrain, unit.position);
-  if (terrain && isHazardTerrain(terrain.type)) return false;
+  if (unitInWhirlwind(state, unit)) return false;
+  if (footprintHazardContacts(state, unit, unit.position).length > 0) return false;
   return Boolean(freeAttackChoiceFor(state, unit, target, passHex));
 };
 
@@ -2185,6 +2183,12 @@ const footprintInWhirlwind = (
 ): boolean =>
   footprintAt(unit, anchor, state.hexsonCenters).hexsons.some(
     center => hexKey(center) === hexKey(whirlwind.position),
+  );
+
+/** Находится ли какая-либо часть следа миниатюры в Вихре. */
+const unitInWhirlwind = (state: GameState, unit: Unit): boolean =>
+  state.whirlwinds.some(whirlwind =>
+    footprintInWhirlwind(state, unit, unit.position, whirlwind),
   );
 
 /** Выполняются ли для следа условия срабатывания Глубокой Воды. */
@@ -3532,16 +3536,19 @@ function addLogs(entries: Array<string | { text: string; step?: string }>): void
 const log = (text: string, step?: string) => addLogs([{ text, step }]);
 
 /** Зона Плохой Видимости: сам Вихрь и соседние с ним Гексоны. */
-const inPoorVisibilityZone = (
+const unitInPoorVisibilityZone = (
   whirlwinds: GameState['whirlwinds'],
-  position: HexCoord,
+  unit: Unit,
   centers: Set<string>,
-): boolean =>
-  whirlwinds.some(whirlwind =>
-    poorVisibilityHexsons(whirlwind).includes(
-      hexKey(hexsonOf(position, centers)),
-    ),
+): boolean => {
+  const zones = new Set<string>();
+  for (const whirlwind of whirlwinds) {
+    for (const hexson of poorVisibilityHexsons(whirlwind)) zones.add(hexson);
+  }
+  return unitFootprint(unit, centers).hexsons.some(center =>
+    zones.has(hexKey(center)),
   );
+};
 
 /** «Чутьё Эфира»: проход через обычный Вихрь не вызывает эффектов. */
 const ignoresWhirlwindEffects = (
@@ -5985,14 +5992,14 @@ const buildAttackContextFor = (
 } => {
   const poorVisibility =
     !hasOculars(attacker) &&
-    (inPoorVisibilityZone(
+    (unitInPoorVisibilityZone(
       state.whirlwinds,
-      attacker.position,
+      attacker,
       state.hexsonCenters,
     ) ||
-      inPoorVisibilityZone(
+      unitInPoorVisibilityZone(
         state.whirlwinds,
-        target.position,
+        target,
         state.hexsonCenters,
       ));
   const nearEtherCrystals =
@@ -6242,14 +6249,14 @@ const reactionEligibilityFor = (
   if (unit.stateMarkers.length > 0 && !guardAura) {
     return { allowed: false, reason: 'на миниатюре есть Маркер Состояния' };
   }
-  if (
-    reactionsBlockedInWhirlwind(state.whirlwinds, unit.position) &&
-    !guardAura
-  ) {
+  if (unitInWhirlwind(state, unit) && !guardAura) {
     return { allowed: false, reason: 'миниатюра находится в Эфирном Вихре' };
   }
-  const terrain = terrainAt(state.terrain, unit.position);
-  if (terrain && isHazardTerrain(terrain.type)) {
+  if (
+    footprintHazardContacts(state, unit, unit.position).some(
+      contact => !whirlwindCoversHazardAt(state, contact.hex),
+    )
+  ) {
     return { allowed: false, reason: 'миниатюра на Опасном Ландшафте' };
   }
   return { allowed: true, reason: null };
@@ -14168,7 +14175,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     activationStartSnapshot = state;
     activationStartUnitId = unit.id;
 
-    const reactionBlocked = reactionsBlockedInWhirlwind(state.whirlwinds, unit.position);
+    const reactionBlocked = unitInWhirlwind(state, unit);
     if (reactionBlocked) {
       log(
         `«${unit.name}» стоит в Эфирном Вихре: Реакции ей недоступны, но Активация разрешена.`,
@@ -18490,14 +18497,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     const counterResults = declaredCounters.map(
       ({ reactor, tile: counterTile, spearWallBonus, firstStrike }) => {
       const counterPoorVisibility =
-        inPoorVisibilityZone(
+        unitInPoorVisibilityZone(
           state.whirlwinds,
-          reactor.position,
+          reactor,
           state.hexsonCenters,
         ) ||
-        inPoorVisibilityZone(
+        unitInPoorVisibilityZone(
           state.whirlwinds,
-          attacker.position,
+          attacker,
           state.hexsonCenters,
         );
       const effectiveCounterTile =
