@@ -261,6 +261,16 @@ export const checkActionLegality = (
     };
   }
 
+  if (
+    unit.noStepRunUntilTurn &&
+    (tile.kind === 'step' || tile.kind === 'run')
+  ) {
+    return {
+      allowed: false,
+      reason: '«Призыв Лиан»: Шаг и Бег запрещены до конца Хода.',
+    };
+  }
+
   if (tile.requiresRunAction && !usage.actionIds.includes('run')) {
     return {
       allowed: false,

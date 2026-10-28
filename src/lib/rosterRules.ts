@@ -963,6 +963,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
   const standardKind = standardKindOf(action.name);
   const description = [...action.properties, action.text].filter(Boolean).join(' · ');
   const isReactionCard = action.kind === 'reaction';
+  const vineCall = /ПРИЗЫВ ЛИАН/i.test(action.name);
   const kuroshCommand = /ЗАПАС ЕДЫ|НАСЫТИТЬ ОРДУ/i.test(action.name);
   let kind: ActionKind;
   if (kuroshCommand) {
@@ -975,6 +976,9 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     kind = (action.range ?? 0) > 1 ? 'rangedAttack' : 'meleeAttack';
   } else if (standardKind) {
     kind = standardKind;
+  } else if (vineCall) {
+    // «Призыв Лиан» — Дистанционная Атака без урона, ограничивающая цель.
+    kind = 'rangedAttack';
   } else if (isReactionCard) {
     kind = /Кубик\S*\s+(Защиты|Ловкости)/i.test(description)
       ? 'defend'
@@ -1090,6 +1094,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
           ? { domain: summonFaithDomain, amount: summonFaith }
           : undefined,
     summon,
+    targetNoStepRunUntilTurn: vineCall || undefined,
     description: description || undefined,
   };
 };

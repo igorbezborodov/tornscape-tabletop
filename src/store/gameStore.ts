@@ -2176,6 +2176,60 @@ const validateMovePath = (
   return null;
 };
 
+/** Находится ли след миниатюры в Гексоне Вихря. */
+const footprintInWhirlwind = (
+  state: GameState,
+  unit: Unit,
+  anchor: HexCoord,
+  whirlwind: Whirlwind,
+): boolean =>
+  footprintAt(unit, anchor, state.hexsonCenters).hexsons.some(
+    center => hexKey(center) === hexKey(whirlwind.position),
+  );
+
+/** Выполняются ли для следа условия срабатывания Глубокой Воды. */
+const deepWaterAppliesToFootprint = (
+  state: GameState,
+  unit: Unit,
+  anchor: HexCoord,
+): boolean => {
+  const footprint = footprintAt(unit, anchor, state.hexsonCenters);
+  const isDeep = (hex: HexCoord) =>
+    terrainAt(state.terrain, hex)?.type === 'deepWater';
+  if (unit.size === 'infantry') return footprint.hexes.some(isDeep);
+  if (unit.size === 'largeInfantry') {
+    return footprint.hexes.filter(isDeep).length >= 2;
+  }
+  if (unit.size === 'big') {
+    return footprint.hexes.every(isDeep);
+  }
+  return footprint.hexsons.every(center =>
+    hexesOfHexson(center).every(isDeep),
+  );
+};
+
+/**
+ * Все опасные клетки под следом миниатюры. Для Глубокой Воды проверяются
+ * условия по размеру: Пехотная — свой Гекс, Крупная — 2 из 3, Большая —
+ * целый Гексон, Огромная — все занимаемые Гексоны.
+ */
+const footprintHazardContacts = (
+  state: GameState,
+  unit: Unit,
+  anchor: HexCoord,
+): Array<{ terrain: TerrainData; hex: HexCoord }> => {
+  const footprint = footprintAt(unit, anchor, state.hexsonCenters);
+  const deepWaterApplies = deepWaterAppliesToFootprint(state, unit, anchor);
+  const contacts: Array<{ terrain: TerrainData; hex: HexCoord }> = [];
+  for (const hex of footprint.hexes) {
+    const terrain = terrainAt(state.terrain, hex);
+    if (!terrain || !isHazardTerrain(terrain.type)) continue;
+    if (terrain.type === 'deepWater' && !deepWaterApplies) continue;
+    contacts.push({ terrain, hex });
+  }
+  return contacts;
+};
+
 /**
  * Ищет ближайший свободный якорь для выталкиваемой Миниатюры.
  * Учитывает её собственный след, Объёмный Ландшафт, Маркеры и след,
@@ -2965,6 +3019,8 @@ type ActivationState = {
   whirlwindHits?: string[];
   /** Вихри, для которых уже бросали Стабилизацию в этой Активации. */
   whirlwindStabilized?: string[];
+  /** Очередь Попаданий в Вихри, ожидающих завершения текущего взаимодействия. */
+  pendingWhirlwindHits?: Array<{ context: EtherealContext }>;
   /** Выбранная цель атаки до подтверждения и заявления Реакций (Шаг 6). */
   selectedTargetId: string | null;
   /** Цель подтверждена; теперь можно заявлять Реакции и разрешать атаку. */
@@ -3148,6 +3204,8 @@ type GameState = {
     domain?: DomainSlug,
     options?: { stabilizationAllowed?: boolean },
   ) => void;
+  /** Разрешить следующее Попадание в Вихрь из очереди движения. */
+  resolveNextPendingWhirlwindHit: () => void;
   passGodPriority: () => void;
   /** Сбросить снаряжение и применить его разовый эффект. */
   discardEquipment: (unitId: string, slug: string) => void;
@@ -9547,6 +9605,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
     if (!found) {
       log('Вихрь больше не на поле — взаимодействие отменено.', 'Эфирные Явления');
+      get().resolveNextPendingWhirlwindHit();
       return;
     }
     let whirlwind = found;
@@ -9633,6 +9692,63 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       allegianceFor(updated, domain),
     );
+    const afterDraw = get();
+    if (!afterDraw.ethereal.context && !afterDraw.pendingWhirlwindDomain) {
+      afterDraw.resolveNextPendingWhirlwindHit();
+    }
+  },
+
+  resolveNextPendingWhirlwindHit: () => {
+    const state = get();
+    const activation = state.activation;
+    const queue = activation?.pendingWhirlwindHits ?? [];
+    if (!activation || queue.length === 0) return;
+    if (state.ethereal.context || state.pendingWhirlwindDomain) return;
+    const [next, ...rest] = queue;
+    const unit = state.units.find(item => item.id === next.context.unitId);
+    if (!unit || unit.hp <= 0 || unit.dead) {
+      set({
+        activation: {
+          ...activation,
+          pendingWhirlwindHits: [],
+        },
+      });
+      return;
+    }
+    set({
+      activation: {
+        ...activation,
+        pendingWhirlwindHits: rest,
+      },
+    });
+    const domains = unitFaithDomainsForInteraction(unit);
+    const chosenDomain =
+      state.whirlwindDomainOverride ??
+      (domains.length === 1 ? domains[0] : undefined);
+    const stabilizationAllowed =
+      (activation.whirlwindStabilized ?? []).length === 0;
+    log(
+      `«${unit.name}» входит в Эфирный Вихрь или покидает его — Попадание в Вихрь.`,
+      'Эфирные Явления',
+    );
+    if (domains.length > 1 && !state.whirlwindDomainOverride) {
+      set({
+        pendingWhirlwindDomain: {
+          unitId: unit.id,
+          unitName: unit.name,
+          domains,
+          resume: { context: next.context, stabilizationAllowed },
+        },
+      });
+      log(
+        `«${unit.name}» имеет несколько Приверженностей: выберите домен до взаимодействия с Вихрем.`,
+        'Эфирные Явления',
+      );
+      return;
+    }
+    get().resolveWhirlwindHit(next.context, chosenDomain, {
+      stabilizationAllowed,
+    });
   },
 
   chooseInvestigateWhirlwind: whirlwindId => {
@@ -13245,6 +13361,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             concentration: 0,
             slowPenalty: 0,
             noStepRunUntilActivation: false,
+            noStepRunUntilTurn: false,
             freeAttacksUsed: [],
           };
         });
@@ -13421,6 +13538,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             concentration: 0,
             slowPenalty: 0,
             noStepRunUntilActivation: false,
+            noStepRunUntilTurn: false,
             freeAttacksUsed: [],
             meleeAttackBonus: 0,
             rangedAttackBonus: 0,
@@ -14065,8 +14183,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
     ];
 
-    // Шаг 2: срабатывание ландшафта.
-    const terrain = terrainAt(state.terrain, unit.position);
+    // Шаг 2: срабатывание ландшафта. Проверяем опасные клетки под всем
+    // следом миниатюры, а не только под якорем.
+    const startHazardContacts = footprintHazardContacts(state, unit, unit.position);
+    const coveredStartHazard = startHazardContacts.find(contact =>
+      whirlwindCoversHazardAt(state, contact.hex),
+    );
+    const startHazard = startHazardContacts.find(
+      contact => !whirlwindCoversHazardAt(state, contact.hex),
+    );
     let working = unit;
     const hazardsTriggered: TerrainType[] = [];
 
@@ -14113,17 +14238,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
     if (
-      terrain &&
-      terrain.type !== 'plain' &&
+      startHazard &&
       flightLevel(unit) === 0 &&
-      !unit.underground &&
-      !(
-        isHazardTerrain(terrain.type) &&
-        whirlwindCoversHazardAt(state, unit.position)
-      )
+      !unit.underground
     ) {
-      if (isHazardTerrain(terrain.type)) hazardsTriggered.push(terrain.type);
-      const effect = terrainActivationEffect(unit, terrain);
+      hazardsTriggered.push(startHazard.terrain.type);
+      const effect = terrainActivationEffect(unit, startHazard.terrain);
       logs.push({ text: effect.logs.join(' '), step: 'Шаг 2' });
       working = effect.unit;
       if (effect.died) {
@@ -14165,7 +14285,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             ),
           },
           working,
-          terrain,
+          startHazard.terrain,
+          startHazard.hex,
         );
         if (hazardAttack) {
           logs.push(
@@ -14192,14 +14313,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       }
     } else {
-      const coveredHazard =
-        terrain &&
-        isHazardTerrain(terrain.type) &&
-        whirlwindCoversHazardAt(state, unit.position);
       logs.push({
-        text: coveredHazard
-          ? 'Шаг 2: Опасный Ландшафт под Эфирным Вихрем — его свойства игнорируются.'
-          : 'Шаг 2: ландшафт не оказывает эффекта.',
+        text:
+          coveredStartHazard
+            ? 'Шаг 2: Опасный Ландшафт под Эфирным Вихрем — его свойства игнорируются.'
+            : 'Шаг 2: ландшафт не оказывает эффекта.',
         step: 'Шаг 2',
       });
     }
@@ -14833,7 +14951,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       ? undefined
       : get().whirlwinds.find(
           item =>
-            isInWhirlwind(item, working.position) &&
+            footprintInWhirlwind(state, working, working.position, item) &&
             !ignoresWhirlwindEffects(working, item),
         );
     if (startWhirlwind) {
@@ -16523,7 +16641,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         const candidates = state.whirlwinds.filter(item =>
           tile.range > 0
             ? etherealFootprintWithin(state, unit, item.position, tile.range)
-            : isInWhirlwind(item, unit.position),
+            : // «Исследовать» доступно из своего или соседнего Гексона;
+              // Попадание в Вихрь при этом не срабатывает.
+              etherealFootprintWithin(state, unit, item.position, 1),
         );
         if (candidates.length === 0) {
           log(
@@ -17097,6 +17217,14 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
         if (
           isEnemy &&
+          tile.targetNoStepRunUntilTurn &&
+          ((target.size !== 'infantry' && target.size !== 'largeInfantry') ||
+            flightLevel(target) > 0)
+        ) {
+          return false;
+        }
+        if (
+          isEnemy &&
           tile.kind === 'rangedAttack' &&
           target.untargetableByRangedUntilActivation
         ) {
@@ -17501,38 +17629,63 @@ export const useGameStore = create<GameState>((set, get) => ({
       return true;
     };
 
-    const destinationTerrain = terrainAt(state.terrain, to);
-    if (
-      destinationTerrain &&
-      triggerHazard(destinationTerrain, 'Опасный ландшафт', to)
-    ) {
-      return true;
+    const destinationHazards = footprintHazardContacts(state, unit, to);
+    for (const destinationHazard of destinationHazards) {
+      if (
+        triggerHazard(
+          destinationHazard.terrain,
+          'Опасный ландшафт',
+          destinationHazard.hex,
+        )
+      ) {
+        return true;
+      }
     }
 
     // Попадание в Вихрь: вход, выход или пересечение за одну Активацию.
-    const hitWhirlwind = state.whirlwinds.find(whirlwind => {
-      if ((activation.whirlwindHits ?? []).includes(whirlwind.id)) return false;
-      if (ignoresWhirlwindEffects(unit, whirlwind)) return false;
-      const startIn = isInWhirlwind(whirlwind, unit.position);
-      const endIn = isInWhirlwind(whirlwind, to);
-      const crossed = path.some(
-        (hex, index) =>
-          index > 0 &&
-          isInWhirlwind(whirlwind, hex) !==
-            isInWhirlwind(whirlwind, path[index - 1]),
-      );
-      return startIn !== endIn || crossed;
-    });
+    // Проверяем весь след миниатюры, а не только якорь: Огромная может
+    // задеть Вихрь одним из трёх занимаемых Гексонов.
+    const hitEntries = state.whirlwinds
+      .filter(whirlwind => !(activation.whirlwindHits ?? []).includes(whirlwind.id))
+      .filter(whirlwind => !ignoresWhirlwindEffects(unit, whirlwind))
+      .map(whirlwind => {
+        const checks = path.map(anchor =>
+          footprintInWhirlwind(state, unit, anchor, whirlwind),
+        );
+        const startIn = checks[0] ?? false;
+        const endIn = checks[checks.length - 1] ?? false;
+        const crossed = checks.some(
+          (inside, index) => index > 0 && inside !== checks[index - 1],
+        );
+        let order = path.length - 1;
+        if (startIn) order = 0;
+        for (let index = 1; index < checks.length; index += 1) {
+          if (checks[index] !== checks[index - 1]) {
+            order = index;
+            break;
+          }
+        }
+        return { whirlwind, startIn, endIn, crossed, order };
+      })
+      .filter(entry => entry.startIn !== entry.endIn || entry.crossed)
+      .sort((a, b) => a.order - b.order);
+    const hitContexts = hitEntries.map(entry => ({
+      context: {
+        unitId: unit.id,
+        player: unit.player,
+        whirlwindId: entry.whirlwind.id,
+        whirlwindPosition: entry.whirlwind.position,
+        source: 'vortexHit' as const,
+        activeUnitId: unit.id,
+        startPosition: activation.startPosition,
+        startOrientation: activation.startOrientation,
+      },
+    }));
 
-    // Проход через Опасный Ландшафт: эффект откладывается до конца действия.
+    // Проход через Опасный Ландшафт: проверяем весь след на каждом шаге.
     const passedHazards = path
       .slice(1, -1)
-      .flatMap(hex => {
-        const terrain = terrainAt(state.terrain, hex);
-        return terrain && isHazardTerrain(terrain.type)
-          ? [{ terrain, hex }]
-          : [];
-      });
+      .flatMap(anchor => footprintHazardContacts(state, unit, anchor));
     for (const passedHazard of passedHazards) {
       if (
         triggerHazard(
@@ -17544,13 +17697,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         return true;
       }
     }
-    if (hitWhirlwind) {
+    for (const entry of hitEntries) {
       get().dispatchGameEvent({
         type: 'whirlwindEntered',
         turn: state.turn,
         unitId: unit.id,
         player: unit.player,
-        whirlwindId: hitWhirlwind.id,
+        whirlwindId: entry.whirlwind.id,
         position: to,
       });
     }
@@ -17590,6 +17743,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         selectedTargetId: null,
         counterOptions: [],
         pendingCounters: [],
+        pendingWhirlwindHits: hitContexts,
       },
       reachable: [],
     });
@@ -17603,48 +17757,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       amount: Math.max(0, path.length - 1),
     });
 
-    if (hitWhirlwind) {
-      const current = get();
-      const domains = unitFaithDomainsForInteraction(unit);
-      const chosenDomain =
-        current.whirlwindDomainOverride ??
-        (domains.length === 1 ? domains[0] : undefined);
-      const movementActivation = current.activation;
-      const context: EtherealContext = {
-        unitId: unit.id,
-        player: unit.player,
-        whirlwindId: hitWhirlwind.id,
-        whirlwindPosition: hitWhirlwind.position,
-        source: 'vortexHit',
-        domain: chosenDomain,
-        activeUnitId: unit.id,
-        startPosition: movementActivation?.startPosition,
-        startOrientation: movementActivation?.startOrientation,
-      };
-      const stabilizationAllowed =
-        (movementActivation?.whirlwindStabilized ?? []).length === 0;
-      log(
-        `«${unit.name}» входит в Эфирный Вихрь или покидает его — Попадание в Вихрь.`,
-        'Эфирные Явления',
-      );
-      if (domains.length > 1 && !current.whirlwindDomainOverride) {
-        set({
-          pendingWhirlwindDomain: {
-            unitId: unit.id,
-            unitName: unit.name,
-            domains,
-            resume: { context, stabilizationAllowed },
-          },
-        });
-        log(
-          `«${unit.name}» имеет несколько Приверженностей: выберите домен до взаимодействия с Вихрем.`,
-          'Эфирные Явления',
-        );
-      } else {
-        get().resolveWhirlwindHit(context, chosenDomain, {
-          stabilizationAllowed,
-        });
-      }
+    if (hitContexts.length > 0) {
+      get().resolveNextPendingWhirlwindHit();
     }
 
     if (isSideWiped(units)) get().finishMatch();
@@ -19120,6 +19234,24 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       units = applied.units;
       entries.push(...applied.logs.map(text => createNewLog(text, 'Шаг 11')));
+    }
+
+    // «Призыв Лиан»: успешная атака запрещает цели Шаг и Бег до конца Хода.
+    if (tile.targetNoStepRunUntilTurn && result.attackSucceeded && !result.immune) {
+      const targetNow = units.find(item => item.id === target.id);
+      if (targetNow && targetNow.hp > 0 && !targetNow.dead) {
+        units = units.map(item =>
+          item.id === target.id
+            ? { ...item, noStepRunUntilTurn: true }
+            : item,
+        );
+        entries.push(
+          createNewLog(
+            `«${tile.name}»: «${target.name}» не может совершать Шаг и Бег до конца Хода.`,
+            'Шаг 11',
+          ),
+        );
+      }
     }
 
     // «Урон с эффектом» от Встречных Атак: Маркеры Состояний атакующему.
@@ -22003,6 +22135,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           set({ pendingEtherealReactivation: null });
         }
       }
+      get().resolveNextPendingWhirlwindHit();
       return;
     }
 
@@ -23886,14 +24019,22 @@ export const useGameStore = create<GameState>((set, get) => ({
       !unit.underground &&
       flightLevel(unit) === 0
     ) {
-      const endTerrain = terrainAt(state.terrain, unit.position);
-      if (
-        endTerrain &&
-        isHazardTerrain(endTerrain.type) &&
-        !whirlwindCoversHazardAt(state, unit.position) &&
-        !activation.hazardsTriggered.includes(endTerrain.type)
-      ) {
-        const effect = applyHazardEffect({ ...state, units }, unit, endTerrain);
+      const endHazard = footprintHazardContacts(
+        state,
+        unit,
+        unit.position,
+      ).find(
+        contact =>
+          !whirlwindCoversHazardAt(state, contact.hex) &&
+          !activation.hazardsTriggered.includes(contact.terrain.type),
+      );
+      if (endHazard) {
+        const effect = applyHazardEffect(
+          { ...state, units },
+          unit,
+          endHazard.terrain,
+          endHazard.hex,
+        );
         hazardLogs.push(...effect.logs);
         units = units.map(item =>
           item.id === unit.id ? effect.unit : item,
@@ -23911,7 +24052,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           const hazardAttack = resolveHazardAttack(
             { ...state, units, stats },
             effect.unit,
-            endTerrain,
+            endHazard.terrain,
+            endHazard.hex,
           );
           if (hazardAttack) {
             units = hazardAttack.units;
@@ -24077,7 +24219,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       !activeAtEnd.underground
         ? state.whirlwinds.find(
             whirlwind =>
-              isInWhirlwind(whirlwind, activeAtEnd.position) &&
+              footprintInWhirlwind(
+                state,
+                activeAtEnd,
+                activeAtEnd.position,
+                whirlwind,
+              ) &&
               !(activation.whirlwindHits ?? []).includes(whirlwind.id) &&
               !ignoresWhirlwindEffects(activeAtEnd, whirlwind),
           )

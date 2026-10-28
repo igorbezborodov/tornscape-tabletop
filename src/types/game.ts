@@ -276,6 +276,8 @@ export type ActionTile = {
     /** Где искать свободный Гекс: смежный или в пределах одного Гексона. */
     placement?: 'adjacent' | 'hexson';
   };
+  /** «Призыв Лиан»: цель не может совершать Шаг и Бег до конца Хода. */
+  targetNoStepRunUntilTurn?: boolean;
   description?: string;
 };
 
@@ -506,6 +508,8 @@ export type Unit = {
   slowPenalty: number;
   /** «Призыв Терновника»: Шаг и Бег запрещены до конца активации. */
   noStepRunUntilActivation?: boolean;
+  /** «Призыв Лиан»: Шаг и Бег запрещены до конца текущего Хода. */
+  noStepRunUntilTurn?: boolean;
   /** id врагов, по которым миниатюра уже совершила Свободную Атаку в эту активацию. */
   freeAttacksUsed: string[];
   /** Признак того, что миниатюра убита (убирается с поля, но остаётся в списке). */
