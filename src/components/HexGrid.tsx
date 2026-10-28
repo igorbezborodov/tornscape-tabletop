@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import { attackForecastFor, reservePlacementAnchors, useGameStore } from '../store/gameStore';
+import { attackForecastFor, autoMovePathFor, movePathOptionsFor, reservePlacementAnchors, useGameStore } from '../store/gameStore';
 import { avangardLevel, hasAbility } from '../lib/abilities';
 import { HEX_SIZE, HEXSON_DIRS, hexesOfHexson, hexKey, hexPath, hexToPixel, hexsonNeighbors, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
 import { footprintAt, isHexsonMover, orientationCount, unitFootprint } from '../lib/footprint';
@@ -140,7 +140,12 @@ const HexGrid = () => {
   } = gameState;
 
   const [selectedDeployId, setSelectedDeployId] = useState<string | null>(null);
-  const [pendingMoveAnchor, setPendingMoveAnchor] = useState<HexCoord | null>(null);
+  const [pendingMovePath, setPendingMovePath] = useState<HexCoord[]>([]);
+  const pendingMoveAnchor =
+    pendingMovePath.length > 0
+      ? pendingMovePath[pendingMovePath.length - 1]!
+      : null;
+
   const [pendingReturnHex, setPendingReturnHex] = useState<HexCoord | null>(null);
   const [pendingGodHexChoice, setPendingGodHexChoice] = useState<HexCoord | null>(null);
   const [pendingGodWhirlwindId, setPendingGodWhirlwindId] = useState<string | null>(null);
@@ -471,7 +476,7 @@ const HexGrid = () => {
   );
 
   useEffect(() => {
-    setPendingMoveAnchor(null);
+    setPendingMovePath([]);
   }, [activation?.unitId, activation?.selectedActionId]);
 
   /** Резерв игрока, чья сейчас Активация: вводится в игру с −1 Маркером Времени. */
@@ -564,6 +569,66 @@ const HexGrid = () => {
     returnUnit,
     units,
   ]);
+
+  const activeMoveUnit = useMemo(
+    () => units.find(unit => unit.id === activation?.unitId),
+    [activation?.unitId, units],
+  );
+
+  /** Соседние якоря, доступные как следующий шаг ручного маршрута. */
+  const movePathOptions = useMemo(
+    () =>
+      activation?.selectedActionId
+        ? movePathOptionsFor(gameState, pendingMovePath)
+        : [],
+    [activation?.selectedActionId, gameState, pendingMovePath],
+  );
+
+  const movePathOptionAnchorByHex = useMemo(() => {
+    const map = new Map<string, HexCoord>();
+    if (!activeMoveUnit || movePathOptions.length === 0) return map;
+    for (const anchor of movePathOptions) {
+      const footprint = footprintAt(activeMoveUnit, anchor, hexsonCenters);
+      for (const hex of footprint.hexes) map.set(hexKey(hex), footprint.anchor);
+    }
+    return map;
+  }, [activeMoveUnit, hexsonCenters, movePathOptions]);
+
+  const movePathOptionKeys = useMemo(
+    () => new Set(movePathOptionAnchorByHex.keys()),
+    [movePathOptionAnchorByHex],
+  );
+
+  const moveRouteAnchorByHex = useMemo(() => {
+    const map = new Map<string, HexCoord>();
+    if (!activeMoveUnit || pendingMovePath.length === 0) return map;
+    for (const anchor of pendingMovePath) {
+      const footprint = footprintAt(activeMoveUnit, anchor, hexsonCenters);
+      for (const hex of footprint.hexes) map.set(hexKey(hex), anchor);
+    }
+    return map;
+  }, [activeMoveUnit, hexsonCenters, pendingMovePath]);
+
+  const moveRouteKeys = useMemo(
+    () => new Set(moveRouteAnchorByHex.keys()),
+    [moveRouteAnchorByHex],
+  );
+
+  const moveRoutePoints = useMemo(
+    () =>
+      pendingMovePath
+        .map(hex => {
+          const { x, y } = hexToPixel(hex);
+          return `${x},${y}`;
+        })
+        .join(' '),
+    [pendingMovePath],
+  );
+
+  const canConfirmMove =
+    pendingMovePath.length > 1 &&
+    Boolean(pendingMoveAnchor) &&
+    reachableSet.has(hexKey(pendingMoveAnchor!));
 
   // Контуры гексонов: непрерывная внешняя граница цветка из 7 гексов
   const hexsonOutlines = useMemo(() => {
@@ -932,12 +997,48 @@ const HexGrid = () => {
       return;
     }
 
-    // 2. Заявлено перемещение — клик по любому Гексу следа двигает миниатюру.
-    const moveAnchor = reachableAnchorByHex.get(key);
-    if (activation?.selectedActionId && moveAnchor) {
-      selectSelectionOption(hexKey(moveAnchor));
-      setPendingMoveAnchor(moveAnchor);
-      return;
+    // 2. Заявлено перемещение — строим маршрут по кликам.
+    if (activation?.selectedActionId && activeMoveUnit) {
+      // Клик по уже выбранному маршруту сокращает его до этого шага:
+      // клик по старту очищает маршрут.
+      const routeAnchor = moveRouteAnchorByHex.get(key);
+      if (routeAnchor) {
+        const routeIndex = pendingMovePath.findIndex(
+          cell => hexKey(cell) === hexKey(routeAnchor),
+        );
+        if (routeIndex >= 0) {
+          setPendingMovePath(
+            routeIndex === 0 ? [] : pendingMovePath.slice(0, routeIndex + 1),
+          );
+          return;
+        }
+      }
+
+      // Соседний Гекс/Гексон — следующий шаг маршрута.
+      const nextAnchor = movePathOptionAnchorByHex.get(key);
+      if (nextAnchor) {
+        setPendingMovePath(current =>
+          current.length === 0
+            ? [activeMoveUnit.position, nextAnchor]
+            : [...current, nextAnchor],
+        );
+        if (reachableSet.has(key)) {
+          selectSelectionOption(hexKey(nextAnchor));
+        }
+        return;
+      }
+
+      // Клик по дальней доступной цели подставляет кратчайший маршрут,
+      // который затем можно скорректировать пошагово.
+      const moveAnchor = reachableAnchorByHex.get(key);
+      if (moveAnchor) {
+        const autoPath = autoMovePathFor(gameState, moveAnchor);
+        if (autoPath) {
+          setPendingMovePath(autoPath);
+          selectSelectionOption(hexKey(moveAnchor));
+        }
+        return;
+      }
     }
 
     // 3. Иначе клик по своей неактивированной миниатюре начинает Активацию.
@@ -972,6 +1073,8 @@ const HexGrid = () => {
     if (pendingGhostGateHex && hexKey(pendingGhostGateHex) === key) fill = '#5a7a8a';
     if (pendingGodHexChoice && hexKey(pendingGodHexChoice) === key) fill = '#6a4f8a';
     if (isReachable) fill = '#3a5a80';
+    if (movePathOptionKeys.has(key)) fill = '#3f7a5a';
+    if (moveRouteKeys.has(key)) fill = '#7a6a35';
     if (pendingFootprintKeys.has(key)) fill = '#4f7a4f';
     if (isTarget) fill = '#7a2a2a';
     if (isActive) fill = '#c9a227';
@@ -1205,6 +1308,35 @@ const HexGrid = () => {
               );
             })}
           </g>
+
+          {/* Выбранный вручную маршрут движения. */}
+          {pendingMovePath.length > 1 && (
+            <g pointerEvents="none">
+              <polyline
+                points={moveRoutePoints}
+                fill="none"
+                stroke="#e8c15a"
+                strokeWidth={GRID_STROKE * 2.4}
+                strokeDasharray={`${GRID_STROKE * 3} ${GRID_STROKE * 2}`}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={0.9}
+              />
+              {pendingMovePath.slice(1).map(hex => {
+                const { x, y } = hexToPixel(hex);
+                return (
+                  <circle
+                    key={`route-${hexKey(hex)}`}
+                    cx={x}
+                    cy={y}
+                    r={GRID_STROKE * 2.2}
+                    fill="#e8c15a"
+                    opacity={0.8}
+                  />
+                );
+              })}
+            </g>
+          )}
 
           {/*
             СЛОЙ 2: Границы гексонов.
@@ -2171,6 +2303,27 @@ const HexGrid = () => {
         <button type="button" style={buttonStyle} title="Сбросить вид" onClick={() => setView(defaultView())}>⟲</button>
       </div>
 
+      {!pendingMoveAnchor && activation?.selectedActionId && activeMoveUnit && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 12,
+            right: 12,
+            background: 'rgba(15, 24, 34, 0.94)',
+            border: '1px solid #4a6a8a',
+            borderRadius: 8,
+            padding: 10,
+            fontSize: 12,
+            color: '#dbeafe',
+            maxWidth: 260,
+          }}
+        >
+          <div style={{ fontWeight: 'bold', marginBottom: 4 }}>Маршрут движения</div>
+          Кликните соседний подсвеченный Гекс, чтобы начать маршрут. Клик по
+          дальней цели подставит кратчайший путь.
+        </div>
+      )}
+
       {pendingMoveAnchor && activation?.selectedActionId && (
         <div
           style={{
@@ -2186,24 +2339,56 @@ const HexGrid = () => {
             maxWidth: 240,
           }}
         >
-          <div style={{ fontWeight: 'bold', marginBottom: 6 }}>Подтверждение перемещения</div>
-          <div style={{ opacity: 0.8, marginBottom: 8 }}>
-            Выбран гекс {pendingMoveAnchor.q},{pendingMoveAnchor.r}. Кликните другой
-            подсвеченный гекс, чтобы поменять.
+          <div style={{ fontWeight: 'bold', marginBottom: 6 }}>Маршрут перемещения</div>
+          <div style={{ opacity: 0.85, marginBottom: 8 }}>
+            Шагов: {pendingMovePath.length - 1}. Конец: {pendingMoveAnchor.q},{pendingMoveAnchor.r}.
+            {' '}Кликайте соседние подсвеченные Гексы, чтобы продлить маршрут,
+            или Гекс на маршруте, чтобы сократить его.
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ opacity: canConfirmMove ? 0.9 : 0.65, marginBottom: 8 }}>
+            {canConfirmMove
+              ? 'Можно завершить движение в этой точке.'
+              : 'В этой точке нельзя остановиться — выберите следующий шаг или сократите маршрут.'}
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button
               type="button"
+              disabled={!canConfirmMove}
               onClick={() => {
-                if (moveActiveUnit(pendingMoveAnchor)) setPendingMoveAnchor(null);
+                if (
+                  pendingMoveAnchor &&
+                  moveActiveUnit(pendingMoveAnchor, pendingMovePath)
+                ) {
+                  setPendingMovePath([]);
+                }
               }}
-              style={{ flex: 1, padding: '6px 8px', borderRadius: 6, border: '1px solid #8a6a3a', background: '#4a3f1f', color: '#fff', cursor: 'pointer', fontSize: 12 }}
+              style={{
+                flex: '1 1 100%',
+                padding: '6px 8px',
+                borderRadius: 6,
+                border: '1px solid #8a6a3a',
+                background: canConfirmMove ? '#4a3f1f' : '#2a2a2a',
+                color: canConfirmMove ? '#fff' : '#888',
+                cursor: canConfirmMove ? 'pointer' : 'not-allowed',
+                fontSize: 12,
+              }}
             >
-              Подтвердить
+              Пройти по маршруту
             </button>
             <button
               type="button"
-              onClick={() => setPendingMoveAnchor(null)}
+              onClick={() =>
+                setPendingMovePath(current =>
+                  current.length > 2 ? current.slice(0, -1) : [],
+                )
+              }
+              style={{ flex: 1, padding: '6px 8px', borderRadius: 6, border: '1px solid #55708a', background: '#243243', color: '#fff', cursor: 'pointer', fontSize: 12 }}
+            >
+              Убрать шаг
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingMovePath([])}
               style={{ flex: 1, padding: '6px 8px', borderRadius: 6, border: '1px solid #55708a', background: '#243243', color: '#fff', cursor: 'pointer', fontSize: 12 }}
             >
               Отмена

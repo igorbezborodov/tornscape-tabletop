@@ -2125,6 +2125,58 @@ const movementProfile = (
 };
 
 /**
+ * Проверяет ручной маршрут движения: непрерывность, проходимость,
+ * допустимость остановки в конце и общую длину.
+ */
+const validateMovePath = (
+  unit: Unit,
+  tile: ActionTile,
+  profile: ReturnType<typeof movementProfile>,
+  path: HexCoord[],
+  to: HexCoord,
+): string | null => {
+  if (path.length < 2) return 'Маршрут должен содержать хотя бы один шаг.';
+  if (hexKey(path[0]!) !== hexKey(unit.position)) {
+    return 'Маршрут должен начинаться с текущего Гекса.';
+  }
+  if (hexKey(path[path.length - 1]!) !== hexKey(to)) {
+    return 'Конец маршрута не совпадает с выбранным Гексом.';
+  }
+  if (path.length - 1 > Math.max(0, tile.range)) {
+    return `Маршрут длиннее дальности действия (${tile.range}).`;
+  }
+  const seen = new Set<string>();
+  for (let index = 0; index < path.length; index += 1) {
+    const cell = path[index]!;
+    const key = hexKey(cell);
+    if (seen.has(key)) {
+      return 'Маршрут не может проходить через один и тот же Гекс дважды.';
+    }
+    seen.add(key);
+    if (!profile.isAnchor(cell)) {
+      return 'Маршрут выходит за пределы поля.';
+    }
+    if (index === 0) continue;
+    const previous = path[index - 1]!;
+    const neighbors =
+      profile.step === 'hexson'
+        ? hexsonNeighbors(previous)
+        : hexNeighbors(previous);
+    if (!neighbors.some(neighbor => hexKey(neighbor) === key)) {
+      return 'Шаги маршрута должны быть смежными.';
+    }
+    if (index < path.length - 1) {
+      if (!profile.canPass(cell)) {
+        return 'Маршрут проходит через непроходимый Гекс.';
+      }
+    } else if (!profile.canStop(cell)) {
+      return 'Нельзя завершить движение в этом Гексе.';
+    }
+  }
+  return null;
+};
+
+/**
  * Ищет ближайший свободный якорь для выталкиваемой Миниатюры.
  * Учитывает её собственный след, Объёмный Ландшафт, Маркеры и след,
  * который займёт выталкивающая Миниатюра.
@@ -3326,7 +3378,7 @@ type GameState = {
   selectAction: (actionId: string) => void;
   /** Объявить/отменить «Перегрузку» перед Атакой Ближнего Боя. */
   toggleOverload: () => void;
-  moveActiveUnit: (to: HexCoord) => boolean;
+  moveActiveUnit: (to: HexCoord, path?: HexCoord[]) => boolean;
   selectAttackTarget: (targetId: string) => void;
   /** Подтвердить текущий этап; skipAgility — отказаться от Шага 3/7. */
   continueAttack: (skipAgility?: boolean) => void;
@@ -16917,6 +16969,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           request.payload?.purpose !== 'attackTarget' &&
           request.payload?.purpose !== 'moveDestination',
       );
+      const routeLabel = isHexsonMover(unit.size) ? 'Гексонам' : 'Гексам';
+      const stepLabel = isHexsonMover(unit.size) ? 'Гексоны' : 'Гексы';
       set({
         activation: {
           ...activation,
@@ -16932,7 +16986,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           ...otherSelections,
           makeSelectionRequest({
             kind: 'hex',
-            title: `${tile.name}: выберите окончание движения`,
+            title: `${tile.name}: проложите маршрут по ${routeLabel}`,
             required: true,
             options: reachable.map(hex => ({
               id: hexKey(hex),
@@ -16943,7 +16997,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         ],
       });
       log(
-        `Шаг 5: «${unit.name}» заявляет «${tile.name}» (${range} ${isHexsonMover(unit.size) ? 'гексон.' : 'гекс.'}).`,
+        `Шаг 5: «${unit.name}» заявляет «${tile.name}» (${range} ${isHexsonMover(unit.size) ? 'гексон.' : 'гекс.'}). Кликайте соседние ${stepLabel.toLowerCase()}, чтобы проложить маршрут, затем подтвердите.`,
         'Шаг 5',
       );
       return;
@@ -17132,7 +17186,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     log(`Действие «${tile.name}» пока не поддерживается в прототипе.`, 'Шаг 5');
   },
 
-  moveActiveUnit: to => {
+  moveActiveUnit: (to, requestedPath) => {
     const state = get();
     if (hasPendingDeathSaves(state)) {
       log('Сначала разрешите окно спасения от смерти.', 'Смерть');
@@ -17164,14 +17218,24 @@ export const useGameStore = create<GameState>((set, get) => ({
     let moveFaithByDomain = { ...state.faithByDomain };
     const freeLogs: string[] = [];
     const profile = movementProfile(state, unit);
-    const path =
-      anchorPathBetween(
-        unit.position,
-        to,
-        profile.step,
-        profile.isAnchor,
-        profile.canPass,
-      ) ?? [unit.position, to];
+    let path: HexCoord[];
+    if (requestedPath && requestedPath.length > 0) {
+      const problem = validateMovePath(unit, tile, profile, requestedPath, to);
+      if (problem) {
+        log(problem, 'Шаг 6');
+        return false;
+      }
+      path = requestedPath.map(cell => ({ q: cell.q, r: cell.r }));
+    } else {
+      path =
+        anchorPathBetween(
+          unit.position,
+          to,
+          profile.step,
+          profile.isAnchor,
+          profile.canPass,
+        ) ?? [unit.position, to];
+    }
 
     for (let stepIndex = 1; stepIndex < path.length; stepIndex++) {
       // Полёт-Уровень 2 не провоцирует Свободные Атаки при перелёте.
@@ -25094,6 +25158,88 @@ const resolveGroupAttack = (
     logs,
     killed: isUnitDead(secondAfter),
   };
+};
+
+type GameStoreSnapshot = ReturnType<typeof useGameStore.getState>;
+
+/** Текущая Плитка Действия, если это Шаг или Бег. */
+const selectedMovementTile = (
+  state: GameStoreSnapshot,
+  unit: Unit,
+): ActionTile | undefined => {
+  const actionId = state.activation?.selectedActionId;
+  if (!actionId) return undefined;
+  const tile = actionById(
+    unit,
+    actionId,
+    terrainAt(state.terrain, unit.position),
+  );
+  return tile && (tile.kind === 'step' || tile.kind === 'run')
+    ? tile
+    : undefined;
+};
+
+/**
+ * Допустимые следующие якоря ручного маршрута движения.
+ *
+ * Возвращает соседей конца маршрута, которые можно пройти или которыми можно
+ * завершить движение, не превышая дальность выбранного Шага/Бега.
+ */
+export const movePathOptionsFor = (
+  state: GameStoreSnapshot,
+  path: HexCoord[],
+): HexCoord[] => {
+  const activation = state.activation;
+  if (!activation?.selectedActionId) return [];
+  const unit = state.units.find(item => item.id === activation.unitId);
+  if (!unit || unit.hp <= 0 || unit.dead) return [];
+  const tile = selectedMovementTile(state, unit);
+  if (!tile) return [];
+  if (path.length > 0 && hexKey(path[0]!) !== hexKey(unit.position)) return [];
+  const profile = movementProfile(state, unit);
+  const current = path.length > 0 ? path[path.length - 1]! : unit.position;
+  const usedSteps = path.length > 0 ? path.length - 1 : 0;
+  if (usedSteps >= Math.max(0, tile.range)) return [];
+  // Пройти сквозь занятый Гексон/Гекс можно только если он проходим;
+  // завершающий Гекс проверяется через canStop при подтверждении.
+  if (path.length > 1 && !profile.canPass(current)) return [];
+  const seen = new Set(path.map(hexKey));
+  const neighbors =
+    profile.step === 'hexson'
+      ? hexsonNeighbors(current)
+      : hexNeighbors(current);
+  return neighbors.filter(next => {
+    const key = hexKey(next);
+    if (seen.has(key) || !profile.isAnchor(next)) return false;
+    return profile.canPass(next) || profile.canStop(next);
+  });
+};
+
+/** Кратчайший маршрут до выбранного Гекса/Гексона для автоподстановки. */
+export const autoMovePathFor = (
+  state: GameStoreSnapshot,
+  to: HexCoord,
+): HexCoord[] | null => {
+  const activation = state.activation;
+  if (!activation?.selectedActionId) return null;
+  const unit = state.units.find(item => item.id === activation.unitId);
+  if (!unit || unit.hp <= 0 || unit.dead) return null;
+  const tile = selectedMovementTile(state, unit);
+  if (!tile) return null;
+  if (!activation.reachable.some(hex => hexKey(hex) === hexKey(to))) {
+    return null;
+  }
+  const profile = movementProfile(state, unit);
+  const path = anchorPathBetween(
+    unit.position,
+    to,
+    profile.step,
+    profile.isAnchor,
+    profile.canPass,
+  );
+  if (!path || path.length < 2) return null;
+  if (path.length - 1 > Math.max(0, tile.range)) return null;
+  return path;
 };
 
 // «Разгул» может отменить только что полученный Маркер Состояния. Уведомление
