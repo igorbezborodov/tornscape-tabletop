@@ -20,7 +20,6 @@
 import type { DieResult, DomainSlug, HexCoord, PlayerId, Whirlwind } from '../types/game';
 import { HOSTILE_DOMAINS } from '../types/game';
 import { HEXSON_DIRS, hexKey, hexsonDistance, hexsonLine, hexsonNeighbors } from './hex';
-import { describeDice, rollPool } from './dice';
 
 /** Сколько Кристаллов Эфира содержит новый Вихрь. */
 export const DEFAULT_ETHER_CRYSTALS = 3;
@@ -159,66 +158,6 @@ export const whirlwindDirectionIndex = (
     ((orientation % HEXSON_DIRS.length) + HEXSON_DIRS.length) % HEXSON_DIRS.length;
   const arrowCorner = (normalized - 1 + HEXSON_DIRS.length) % HEXSON_DIRS.length;
   return (arrowCorner + pair.offset) % HEXSON_DIRS.length;
-};
-
-/**
- * Фаза V: направление движения Вихря по 2 Кубикам Атаки.
- *
- * Значения на гранях переводятся в одно из шести направлений Гексонов:
- * каждый успех сдвигает на 1 Гексон, Критический Успех — на 2. Итоговый сдвиг
- * складывается по модулю 6 направлений. Игрок после броска может повернуть
- * Вихрь в любую сторону — это реализовано параметром `rotateTo`.
- */
-export type WhirlwindMoveResult = {
-  whirlwind: Whirlwind;
-  dice: ReturnType<typeof rollPool>;
-  log: string;
-  direction: HexCoord;
-  /** Сколько Гексонов пролетел Вихрь. */
-  distance: number;
-};
-
-export const moveWhirlwind = (
-  whirlwind: Whirlwind,
-  options: {
-    rotateTo?: number;
-    inBounds?: (h: HexCoord) => boolean;
-    /** Гексоны, на которые Вихрь не может встать (Узлы/Маркеры сценария). */
-    forbidden?: Set<string>;
-  } = {},
-): WhirlwindMoveResult => {
-  const dice = rollPool({ attack: 2, agility: 0, mastery: 0 });
-
-  // Направление: сумма «весов» кубиков по кругу из шести направлений.
-  const weighted = dice.reduce((total, die, index) => {
-    const weight = die.face === 'critical' ? 2 : die.face === 'success' ? 1 : 0;
-    return total + weight * (index + 1);
-  }, 0);
-
-  const directionIndex = options.rotateTo ?? (weighted % HEXSON_DIRS.length);
-  const direction = HEXSON_DIRS[directionIndex];
-
-  // Официальное правило: перемещение ровно на 1 Гексон.
-  const distance = 1;
-  let position = whirlwind.position;
-
-  for (let step = 0; step < distance; step++) {
-    const candidate = { q: position.q + direction.q, r: position.r + direction.r };
-    if (options.inBounds && !options.inBounds(candidate)) break;
-    if (options.forbidden?.has(hexKey(candidate))) break;
-    position = candidate;
-  }
-
-  return {
-    whirlwind: { ...whirlwind, position },
-    dice,
-    direction,
-    distance,
-    log:
-      `Вихрь в ${hexKey(whirlwind.position)}: бросок 2 Кубиков Атаки → ${describeDice(dice)}; ` +
-      `направление ${directionIndex + 1}, смещение на ${distance} Гексон(а) → ${hexKey(position)}` +
-      (options.rotateTo !== undefined ? ' (повёрнут игроком).' : '.'),
-  };
 };
 
 /**

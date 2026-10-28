@@ -171,7 +171,6 @@ import {
   allegianceFor,
   createWhirlwind,
   isInWhirlwind,
-  moveWhirlwind,
   reactionsBlockedInWhirlwind,
   takeEtherCrystals,
   whirlwindDirectionIndex,
@@ -3194,12 +3193,27 @@ const deepWaterShiftHex = (state: GameState, unit: Unit): HexCoord | null => {
   );
 };
 
+/**
+ * Вихрь накрывает Опасный Ландшафт того же Гексона: свойства ландшафта
+ * игнорируются, пока плитка Вихря занимает этот Гексон.
+ */
+const whirlwindCoversHazardAt = (state: GameState, hex: HexCoord): boolean => {
+  const center = hexsonOf(hex, state.hexsonCenters);
+  return state.whirlwinds.some(
+    whirlwind => hexKey(whirlwind.position) === hexKey(center),
+  );
+};
+
 /** Эффект Опасного Ландшафта с учётом сдвига из Глубокой Воды. */
 const applyHazardEffect = (
   state: GameState,
   unit: Unit,
   terrain: TerrainData,
+  hazardHex: HexCoord = unit.position,
 ): { unit: Unit; logs: string[]; died: boolean } => {
+  if (isHazardTerrain(terrain.type) && whirlwindCoversHazardAt(state, hazardHex)) {
+    return { unit, logs: [], died: false };
+  }
   const effect = terrainActivationEffect(unit, terrain);
   let next = effect.unit;
   const logs = [...effect.logs];
@@ -3254,6 +3268,7 @@ const resolveHazardAttack = (
   state: GameState,
   target: Unit,
   terrain: TerrainData,
+  hazardHex: HexCoord = target.position,
 ): {
   units: Unit[];
   stats: Record<PlayerId, PlayerScenarioStats>;
@@ -3261,6 +3276,9 @@ const resolveHazardAttack = (
 } | null => {
   const profile = hazardAttackProfile(terrain);
   if (!profile || target.hp <= 0 || target.dead) return null;
+  if (isHazardTerrain(terrain.type) && whirlwindCoversHazardAt(state, hazardHex)) {
+    return null;
+  }
   const defenseArc = defenseArcFor(target, target, state.hexsonCenters);
   const result = resolveAttack(
     {
@@ -5283,6 +5301,156 @@ const SUPPORTED_GOD_CARDS = new Set([
   'wrath_of_blackthorn', 'seeds_of_death', 'strike_from_the_shadows',
   'unlife', 'ghost_gate', 'flaming_earth', 'revelry_breakthrough',
 ]);
+
+/** Подписи причин, по которым Вихрь не может войти в Гексон. */
+const WHIRLWIND_BLOCK_LABEL: Record<WhirlwindBlockReason, string> = {
+  bounds: 'за краем поля',
+  cover: 'Объёмный Ландшафт',
+  whirlwind: 'другой Эфирный Вихрь',
+  marker: 'Маркер Сценария',
+  skip: 'Кулон Эфирного Стасиса',
+  hunter: 'Вихрь без Кристаллов Эфира',
+};
+
+type WhirlwindStepResult = {
+  whirlwind: Whirlwind;
+  dice: DieResult[];
+  pair: WhirlwindSymbolPair;
+  directionIndex: number;
+  blockedBy: WhirlwindBlockReason | null;
+  units: Unit[];
+  stats: GameState['stats'];
+  logs: string[];
+};
+
+/**
+ * Один бросок 2 Кубиков Атаки для движения Вихря: пара символов, направление
+ * с учётом ориентации, проверка препятствий и урон Эфирного Смерча.
+ * Фаза V и эффект «Течение Хаоса» используют этот расчёт.
+ */
+const resolveWhirlwindStep = (
+  state: GameState,
+  whirlwind: Whirlwind,
+): WhirlwindStepResult => {
+  const dice = rollPool({ attack: 2, agility: 0, mastery: 0 });
+  const pair = whirlwindSymbolPairFor(dice);
+  const orientation =
+    (((whirlwind.orientation ?? 2) % HEXSON_DIRS.length) +
+      HEXSON_DIRS.length) %
+    HEXSON_DIRS.length;
+  const directionIndex = whirlwindDirectionIndex(orientation, pair);
+  const destination = {
+    q: whirlwind.position.q + HEXSON_DIRS[directionIndex].q,
+    r: whirlwind.position.r + HEXSON_DIRS[directionIndex].r,
+  };
+  const forbidden = new Set(
+    state.scenario === 'source' ||
+      state.scenario === 'domination' ||
+      state.scenario === 'sabotage'
+      ? state.scenarioMarkers
+          .filter(marker => marker.kind === 'common')
+          .map(marker => hexKey(hexsonOf(marker.position, state.hexsonCenters)))
+      : [],
+  );
+
+  let blockedBy: WhirlwindBlockReason | null = null;
+  let to = whirlwind.position;
+  if (whirlwind.skipNextMove) {
+    blockedBy = 'skip';
+  } else if (
+    state.scenario === 'whirlwindHunter' &&
+    whirlwind.initial &&
+    whirlwind.etherCrystals <= 0
+  ) {
+    blockedBy = 'hunter';
+  } else if (
+    !inBounds(destination) ||
+    !state.hexsonCenters.has(hexKey(destination))
+  ) {
+    blockedBy = 'bounds';
+  } else if (forbidden.has(hexKey(destination))) {
+    blockedBy = 'marker';
+  } else if (
+    state.whirlwinds.some(
+      item =>
+        item.id !== whirlwind.id &&
+        hexKey(item.position) === hexKey(destination),
+    )
+  ) {
+    blockedBy = 'whirlwind';
+  } else if (hexsonHasCover(state.terrain, destination)) {
+    blockedBy = 'cover';
+  } else {
+    to = destination;
+  }
+
+  let units = state.units;
+  let stats = state.stats;
+  const logs: string[] = [];
+  if (to !== whirlwind.position && whirlwind.isMaelstrom) {
+    const affected = deployedUnits(units).filter(unit =>
+      unitFootprint(unit, state.hexsonCenters).hexsons.some(
+        center => hexKey(center) === hexKey(to),
+      ),
+    );
+    for (const unit of affected) {
+      const attackDice = rollPool({ attack: 3, agility: 0, mastery: 0 });
+      const defensePool = scenarioDefensePool(unit);
+      const defenseDice = rollPool({
+        attack: 0,
+        agility: defensePool.agility,
+        mastery: 0,
+        defense: defensePool.defense,
+      });
+      const attackSuccesses = attackDice.filter(
+        die => die.type === 'attack' && die.face !== 'blank',
+      ).length;
+      const defenseSuccesses = defenseDice.filter(
+        die => die.type === 'defense' && die.face !== 'blank',
+      ).length;
+      const damage = Math.max(0, attackSuccesses - defenseSuccesses);
+      logs.push(
+        `Эфирный Смерч задел «${unit.name}»: 3 Кубика Атаки → ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} эфирного урона.`,
+      );
+      if (damage > 0) {
+        const resultDamage = damageUnit(
+          { ...state, units, stats },
+          unit.id,
+          damage,
+        );
+        units = resultDamage.units;
+        stats = resultDamage.stats;
+        logs.push(...resultDamage.logs);
+      }
+    }
+  }
+
+  return {
+    whirlwind: {
+      ...whirlwind,
+      position: to,
+      ...(whirlwind.skipNextMove ? { skipNextMove: false } : {}),
+    },
+    dice,
+    pair,
+    directionIndex,
+    blockedBy,
+    units,
+    stats,
+    logs,
+  };
+};
+
+/** Текст перемещения Вихря для журнала. */
+const whirlwindStepText = (
+  whirlwind: Whirlwind,
+  step: WhirlwindStepResult,
+): string =>
+  `Вихрь в ${hexKey(whirlwind.position)} ${
+    step.blockedBy
+      ? `остаётся на месте (${WHIRLWIND_BLOCK_LABEL[step.blockedBy]})`
+      : 'перемещён на 1 Гексон'
+  }`;
 
 export const useGameStore = create<GameState>((set, get) => ({
   grid: initialHexes,
@@ -10518,12 +10686,25 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
     let stats = state.stats;
     const reserveTerrain = terrainAt(state.terrain, footprint.anchor);
+    const reserveHazardCovered = Boolean(
+      reserveTerrain &&
+        isHazardTerrain(reserveTerrain.type) &&
+        whirlwindCoversHazardAt(state, footprint.anchor),
+    );
     const hazardsTriggered =
-      reserveTerrain && isHazardTerrain(reserveTerrain.type) ? [reserveTerrain.type] : [];
+      reserveTerrain &&
+      isHazardTerrain(reserveTerrain.type) &&
+      !reserveHazardCovered
+        ? [reserveTerrain.type]
+        : [];
     const reserveHazardLogs: string[] = [];
 
     // Шаг 2 для Резерва: выставленная миниатюра сразу попадает на ландшафт.
-    if (reserveTerrain && isHazardTerrain(reserveTerrain.type)) {
+    if (
+      reserveTerrain &&
+      isHazardTerrain(reserveTerrain.type) &&
+      !reserveHazardCovered
+    ) {
       const entering = units.find(item => item.id === unitId);
       if (entering) {
         const effect = applyHazardEffect({ ...state, units }, entering, reserveTerrain);
@@ -11417,7 +11598,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     const terrain = terrainAt(state.terrain, unit.position);
     let working = unit;
     const hazardsTriggered: TerrainType[] = [];
-    if (terrain && terrain.type !== 'plain' && flightLevel(unit) === 0 && !unit.underground) {
+    if (
+      terrain &&
+      terrain.type !== 'plain' &&
+      flightLevel(unit) === 0 &&
+      !unit.underground &&
+      !(
+        isHazardTerrain(terrain.type) &&
+        whirlwindCoversHazardAt(state, unit.position)
+      )
+    ) {
       if (isHazardTerrain(terrain.type)) hazardsTriggered.push(terrain.type);
       const effect = terrainActivationEffect(unit, terrain);
       logs.push({ text: effect.logs.join(' '), step: 'Шаг 2' });
@@ -11488,7 +11678,16 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       }
     } else {
-      logs.push({ text: 'Шаг 2: ландшафт не оказывает эффекта.', step: 'Шаг 2' });
+      const coveredHazard =
+        terrain &&
+        isHazardTerrain(terrain.type) &&
+        whirlwindCoversHazardAt(state, unit.position);
+      logs.push({
+        text: coveredHazard
+          ? 'Шаг 2: Опасный Ландшафт под Эфирным Вихрем — его свойства игнорируются.'
+          : 'Шаг 2: ландшафт не оказывает эффекта.',
+        step: 'Шаг 2',
+      });
     }
 
     // «Регенерация»: в начале Активации лечит по успехам.
@@ -13705,15 +13904,25 @@ export const useGameStore = create<GameState>((set, get) => ({
     // одного раза для каждого вида ландшафта за Активацию.
     const hazardsTriggered = [...activation.hazardsTriggered];
 
-    const triggerHazard = (terrain: TerrainData, label: string): boolean => {
+    const triggerHazard = (
+      terrain: TerrainData,
+      label: string,
+      hazardHex: HexCoord,
+    ): boolean => {
       if (flightLevel(unit) > 0) return false;
       if (!isHazardTerrain(terrain.type) || hazardsTriggered.includes(terrain.type)) {
         return false;
       }
+      if (whirlwindCoversHazardAt(state, hazardHex)) return false;
       hazardsTriggered.push(terrain.type);
       const current = units.find(item => item.id === unit.id);
       if (!current || current.hp <= 0 || current.dead) return false;
-      const effect = applyHazardEffect({ ...state, units }, current, terrain);
+      const effect = applyHazardEffect(
+        { ...state, units },
+        current,
+        terrain,
+        hazardHex,
+      );
       if (effect.logs.length > 0) {
         entries.push({
           text: `${label}: ${effect.logs.join(' ')}`,
@@ -13726,6 +13935,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           { ...state, units, stats },
           effect.unit,
           terrain,
+          hazardHex,
         );
         if (hazardAttack) {
           units = hazardAttack.units;
@@ -13777,7 +13987,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     };
 
     const destinationTerrain = terrainAt(state.terrain, to);
-    if (destinationTerrain && triggerHazard(destinationTerrain, 'Опасный ландшафт')) {
+    if (
+      destinationTerrain &&
+      triggerHazard(destinationTerrain, 'Опасный ландшафт', to)
+    ) {
       return true;
     }
 
@@ -13798,10 +14011,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Проход через Опасный Ландшафт: эффект откладывается до конца действия.
     const passedHazards = path
       .slice(1, -1)
-      .map(hex => terrainAt(state.terrain, hex))
-      .filter((terrain): terrain is TerrainData => Boolean(terrain && isHazardTerrain(terrain.type)));
-    for (const passedTerrain of passedHazards) {
-      if (triggerHazard(passedTerrain, 'Проход через Опасный ландшафт')) {
+      .flatMap(hex => {
+        const terrain = terrainAt(state.terrain, hex);
+        return terrain && isHazardTerrain(terrain.type)
+          ? [{ terrain, hex }]
+          : [];
+      });
+    for (const passedHazard of passedHazards) {
+      if (
+        triggerHazard(
+          passedHazard.terrain,
+          'Проход через Опасный ландшафт',
+          passedHazard.hex,
+        )
+      ) {
         return true;
       }
     }
@@ -18508,48 +18731,64 @@ export const useGameStore = create<GameState>((set, get) => ({
         finishChoice();
         return;
       }
+      const step = resolveWhirlwindStep(state, vortex);
+      const orientation =
+        (((vortex.orientation ?? 2) % HEXSON_DIRS.length) +
+          HEXSON_DIRS.length) %
+        HEXSON_DIRS.length;
       nextChoice(
-        'vortexDirection',
-        `«Течение Хаоса»: выберите направление движения Вихря`,
-        new Array(6).fill(null).map((_, index) => ({
-          id: String(index),
-          label: `Направление ${index + 1}`,
-        })),
+        'vortexRotation',
+        `«Течение Хаоса»: ${describeDice(step.dice)} → ${step.pair.label}; ${whirlwindStepText(vortex, step)}. Поверните Вихрь`,
+        new Array(6).fill(null).map((_, index) => {
+          const arrow = ['↗', '→', '↘', '↙', '←', '↖'][index];
+          return {
+            id: String(index),
+            label:
+              index === orientation
+                ? `${arrow} Оставить текущее направление (${index + 1})`
+                : `${arrow} Повернуть: направление ${index + 1}`,
+          };
+        }),
         { vortexId: vortex.id },
+        {
+          whirlwinds: state.whirlwinds.map(item =>
+            item.id === vortex.id ? step.whirlwind : item,
+          ),
+          units: step.units,
+          stats: step.stats,
+        },
       );
+      addLogs([
+        {
+          text: `«Течение Хаоса»: бросок ${describeDice(step.dice)} → ${step.pair.label}; ${whirlwindStepText(vortex, step)}.`,
+          step: 'Эфирные Явления',
+        },
+        ...step.logs.map(text => ({ text, step: 'Эфирные Явления' })),
+      ]);
       return;
     }
 
-    if (payload.stage === 'vortexDirection') {
+    if (payload.stage === 'vortexRotation') {
       const vortexId = String(request.payload?.vortexId ?? '');
       const vortex = state.whirlwinds.find(item => item.id === vortexId);
-      const direction = Number(optionId);
-      if (!vortex || !Number.isInteger(direction) || direction < 0 || direction > 5) {
+      const orientation = Number(optionId);
+      if (
+        !vortex ||
+        !Number.isInteger(orientation) ||
+        orientation < 0 ||
+        orientation > 5
+      ) {
         finishChoice();
         return;
       }
-      const forbidden = new Set(
-        state.scenario === 'source' ||
-          state.scenario === 'domination' ||
-          state.scenario === 'sabotage'
-          ? state.scenarioMarkers
-              .filter(marker => marker.kind === 'common')
-              .map(marker => hexKey(hexsonOf(marker.position, state.hexsonCenters)))
-          : [],
-      );
-      const result = moveWhirlwind(vortex, {
-        rotateTo: direction,
-        inBounds,
-        forbidden,
-      });
       finishChoice({
         whirlwinds: state.whirlwinds.map(item =>
-          item.id === vortex.id ? result.whirlwind : item,
+          item.id === vortex.id ? { ...item, orientation } : item,
         ),
       });
       addLogs([
         {
-          text: `«Течение Хаоса»: ${result.log}`,
+          text: `«Течение Хаоса»: Вихрь повёрнут (направление ${orientation + 1}).`,
           step: 'Эфирные Явления',
         },
       ]);
@@ -18713,6 +18952,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (
         endTerrain &&
         isHazardTerrain(endTerrain.type) &&
+        !whirlwindCoversHazardAt(state, unit.position) &&
         !activation.hazardsTriggered.includes(endTerrain.type)
       ) {
         const effect = applyHazardEffect({ ...state, units }, unit, endTerrain);
@@ -19111,148 +19351,33 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    const dice = rollPool({ attack: 2, agility: 0, mastery: 0 });
-    const pair = whirlwindSymbolPairFor(dice);
-    const orientation =
-      (((whirlwind.orientation ?? 2) % HEXSON_DIRS.length) +
-        HEXSON_DIRS.length) %
-      HEXSON_DIRS.length;
-    const directionIndex = whirlwindDirectionIndex(orientation, pair);
-    const destination = {
-      q: whirlwind.position.q + HEXSON_DIRS[directionIndex].q,
-      r: whirlwind.position.r + HEXSON_DIRS[directionIndex].r,
-    };
-    const forbidden = new Set(
-      state.scenario === 'source' ||
-        state.scenario === 'domination' ||
-        state.scenario === 'sabotage'
-        ? state.scenarioMarkers
-            .filter(marker => marker.kind === 'common')
-            .map(marker => hexKey(hexsonOf(marker.position, state.hexsonCenters)))
-        : [],
-    );
-
-    let blockedBy: WhirlwindBlockReason | null = null;
-    let to = whirlwind.position;
-    if (whirlwind.skipNextMove) {
-      blockedBy = 'skip';
-    } else if (
-      state.scenario === 'whirlwindHunter' &&
-      whirlwind.initial &&
-      whirlwind.etherCrystals <= 0
-    ) {
-      blockedBy = 'hunter';
-    } else if (
-      !inBounds(destination) ||
-      !state.hexsonCenters.has(hexKey(destination))
-    ) {
-      blockedBy = 'bounds';
-    } else if (forbidden.has(hexKey(destination))) {
-      blockedBy = 'marker';
-    } else if (
-      state.whirlwinds.some(
-        item =>
-          item.id !== whirlwind.id &&
-          hexKey(item.position) === hexKey(destination),
-      )
-    ) {
-      blockedBy = 'whirlwind';
-    } else if (hexsonHasCover(state.terrain, destination)) {
-      blockedBy = 'cover';
-    } else {
-      to = destination;
-    }
-
-    const movedWhirlwinds = state.whirlwinds.map(item =>
-      item.id === whirlwind.id
-        ? {
-            ...item,
-            position: to,
-            ...(item.skipNextMove ? { skipNextMove: false } : {}),
-          }
-        : item,
-    );
-
-    let units = state.units;
-    let stats = state.stats;
-    const logs: Array<{ text: string; step?: string }> = [];
-
-    if (to !== whirlwind.position && whirlwind.isMaelstrom) {
-      const affected = deployedUnits(units).filter(unit =>
-        unitFootprint(unit, state.hexsonCenters).hexsons.some(
-          center => hexKey(center) === hexKey(to),
-        ),
-      );
-      for (const unit of affected) {
-        const attackDice = rollPool({ attack: 3, agility: 0, mastery: 0 });
-        const defensePool = scenarioDefensePool(unit);
-        const defenseDice = rollPool({
-          attack: 0,
-          agility: defensePool.agility,
-          mastery: 0,
-          defense: defensePool.defense,
-        });
-        const attackSuccesses = attackDice.filter(
-          die => die.type === 'attack' && die.face !== 'blank',
-        ).length;
-        const defenseSuccesses = defenseDice.filter(
-          die => die.type === 'defense' && die.face !== 'blank',
-        ).length;
-        const damage = Math.max(0, attackSuccesses - defenseSuccesses);
-        logs.push({
-          text: `Эфирный Смерч задел «${unit.name}»: 3 Кубика Атаки → ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} эфирного урона.`,
-          step: 'Фаза V',
-        });
-        if (damage > 0) {
-          const resultDamage = damageUnit(
-            { ...state, units, stats },
-            unit.id,
-            damage,
-          );
-          units = resultDamage.units;
-          stats = resultDamage.stats;
-          logs.push(
-            ...resultDamage.logs.map(text => ({ text, step: 'Фаза V' })),
-          );
-        }
-      }
-    }
-
-    const blockedText: Record<WhirlwindBlockReason, string> = {
-      bounds: 'за краем поля',
-      cover: 'Объёмный Ландшафт',
-      whirlwind: 'другой Эфирный Вихрь',
-      marker: 'Маркер Сценария',
-      skip: 'Кулон Эфирного Стасиса',
-      hunter: 'Вихрь без Кристаллов Эфира',
-    };
-    logs.unshift({
-      text: `${playerTitle(movement.activePlayer)}: бросок ${describeDice(dice)} → ${pair.label}; Вихрь в ${hexKey(whirlwind.position)} ${
-        blockedBy
-          ? `остаётся на месте (${blockedText[blockedBy]})`
-          : 'перемещён на 1 Гексон'
-      }.`,
-      step: 'Фаза V',
-    });
-
+    const step = resolveWhirlwindStep(state, whirlwind);
     set({
-      whirlwinds: movedWhirlwinds,
-      units,
-      stats,
+      whirlwinds: state.whirlwinds.map(item =>
+        item.id === whirlwind.id ? step.whirlwind : item,
+      ),
+      units: step.units,
+      stats: step.stats,
       whirlwindMovement: {
         ...movement,
         pending: {
           whirlwindId: whirlwind.id,
-          dice,
-          pair,
-          directionIndex,
+          dice: step.dice,
+          pair: step.pair,
+          directionIndex: step.directionIndex,
           from: whirlwind.position,
-          to,
-          blockedBy,
+          to: step.whirlwind.position,
+          blockedBy: step.blockedBy,
         },
       },
     });
-    addLogs(logs);
+    addLogs([
+      {
+        text: `${playerTitle(movement.activePlayer)}: бросок ${describeDice(step.dice)} → ${step.pair.label}; ${whirlwindStepText(whirlwind, step)}.`,
+        step: 'Фаза V',
+      },
+      ...step.logs.map(text => ({ text, step: 'Фаза V' })),
+    ]);
   },
 
   rotateWhirlwindAfterMove: orientation => {
