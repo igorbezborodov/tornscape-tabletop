@@ -3,6 +3,8 @@ import { AgentRunner } from '../agent/runner';
 import { promptFor } from '../agent/prompts';
 import { useAgentConfigStore } from '../agent/configStore';
 import { useGameStore } from '../store/gameStore';
+import { fetchAgentPriors } from '../lib/api';
+import type { AgentPriors } from '../lib/agentPriors';
 
 const buttonStyle = (active = true): CSSProperties => ({
   padding: '6px 9px',
@@ -25,6 +27,8 @@ const AgentObserverPanel = () => {
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(250);
   const [lastDecision, setLastDecision] = useState('');
+  const [priors, setPriors] = useState<AgentPriors | undefined>(undefined);
+  const [priorsReady, setPriorsReady] = useState(false);
   const runnerRef = useRef<AgentRunner | null>(null);
   const startRef = useRef<() => void>(() => {});
   const autoStartedRef = useRef(false);
@@ -36,10 +40,28 @@ const AgentObserverPanel = () => {
     [],
   );
 
+  useEffect(() => {
+    let cancelled = false;
+    fetchAgentPriors()
+      .then(value => {
+        if (!cancelled) setPriors(value);
+      })
+      .catch(() => {
+        // API может быть не запущен: играем без приоров.
+      })
+      .finally(() => {
+        if (!cancelled) setPriorsReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const createRunner = (): AgentRunner =>
     new AgentRunner({
       controllers: useAgentConfigStore.getState().controllers,
       intervalMs: speed,
+      priors,
       onDecision: decision => setLastDecision(decision.rationale),
       onStop: () => setRunning(false),
     });
@@ -58,7 +80,7 @@ const AgentObserverPanel = () => {
   });
 
   useEffect(() => {
-    if (autoStartedRef.current) return;
+    if (!priorsReady || autoStartedRef.current) return;
     autoStartedRef.current = true;
     const timer = setTimeout(() => {
       const current = useAgentConfigStore.getState().controllers;
@@ -73,7 +95,7 @@ const AgentObserverPanel = () => {
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, []);
+  }, [priorsReady]);
 
   const pauseBots = () => {
     runnerRef.current?.stop();

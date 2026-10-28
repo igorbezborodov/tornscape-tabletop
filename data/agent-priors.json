@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "generatedAt": "2026-10-28T19:28:27.866Z",
+  "source": {
+    "folder": "D:\\Projects\\tornscape-tabletop\\logs\\battle-journal",
+    "battles": 50,
+    "legacy": 0,
+    "skipped": 0
+  },
+  "global": {
+    "battles": 50,
+    "player1Wins": 16,
+    "player2Wins": 29,
+    "draws": 5,
+    "winRatePlayer1": 0.32,
+    "winRatePlayer2": 0.58
+  },
+  "scenarios": {
+    "meetingEngagement": {
+      "battles": 4,
+      "player1Wins": 1,
+      "player2Wins": 3,
+      "draws": 0
+    },
+    "ancientStones": {
+      "battles": 3,
+      "player1Wins": 2,
+      "player2Wins": 1,
+      "draws": 0
+    },
+    "bloodAndFlame": {
+      "battles": 3,
+      "player1Wins": 3,
+      "player2Wins": 0,
+      "draws": 0
+    },
+    "cursedArtifact": {
+      "battles": 3,
+      "player1Wins": 1,
+      "player2Wins": 2,
+      "draws": 0
+    },
+    "exodus": {
+      "battles": 3,
+      "player1Wins": 0,
+      "player2Wins": 3,
+      "draws": 0
+    },
+    "godsHearUs": {
+      "battles": 3,
+      "player1Wins": 1,
+      "player2Wins": 2,
+      "draws": 0
+    },
+    "lostRelic": {
+      "battles": 4,
+      "player1Wins": 2,
+      "player2Wins": 2,
+      "draws": 0
+    },
+    "otraaksHarvest": {
+      "battles": 3,
+      "player1Wins": 0,
+      "player2Wins": 3,
+      "draws": 0
+    },
+    "rescue": {
+      "battles": 3,
+      "player1Wins": 2,
+      "player2Wins": 0,
+      "draws": 1
+    },
+    "wildHunt": {
+      "battles": 3,
+      "player1Wins": 1,
+      "player2Wins": 2,
+      "draws": 0
+    },
+    "domination": {
+      "battles": 3,
+      "player1Wins": 0,
+      "player2Wins": 1,
+      "draws": 2
+    },
+    "embraceOfDeath": {
+      "battles": 3,
+      "player1Wins": 0,
+      "player2Wins": 3,
+      "draws": 0
+    },
+    "etherealMaelstrom": {
+      "battles": 3,
+      "player1Wins": 2,
+      "player2Wins": 1,
+      "draws": 0
+    },
+    "sabotage": {
+      "battles": 3,
+      "player1Wins": 0,
+      "player2Wins": 1,
+      "draws": 2
+    },
+    "source": {
+      "battles": 3,
+      "player1Wins": 0,
+      "player2Wins": 3,
+      "draws": 0
+    },
+    "whirlwindHunter": {
+      "battles": 3,
+      "player1Wins": 1,
+      "player2Wins": 2,
+      "draws": 0
+    }
+  },
+  "hazards": {
+    "none": {
+      "battles": 13,
+      "player1Wins": 2,
+      "player2Wins": 9,
+      "draws": 2
+    },
+    "quicksand": {
+      "battles": 12,
+      "player1Wins": 7,
+      "player2Wins": 5,
+      "draws": 0
+    },
+    "flame": {
+      "battles": 13,
+      "player1Wins": 3,
+      "player2Wins": 8,
+      "draws": 2
+    },
+    "swamp": {
+      "battles": 12,
+      "player1Wins": 4,
+      "player2Wins": 7,
+      "draws": 1
+    }
+  },
+  "factions": {
+    "selfplay-p1": {
+      "battles": 50,
+      "wins": 16,
+      "winRate": 0.32,
+      "shrunkWinRate": 0.3333333333333333,
+      "confidence": 1
+    },
+    "selfplay-p2": {
+      "battles": 50,
+      "wins": 29,
+      "winRate": 0.58,
+      "shrunkWinRate": 0.5740740740740741,
+      "confidence": 1
+    }
+  },
+  "units": {
+    "selfplay-p1:Лидер p1": {
+      "battles": 50,
+      "wins": 16,
+      "winRate": 0.32,
+      "shrunkWinRate": 0.3333333333333333,
+      "confidence": 1,
+      "damageDealt": 162,
+      "damageTaken": 216,
+      "kills": 0,
+      "deaths": 0,
+      "actions": 63,
+      "moves": 94
+    },
+    "selfplay-p2:Боец p2": {
+      "battles": 50,
+      "wins": 29,
+      "winRate": 0.58,
+      "shrunkWinRate": 0.5740740740740741,
+      "confidence": 1,
+      "damageDealt": 204,
+      "damageTaken": 142,
+      "kills": 0,
+      "deaths": 0,
+      "actions": 68,
+      "moves": 98
+    },
+    "selfplay-p1:Боец p1": {
+      "battles": 50,
+      "wins": 16,
+      "winRate": 0.32,
+      "shrunkWinRate": 0.3333333333333333,
+      "confidence": 1,
+      "damageDealt": 148,
+      "damageTaken": 164,
+      "kills": 0,
+      "deaths": 0,
+      "actions": 63,
+      "moves": 101
+    },
+    "selfplay-p2:Лидер p2": {
+      "battles": 50,
+      "wins": 29,
+      "winRate": 0.58,
+      "shrunkWinRate": 0.5740740740740741,
+      "confidence": 1,
+      "damageDealt": 176,
+      "damageTaken": 168,
+      "kills": 0,
+      "deaths": 0,
+      "actions": 65,
+      "moves": 102
+    }
+  },
+  "matchups": {
+    "selfplay-p1 vs selfplay-p2": {
+      "battles": 50,
+      "player1Wins": 16,
+      "player2Wins": 29,
+      "draws": 5,
+      "faction1": "selfplay-p1",
+      "faction2": "selfplay-p2"
+    }
+  },
+  "firstPlayer": {
+    "knownBattles": 50,
+    "attackerWins": 26,
+    "defenderWins": 19,
+    "draws": 5,
+    "attackerWinRate": 0.52,
+    "shrunkAttackerWinRate": 0.5185185185185185
+  },
+  "eventCounts": {
+    "battle_start": 50,
+    "initiative": 176,
+    "agent_decision": 9907,
+    "setup": 100,
+    "deployment": 250,
+    "turn_start": 305,
+    "phase": 304,
+    "activation_start": 663,
+    "move": 395,
+    "whirlwind": 753,
+    "ethereal": 423,
+    "activation_end": 598,
+    "action": 259,
+    "attack": 333,
+    "match_end": 50
+  }
+}

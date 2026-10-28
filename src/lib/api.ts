@@ -6,6 +6,7 @@
 // домен → фракция → лидер → доступные юниты / заклинания / снаряжение.
 
 import type { MiniSize } from '../types/game';
+import type { AgentPriors } from './agentPriors';
 
 export type DomainDto = {
   id: string;
@@ -250,6 +251,9 @@ export const fetchHeroDetail = (heroSlug: string, signal?: AbortSignal): Promise
 
 export const fetchFormats = (signal?: AbortSignal): Promise<RosterFormatDto[]> =>
   request<RosterFormatDto[]>('/api/formats', signal);
+
+export const fetchAgentPriors = (signal?: AbortSignal): Promise<AgentPriors> =>
+  request<AgentPriors>('/api/agent-priors', signal);
 
 export const fetchCatalogSummary = (signal?: AbortSignal): Promise<CatalogSummaryDto> =>
   request<CatalogSummaryDto>('/api/catalog', signal);

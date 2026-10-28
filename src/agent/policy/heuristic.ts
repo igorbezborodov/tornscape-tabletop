@@ -3,6 +3,11 @@ import { actionById } from '../../lib/actions';
 import { hexDistance, hexKey } from '../../lib/hex';
 import { unitDistance } from '../../lib/footprint';
 import type { HexCoord, PlayerId, TerrainType, Unit } from '../../types/game';
+import {
+  unitPriorBonus,
+  unitPriorFor,
+  type AgentPriors,
+} from '../../lib/agentPriors';
 import type {
   AgentCommand,
   AgentDecision,
@@ -139,6 +144,7 @@ const scoreActivation = (
   state: GameState,
   player: PlayerId,
   unit: Unit,
+  priors?: AgentPriors,
 ): number => {
   const attack = bestEnemyAttackScore(state, player, unit);
   const attackValue = Number.isFinite(attack) ? attack * 0.8 : 0;
@@ -150,7 +156,15 @@ const scoreActivation = (
   const health = (unit.hp / Math.max(1, unit.maxHp)) * 2;
   const distance = nearestEnemyDistance(state, player, unit.position);
   const alreadyActivated = unit.activated ? -2 : 0;
-  return attackValue + carrier + health - distance * 0.1 + alreadyActivated;
+  const prior = unitPriorBonus(unitPriorFor(priors, unit.name));
+  return (
+    attackValue +
+    carrier +
+    health -
+    distance * 0.1 +
+    alreadyActivated +
+    prior
+  );
 };
 
 const scoreAction = (
@@ -195,11 +209,15 @@ const scoreTarget = (
   state: GameState,
   attackerId: string,
   targetId: string,
+  priors?: AgentPriors,
 ): number => {
   const attacker = unitById(state, attackerId);
   const target = unitById(state, targetId);
   if (!attacker || !target) return 0;
-  return attackScore(state, attacker, target);
+  return (
+    attackScore(state, attacker, target) +
+    unitPriorBonus(unitPriorFor(priors, target.name), 6)
+  );
 };
 
 const scoreDeployment = (
@@ -248,17 +266,18 @@ const scoreCommand = (
   state: GameState,
   prompt: AgentPrompt,
   command: AgentCommand,
+  priors?: AgentPriors,
 ): number => {
   const player = prompt.player;
   const activation = state.activation;
   switch (command.type) {
     case 'beginActivation': {
       const unit = unitById(state, command.unitId);
-      return unit ? scoreActivation(state, player, unit) : 0;
+      return unit ? scoreActivation(state, player, unit, priors) : 0;
     }
     case 'activateFromReserve': {
       const unit = unitById(state, command.unitId);
-      return unit ? scoreActivation(state, player, unit) - 0.5 : 0;
+      return unit ? scoreActivation(state, player, unit, priors) - 0.5 : 0;
     }
     case 'deployUnit':
       return scoreDeployment(state, player, command.unitId, command.hex);
@@ -289,6 +308,7 @@ const scoreCommand = (
             state,
             activation.unitId,
             command.targetId,
+            priors,
           )
         : 0;
     case 'confirmAttack':
@@ -313,6 +333,7 @@ const scoreCommand = (
             state,
             activation.unitId,
             command.optionId,
+            priors,
           );
         }
         if (purpose === 'moveDestination' && activation) {
@@ -369,13 +390,16 @@ const scoreCommand = (
  * Эвристическая политика: оценивает легальные команды по приблизительной
  * выгоде (урон, убийство, ПО, позиция, укрытия и опасный ландшафт).
  */
-export const createHeuristicPolicy = (seed: number): AgentPolicy => {
+export const createHeuristicPolicy = (
+  seed: number,
+  priors?: AgentPriors,
+): AgentPolicy => {
   const random = createSeededRandom(seed);
   return ({ state, prompt, commands }: AgentPolicyInput): AgentDecision | null => {
     if (commands.length === 0) return null;
     const scored = commands.map(command => ({
       command,
-      score: scoreCommand(state, prompt, command) + random() * 0.001,
+      score: scoreCommand(state, prompt, command, priors) + random() * 0.001,
     }));
     scored.sort((a, b) => b.score - a.score);
     const best = scored[0]!;

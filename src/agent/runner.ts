@@ -15,6 +15,7 @@ import { promptFor } from './prompts';
 import { applyAgentCommand, legalCommandsFor } from './legal';
 import { createRandomPolicy, type AgentPolicy } from './policy/random';
 import { createHeuristicPolicy } from './policy/heuristic';
+import type { AgentPriors } from '../lib/agentPriors';
 
 export type AgentRunnerConfig = {
   controllers: Record<PlayerId, ControllerConfig>;
@@ -24,6 +25,8 @@ export type AgentRunnerConfig = {
   intervalMs?: number;
   /** Разрешить автоматические Реакции защищающегося бота. */
   reactions?: boolean;
+  /** Приоры из прошлых партий для эвристической политики. */
+  priors?: AgentPriors;
   /** Колбэк для UI/тестов: решение и состояние до его применения. */
   onDecision?: (decision: AgentDecision, state: GameState) => void;
   /** Колбэк автоматической остановки: партия завершена или ход человека. */
@@ -59,7 +62,7 @@ export class AgentRunner {
       }
       return controller.difficulty === 'easy'
         ? createRandomPolicy(controller.seed)
-        : createHeuristicPolicy(controller.seed);
+        : createHeuristicPolicy(controller.seed, config.priors);
     };
     this.policies = {
       player1: policyFor('player1'),

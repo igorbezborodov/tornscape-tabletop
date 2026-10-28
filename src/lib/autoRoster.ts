@@ -31,6 +31,12 @@ import type {
 } from './api';
 import type { ScenarioId } from './scenarios';
 import type { HazardTerrainChoice } from './setup';
+import {
+  factionPriorFor,
+  unitPriorBonus,
+  unitPriorFor,
+  type AgentPriors,
+} from './agentPriors';
 
 export type AutoRosterMode = 'fill' | 'auto';
 
@@ -53,6 +59,8 @@ export type AutoRosterOptions = {
   heroSlug?: string | null;
   scenario?: ScenarioId;
   hazard?: HazardTerrainChoice;
+  /** Приоры из прошлых партий, если аналитика уже построена. */
+  priors?: AgentPriors;
   /** Сид для воспроизводимого выбора среди равных кандидатов. */
   seed?: number;
 };
@@ -188,6 +196,10 @@ const unitValue = (
   const ranged = actions.some(action => action.kind === 'rangedAttack') ? 4 : 0;
   const support = unitRole(unit) === 'support' ? 3 : 0;
   const durable = unit.size === 'big' || unit.size === 'huge' ? 3 : 0;
+  const prior = unitPriorFor(
+    options.priors,
+    unit.name,
+  );
   return (
     health * 0.8 +
     bestDamage * 2 +
@@ -195,7 +207,8 @@ const unitValue = (
     ranged +
     support +
     durable +
-    unitSituationBonus(unit, options)
+    unitSituationBonus(unit, options) +
+    unitPriorBonus(prior)
   );
 };
 
@@ -279,12 +292,22 @@ const heroDetailScore = (
   const roles = new Set(affordable.map(unit => unitRole(unit))).size;
   const spellBonus = Math.min(10, detail.spells.length) * 0.4;
   const equipmentBonus = Math.min(2, detail.equipment.length) * 0.5;
+  const factionPrior = factionPriorFor(
+    options.priors,
+    detail.hero.factionSlug,
+  );
+  const factionBonus = factionPrior
+    ? (factionPrior.shrunkWinRate - 0.5) *
+      10 *
+      factionPrior.confidence
+    : 0;
   return (
     heroSummaryScore(detail.hero) +
     unitQuality +
     roles * 4 +
     spellBonus +
-    equipmentBonus
+    equipmentBonus +
+    factionBonus
   );
 };
 
@@ -588,6 +611,11 @@ export const autoBuildRoster = async (
   ];
   if (options.scenario || options.hazard) {
     explanation.push('При выборе ролей учтены сценарий и опасный ландшафт.');
+  }
+  if (options.priors && options.priors.source.battles > 0) {
+    explanation.push(
+      `Учтены приоры по ${options.priors.source.battles} прошлым партиям.`,
+    );
   }
 
   return { selection, explanation, problems };

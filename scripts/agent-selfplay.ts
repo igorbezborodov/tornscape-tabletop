@@ -7,14 +7,27 @@
  * Проверяет, что раннер проходит все окна ввода, партия доходит до подсчёта ПО,
  * а в журнале появляются решения агента.
  */
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { AgentRunner } from '../src/agent/runner';
 import { createSeededRandom } from '../src/agent/policy/random';
 import type { AgentDecision, ControllerConfig } from '../src/agent/types';
 import { useGameStore } from '../src/store/gameStore';
 import { promptFor } from '../src/agent/prompts';
 import type { ActionTile, GodCardInput, RosterUnitInput } from '../src/types/game';
+import {
+  battleJournalFileBase,
+  battleJournalToJson,
+  type BattleJournalFileData,
+} from '../src/lib/battleJournalFormat';
+import { SCENARIO_LIST } from '../src/lib/scenarios';
+import type { HazardTerrainChoice } from '../src/lib/setup';
 
 const args = process.argv.slice(2);
+const readStringArg = (name: string, fallback: string): string => {
+  const index = args.indexOf(`--${name}`);
+  return index >= 0 ? (args[index + 1] ?? fallback) : fallback;
+};
 const readArg = (name: string, fallback: number): number => {
   const index = args.indexOf(`--${name}`);
   if (index < 0) return fallback;
@@ -30,6 +43,10 @@ const p1Easy = args.includes('--p1-easy');
 const p2Easy = args.includes('--p2-easy');
 const verbose = args.includes('--verbose');
 const noReactions = args.includes('--no-reactions');
+const saveLogs = args.includes('--save-logs');
+const vary = args.includes('--vary');
+const logDir = path.resolve(readStringArg('log-dir', 'logs/battle-journal'));
+const hazardOptions: HazardTerrainChoice[] = ['none', 'flame', 'swamp', 'quicksand'];
 
 const melee: ActionTile = {
   id: 'selfplay-melee',
@@ -49,6 +66,7 @@ const unit = (
 ): RosterUnitInput => ({
   id,
   name,
+  factionSlug: id.startsWith('p1') ? 'selfplay-p1' : 'selfplay-p2',
   size: 'infantry',
   maxHp: 10,
   movement: 3,
@@ -89,17 +107,24 @@ const testCard = (name: string): GodCardInput => ({
 const failures: string[] = [];
 let totalSteps = 0;
 const wins = { player1: 0, player2: 0, draw: 0 };
+let savedLogs = 0;
 
 for (let index = 0; index < games; index += 1) {
   const seed = baseSeed + index * 1009;
+  const scenario = vary
+    ? SCENARIO_LIST[index % SCENARIO_LIST.length]!.id
+    : 'meetingEngagement';
+  const hazard: HazardTerrainChoice = vary
+    ? hazardOptions[index % hazardOptions.length]!
+    : 'none';
   const originalRandom = Math.random;
   Math.random = createSeededRandom(seed);
   try {
     useGameStore
       .getState()
       .startGameWithRosters(roster('p1'), roster('p2'), {
-        scenario: 'meetingEngagement',
-        hazard: 'none',
+        scenario,
+        hazard,
         ...(withGodCards
           ? {
               godCards: {
@@ -131,6 +156,24 @@ for (let index = 0; index < games; index += 1) {
       event => event.type === 'agent_decision',
     ).length;
     if (state.score) wins[state.score.winner] += 1;
+    if (saveLogs && state.matchFinished) {
+      try {
+        await fs.mkdir(logDir, { recursive: true });
+        const journal = state.battleJournal as unknown as BattleJournalFileData;
+        const baseName = battleJournalFileBase(journal);
+        await fs.writeFile(
+          path.join(logDir, `${baseName}.json`),
+          battleJournalToJson(journal),
+          'utf8',
+        );
+        savedLogs += 1;
+      } catch (error) {
+        console.warn(
+          'Не удалось сохранить журнал:',
+          error instanceof Error ? error.message : error,
+        );
+      }
+    }
     const ok =
       result.reason === 'finished' &&
       state.matchFinished &&
@@ -188,6 +231,9 @@ console.log(
 console.log(
   `Победы: Игрок 1 — ${wins.player1}, Игрок 2 — ${wins.player2}, ничьи — ${wins.draw}.`,
 );
+if (saveLogs) {
+  console.log(`Сохранено журналов: ${savedLogs} в ${logDir}.`);
+}
 if (failures.length > 0) {
   console.error(`Ошибки:\n- ${failures.join('\n- ')}`);
   process.exit(1);

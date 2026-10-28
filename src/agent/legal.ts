@@ -7,7 +7,7 @@ import {
 } from '../store/gameStore';
 import { footprintAt, footprintsOverlap, unitDistance, unitFootprint } from '../lib/footprint';
 import { checkActionLegality } from '../lib/actions';
-import { hexDistance, hexKey } from '../lib/hex';
+import { hexDistance, hexKey, hexNeighbors } from '../lib/hex';
 import { fitsInZone } from '../lib/setup';
 import type {
   DeploymentZoneId,
@@ -53,10 +53,45 @@ const actionUseful = (
   tile: GameState['units'][number]['attackTiles'][number],
 ): boolean => {
   if (tile.kind === 'takeItem') {
-    return (
-      state.scenarioMarkers.length > 0 ||
-      state.units.some(item => item.isItem)
+    const footprint = unitFootprint(unit, state.hexsonCenters);
+    const pickupKeys = new Set([
+      ...footprint.hexes.map(hexKey),
+      ...hexNeighbors(unit.position).map(hexKey),
+    ]);
+    const markerTakeable = state.scenarioMarkers.some(marker => {
+      if (!pickupKeys.has(hexKey(marker.position))) return false;
+      if (marker.carrierUnitId) return false;
+      if (
+        marker.kind === 'common' ||
+        marker.kind === 'undead' ||
+        marker.kind === 'lindwurmTail'
+      ) {
+        return false;
+      }
+      if (marker.kind === 'bound' && marker.homeOwner !== unit.player) {
+        return false;
+      }
+      if (marker.kind === 'portable') {
+        return !state.scenarioMarkers.some(
+          item =>
+            item.carrierUnitId === unit.id &&
+            item.kind === 'portable',
+        );
+      }
+      return !state.scenarioMarkers.some(
+        item => item.carrierUnitId === unit.id,
+      );
+    });
+    const itemTakeable = state.units.some(
+      item =>
+        item.isItem &&
+        !item.boundToUnitId &&
+        !item.dead &&
+        item.hp > 0 &&
+        item.deployed &&
+        pickupKeys.has(hexKey(item.position)),
     );
+    return markerTakeable || itemTakeable;
   }
   if (tile.kind === 'healWounds') {
     return unit.stateMarkers.includes('bleeding');

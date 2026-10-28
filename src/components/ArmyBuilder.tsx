@@ -6,6 +6,7 @@ import {
   fetchFormats,
   fetchHeroDetail,
   fetchHeroes,
+  fetchAgentPriors,
   type DomainDto,
   type FactionDto,
   type HeroCompanionDto,
@@ -646,6 +647,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       loadHero: heroSlug => fetchHeroDetail(heroSlug),
     };
     try {
+      const priors = await fetchAgentPriors().catch(() => undefined);
       const result = await autoBuildRoster({
         mode,
         formatPoints: selection.formatPoints,
@@ -656,6 +658,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
         heroSlug: selection.heroSlug,
         scenario,
         hazard: hazardField,
+        priors,
       });
       setRosters(previous => ({
         ...previous,

@@ -18218,6 +18218,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             activation: null,
             activeUnitId: null,
             reachable: [],
+            selectionStack: state.selectionStack.filter(
+              request =>
+                request.payload?.purpose !== 'moveDestination' &&
+                request.payload?.purpose !== 'attackTarget',
+            ),
           });
           addLogs(entries);
           if (isSideWiped(units)) get().finishMatch();
@@ -18238,6 +18243,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         activation: null,
         activeUnitId: null,
         reachable: [],
+        selectionStack: state.selectionStack.filter(
+          request =>
+            request.payload?.purpose !== 'moveDestination' &&
+            request.payload?.purpose !== 'attackTarget',
+        ),
       });
       addLogs(entries);
       if (isSideWiped(result.units)) get().finishMatch();

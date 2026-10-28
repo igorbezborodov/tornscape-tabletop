@@ -8,6 +8,7 @@ import {
   selectionUnitCount,
   selectionProblems,
 } from '../src/lib/rosterRules';
+import { emptyAgentPriors, emptyRatePrior } from '../src/lib/agentPriors';
 import type {
   DomainDto,
   FactionDto,
@@ -325,6 +326,38 @@ for (const summary of heroSummaries) {
 }
 if (selectionProblems(auto.selection).length > 0) {
   throw new Error('Итоговый ростер не проходит общую проверку');
+}
+
+const priors = emptyAgentPriors();
+priors.source.battles = 50;
+priors.factions.bright = {
+  ...emptyRatePrior(),
+  battles: 50,
+  wins: 40,
+  winRate: 0.8,
+  shrunkWinRate: 0.78,
+  confidence: 1,
+};
+priors.factions.weak = {
+  ...emptyRatePrior(),
+  battles: 50,
+  wins: 10,
+  winRate: 0.2,
+  shrunkWinRate: 0.22,
+  confidence: 1,
+};
+const withPriors = await autoBuildRoster({
+  mode: 'auto',
+  formatPoints: 300,
+  catalog,
+  domainSlug: 'life',
+  priors,
+});
+if (
+  withPriors.problems.length > 0 ||
+  !withPriors.explanation.some(line => line.includes('приоры'))
+) {
+  throw new Error('Автоподбор не использовал приоры из прошлых партий');
 }
 
 console.log('OK: автоподбор ростера и частичные ограничения');

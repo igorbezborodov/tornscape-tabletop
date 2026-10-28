@@ -15,10 +15,12 @@ import {
   battleJournalToMarkdown,
   type BattleJournalFileData,
 } from "../src/lib/battleJournalFormat.js";
+import { emptyAgentPriors } from "../src/lib/agentPriors.js";
 
 const app = express();
 const PORT = Number(process.env["PORT"] ?? 3001); // Отдельный порт от Vite (5173)
 const BATTLE_LOG_DIR = path.resolve(process.cwd(), "logs", "battle-journal");
+const AGENT_PRIORS_PATH = path.resolve(process.cwd(), "data", "agent-priors.json");
 
 // Middleware
 app.use(cors()); // Разрешаем запросы с фронтенда
@@ -172,6 +174,21 @@ app.post("/api/battle-logs", async (req, res) => {
   } catch (error) {
     console.error("Не удалось сохранить журнал партии:", error);
     res.status(500).json({ error: "Ошибка сохранения журнала партии" });
+  }
+});
+
+// 1в. Приоры агента: пустой файл или отсутствие папки — не ошибка.
+app.get("/api/agent-priors", async (_req, res) => {
+  try {
+    const raw = await fs.readFile(AGENT_PRIORS_PATH, "utf8");
+    const parsed = JSON.parse(raw) as { version?: number };
+    if (parsed?.version !== 1) {
+      res.json(emptyAgentPriors());
+      return;
+    }
+    res.json(parsed);
+  } catch {
+    res.json(emptyAgentPriors());
   }
 });
 
