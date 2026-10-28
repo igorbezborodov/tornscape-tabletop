@@ -1,12 +1,15 @@
 import { playerTitle, useGameStore } from '../store/gameStore';
 
 const FlankEntryPanel = () => {
-  const { phase, units, openFlankEntry } = useGameStore();
+  const { phase, units, openFlankEntry, openAmbushEntry } = useGameStore();
   if (phase !== 'endOfTurn') return null;
   const ready = units.filter(
     unit => unit.flankReady && !unit.dead && unit.hp > 0,
   );
-  if (ready.length === 0) return null;
+  const ambush = units.filter(
+    unit => unit.ambushReady && !unit.dead && unit.hp > 0,
+  );
+  if (ready.length === 0 && ambush.length === 0) return null;
 
   return (
     <div
@@ -43,6 +46,38 @@ const FlankEntryPanel = () => {
           </button>
         ))}
       </div>
+      {ambush.length > 0 && (
+        <div style={{ marginTop: 12 }}>
+          <b style={{ fontSize: 16 }}>Засада</b>
+          <div style={{ opacity: 0.8, margin: '5px 0 9px' }}>
+            Выход рядом с Объёмным Ландшафтом
+            {ambush.some(unit => unit.forestAmbush)
+              ? ' или Великим Аэнтом-Стражем'
+              : ''}
+            . Это необязательно.
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {ambush.map(unit => (
+              <button
+                key={unit.id}
+                type="button"
+                onClick={() => openAmbushEntry(unit.id)}
+                style={{
+                  padding: '7px 9px',
+                  borderRadius: 5,
+                  border: '1px solid #4f7d62',
+                  background: '#20362a',
+                  color: '#d8f0df',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                {playerTitle(unit.player)} · «{unit.name}» — выйти из засады
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

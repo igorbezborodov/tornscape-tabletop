@@ -23,6 +23,7 @@ import RampageCancelPanel from './components/RampageCancelPanel';
 import BellyEmptyingPanel from './components/BellyEmptyingPanel';
 import WhirlwindMovementPanel from './components/WhirlwindMovementPanel';
 import OfficerActivationPanel from './components/OfficerActivationPanel';
+import MulLinkPanel from './components/MulLinkPanel';
 import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
@@ -951,6 +952,7 @@ function App() {
             </div>
           )}
 
+          <MulLinkPanel />
           <OfficerActivationPanel />
           <FaithChoicePanel />
           <SealCancellationPanel />

@@ -1026,6 +1026,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     armorPiercing,
     breaching,
     push: pushMatch ? Number(pushMatch[1]) : undefined,
+    pull: /Притянуть/i.test(description) ? true : undefined,
     area,
     chain,
     circular: /Круговая атака/i.test(description),
@@ -1352,6 +1353,74 @@ export const coActivationGroupKey = (
   return `co:${normalized}`;
 };
 
+/** Атаки, напечатанные внутри текста способностей, а не отдельной плиткой. */
+export const specialAttackTilesFor = (
+  slug: string,
+  abilities?: Array<{ name: string }>,
+): ActionTile[] => {
+  const names = (abilities ?? []).map(ability => ability.name.toUpperCase());
+  const tiles: ActionTile[] = [];
+  if (names.some(name => /^КОНТРАТАКА/i.test(name))) {
+    const profile =
+      slug === 'hogrim_yargochin_maul'
+        ? {
+            damage: 4,
+            damageType: 'electric' as const,
+            pool: { attack: 1, mastery: 1, agility: 1 },
+          }
+        : slug === 'hogrim_yargochin_sword'
+          ? {
+              damage: 3,
+              damageType: 'physical' as const,
+              pool: { attack: 1, mastery: 1, agility: 1 },
+            }
+          : {
+              damage: 3,
+              damageType: 'physical' as const,
+              pool: { attack: 1, mastery: 1, agility: 0 },
+            };
+    tiles.push({
+      id: 'ability:counterattack',
+      name: 'Контратака',
+      kind: 'meleeAttack',
+      timeCost: 0,
+      range: 1,
+      ...profile,
+      description: 'Ответная атака после промаха врага в Ближнем Бою.',
+    });
+  }
+  if (names.some(name => /^КУЛАКИ МОЛНИЙ/i.test(name))) {
+    tiles.push({
+      id: 'ability:lightning_fists',
+      name: 'Кулаки Молний',
+      kind: 'meleeAttack',
+      timeCost: 0,
+      range: 1,
+      damage: 3,
+      damageType: 'electric',
+      pool: { attack: 3, mastery: 0, agility: 0 },
+      chain: 'large',
+      description: 'Дополнительная электрическая атака по той же цели.',
+    });
+  }
+  if (names.some(name => /^НАТИСК ТАУРОСА/i.test(name))) {
+    tiles.push({
+      id: 'ability:tireless_charge',
+      name: 'Натиск Тауроса',
+      kind: 'meleeAttack',
+      timeCost: 0,
+      range: 1,
+      damage: 3,
+      damageType: 'physical',
+      pool: { attack: 1, mastery: 1, agility: 0 },
+      push: 2,
+      requiresRunAction: true,
+      description: 'После Бега — атака по смежной миниатюре с Толчком 2.',
+    });
+  }
+  return tiles;
+};
+
 export const expandUnitsForBattle = (
   selection: RosterSelection,
   options: { leaderName?: string | null } = {},
@@ -1404,6 +1473,10 @@ export const expandUnitsForBattle = (
         technique: TECHNIQUE_UNITS.has(unit.slug),
         defenseArcs,
         attackTiles: [...stats.attackTiles, ...equipmentActions],
+        specialAttackTiles: specialAttackTilesFor(
+          unit.slug,
+          unit.abilities ?? [],
+        ),
         cardActions: stats.cardActions ?? false,
         keywords: [...(unit.keywords ?? []), ...modifiers.keywords],
         abilities: [
@@ -1510,6 +1583,10 @@ export const expandUnitsForBattle = (
         defense: stats.defensePool.defense + modifiers.defense,
       },
       attackTiles: [...stats.attackTiles, ...equipmentActions],
+      specialAttackTiles: specialAttackTilesFor(
+        selection.heroSlug,
+        selection.heroCard?.abilities ?? [],
+      ),
       cardActions: stats.cardActions ?? false,
       keywords: [...(selection.heroCard?.keywords ?? []), ...modifiers.keywords],
       abilities: [

@@ -33,10 +33,15 @@ const SetupPanel = () => {
   const definition = scenarioById(scenario);
 
   const pendingUnits = units.filter(
-    unit => !unit.deployed && !unit.reserve && !unit.flankReady,
+    unit =>
+      !unit.deployed &&
+      !unit.reserve &&
+      !unit.flankReady &&
+      !unit.ambushReady,
   );
   const reserveCount = units.filter(unit => unit.reserve).length;
   const flankCount = units.filter(unit => unit.flankReady).length;
+  const ambushCount = units.filter(unit => unit.ambushReady).length;
   const placedCount = units.filter(unit => unit.deployed).length;
 
   const panel: React.CSSProperties = {
@@ -172,6 +177,7 @@ const SetupPanel = () => {
             <div>Осталось в очереди: {pendingUnits.length}</div>
             <div>В Резерве: {reserveCount}</div>
             <div>Для Атаки с Фланга: {flankCount}</div>
+            {ambushCount > 0 && <div>Для Засады: {ambushCount}</div>}
           </div>
           <div style={{ fontSize: 14, opacity: 0.75, lineHeight: 1.45 }}>
             Кликните миниатюру в панели на поле и затем гекс своей зоны. Крупная Пехота

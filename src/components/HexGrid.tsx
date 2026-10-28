@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { attackForecastFor, reservePlacementAnchors, useGameStore } from '../store/gameStore';
-import { hasAbility } from '../lib/abilities';
-import { HEX_SIZE, HEXSON_DIRS, hexesOfHexson, hexKey, hexPath, hexToPixel, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
+import { avangardLevel, hasAbility } from '../lib/abilities';
+import { HEX_SIZE, HEXSON_DIRS, hexesOfHexson, hexKey, hexPath, hexToPixel, hexsonNeighbors, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
 import { footprintAt, isHexsonMover, orientationCount, unitFootprint } from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
 import {
@@ -129,6 +129,8 @@ const HexGrid = () => {
     deployToReserve,
     deployToFlank,
     placeFlankUnit,
+    deployToAmbush,
+    placeAmbushUnit,
     rotateUnit,
     activateFromReserve,
     skipReserveDeployment,
@@ -157,7 +159,8 @@ const HexGrid = () => {
               item.player === deployingPlayer &&
               !item.isItem &&
               !item.deployed &&
-              !item.reserve,
+              !item.reserve &&
+              !item.ambushReady,
           )
         : [],
     [isDeployment, deployingPlayer, units],
@@ -197,11 +200,27 @@ const HexGrid = () => {
     (unit: Unit) => {
       const zone = deploymentZones.find(item => item.player === unit.player);
       if (!zone) return [] as HexCoord[];
-      if (isHexsonMover(unit.size)) return zone.hexsons;
-      return Array.from(zoneHexKeys(zone)).map(key => {
-        const [q, r] = key.split(',').map(Number);
-        return { q, r };
-      });
+      const avangard = avangardLevel(unit);
+      if (avangard <= 0) {
+        if (isHexsonMover(unit.size)) return zone.hexsons;
+        return Array.from(zoneHexKeys(zone)).map(key => {
+          const [q, r] = key.split(',').map(Number);
+          return { q, r };
+        });
+      }
+      const centers = new Map<string, HexCoord>();
+      let frontier = zone.hexsons;
+      for (const center of frontier) centers.set(hexKey(center), center);
+      for (let step = 0; step < avangard; step += 1) {
+        frontier = frontier.flatMap(center => hexsonNeighbors(center));
+        for (const center of frontier) centers.set(hexKey(center), center);
+      }
+      if (isHexsonMover(unit.size)) return [...centers.values()];
+      const hexes = new Map<string, HexCoord>();
+      for (const center of centers.values()) {
+        for (const hex of hexesOfHexson(center)) hexes.set(hexKey(hex), hex);
+      }
+      return [...hexes.values()];
     },
     [deploymentZones],
   );
@@ -437,6 +456,21 @@ const HexGrid = () => {
     () => new Set(flankHexRequest?.options.map(option => option.id) ?? []),
     [flankHexRequest],
   );
+  const ambushHexRequest = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(
+          request =>
+            request.payload?.purpose === 'ambushEntry' &&
+            request.kind === 'hex',
+        ),
+    [selectionStack],
+  );
+  const ambushHexKeys = useMemo(
+    () => new Set(ambushHexRequest?.options.map(option => option.id) ?? []),
+    [ambushHexRequest],
+  );
 
   useEffect(() => {
     setPendingMoveAnchor(null);
@@ -452,6 +486,7 @@ const HexGrid = () => {
               !item.dead &&
               item.hp > 0 &&
               !item.activated &&
+              item.linkRole !== 'member' &&
               item.player === currentPlayer,
           )
         : [],
@@ -825,6 +860,12 @@ const HexGrid = () => {
       return;
     }
 
+    // 0д. «Засада»: клик по подсвеченному Гексу выставляет миниатюру.
+    if (ambushHexRequest) {
+      if (ambushHexKeys.has(key)) placeAmbushUnit(hex);
+      return;
+    }
+
     // 0г. «Взять предмет»: выбор объекта на подсвеченном Гексе.
     if (pendingTakeItem) {
       const candidateIds = takeItemCandidatesByHex.get(key);
@@ -940,6 +981,7 @@ const HexGrid = () => {
     if (selectedTakeItemHex === key) fill = '#6a8f5a';
     // Выход с фланга: доступные Гексы на краю поля.
     if (flankHexKeys.has(key)) fill = '#4a6f9a';
+    if (ambushHexKeys.has(key)) fill = '#3f7a58';
     return fill;
   };
 
@@ -1916,6 +1958,30 @@ const HexGrid = () => {
               Оставить для Атаки с Фланга
             </button>
           )}
+          {activeDeployUnit &&
+            (hasAbility(activeDeployUnit, 'ЗАСАДА') ||
+              hasAbility(activeDeployUnit, 'ЛЕСНАЯ ЗАСАДА')) && (
+              <button
+                type="button"
+                onClick={() => {
+                  deployToAmbush(activeDeployUnit.id);
+                  setSelectedDeployId(null);
+                }}
+                style={{
+                  marginTop: 8,
+                  width: '100%',
+                  padding: '6px 8px',
+                  borderRadius: 6,
+                  border: '1px solid #4f7d62',
+                  background: '#20362a',
+                  color: '#d8f0df',
+                  cursor: 'pointer',
+                  fontSize: 12,
+                }}
+              >
+                Оставить для Засады
+              </button>
+            )}
           {activeDeployUnit &&
             (activeDeployUnit.size === 'largeInfantry' || activeDeployUnit.size === 'huge') && (
               <button

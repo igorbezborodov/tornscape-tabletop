@@ -2,7 +2,7 @@ import type { Unit, UnitAbilityInfo } from '../types/game';
 import type { EffectDefinition } from '../types/effects';
 import { unitProperties } from './effects';
 import { unitDistance, unitsAdjacent } from './footprint';
-import { hexKey, hexsonOf } from './hex';
+import { hexKey, hexsonDistance, hexsonOf } from './hex';
 
 const normalize = (value: string): string =>
   value
@@ -48,6 +48,90 @@ export const officerKeywords = (
 export const isPanicImmune = (unit: Unit): boolean =>
   hasAbility(unit, 'ФАНАТИК') ||
   hasAbility(unit, 'БЕССТРАШИЕ');
+
+const withinHexsons = (
+  a: Unit,
+  b: Unit,
+  hexsonCenters: Set<string>,
+  range: number,
+): boolean =>
+  hexsonDistance(
+    hexsonOf(a.position, hexsonCenters),
+    hexsonOf(b.position, hexsonCenters),
+  ) <= range;
+
+/** «Вдохновляющая Баллада»: +1 зелёный кубик всем в пределах 1 Гексона. */
+export const inspiringBalladBonus = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): number =>
+  units.some(
+    other =>
+      other.hp > 0 &&
+      !other.dead &&
+      other.deployed &&
+      hasAbility(other, 'ВДОХНОВЛЯЮЩАЯ БАЛЛАДА') &&
+      withinHexsons(other, unit, hexsonCenters, 1),
+  )
+    ? 1
+    : 0;
+
+/** «Напарники»: переброс 1 красного кубика при союзнике в 1 Гексоне. */
+export const partnerRerollFor = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): number => {
+  const ability = (unit.abilities ?? []).find(candidate =>
+    normalize(candidate.name).startsWith('НАПАРНИКИ:'),
+  );
+  if (!ability) return 0;
+  const partnerName = ability.name.split(':')[1]?.trim() ?? '';
+  if (!partnerName) return 0;
+  return units.some(
+    other =>
+      other.id !== unit.id &&
+      other.player === unit.player &&
+      other.hp > 0 &&
+      !other.dead &&
+      other.deployed &&
+      normalize(other.name).includes(normalize(partnerName)) &&
+      withinHexsons(other, unit, hexsonCenters, 1),
+  )
+    ? 1
+    : 0;
+};
+
+/** «Язык Зверей»: враги-Звери перебрасывают успешный Кубик Атаки. */
+export const beastTongueRerollFor = (target: Unit, attacker: Unit): number =>
+  hasAbility(target, 'ЯЗЫК ЗВЕРЕЙ') && hasKeyword(attacker, 'ЗВЕРЬ') ? 1 : 0;
+
+/** «Авангард»: допустимое расстояние выставления от Зоны в Гексонах. */
+export const avangardLevel = (unit: Unit): number => {
+  const ability = (unit.abilities ?? []).find(candidate =>
+    normalize(candidate.name).startsWith('АВАНГАРД'),
+  );
+  if (!ability) return 0;
+  const match = normalize(ability.name).match(/УРОВЕНЬ\s*(\d+)/);
+  return match ? Number(match[1]) : 0;
+};
+
+/** «Сопротивление Вихрям»: уровень способности или 0. */
+export const whirlwindResistanceLevel = (unit: Unit): number => {
+  const ability = (unit.abilities ?? []).find(candidate =>
+    normalize(candidate.name).startsWith('СОПРОТИВЛЕНИЕ ВИХРЯМ'),
+  );
+  if (!ability) return 0;
+  const match = normalize(ability.name).match(/УРОВЕНЬ\s*(\d+)/);
+  return match ? Number(match[1]) : 1;
+};
+
+export const hasVisionsOfEther = (unit: Unit): boolean =>
+  hasAbility(unit, 'ВИДЕНИЯ ЭФИРА');
+
+export const hasChronicler = (unit: Unit): boolean =>
+  hasAbility(unit, 'ЛЕТОПИСЕЦ');
 
 /** «Полёт»: 1 или 2 уровень; движение игнорирует эффекты ландшафта. */
 export const flightLevel = (unit: Unit): number => {

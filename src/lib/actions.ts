@@ -198,7 +198,9 @@ export const actionById = (
   unit: Unit,
   actionId: string,
   terrain?: TerrainData,
-): ActionTile | undefined => actionsFor(unit, terrain).find(tile => tile.id === actionId);
+): ActionTile | undefined =>
+  actionsFor(unit, terrain).find(tile => tile.id === actionId) ??
+  unit.specialAttackTiles?.find(tile => tile.id === actionId);
 
 export const isAttackAction = (tile: ActionTile): boolean =>
   tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack' || tile.kind === 'counterAttack';
@@ -243,6 +245,13 @@ export const checkActionLegality = (
     return {
       allowed: false,
       reason: '«Призыв Терновника»: Шаг и Бег запрещены до конца Активации.',
+    };
+  }
+
+  if (tile.requiresRunAction && !usage.actionIds.includes('run')) {
+    return {
+      allowed: false,
+      reason: `«${tile.name}» доступно только после действия «Бег».`,
     };
   }
 

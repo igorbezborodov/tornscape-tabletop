@@ -251,6 +251,10 @@ export type ActionTile = {
   circular?: boolean;
   /** Толчок: на сколько гексов цель смещается при успехе. */
   push?: number;
+  /** «Притянуть»: после урона цель смещается к атакующему. */
+  pull?: boolean;
+  /** «Натиск Тауроса»: действие доступно только после Бега. */
+  requiresRunAction?: boolean;
   /** Атака по площади / региону / полю: особая зона поражения. */
   area?: 'area' | 'region' | 'field';
   /** Атака по цепи: вторая и третья цели. */
@@ -347,6 +351,8 @@ export type Unit = {
   defenseArcs?: DefenseArcs;
   /** Доступные Плитки Действий (атаки + стандартные). */
   attackTiles: ActionTile[];
+  /** Атаки из текста способностей: не показываются как обычные Действия. */
+  specialAttackTiles?: ActionTile[];
   /**
    * Плитки взяты с карты: стандартные действия (Защита, Исследовать,
    * Взять предмет) добавляются только если они напечатаны на карте.
@@ -367,6 +373,14 @@ export type Unit = {
   coActivationGroupId?: string;
   /** Временная группа, заявленная «Офицером» на текущую Активацию. */
   temporaryActivationGroupId?: string;
+  /** Миниатюра вошла из Резерва в составе группы: −1 Маркер Времени. */
+  reserveActivationPenalty?: boolean;
+  /** «Видения Эфира»: ход, в котором способность уже предлагалась. */
+  visionsEtherTurn?: number;
+  /** «Засада»: миниатюра ждёт выхода в конце Хода. */
+  ambushReady?: boolean;
+  /** «Лесная Засада» дополнительно разрешает выход у Великого Аэнта. */
+  forestAmbush?: boolean;
   /** Роль в сценарии: Лейтенант/Сержант («Кровь и Пламя») или Цель Охоты. */
   scenarioRole?: 'lieutenant' | 'sergeant' | 'huntTarget';
   /** Артефакт сценария, который несёт миниатюра (пока действует его свойство). */
@@ -577,6 +591,8 @@ export type RosterUnitInput = {
   technique?: boolean;
   defenseArcs?: DefenseArcs;
   attackTiles: ActionTile[];
+  /** Атаки, напечатанные в тексте способностей. */
+  specialAttackTiles?: ActionTile[];
   /** Плитки взяты с карты (см. Unit.cardActions). */
   cardActions?: boolean;
   /** Ключевые слова карты для разбора свойств. */

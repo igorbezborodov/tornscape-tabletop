@@ -23,11 +23,46 @@ const HANDLED = new Set([
   'БЕССТРАШИЕ',
   'ПОЛЁТ - УРОВЕНЬ 1',
   'ПОЛЁТ - УРОВЕНЬ 2',
+  'ПОЛЕТ УРОВЕНЬ 1',
+  'ПОЛЕТ УРОВЕНЬ 2',
   'РЕГЕНЕРАЦИЯ - УРОВЕНЬ 1',
   'РЕГЕНЕРАЦИЯ - УРОВЕНЬ 2',
+  'РЕГЕНЕРАЦИЯ УРОВЕНЬ 1',
+  'РЕГЕНЕРАЦИЯ УРОВЕНЬ 2',
   'ЗНАМЕНОСЕЦ',
   'АУРА ХРАБРОСТИ',
+  'ЗАЩИТНИК СЛАБЫХ',
+  'АТАКА С ФЛАНГА',
+  'ВЫСОКИЙ ПОЛЕТ',
+  'ЖИВЫЕ «ВРАТА»',
+  'ЗОМБИ',
+  'СЫВОРОТКА НЕ-ЖИЗНИ',
+  'КАПИТАН ГВАРДИИ',
+  'СЕМЕНА СМЕРТИ',
+  'СМЕРТЕЛЬНЫЙ ФИНАЛ',
+  'СОВМЕСТНАЯ АКТИВАЦИЯ',
+  'ОФИЦЕР',
+  'ВДОХНОВЛЯЮЩАЯ БАЛЛАДА',
+  'ЯЗЫК ЗВЕРЕЙ',
+  'КОНТРАТАКА',
+  'НАТИСК ТАУРОСА',
+  'КУЛАКИ МОЛНИЙ',
+  'ПРИТЯНУТЬ',
+  'ВЫТАЛКИВАНИЕ',
+  'СОПРОТИВЛЕНИЕ ВИХРЯМ - УРОВЕНЬ 1',
+  'СОПРОТИВЛЕНИЕ ВИХРЯМ УРОВЕНЬ 1',
+  'ВИДЕНИЯ ЭФИРА',
+  'ВМЕСТИТЕЛЬНЫЙ',
+  'ЛЕТОПИСЕЦ',
+  'ЗАСАДА',
+  'ЛЕСНАЯ ЗАСАДА',
 ]);
+
+const HANDLED_PREFIXES = [
+  'СВЯЗАННЫЙ:',
+  'НАПАРНИКИ:',
+  'АВАНГАРД',
+];
 
 const normalize = (value: string): string =>
   value
@@ -61,6 +96,7 @@ for (const card of cards) {
     ]);
     const recognized =
       HANDLED.has(key) ||
+      HANDLED_PREFIXES.some(prefix => key.startsWith(prefix)) ||
       compiled.length > 0 ||
       properties.defenses.length > 0 ||
       properties.vulnerabilities.length > 0 ||
@@ -82,6 +118,6 @@ const total = seen.size;
 const covered = [...seen.values()].filter(Boolean).length;
 const missing = total - covered;
 console.log(`Уникальных умений: ${total}`);
-console.log(`Разобрано автоматически: ${covered} (${Math.round((covered / total) * 100)}%)`);
+console.log(`Покрыто обработчиками: ${covered} (${Math.round((covered / total) * 100)}%)`);
 console.log(`Требуют ручного обработчика: ${missing}`);
 for (const example of examples.slice(0, 20)) console.log(`  - ${example}`);
