@@ -36,8 +36,18 @@ store.getState().startGameWithRosters(
 const base = store.getState();
 const wormBase = base.units.find(unit => unit.player === 'player1')!;
 const enemyBase = base.units.find(unit => unit.player === 'player2')!;
-const center = base.grid.find(hex => !base.terrain.get(`${hex.q},${hex.r}`))!;
-const enemyHex = hexNeighbors(center)[0]!;
+const gridKeys = new Set(base.grid.map(hex => `${hex.q},${hex.r}`));
+const center = [...base.hexsonCenters]
+  .map(key => {
+    const [q, r] = key.split(',').map(Number);
+    return { q, r };
+  })
+  .find(hex =>
+    hexNeighbors(hex).every(next => gridKeys.has(`${next.q},${next.r}`)),
+  )!;
+// Большая миниатюра выходит только на центр Гексона; враг стоит там же,
+// чтобы проверить выталкивание при выходе.
+const enemyHex = center;
 
 const surf: ActionTile = {
   id: 'lindwurm-surface',

@@ -8494,9 +8494,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const pending = state.pendingSurface;
     if (!pending) return false;
-    if (!pending.options.some(option => hexKey(option) === hexKey(hex))) {
-      return false;
-    }
     const unit = state.units.find(item => item.id === pending.unitId);
     const activation = state.activation;
     if (!unit || !activation) return false;
@@ -8507,9 +8504,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
     const orientation = unit.burrowOriginOrientation ?? unit.orientation;
+    // Для Большой и Огромной Миниатюры клик по любому Гексу следа сводится
+    // к якорю-центру Гексона; позиция миниатюры всегда должна быть якорем.
+    const destination = footprintAt(
+      unit,
+      hex,
+      state.hexsonCenters,
+      orientation,
+    ).anchor;
+    if (!pending.options.some(option => hexKey(option) === hexKey(destination))) {
+      return false;
+    }
     const movedUnit: Unit = {
       ...unit,
-      position: hex,
+      position: destination,
       orientation,
       underground: false,
       burrowOrigin: undefined,
@@ -8525,7 +8533,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (lindwurm) {
       const finalFootprint = footprintAt(
         unit,
-        hex,
+        destination,
         state.hexsonCenters,
         orientation,
       );
@@ -8547,7 +8555,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         state,
         state.units,
         movedUnit,
-        hex,
+        destination,
       );
       if (!pushed.ok) {
         log('«Выйти на поверхность»: выталкивание невозможно.', 'Снаряжение');
@@ -8624,14 +8632,14 @@ export const useGameStore = create<GameState>((set, get) => ({
         state.hexsonCenters,
       );
       if (
-        footprintAt(unit, hex, state.hexsonCenters, orientation).hexes.some(
+        footprintAt(unit, destination, state.hexsonCenters, orientation).hexes.some(
           cell => occupied.has(hexKey(cell)),
         )
       ) {
         return false;
       }
       if (
-        footprintAt(unit, hex, state.hexsonCenters, orientation).hexes.some(
+        footprintAt(unit, destination, state.hexsonCenters, orientation).hexes.some(
           cell => isCoverCell(state.terrain, cell),
         )
       ) {
@@ -8665,7 +8673,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
     addLogs([
       {
-        text: `«${unit.name}» выходит на поверхность в ${hexKey(hex)}.`,
+        text: `«${unit.name}» выходит на поверхность в ${hexKey(destination)}.`,
         step: 'Снаряжение',
       },
       ...quakeLogs.map(text => ({ text, step: 'Снаряжение' })),
@@ -15596,26 +15604,42 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
-      const units = state.units.map(item =>
-        item.id === unit.id
-          ? {
-              ...item,
-              underground: true,
-              burrowOrigin: item.position,
-              burrowOriginOrientation: item.orientation,
-            }
-          : item,
-      );
+      const units = state.units.map(item => {
+        if (item.id === unit.id) {
+          return {
+            ...item,
+            underground: true,
+            burrowOrigin: item.position,
+            burrowOriginOrientation: item.orientation,
+          };
+        }
+        // «Походное Снаряжение» остаётся на поле, даже если носитель ушёл
+        // под землю; связь с носителем снимается.
+        if (item.isItem && item.boundToUnitId === unit.id) {
+          return { ...item, boundToUnitId: null };
+        }
+        return item;
+      });
+      // Маркеры любого типа остаются на поле. Переносимый маркер лежит в
+      // исходном Гексе, Связанный Маркер и Пленник — на своих смежных Гексах.
       const scenarioMarkers = state.scenarioMarkers.map(marker =>
-        marker.carrierUnitId === unit.id
-          ? {
+        marker.carrierUnitId !== unit.id
+          ? marker
+          : {
               ...marker,
               carrierUnitId: null,
               owner: marker.kind === 'bound' ? marker.homeOwner ?? null : null,
-              position: unit.position,
-            }
-          : marker,
+              ...(marker.kind === 'portable'
+                ? { position: unit.position }
+                : {}),
+            },
       );
+      const releasedMarkers = state.scenarioMarkers.filter(
+        marker => marker.carrierUnitId === unit.id,
+      ).length;
+      const releasedItems = state.units.filter(
+        item => item.isItem && item.boundToUnitId === unit.id,
+      ).length;
       const lindwurm = hasLindwurmBody(unit);
       const withTail = lindwurm
         ? [
@@ -15635,7 +15659,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({ units, scenarioMarkers: withTail });
       log(
         `«${unit.name}» уходит под землю (${hexKey(unit.position)}). Активация завершается; первым действием следующей Активации будет «Выйти на поверхность».` +
-          (lindwurm ? ' На поле остаётся Хвост Линдвурма.' : ''),
+          (lindwurm ? ' На поле остаётся Хвост Линдвурма.' : '') +
+          (releasedMarkers > 0 || releasedItems > 0
+            ? ' Маркеры и походное снаряжение остаются на поле.'
+            : ''),
         'Снаряжение',
       );
       get().finishActivation();
@@ -15676,6 +15703,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           state.hexsonCenters,
           orientation,
         );
+        // Большая и Огромная занимают Гексоны: их якорь — центр Гексона,
+        // поэтому клики по отдельным Гексам «цветка» не создают варианты.
+        if (
+          isHexsonMover(unit.size) &&
+          hexKey(footprint.anchor) !== hexKey(hex)
+        ) {
+          return false;
+        }
         if (!footprint.hexes.every(inBounds)) return false;
         if (footprint.hexes.some(cell => isCoverCell(state.terrain, cell))) {
           return false;
@@ -15686,11 +15721,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             state.units,
             {
               ...unit,
-              position: hex,
+              position: footprint.anchor,
               orientation,
               underground: false,
             },
-            hex,
+            footprint.anchor,
           ).ok;
         }
         if (footprint.hexes.some(cell => occupied.has(hexKey(cell)))) {
@@ -16046,9 +16081,17 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
-      const slot = freeHexWithinOneHexson(state, unit);
+      const slot =
+        spec.placement === 'adjacent'
+          ? freeAdjacentHex(state, unit)
+          : freeHexWithinOneHexson(state, unit);
       if (!slot) {
-        log('«Открыть Врата»: в пределах одного Гексона нет свободного Гекса.', 'Шаг 6');
+        log(
+          spec.placement === 'adjacent'
+            ? `«${tile.name}»: рядом с «${unit.name}» нет свободного Гекса.`
+            : `«${tile.name}»: в пределах одного Гексона нет свободного Гекса.`,
+          'Шаг 6',
+        );
         return;
       }
       const cost = tile.faithCost;
@@ -16080,14 +16123,21 @@ export const useGameStore = create<GameState>((set, get) => ({
             ),
           }
         : state.faithMarkers;
+      const dependsOnSource = spec.dependsOnSource ?? true;
+      const upkeepDomain =
+        spec.upkeepDomain ?? cost?.domain ?? 'otraaks';
+      const upkeepAmount = dependsOnSource
+        ? (spec.upkeepAmount ?? 1)
+        : 0;
       const summoned: Unit = {
         ...makeSummonedUnit(template, unit.player, slot, spec.name, {
           kind: spec.kind,
           sourceUnitId: unit.id,
           sourceName: unit.name,
-          dependsOnSource: true,
-          upkeepDomain: cost?.domain ?? 'otraaks',
-          upkeepAmount: 1,
+          dependsOnSource,
+          ...(dependsOnSource
+            ? { upkeepDomain, upkeepAmount }
+            : { upkeepAmount: 0 }),
         }),
         activated: false,
         timeMarkers: 0,
@@ -16123,7 +16173,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         reachable: [],
       });
       log(
-        `«${unit.name}» открывает Врата: в ${hexKey(slot)} призван «${spec.name}».`,
+        `«${unit.name}»: в ${hexKey(slot)} призван «${spec.name}».`,
         'Шаг 6',
       );
       return;

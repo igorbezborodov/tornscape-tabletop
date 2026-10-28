@@ -268,6 +268,13 @@ export type ActionTile = {
     kind: string;
     name: string;
     limit: number;
+    /** Призыв исчезает вместе с источником (Живые Врата). */
+    dependsOnSource?: boolean;
+    /** Содержание призыва в начале его Активации. */
+    upkeepDomain?: DomainSlug;
+    upkeepAmount?: number;
+    /** Где искать свободный Гекс: смежный или в пределах одного Гексона. */
+    placement?: 'adjacent' | 'hexson';
   };
   description?: string;
 };

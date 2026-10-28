@@ -953,6 +953,8 @@ const standardKindOf = (name: string): ActionKind | null => {
   if (lower.includes('уйти под землю')) return 'burrow';
   if (lower.includes('выйти на поверхность')) return 'surface';
   if (lower.includes('открыть') && lower.includes('врата')) return 'summon';
+  // «ПРИЗЫВ» Великого Аэнта и «ПРИЗЫВ АЛЬРАУНА» Брам'мна.
+  if (lower === 'призыв' || lower.includes('призыв альрауна')) return 'summon';
   return null;
 };
 
@@ -1012,19 +1014,43 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     ? 'marauder'
     : /суккуб/i.test(summonName ?? '')
       ? 'succubus'
-      : null;
+      : /альраун|семя аэнта/i.test(summonName ?? '')
+        ? 'alraune'
+        : null;
   const summonLimit = Number(
-    description.match(/Лимит\s*:\s*(\d+)/i)?.[1] ?? 1,
+    description.match(/Лимит\s*:\s*(\d+)/i)?.[1] ??
+      (summonKind === 'alraune' ? 2 : 1),
   );
-  const summonFaith = Number(
+  const summonFaithRed = Number(
     description.match(/Стоимость\s*:\s*(\d+)\s*красн/i)?.[1] ?? 0,
   );
+  const summonFaith = Number.isFinite(summonFaithRed) && summonFaithRed > 0
+    ? summonFaithRed
+    : Number(
+        description.match(/Стоимость(?:\s+Веры)?\s*:\s*(\d+)/i)?.[1] ?? 0,
+      );
+  const summonFaithDomain: 'rouna' | 'otraaks' =
+    summonKind === 'alraune' || /зел[её]н/i.test(description)
+      ? 'rouna'
+      : 'otraaks';
   const summon =
     kind === 'summon' && summonKind
       ? {
           kind: summonKind,
-          name: summonKind === 'marauder' ? 'Мародер' : 'Суккуб',
+          name:
+            summonKind === 'marauder'
+              ? 'Мародер'
+              : summonKind === 'succubus'
+                ? 'Суккуб'
+                : 'Альраун, Семя Аэнта',
           limit: Number.isFinite(summonLimit) ? summonLimit : 1,
+          ...(summonKind === 'alraune'
+            ? {
+                dependsOnSource: false,
+                upkeepAmount: 0,
+                placement: 'adjacent' as const,
+              }
+            : {}),
         }
       : undefined;
 
@@ -1061,7 +1087,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
       /НАСЫТИТЬ ОРДУ/i.test(action.name)
         ? { domain: 'otraaks', amount: 3 }
         : summon && summonFaith > 0
-          ? { domain: 'otraaks', amount: summonFaith }
+          ? { domain: summonFaithDomain, amount: summonFaith }
           : undefined,
     summon,
     description: description || undefined,
