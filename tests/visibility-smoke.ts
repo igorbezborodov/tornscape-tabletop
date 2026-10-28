@@ -1,4 +1,5 @@
 import { canSee } from '../src/lib/visibility';
+import { createWhirlwind, poorVisibilityHexsons } from '../src/lib/whirlwinds';
 import { hexKey } from '../src/lib/hex';
 import type { HexCoord, Unit } from '../src/types/game';
 
@@ -53,4 +54,10 @@ if (!canSee(sameLine, target, terrain, centers).visible) {
   throw new Error('Проверка линии видимости нестабильна');
 }
 
-console.log('OK: линия видимости и укрытие');
+const vortex = createWhirlwind({ q: 0, r: 0 });
+const poorZones = poorVisibilityHexsons(vortex);
+if (poorZones.length !== 1 || poorZones[0] !== hexKey({ q: 0, r: 0 })) {
+  throw new Error('Плохая Видимость должна быть только в Гексоне Вихря');
+}
+
+console.log('OK: линия видимости, укрытие и Плохая Видимость');

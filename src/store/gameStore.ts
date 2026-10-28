@@ -3652,7 +3652,7 @@ const recordJournalEvent = (
   }));
 };
 
-/** Зона Плохой Видимости: Вихрь с соседними Гексонами и Гексоны с облаком. */
+/** Зона Плохой Видимости: Гексон Вихря и Гексоны с дымом/облаком. */
 const unitInPoorVisibilityZone = (
   state: GameState,
   unit: Unit,

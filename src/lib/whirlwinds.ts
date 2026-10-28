@@ -19,7 +19,7 @@
 
 import type { DieResult, DomainSlug, HexCoord, PlayerId, Whirlwind } from '../types/game';
 import { HOSTILE_DOMAINS } from '../types/game';
-import { HEXSON_DIRS, hexKey, hexsonDistance, hexsonLine, hexsonNeighbors } from './hex';
+import { HEXSON_DIRS, hexKey, hexsonDistance, hexsonLine } from './hex';
 
 /** Сколько Кристаллов Эфира содержит новый Вихрь. */
 export const DEFAULT_ETHER_CRYSTALS = 3;
@@ -93,9 +93,13 @@ export const takeEtherCrystals = (
 export const isInWhirlwind = (whirlwind: Whirlwind, position: HexCoord): boolean =>
   hexsonDistance(whirlwind.position, position) < 0.5;
 
-/** Гексоны Зоны Плохой Видимости вокруг Вихря. */
+/**
+ * Гексоны Зоны Плохой Видимости: только Гексон, занятый Вихрем.
+ * Соседние Гексоны — это зона для действия «Исследовать», а не
+ * Плохая Видимость; иначе стрельба рядом с Вихрем ошибочно штрафовалась.
+ */
 export const poorVisibilityHexsons = (whirlwind: Whirlwind): string[] =>
-  [whirlwind.position, ...hexsonNeighbors(whirlwind.position)].map(hexKey);
+  [hexKey(whirlwind.position)];
 
 /** Реакции недоступны миниатюре, стоящей в Вихре. */
 export const reactionsBlockedInWhirlwind = (whirlwinds: Whirlwind[], position: HexCoord): boolean =>
