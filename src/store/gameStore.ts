@@ -3217,6 +3217,8 @@ export type GameState = {
   /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
   defenseChoice: 'defend' | 'evasion';
   setDefenseChoice: (choice: 'defend' | 'evasion') => void;
+  /** Записать решение агента в машиночитаемый журнал партии. */
+  logAgentDecision: (text: string, data?: Record<string, unknown>) => void;
   prepareGodCard: (slug: string) => void;
   godCardStatus: (slug: string) => { allowed: boolean; reason: string | null };
   playGodCard: (targetId?: string) => void;
@@ -8038,6 +8040,14 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   setDefenseChoice: choice => set({ defenseChoice: choice }),
+
+  logAgentDecision: (text, data) => {
+    recordJournalEvent({
+      type: 'agent_decision',
+      step: 'Агент',
+      data: { text, ...data },
+    });
+  },
 
   godCardStatus: slug => {
     const state = get();

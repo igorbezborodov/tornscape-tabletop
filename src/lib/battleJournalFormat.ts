@@ -63,6 +63,7 @@ const EVENT_TYPE_LABEL: Record<string, string> = {
   whirlwind: 'Эфирный Вихрь',
   vp: 'Победные очки',
   match_end: 'Конец партии',
+  agent_decision: 'Решение агента',
   system: 'Система',
 };
 

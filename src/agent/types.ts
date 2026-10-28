@@ -54,6 +54,7 @@ export type AgentPromptKind =
   | 'startOfTurn'
   | 'drawGodCard'
   | 'initiativeRoll'
+  | 'initiativeAdvance'
   | 'initiativeChoice'
   | 'activationSelect'
   | 'actionSelect'
@@ -142,6 +143,7 @@ export type AgentObservation = {
 export type AgentCommand =
   | { type: 'promptOption'; optionId: string }
   | { type: 'beginActivation'; unitId: string }
+  | { type: 'deployUnit'; unitId: string; hex: HexCoord }
   | { type: 'deployToReserve'; unitId: string }
   | { type: 'finishDeployment' }
   | { type: 'selectAction'; actionId: string }

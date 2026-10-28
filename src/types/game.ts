@@ -924,6 +924,7 @@ export type BattleLogEventType =
   | 'whirlwind'
   | 'vp'
   | 'match_end'
+  | 'agent_decision'
   | 'system';
 
 export type BattleLogUnitRef = {

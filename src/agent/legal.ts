@@ -4,6 +4,9 @@ import {
   useGameStore,
   type GameState,
 } from '../store/gameStore';
+import { footprintAt, footprintsOverlap, unitDistance, unitFootprint } from '../lib/footprint';
+import { hexDistance, hexKey } from '../lib/hex';
+import { fitsInZone } from '../lib/setup';
 import type {
   DeploymentZoneId,
   DomainSlug,
@@ -41,6 +44,55 @@ const faithEnough = (
   (state.faithByDomain[player][tile.faithCost.domain] ?? 0) >=
     tile.faithCost.amount;
 
+/** Отсекает заведомо бесполезные Действия, чтобы случайный бот не зациклился. */
+const actionUseful = (
+  state: GameState,
+  unit: GameState['units'][number],
+  tile: GameState['units'][number]['attackTiles'][number],
+): boolean => {
+  if (tile.kind === 'takeItem') {
+    return (
+      state.scenarioMarkers.length > 0 ||
+      state.units.some(item => item.isItem)
+    );
+  }
+  if (tile.kind === 'healWounds') {
+    return unit.stateMarkers.includes('bleeding');
+  }
+  if (tile.kind === 'dispel') {
+    return state.smokeCharges.length > 0 || state.poisonClouds.length > 0;
+  }
+  if (tile.kind === 'investigate') {
+    return state.whirlwinds.some(
+      whirlwind =>
+        hexDistance(unit.position, whirlwind.position) <=
+        Math.max(1, tile.range) * 3,
+    );
+  }
+  if (
+    state.activation?.usage.actionIds.includes(tile.id) &&
+    tile.kind !== 'step' &&
+    tile.kind !== 'run' &&
+    tile.kind !== 'meleeAttack' &&
+    tile.kind !== 'rangedAttack'
+  ) {
+    return false;
+  }
+  if (tile.kind === 'burrow') return !unit.underground;
+  if (tile.kind === 'surface') return Boolean(unit.underground);
+  if (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') {
+    return state.units.some(
+      enemy =>
+        enemy.player !== unit.player &&
+        !enemy.dead &&
+        enemy.hp > 0 &&
+        enemy.deployed &&
+        unitDistance(unit, enemy, state.hexsonCenters) <= tile.range,
+    );
+  }
+  return true;
+};
+
 /**
  * Легальные команды для текущего окна. Возвращает только команды игрока
  * `player`; если окно принадлежит другому игроку — пустой список.
@@ -75,6 +127,8 @@ export const commandsForPrompt = (
       return commandsForDeployment(state, prompt);
     case 'initiativeRoll':
       return [{ type: 'rollInitiative' }];
+    case 'initiativeAdvance':
+      return [{ type: 'advancePhase' }];
     case 'initiativeChoice':
       return prompt.options.map(option => ({
         type: 'promptOption',
@@ -97,7 +151,8 @@ export const commandsForPrompt = (
           .filter(
             tile =>
               tile.timeCost <= unit.timeMarkers &&
-              faithEnough(state, prompt.player, tile),
+              faithEnough(state, prompt.player, tile) &&
+              actionUseful(state, unit, tile),
           )
           .map(tile => ({ type: 'selectAction' as const, actionId: tile.id })),
         { type: 'finishActivation' },
@@ -180,10 +235,38 @@ const commandsForDeployment = (
   if (pendingUnits.length === 0) {
     return [{ type: 'finishDeployment' }];
   }
-  return pendingUnits.map(unit => ({
-    type: 'deployToReserve',
-    unitId: unit.id,
-  }));
+
+  const zone = state.deploymentZones.find(item => item.player === prompt.player);
+  if (!zone) return [];
+  const gridKeys = new Set(state.grid.map(hexKey));
+  const occupied = state.units
+    .filter(unit => unit.deployed && !unit.dead && unit.hp > 0)
+    .map(unit => unitFootprint(unit, state.hexsonCenters));
+
+  const commands: AgentCommand[] = [];
+  for (const unit of pendingUnits) {
+    if (unit.linkRole === 'member') continue;
+    const orientation = unit.orientation ?? 0;
+    for (const hex of state.grid) {
+      if (!fitsInZone(zone, hex, unit.size, orientation)) continue;
+      const footprint = footprintAt(
+        unit,
+        hex,
+        state.hexsonCenters,
+        orientation,
+      );
+      if (!footprint.hexes.every(cell => gridKeys.has(hexKey(cell)))) continue;
+      if (occupied.some(item => footprintsOverlap(footprint, item))) continue;
+      commands.push({ type: 'deployUnit', unitId: unit.id, hex });
+    }
+  }
+
+  if (commands.length === 0) {
+    return pendingUnits
+      .filter(unit => unit.linkRole !== 'member')
+      .map(unit => ({ type: 'deployToReserve', unitId: unit.id }));
+  }
+  return commands;
 };
 
 const commandsForAttackStage = (
@@ -253,6 +336,8 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
     case 'beginActivation':
       store.beginActivation(command.unitId);
       return true;
+    case 'deployUnit':
+      return store.deployUnit(command.unitId, command.hex);
     case 'deployToReserve':
       store.deployToReserve(command.unitId);
       return true;

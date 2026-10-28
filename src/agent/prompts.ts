@@ -47,6 +47,7 @@ const domainOptions = (domains: DomainSlug[]): AgentOption[] =>
  * общий стек выборов, затем фазы подготовки и Активации.
  */
 export const promptFor = (state: GameState): AgentPrompt | null => {
+  if (state.matchFinished) return null;
   const initiative = state.pendingInitiativeChoice;
   if (initiative) {
     return makePrompt(state, {
@@ -511,6 +512,21 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
       : undefined;
     const player =
       payloadPlayer ?? unit?.player ?? state.currentPlayer;
+    if (payload.purpose === 'attackTarget' && selection.selectedId) {
+      return makePrompt(state, {
+        kind: 'attackConfirm',
+        player,
+        title: 'Подтвердите выбранную цель атаки',
+        required: true,
+        options: [{ id: 'confirm', label: 'Подтвердить атаку' }],
+        payload: {
+          targetId: selection.selectedId,
+          actionId: state.activation?.selectedActionId,
+          selectionId: selection.id,
+        },
+        suffix: selection.id,
+      });
+    }
     return makePrompt(state, {
       kind: 'selection',
       player,
@@ -651,6 +667,16 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
   if (state.phase === 'initiative') {
+    if (state.initiativeWinner) {
+      return makePrompt(state, {
+        kind: 'initiativeAdvance',
+        player: state.currentPlayer,
+        title: 'Фаза III завершена: перейдите к Активации',
+        required: true,
+        options: [{ id: 'advance', label: 'Перейти к Фазе IV' }],
+        payload: { winner: state.initiativeWinner },
+      });
+    }
     return makePrompt(state, {
       kind: 'initiativeRoll',
       player: state.currentPlayer,

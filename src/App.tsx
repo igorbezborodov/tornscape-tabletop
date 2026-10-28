@@ -27,6 +27,7 @@ import WhirlwindMovementPanel from './components/WhirlwindMovementPanel';
 import OfficerActivationPanel from './components/OfficerActivationPanel';
 import MulLinkPanel from './components/MulLinkPanel';
 import AbilityChoicePanel from './components/AbilityChoicePanel';
+import AgentObserverPanel from './components/AgentObserverPanel';
 import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
@@ -967,6 +968,7 @@ function App() {
             </div>
           )}
 
+          <AgentObserverPanel />
           <MulLinkPanel />
           <OfficerActivationPanel />
           <AbilityChoicePanel />
