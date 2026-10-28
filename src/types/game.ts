@@ -566,6 +566,7 @@ export type GodCardInput = {
   limit?: number;
   conditionText?: string | null;
   effectText?: string | null;
+  imageUrl?: string | null;
 };
 
 /** Ожидающий выбор домена Веры после критического успеха. */

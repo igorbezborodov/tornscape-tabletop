@@ -33,6 +33,21 @@ const ForetellPanel = () => {
     });
   }
 
+  const detailFor = (id: string): string | undefined => {
+    if (id === 'keep') return 'Обе верхние карты остаются на месте.';
+    if (id === 'god') {
+      return pendingForetell.godCard?.effectText ??
+        pendingForetell.godCard?.conditionText ??
+        undefined;
+    }
+    if (id === 'ether' && pendingForetell.etherealCard) {
+      const phenomenon = ETHEREAL_PHENOMENA[pendingForetell.etherealCard];
+      return `Положительный: ${phenomenon.positive} Отрицательный: ${phenomenon.negative}`;
+    }
+    if (id === 'both') return 'Обе карты уходят в низ соответствующих колод.';
+    return undefined;
+  };
+
   return (
     <div
       style={{
@@ -55,6 +70,7 @@ const ForetellPanel = () => {
             key={option.id}
             type="button"
             onClick={() => resolveForetell(option.id)}
+            title={detailFor(option.id)}
             style={{
               padding: '7px 9px',
               borderRadius: 5,
@@ -65,7 +81,20 @@ const ForetellPanel = () => {
               textAlign: 'left',
             }}
           >
-            {option.label}
+            <span>{option.label}</span>
+            {detailFor(option.id) ? (
+              <span
+                style={{
+                  display: 'block',
+                  marginTop: 3,
+                  fontSize: 11,
+                  opacity: 0.72,
+                  lineHeight: 1.35,
+                }}
+              >
+                {detailFor(option.id)}
+              </span>
+            ) : null}
           </button>
         ))}
       </div>

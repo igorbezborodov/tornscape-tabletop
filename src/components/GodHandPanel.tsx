@@ -4,6 +4,13 @@ import { hasAbility } from '../lib/abilities';
 import { DOMAIN_LABEL } from '../types/game';
 import type { DomainSlug, GodCardInput } from '../types/game';
 
+const DOMAIN_COLOR: Record<DomainSlug, string> = {
+  torgvar: '#c9a227',
+  otraaks: '#c0392b',
+  rouna: '#4a9a55',
+  noktiis: '#7a6a9a',
+};
+
 const NO_TARGET = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
   'punishment', 'spoilage', 'counterattack', 'shield_of_fire',
@@ -36,7 +43,6 @@ const GodHandPanel = () => {
   const {
     godHand,
     godDeck,
-    faithMarkers,
     faithByDomain,
     crystals,
     currentPlayer,
@@ -143,11 +149,6 @@ const GodHandPanel = () => {
 
   if (setupStage !== 'complete' || matchFinished) return null;
 
-  // Ресурсы действующего игрока: цветная Вера по приверженностям и Эфир.
-  const faithDomains = (Object.entries(faithByDomain[actor]) as [DomainSlug, number][]).filter(
-    ([, amount]) => amount > 0,
-  );
-
   const requestBlockStyle = {
     padding: 10,
     borderRadius: 6,
@@ -170,12 +171,20 @@ const GodHandPanel = () => {
   return (
     <div
       style={{
-        background: '#1d2a38',
-        border: '1px solid #3a5068',
-        borderRadius: 8,
-        padding: 14,
+        position: 'fixed',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 900,
+        background: 'rgba(29, 42, 56, 0.98)',
+        borderTop: '1px solid #3a5068',
+        borderRadius: '10px 10px 0 0',
+        padding: '12px 18px 14px',
         fontSize: 13,
-        marginTop: 16,
+        marginTop: 0,
+        maxHeight: '42vh',
+        overflowY: 'auto',
+        boxShadow: '0 -10px 30px rgba(0, 0, 0, 0.45)',
       }}
     >
       <div
@@ -195,37 +204,35 @@ const GodHandPanel = () => {
             рука {hand.length} · колода {godDeck[actor].length}
           </span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13 }}>
-          <span style={{ opacity: 0.7 }}>Ресурсы {playerTitle(actor)}:</span>
-          {faithDomains.length > 0 ? (
-            faithDomains.map(([domain, amount]) => (
-              <span
-                key={domain}
-                style={{
-                  padding: '3px 10px',
-                  borderRadius: 999,
-                  background: '#26384a',
-                  border: '1px solid #3a5068',
-                }}
-                title={`Маркеры Веры приверженности ${DOMAIN_LABEL[domain] ?? domain}`}
-              >
-                ✨ {DOMAIN_LABEL[domain] ?? domain}: <b>{amount}</b>
-              </span>
-            ))
-          ) : (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
+          <span style={{ opacity: 0.7 }}>Вера {playerTitle(actor)}:</span>
+          {(Object.keys(DOMAIN_COLOR) as DomainSlug[]).map(domain => (
             <span
+              key={domain}
               style={{
-                padding: '3px 10px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                padding: '3px 9px',
                 borderRadius: 999,
                 background: '#26384a',
                 border: '1px solid #3a5068',
-                opacity: 0.7,
               }}
-              title="Всего Маркеров Веры (без приверженности)"
+              title={`Маркеры Веры: ${DOMAIN_LABEL[domain] ?? domain}`}
             >
-              ✨ Вера: <b>{faithMarkers[actor]}</b>
+              <span
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: '50%',
+                  background: DOMAIN_COLOR[domain],
+                  border: '1px solid rgba(255,255,255,0.35)',
+                  flexShrink: 0,
+                }}
+              />
+              {DOMAIN_LABEL[domain] ?? domain} <b>{faithByDomain[actor][domain] ?? 0}</b>
             </span>
-          )}
+          ))}
           <span
             style={{
               padding: '3px 10px',
@@ -235,7 +242,7 @@ const GodHandPanel = () => {
             }}
             title="Кристаллы Эфира: тратятся на перебросы кубиков"
           >
-            💎 Кристаллы Эфира: <b>{crystals[actor] ?? 0}</b>
+            💎 Эфир: <b>{crystals[actor] ?? 0}</b>
           </span>
         </div>
       </div>

@@ -213,6 +213,7 @@ import {
   allegianceFor,
   createWhirlwind,
   isInWhirlwind,
+  poorVisibilityHexsons,
   reactionsBlockedInWhirlwind,
   takeEtherCrystals,
   whirlwindDirectionIndex,
@@ -3420,6 +3421,18 @@ function addLogs(entries: Array<string | { text: string; step?: string }>): void
 
 const log = (text: string, step?: string) => addLogs([{ text, step }]);
 
+/** Зона Плохой Видимости: сам Вихрь и соседние с ним Гексоны. */
+const inPoorVisibilityZone = (
+  whirlwinds: GameState['whirlwinds'],
+  position: HexCoord,
+  centers: Set<string>,
+): boolean =>
+  whirlwinds.some(whirlwind =>
+    poorVisibilityHexsons(whirlwind).includes(
+      hexKey(hexsonOf(position, centers)),
+    ),
+  );
+
 /** «Чутьё Эфира»: проход через обычный Вихрь не вызывает эффектов. */
 const ignoresWhirlwindEffects = (
   unit: Unit,
@@ -5862,11 +5875,16 @@ const buildAttackContextFor = (
 } => {
   const poorVisibility =
     !hasOculars(attacker) &&
-    state.whirlwinds.some(
-      whirlwind =>
-        isInWhirlwind(whirlwind, attacker.position) ||
-        isInWhirlwind(whirlwind, target.position),
-    );
+    (inPoorVisibilityZone(
+      state.whirlwinds,
+      attacker.position,
+      state.hexsonCenters,
+    ) ||
+      inPoorVisibilityZone(
+        state.whirlwinds,
+        target.position,
+        state.hexsonCenters,
+      ));
   const nearEtherCrystals =
     state.terrain.get(hexKey(attacker.position))?.type === 'etherCrystals' ||
     hexNeighbors(attacker.position).some(
@@ -18243,11 +18261,17 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const counterResults = declaredCounters.map(
       ({ reactor, tile: counterTile, spearWallBonus, firstStrike }) => {
-      const counterPoorVisibility = state.whirlwinds.some(
-        whirlwind =>
-          isInWhirlwind(whirlwind, reactor.position) ||
-          isInWhirlwind(whirlwind, attacker.position),
-      );
+      const counterPoorVisibility =
+        inPoorVisibilityZone(
+          state.whirlwinds,
+          reactor.position,
+          state.hexsonCenters,
+        ) ||
+        inPoorVisibilityZone(
+          state.whirlwinds,
+          attacker.position,
+          state.hexsonCenters,
+        );
       const effectiveCounterTile =
         counterTile.kind === 'rangedAttack' &&
         !counterTile.effectOnCritical &&
@@ -22106,7 +22130,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     const openChoice = (
       stage: string,
       title: string,
-      options: Array<{ id: string; label: string }>,
+      options: Array<{
+        id: string;
+        label: string;
+        detail?: string;
+        imageUrl?: string | null;
+      }>,
       payload: Record<string, unknown> = {},
     ): void => {
       if (options.length === 0) {
@@ -22703,19 +22732,34 @@ export const useGameStore = create<GameState>((set, get) => ({
             finish();
             break;
           }
-          const options = [
+          const options: Array<{
+            id: string;
+            label: string;
+            detail?: string;
+            imageUrl?: string | null;
+          }> = [
             { id: 'keep', label: 'Оставить верхние карты на месте' },
           ];
           if (ownDeck[0]) {
             options.push({
               id: 'own',
               label: `«${ownDeck[0].name}» — в низ своей колоды`,
+              detail:
+                ownDeck[0].effectText ??
+                ownDeck[0].conditionText ??
+                'Карта Бога',
+              imageUrl: ownDeck[0].imageUrl ?? null,
             });
           }
           if (opponentDeck[0]) {
             options.push({
               id: 'opponent',
               label: `«${opponentDeck[0].name}» — в низ колоды оппонента`,
+              detail:
+                opponentDeck[0].effectText ??
+                opponentDeck[0].conditionText ??
+                'Карта Бога',
+              imageUrl: opponentDeck[0].imageUrl ?? null,
             });
           }
           openChoice(

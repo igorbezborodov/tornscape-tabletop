@@ -39,13 +39,19 @@ const EtherealPanel = () => {
     id: string;
     label: string;
     disabled?: boolean;
+    detail?: string;
+    imageUrl?: string | null;
   }) => (
     <button
       key={option.id}
       type="button"
       onClick={() => chooseEtherealOption(option.id)}
       disabled={option.disabled}
+      title={option.detail ?? option.label}
       style={{
+        display: 'flex',
+        gap: 8,
+        alignItems: 'flex-start',
         padding: '7px 9px',
         borderRadius: 5,
         border: '1px solid #7663a8',
@@ -56,7 +62,27 @@ const EtherealPanel = () => {
         opacity: option.disabled ? 0.5 : 1,
       }}
     >
-      {option.label}
+      {option.imageUrl ? (
+        <img
+          src={option.imageUrl}
+          alt=""
+          style={{
+            width: 54,
+            height: 76,
+            objectFit: 'cover',
+            borderRadius: 4,
+            flexShrink: 0,
+          }}
+        />
+      ) : null}
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+        <span>{option.label}</span>
+        {option.detail ? (
+          <span style={{ fontSize: 11, opacity: 0.75, lineHeight: 1.35 }}>
+            {option.detail}
+          </span>
+        ) : null}
+      </span>
     </button>
   );
   const specialHexOptions = (request?.options ?? []).filter(

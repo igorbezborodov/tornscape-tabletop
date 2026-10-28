@@ -29,18 +29,19 @@ import MulLinkPanel from './components/MulLinkPanel';
 import AbilityChoicePanel from './components/AbilityChoicePanel';
 import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
-import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
-import { scenarioById } from './lib/scenarios';
+import { checkActionLegality } from './lib/actions';
+import { scenarioById, scoreMatch } from './lib/scenarios';
 import {
   ACTION_LABEL,
   DOMAIN_LABEL,
   MINI_STATUS_LABEL,
+  SCENARIO_MARKER_ICON,
+  SCENARIO_MARKER_LABEL,
   SETUP_STAGE_LABEL,
   STATE_MARKER_ICON,
   STATE_MARKER_LABEL,
   TERRAIN_LABEL,
   TURN_PHASE_LABEL,
-  type PlayerId,
 } from './types/game';
 import { hexKey } from './lib/hex';
 import { describeDice } from './lib/dice';
@@ -52,14 +53,6 @@ import {
   savedGameSummary,
   startAutoSave,
 } from './lib/persistence';
-
-// Краткая сводка по ростеру: лидер, число моделей и затраченные очки.
-const describeRoster = (selection: RosterSelection): string => {
-  const hero = selection.heroName || 'без лидера';
-  const models = selectionUnitCount(selection);
-  const points = selectionPoints(selection);
-  return `${hero}, ${models} юн., ${points}/${selection.formatPoints} оч.`;
-};
 
 const formatSaveTime = (timestamp: number): string =>
   new Date(timestamp).toLocaleString('ru-RU', {
@@ -115,8 +108,9 @@ function App() {
   const [isGameStarted, setIsGameStarted] = useState(false);
   // Ростеры держим в App, чтобы при возврате на экран сборки выбор не терялся.
   const [rosters, setRosters] = useState<RosterMap | undefined>(undefined);
-  // Журнал партии открывается popup-ом из левого нижнего угла.
+  // Журнал и легенда открываются popup-ами над панелью Карт Богов.
   const [logOpen, setLogOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
   const [savedGame, setSavedGame] = useState(loadGameSave);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(
     savedGame?.savedAt ?? null,
@@ -131,7 +125,6 @@ function App() {
   const {
     units,
     terrain,
-    whirlwinds,
     setupStage,
     activeUnitId,
     activation,
@@ -151,7 +144,6 @@ function App() {
     continueActionRoll,
     scenario,
     stats,
-    faithMarkers,
     faithByDomain,
     crystals,
     score,
@@ -190,10 +182,7 @@ function App() {
     (activation?.pendingCounters ?? []).map(counter => counter.unitId),
   );
 
-  const unitsP1 = units.filter(u => u.player === 'player1' && u.hp > 0 && u.deployed).length;
-  const unitsP2 = units.filter(u => u.player === 'player2' && u.hp > 0 && u.deployed).length;
-  const reserveP1 = units.filter(u => u.player === 'player1' && u.reserve && !u.dead).length;
-  const reserveP2 = units.filter(u => u.player === 'player2' && u.reserve && !u.dead).length;
+  const currentScore = score ?? scoreMatch(scenario, stats);
   const pendingGroupUnits = pendingActivationGroupId
     ? units.filter(
         unit =>
@@ -240,19 +229,6 @@ function App() {
   };
 
   const savedSummary = savedGame ? savedGameSummary(savedGame) : null;
-
-  const playerChip = (player: PlayerId) => (
-    <span
-      style={{
-        background: player === 'player1' ? '#4a6a8a' : '#8a4a4a',
-        padding: '4px 12px',
-        borderRadius: 16,
-        fontSize: 15,
-      }}
-    >
-      {playerTitle(player)}
-    </span>
-  );
 
   // Основная кнопка фазы: каждое действие строго соответствует шагу правил.
   const renderPhaseControls = () => {
@@ -371,6 +347,25 @@ function App() {
                 Шаг 8: завершить Активацию
               </button>
             )}
+            {(!active || active.dead || active.hp <= 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (activation) finishActivation();
+                  else endTurn();
+                }}
+                style={{
+                  ...phaseButtonStyle,
+                  background: '#8a4a4a',
+                  color: '#fff',
+                  fontSize: 15,
+                }}
+              >
+                {activation
+                  ? 'Завершить Активацию погибшей миниатюры'
+                  : 'Передать ход'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => endTurn()}
@@ -448,7 +443,7 @@ function App() {
           alignSelf: 'flex-start',
           position: 'sticky',
           top: 16,
-          maxHeight: 'calc(100vh - 32px)',
+          maxHeight: 'calc(58vh - 32px)',
           overflowY: 'auto',
         }}
       >
@@ -543,8 +538,18 @@ function App() {
                     !tile.faithCost ||
                     (faithByDomain[currentPlayer]?.[tile.faithCost.domain] ?? 0) >=
                       tile.faithCost.amount;
-                  const affordable =
-                    active.timeMarkers >= tile.timeCost && faithAffordable;
+                  const legality = activation
+                    ? checkActionLegality(active, tile, activation.usage)
+                    : {
+                        allowed: false,
+                        reason: 'Сначала начните Активацию.',
+                      };
+                  const affordable = legality.allowed && faithAffordable;
+                  const disabledReason = !faithAffordable
+                    ? `Недостаточно Веры: нужно ${tile.faithCost?.amount} ${tile.faithCost ? DOMAIN_LABEL[tile.faithCost.domain] : ''}`
+                    : !legality.allowed
+                      ? legality.reason
+                      : (tile.description ?? ACTION_LABEL[tile.kind]);
                   return (
                     <button
                       key={tile.id}
@@ -555,11 +560,7 @@ function App() {
                         ...actionButtonStyle(affordable),
                         borderColor: isSelected ? '#c9a227' : '#55708a',
                       }}
-                      title={
-                        !faithAffordable
-                          ? `Недостаточно Веры: нужно ${tile.faithCost?.amount} ${tile.faithCost ? DOMAIN_LABEL[tile.faithCost.domain] : ''}`
-                          : (tile.description ?? ACTION_LABEL[tile.kind])
-                      }
+                      title={disabledReason}
                     >
                       <b>{tile.name}</b> · {ACTION_LABEL[tile.kind]}
                       <span style={{ opacity: 0.8 }}>
@@ -571,6 +572,19 @@ function App() {
                         {tile.range > 0 ? ` · дист. ${tile.range}` : ''}
                         {tile.damage ? ` · урон ${tile.damage}` : ''}
                       </span>
+                      {!affordable && disabledReason ? (
+                        <span
+                          style={{
+                            display: 'block',
+                            marginTop: 3,
+                            fontSize: 11,
+                            color: '#e0a0a0',
+                            lineHeight: 1.3,
+                          }}
+                        >
+                          {disabledReason}
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
@@ -665,8 +679,8 @@ function App() {
   const scenarioInfo = scenarioById(scenario);
 
   return (
-    <div style={{ padding: 20, fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', minHeight: '100vh', color: '#fff' }}>
-      {/* Шапка: слева заголовок и описание поля, справа — сценарий и ресурсы. */}
+    <div style={{ padding: 20, paddingBottom: 'calc(42vh + 36px)', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', minHeight: '100vh', color: '#fff' }}>
+      {/* Шапка: заголовок слева, сценарий справа. */}
       <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div style={{ flex: '1 1 560px', minWidth: 320 }}>
           <h1 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 16, fontSize: 30, flexWrap: 'wrap' }}>
@@ -680,32 +694,9 @@ function App() {
                 : `Подготовка · ${SETUP_STAGE_LABEL[setupStage]}`}
             </span>
           </h1>
-
-          <p style={{ opacity: 0.75, fontSize: 16, lineHeight: 1.5, marginTop: 0, maxWidth: 640 }}>
-            Поле из гексонов: гексон — «цветок» из 7 гексов в светлом контуре. Объёмный
-            и Опасный ландшафт показаны текстурами. Клик по своей миниатюре начинает
-            Активацию: карточка, состояние и Действия — слева, цель атаки — справа.
-            Активированные миниатюры обведены серым пунктиром.
-            {setupStage !== 'complete' && (
-              <>
-                {' '}
-                <b style={{ color: '#c9a227' }}>
-                  Партия на этапе подготовки (Шаги 1–3): сценарий, инициатива, атакующий, зоны и расстановка.
-                </b>
-              </>
-            )}
-          </p>
-
-          <p style={{ opacity: 0.65, fontSize: 15, marginTop: -6, maxWidth: 640 }}>
-            В строю Игрока 1: {unitsP1} юн.{reserveP1 > 0 ? ` (+${reserveP1} в Резерве)` : ''} · Игрока 2:{' '}
-            {unitsP2} юн.{reserveP2 > 0 ? ` (+${reserveP2} в Резерве)` : ''}
-            {rosters
-              ? ` · Ростеры: ${describeRoster(rosters.player1)} / ${describeRoster(rosters.player2)}`
-              : ''}
-          </p>
         </div>
 
-        {/* Сценарий и ресурсы — правый верхний угол */}
+        {/* Сценарий: условия и текущие Победные Очки */}
         <div style={{ ...panelStyle, width: 400, maxWidth: '100%', fontSize: 15 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <b>Сценарий {scenarioInfo.number}: {scenarioInfo.name}</b>
@@ -719,27 +710,14 @@ function App() {
             ))}
           </ul>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 13 }}>
-            <div>
-              {playerChip('player1')} 💎 {crystals.player1} · ✨ {faithMarkers.player1}
-            </div>
-            <div>
-              {playerChip('player2')} 💎 {crystals.player2} · ✨ {faithMarkers.player2}
-            </div>
-            <div style={{ opacity: 0.8 }}>Потери: {stats.player1.lossesPoints} оч.</div>
-            <div style={{ opacity: 0.8 }}>Потери: {stats.player2.lossesPoints} оч.</div>
-            <div style={{ opacity: 0.8 }}>Вихри: {whirlwinds.length}</div>
-            <div style={{ opacity: 0.8 }}>
-              Лидер: {stats.player1.leaderAlive ? 'жив' : 'погиб'}
-            </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 14 }}>
+            <span>
+              Игрок 1: <b>{currentScore.player1}</b> ПО
+            </span>
+            <span>
+              Игрок 2: <b>{currentScore.player2}</b> ПО
+            </span>
           </div>
-
-          {score && (
-            <div style={{ marginTop: 10, padding: 8, background: '#1f2c3a', borderRadius: 6, fontSize: 14 }}>
-              Победные Очки — Игрок 1: <b>{score.player1}</b>, Игрок 2: <b>{score.player2}</b> ·{' '}
-              {score.winner === 'draw' ? 'ничья' : `победа ${playerTitle(score.winner)}`}
-            </div>
-          )}
 
           <div
             style={{
@@ -1219,36 +1197,120 @@ function App() {
       {/* Карты Богов — нижняя часть экрана, на всю ширину */}
       <GodHandPanel />
 
-      {/* Журнал партии: кнопка в левом нижнем углу открывает popup */}
-      <button
-        type="button"
-        onClick={() => setLogOpen(open => !open)}
-        title="Журнал партии"
+      {/* Плавающая панель кнопок над Картами Богов. */}
+      <div
         style={{
           position: 'fixed',
-          left: 20,
-          bottom: 20,
+          right: 20,
+          bottom: 'calc(42vh + 16px)',
           zIndex: 950,
-          padding: '10px 16px',
-          borderRadius: 10,
-          border: '1px solid #55708a',
-          background: '#2a3a4d',
-          color: '#fff',
-          fontSize: 14,
-          cursor: 'pointer',
-          boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+          alignItems: 'flex-end',
         }}
       >
-        📜 Журнал партии{logs.length > 0 ? ` · ${logs.length}` : ''}
-      </button>
+        <button
+          type="button"
+          onClick={() => {
+            setLegendOpen(open => !open);
+            setLogOpen(false);
+          }}
+          title="Легенда обозначений"
+          style={{
+            padding: '9px 14px',
+            borderRadius: 10,
+            border: '1px solid #55708a',
+            background: '#2a3a4d',
+            color: '#fff',
+            fontSize: 13,
+            cursor: 'pointer',
+            boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45)',
+          }}
+        >
+          🗺️ Легенда
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setLogOpen(open => !open);
+            setLegendOpen(false);
+          }}
+          title="Журнал партии"
+          style={{
+            padding: '10px 16px',
+            borderRadius: 10,
+            border: '1px solid #55708a',
+            background: '#2a3a4d',
+            color: '#fff',
+            fontSize: 14,
+            cursor: 'pointer',
+            boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45)',
+          }}
+        >
+          📜 Журнал партии{logs.length > 0 ? ` · ${logs.length}` : ''}
+        </button>
+      </div>
+
+      {legendOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            right: 20,
+            bottom: 'calc(42vh + 106px)',
+            zIndex: 960,
+            width: 'min(360px, calc(100vw - 40px))',
+            maxHeight: '55vh',
+            overflowY: 'auto',
+            padding: 14,
+            background: '#2a3a4d',
+            border: '1px solid #55708a',
+            borderRadius: 10,
+            boxShadow: '0 12px 34px rgba(0, 0, 0, 0.55)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <h3 style={{ margin: 0, fontSize: 17 }}>Легенда обозначений</h3>
+            <button
+              type="button"
+              onClick={() => setLegendOpen(false)}
+              aria-label="Закрыть легенду"
+              style={{
+                width: 28,
+                height: 28,
+                border: 'none',
+                borderRadius: 6,
+                background: '#3a4a5d',
+                color: '#fff',
+                fontSize: 16,
+                lineHeight: 1,
+                cursor: 'pointer',
+              }}
+            >
+              ×
+            </button>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 13 }}>
+            <div>{SCENARIO_MARKER_ICON.portable} {SCENARIO_MARKER_LABEL.portable} — несёт миниатюра</div>
+            <div>{SCENARIO_MARKER_ICON.bound} {SCENARIO_MARKER_LABEL.bound} — снимается по условию</div>
+            <div>{SCENARIO_MARKER_ICON.prisoner} {SCENARIO_MARKER_LABEL.prisoner}</div>
+            <div>{SCENARIO_MARKER_ICON.common} {SCENARIO_MARKER_LABEL.common} — открывается по сценарию</div>
+            <div>Эфирный Вихрь — число в центре: запас Эфира</div>
+            <div>Цветной кружок у Вихря — Приверженность: 🟡 Торгвар · 🔴 Отраакс · 🟢 Роуна · ⚫ Ноктиис</div>
+            <div>Красная стрелка — сторона «Успех + Успех»</div>
+            <div>◆ золотой ромб — Маркер Времени</div>
+            <div>Серый пунктир вокруг миниатюры — уже активирована</div>
+          </div>
+        </div>
+      )}
 
       {logOpen && (
         <div
           style={{
             position: 'fixed',
-            left: 20,
-            bottom: 72,
-            zIndex: 940,
+            right: 20,
+            bottom: 'calc(42vh + 106px)',
+            zIndex: 960,
             width: 'min(480px, calc(100vw - 40px))',
             maxHeight: '55vh',
             display: 'flex',

@@ -23,6 +23,19 @@
 import type { ActionKind, ActionTile, TerrainData, Unit } from '../types/game';
 import { effectiveMovement, effectiveRunMovement } from './stateMarkers';
 
+/** Действия, которые нельзя повторять даже разными плитками одного вида. */
+const SINGLE_USE_KINDS = new Set<ActionKind>([
+  'step',
+  'run',
+  'concentrate',
+  'defend',
+  'investigate',
+  'takeItem',
+  'healWounds',
+  'burrow',
+  'surface',
+]);
+
 /** Стандартные Действия, не привязанные к Плиткам конкретной миниатюры. */
 export const standardActionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
   const stepRange = effectiveMovement(unit, terrain);
@@ -264,6 +277,28 @@ export const checkActionLegality = (
 
   if (usage.actionIds.includes(tile.id)) {
     return { allowed: false, reason: `Действие «${tile.name}» уже использовано в этой Активации.` };
+  }
+
+  // Похожее действие: та же плитка по названию или действие того же
+  // одноразового вида, но с другим id (например, второй «Шаг» с другой карты).
+  const availableTiles = [
+    ...actionsFor(unit),
+    ...(unit.specialAttackTiles ?? []),
+  ];
+  const usedSimilar = usage.actionIds.some(id => {
+    if (id === tile.id) return false;
+    const usedTile = availableTiles.find(candidate => candidate.id === id);
+    if (!usedTile) return false;
+    return (
+      usedTile.name.trim().toLowerCase() === tile.name.trim().toLowerCase() ||
+      (SINGLE_USE_KINDS.has(tile.kind) && usedTile.kind === tile.kind)
+    );
+  });
+  if (usedSimilar) {
+    return {
+      allowed: false,
+      reason: `Похожее действие уже использовано в этой Активации.`,
+    };
   }
 
   if (unit.timeMarkers < tile.timeCost) {

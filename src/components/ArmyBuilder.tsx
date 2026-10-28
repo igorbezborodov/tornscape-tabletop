@@ -636,6 +636,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
           tags: spell.tags ?? [],
           conditionText: spell.conditionText ?? null,
           effectText: spell.effectText ?? null,
+          imageUrl: spell.imageUrl ?? null,
         })),
       );
     startGameWithRosters(

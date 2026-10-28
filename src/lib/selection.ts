@@ -10,6 +10,10 @@ export type SelectionOption = {
   id: string;
   label: string;
   disabled?: boolean;
+  /** Подсказка/описание для наведения на вариант. */
+  detail?: string;
+  /** Изображение карты для превью. */
+  imageUrl?: string | null;
 };
 
 export type SelectionRequest = {

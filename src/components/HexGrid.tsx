@@ -6,7 +6,6 @@ import { footprintAt, isHexsonMover, orientationCount, unitFootprint } from '../
 import { zoneHexKeys } from '../lib/setup';
 import {
   SCENARIO_MARKER_ICON,
-  SCENARIO_MARKER_LABEL,
   STATE_MARKER_ICON,
   DAMAGE_TYPE_LABEL,
   DOMAIN_LABEL,
@@ -146,7 +145,6 @@ const HexGrid = () => {
   const [pendingGodHexChoice, setPendingGodHexChoice] = useState<HexCoord | null>(null);
   const [pendingGodWhirlwindId, setPendingGodWhirlwindId] = useState<string | null>(null);
   const [pendingGhostGateHex, setPendingGhostGateHex] = useState<HexCoord | null>(null);
-  const [legendOpen, setLegendOpen] = useState(true);
 
   const isDeployment = setupStage === 'deployment';
 
@@ -2165,55 +2163,6 @@ const HexGrid = () => {
           </button>
         </div>
       )}
-
-      {/* Легенда обозначений на гексах. */}
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 10,
-          right: 12,
-          maxWidth: 260,
-          background: 'rgba(15, 24, 34, 0.94)',
-          border: '1px solid #3a4a5d',
-          borderRadius: 8,
-          padding: 8,
-          fontSize: 11,
-          color: '#cfe3f7',
-          lineHeight: 1.5,
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setLegendOpen(open => !open)}
-          style={{
-            width: '100%',
-            textAlign: 'left',
-            background: 'none',
-            border: 'none',
-            color: '#9ecbff',
-            cursor: 'pointer',
-            fontSize: 11,
-            fontWeight: 'bold',
-            padding: 0,
-            marginBottom: legendOpen ? 6 : 0,
-          }}
-        >
-          {legendOpen ? '▾' : '▸'} Легенда обозначений
-        </button>
-        {legendOpen && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <div>{SCENARIO_MARKER_ICON.portable} {SCENARIO_MARKER_LABEL.portable} — несёт миниатюра</div>
-            <div>{SCENARIO_MARKER_ICON.bound} {SCENARIO_MARKER_LABEL.bound} — снимается по условию</div>
-            <div>{SCENARIO_MARKER_ICON.prisoner} {SCENARIO_MARKER_LABEL.prisoner}</div>
-            <div>{SCENARIO_MARKER_ICON.common} {SCENARIO_MARKER_LABEL.common} — открывается по сценарию</div>
-            <div>Эфирный Вихрь — число в центре: запас Эфира</div>
-            <div>Цветной кружок у Вихря — Приверженность: 🟡 Торгвар · 🔴 Отраакс · 🟢 Роуна · ⚫ Ноктиис</div>
-            <div>Красная стрелка — сторона «Успех + Успех»</div>
-            <div>◆ золотой ромб — Маркер Времени</div>
-            <div>Серый пунктир вокруг миниатюры — уже активирована</div>
-          </div>
-        )}
-      </div>
 
       {/* Управление камерой */}
       <div style={{ position: 'absolute', top: 12, right: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>

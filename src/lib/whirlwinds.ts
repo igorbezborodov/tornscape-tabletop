@@ -87,11 +87,11 @@ export const takeEtherCrystals = (
 };
 
 /**
- * Миниатюра находится «в Вихре», если её Гексон совпадает с центром Вихря или
- * является одним из шести соседних.
+ * Миниатюра находится «в Вихре», только если её Гексон совпадает с центром
+ * Вихря. Соседний Гексон даёт возможность Исследования, но не Попадание в Вихрь.
  */
 export const isInWhirlwind = (whirlwind: Whirlwind, position: HexCoord): boolean =>
-  hexsonDistance(whirlwind.position, position) < 1.5;
+  hexsonDistance(whirlwind.position, position) < 0.5;
 
 /** Гексоны Зоны Плохой Видимости вокруг Вихря. */
 export const poorVisibilityHexsons = (whirlwind: Whirlwind): string[] =>
