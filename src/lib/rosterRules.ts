@@ -1053,6 +1053,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     push: pushMatch ? Number(pushMatch[1]) : undefined,
     pull: /Притянуть/i.test(description) ? true : undefined,
     charge: chargeBonusesOf(description),
+    control: /Контроль/i.test(description) ? true : undefined,
     area,
     chain,
     circular: /Круговая атака/i.test(description),
@@ -1310,6 +1311,15 @@ const mergeEquipmentBonuses = (
   noCounter: Boolean(left.noCounter || right.noCounter),
   startRampage: Boolean(left.startRampage || right.startRampage),
 });
+
+/** Действие и пассивный модификатор снаряжения по slug. */
+export const equipmentActionForSlug = (slug: string): ActionTile | undefined =>
+  EQUIPMENT_ACTIONS[slug];
+
+export const equipmentModifierForSlug = (slug: string) =>
+  EQUIPMENT_STAT_MODIFIERS[slug];
+
+export const mergeEquipmentBonusesFor = mergeEquipmentBonuses;
 
 const equipmentModifiers = (equipment: ReturnType<typeof equipmentForBearer>) =>
   equipment.reduce(

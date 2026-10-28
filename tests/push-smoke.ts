@@ -1,0 +1,32 @@
+import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
+import { useGameStore } from '../src/store/gameStore';
+import { hexDistance, hexNeighbors } from '../src/lib/hex';
+import type { ActionTile } from '../src/types/game';
+
+const store = useGameStore;
+const build = (tag: string): RosterSelection => {
+  const s = createEmptySelection(300);
+  ['Лидер', 'Воин', 'Стрелок'].forEach((name, i) => s.units.push({ unitId: `${tag}-${i}`, slug: `${tag}-${i}`, name: `${name} ${tag}`, points: 60, limit: 1, weight: i, uniqKey: null, imageUrl: null, cardImageUrl: null, cardBackImageUrl: null, requires: [], quantity: 1, optionId: `o-${tag}-${i}` }));
+  s.heroName = `Лидер ${tag}`;
+  return s;
+};
+store.getState().startGameWithRosters(expandUnitsForBattle(build('p1')), expandUnitsForBattle(build('p2')), { scenario: 'meetingEngagement' });
+const base=store.getState();
+const actorBase=base.units.find(u=>u.player==='player1')!;
+const allyBase=base.units.filter(u=>u.player==='player1' && u.id!==actorBase.id)[0]!;
+const enemyBase=base.units.find(u=>u.player==='player2')!;
+const center=base.grid.find(h=>base.whirlwinds.every(w=>hexDistance(h,w.position)>6))!;
+const neighbors=hexNeighbors(center).filter(h=>base.grid.some(g=>g.q===h.q&&g.r===h.r));
+const allyPos=neighbors[0]!, enemyPos=neighbors[1]!;
+const pushTile: ActionTile={id:'push-test',name:'Толчок',kind:'meleeAttack',timeCost:1,range:1,damage:0,noDamageAttack:true,push:1,pool:{attack:1,agility:0,mastery:0}};
+const actor={...actorBase,position:center,deployed:true,reserve:false,activated:false,hp:5,maxHp:5,stateMarkers:[],statuses:[],timeMarkers:0,size:'infantry' as const,attackTiles:[pushTile],cardActions:true};
+const ally={...allyBase,position:allyPos,deployed:true,reserve:false,activated:false,hp:5,maxHp:5,stateMarkers:[],statuses:[],size:'infantry' as const};
+const enemy={...enemyBase,position:enemyPos,deployed:true,reserve:false,activated:false,hp:5,maxHp:5,stateMarkers:[],statuses:[],size:'infantry' as const};
+store.setState({units:[actor,ally,enemy],setupStage:'complete',phase:'activation',currentPlayer:'player1',activeUnitId:null,activation:null,pendingFaithAction:null,pendingSurface:null,pendingWhirlwindDomain:null,ethereal:{...store.getState().ethereal,draws:[],context:null,unreturned:[],resolving:false},matchFinished:false});
+store.getState().beginActivation(actor.id);
+store.getState().selectAction('push-test');
+const ids=store.getState().activation?.targetIds??[];
+console.log('targets',ids,'ally',ally.id,'enemy',enemy.id);
+if(ids.includes(ally.id)) throw new Error('push action allowed ally target');
+if(!ids.includes(enemy.id)) throw new Error('push action missing enemy target');
+console.log('OK push target is enemy only');

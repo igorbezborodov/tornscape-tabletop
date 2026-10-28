@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import HexGrid from './components/HexGrid';
 import SetupPanel from './components/SetupPanel';
-import ArmyBuilder, { type RosterMap } from './components/ArmyBuilder';
+import type { RosterMap } from './components/ArmyBuilder';
+
+const ArmyBuilder = lazy(() => import('./components/ArmyBuilder'));
 import GodHandPanel from './components/GodHandPanel';
 import FaithChoicePanel from './components/FaithChoicePanel';
 import EtherealPanel from './components/EtherealPanel';
@@ -24,6 +26,7 @@ import BellyEmptyingPanel from './components/BellyEmptyingPanel';
 import WhirlwindMovementPanel from './components/WhirlwindMovementPanel';
 import OfficerActivationPanel from './components/OfficerActivationPanel';
 import MulLinkPanel from './components/MulLinkPanel';
+import AbilityChoicePanel from './components/AbilityChoicePanel';
 import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
@@ -637,18 +640,24 @@ function App() {
             </div>
           </div>
         )}
-        <ArmyBuilder
-          initialRosters={rosters}
-          initialScenario={scenario}
-          onStart={selectedRosters => {
-            // Старое автосохранение не должно пережить старт новой партии.
-            clearGameSave();
-            setSavedGame(null);
-            setLastSavedAt(null);
-            setRosters(selectedRosters);
-            setIsGameStarted(true);
-          }}
-        />
+        <Suspense
+          fallback={
+            <div style={panelStyle}>Загрузка коллекции и конструктора армии…</div>
+          }
+        >
+          <ArmyBuilder
+            initialRosters={rosters}
+            initialScenario={scenario}
+            onStart={selectedRosters => {
+              // Старое автосохранение не должно пережить старт новой партии.
+              clearGameSave();
+              setSavedGame(null);
+              setLastSavedAt(null);
+              setRosters(selectedRosters);
+              setIsGameStarted(true);
+            }}
+          />
+        </Suspense>
       </>
     );
   }
@@ -954,6 +963,7 @@ function App() {
 
           <MulLinkPanel />
           <OfficerActivationPanel />
+          <AbilityChoicePanel />
           <FaithChoicePanel />
           <SealCancellationPanel />
           <EquipmentChoicePanel />

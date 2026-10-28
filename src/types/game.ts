@@ -257,6 +257,8 @@ export type ActionTile = {
   requiresRunAction?: boolean;
   /** «Натиск»: бонусные кубики, если действие совершено после Бега. */
   charge?: DicePool;
+  /** Действие с правилом «Контроль» (для «Хадир-айн»). */
+  control?: boolean;
   /** Атака по площади / региону / полю: особая зона поражения. */
   area?: 'area' | 'region' | 'field';
   /** Атака по цепи: вторая и третья цели. */
@@ -450,6 +452,10 @@ export type Unit = {
   weConquerorsWhiteUsed?: boolean;
   /** «Быстрая Перезарядка» уже использована в этой Активации. */
   quickReloadUsed?: boolean;
+  /** «Хадир-айн»: бонусы к действиям с правилом «Контроль». */
+  hadirControlAttack?: number;
+  hadirControlMastery?: number;
+  hadirControlAgility?: number;
   /** «Слово Войны»: бонус Кубиков Дистанционной Атаки до конца Хода. */
   rangedAttackBonus?: number;
   /** «Ускорение»: временный бонус к Шагу до конца Активации. */
