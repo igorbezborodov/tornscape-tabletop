@@ -24,6 +24,26 @@ export const hasKeyword = (unit: Unit, keyword: string): boolean => {
   return (unit.keywords ?? []).some(item => normalize(item) === target);
 };
 
+/**
+ * «Офицер»: ключевые слова, которым должны соответствовать союзники.
+ * Текст карточки перечисляет их через «и»: «Приорат Надежды и Матрос».
+ */
+export const officerKeywords = (
+  abilities?: UnitAbilityInfo[],
+): string[] => {
+  const ability = (abilities ?? []).find(candidate =>
+    normalize(candidate.name).startsWith('ОФИЦЕР'),
+  );
+  const match = ability?.text?.match(
+    /с\s+ключевыми\s+словами\s+([^.]+?)(?:\.|$)/i,
+  );
+  if (!match) return [];
+  return match[1]
+    .split(/\s+и\s+/i)
+    .map(keyword => keyword.trim())
+    .filter(Boolean);
+};
+
 /** «Фанатик» и подобные способности: Маркер «Паника» не применяется. */
 export const isPanicImmune = (unit: Unit): boolean =>
   hasAbility(unit, 'ФАНАТИК') ||

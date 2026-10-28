@@ -1324,15 +1324,54 @@ const equipmentForBearer = (
       })),
   );
 
+/** Карточное правило «СВЯЗАННЫЙ: …» — общая связка лидера и спутников. */
+export const hasLinkedUnitRule = (
+  abilities?: Array<{ name: string }>,
+): boolean =>
+  (abilities ?? []).some(ability => /^СВЯЗАННЫЙ\s*:/i.test(ability.name.trim()));
+
+/**
+ * Ключ группы «СОВМЕСТНАЯ АКТИВАЦИЯ». Текст правила одинаков у всех
+ * совместимых вариантов (например, у всех Кёферов любых модификаций),
+ * поэтому карточки с одинаковым текстом попадают в одну группу.
+ */
+export const coActivationGroupKey = (
+  abilities?: Array<{ name: string; text?: string }>,
+): string | null => {
+  const ability = (abilities ?? []).find(candidate =>
+    /^СОВМЕСТНАЯ АКТИВАЦИЯ/i.test(candidate.name.trim()),
+  );
+  const text = ability?.text?.trim();
+  if (!text) return null;
+  const normalized = text
+    .toUpperCase()
+    .replace(/Ё/g, 'Е')
+    .replace(/[—–-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `co:${normalized}`;
+};
+
 export const expandUnitsForBattle = (
   selection: RosterSelection,
   options: { leaderName?: string | null } = {},
 ): RosterUnitInput[] => {
   const leaderName = options.leaderName ?? selection.heroName;
+  const linkedCompanions = selection.companions.filter(
+    companion =>
+      companion.quantity > 0 && hasLinkedUnitRule(companion.abilities),
+  );
+  const linkedParentSlugs = new Set(
+    linkedCompanions.map(companion => companion.parentSlug),
+  );
+  const parentQuantities = new Map(
+    selection.units.map(unit => [unit.slug, unit.quantity] as const),
+  );
 
   const units = selection.units.flatMap((unit) => {
     const derived = deriveCombatStats(unit.points);
     const stats = cardCombatStats(unit, derived) ?? derived;
+    const coActivationGroupId = coActivationGroupKey(unit.abilities);
 
     return Array.from({ length: unit.quantity }, (_, copyIndex) => {
       const equipment =
@@ -1376,6 +1415,13 @@ export const expandUnitsForBattle = (
         ],
         equipment,
         equipmentBonuses: modifiers.bonuses,
+        ...(linkedParentSlugs.has(unit.slug)
+          ? {
+              linkGroupId: `link:${unit.slug}:${copyIndex}`,
+              linkRole: 'leader' as const,
+            }
+          : {}),
+        ...(coActivationGroupId ? { coActivationGroupId } : {}),
         isLeader: false,
         points:
           unit.points + equipment.reduce((sum, item) => sum + item.points, 0),
@@ -1388,8 +1434,13 @@ export const expandUnitsForBattle = (
   const companions = selection.companions.flatMap((companion) => {
     const derived = deriveCombatStats(companion.points);
     const stats = cardCombatStats(companion, derived) ?? derived;
+    const linked = hasLinkedUnitRule(companion.abilities);
+    const coActivationGroupId = coActivationGroupKey(companion.abilities);
+    // Копии связки распределяются по копиям родителя по кругу: два
+    // алхимика с четырьмя гомункулами получают по два спутника каждый.
+    const parentQuantity = parentQuantities.get(companion.parentSlug) ?? 0;
 
-    return Array.from({ length: companion.quantity }, () => ({
+    return Array.from({ length: companion.quantity }, (_, copyIndex) => ({
       id: `companion:${companion.slug}`,
       name: companion.name,
       factionSlug: selection.factionSlug ?? undefined,
@@ -1409,6 +1460,13 @@ export const expandUnitsForBattle = (
       cardActions: stats.cardActions ?? false,
       keywords: companion.keywords ?? [],
       abilities: companion.abilities ?? [],
+      ...(linked && parentQuantity > 0
+        ? {
+            linkGroupId: `link:${companion.parentSlug}:${copyIndex % parentQuantity}`,
+            linkRole: 'member' as const,
+          }
+        : {}),
+      ...(coActivationGroupId ? { coActivationGroupId } : {}),
       isLeader: false,
       points: companion.points,
     }));
@@ -1428,6 +1486,9 @@ export const expandUnitsForBattle = (
       .map(item => item.action)
       .filter((item): item is ActionTile => Boolean(item));
     const modifiers = equipmentModifiers(equipment);
+    const coActivationGroupId = coActivationGroupKey(
+      selection.heroCard?.abilities,
+    );
 
     return {
       id: `hero:${selection.heroSlug}`,
@@ -1460,6 +1521,7 @@ export const expandUnitsForBattle = (
       ],
       equipment,
       equipmentBonuses: modifiers.bonuses,
+      ...(coActivationGroupId ? { coActivationGroupId } : {}),
       isLeader: true,
       points:
         selection.heroPoints +

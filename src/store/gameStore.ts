@@ -146,8 +146,10 @@ import {
   defendReactionBonus,
   flightLevel,
   hasAbility,
+  hasKeyword,
   isPanicImmune,
   isProtectedByDefenderOfWeak,
+  officerKeywords,
   panicDefenseDice,
   regenerationLevel,
   targetMaxRange,
@@ -659,6 +661,15 @@ const unitFromRoster = (
       /ПОХОДНОЕ СНАРЯЖЕНИЕ/i.test(ability.name),
     ),
   boundToUnitId: null,
+  ...(template.linkGroupId
+    ? {
+        linkGroupId: `${player}:${template.linkGroupId}`,
+        linkRole: template.linkRole,
+      }
+    : {}),
+  ...(template.coActivationGroupId
+    ? { coActivationGroupId: `${player}:${template.coActivationGroupId}` }
+    : {}),
   points: template.points,
   domain: template.domain,
   faithDomains: template.faithDomains ?? [],
@@ -2350,6 +2361,17 @@ type GameState = {
   } | null;
   /** Игрок, первым завершивший активацию всех своих миниатюр в этом Ходу. */
   firstFinishedPlayer: PlayerId | null;
+  /** Связанная/совместная группа, активируемая без передачи хода. */
+  pendingActivationGroupId: string | null;
+  /** «Офицер»: выбор одного-двух союзников перед началом Активации. */
+  pendingOfficerActivation: {
+    unitId: string;
+    player: PlayerId;
+    unitName: string;
+    keywords: string[];
+    candidates: Array<{ id: string; name: string }>;
+    selectedIds: string[];
+  } | null;
   /** Фаза V: активный игрок, оставшиеся Вихри и ожидаемый поворот. */
   whirlwindMovement: WhirlwindMovementState | null;
   /** Зарегистрированные отложенные эффекты Карт Богов. */
@@ -2635,7 +2657,17 @@ type GameState = {
   confirmInitiativeChoice: () => void;
   continueActionRoll: () => void;
 
-  beginActivation: (unitId: string, timeMarkersOverride?: number) => void;
+  beginActivation: (
+    unitId: string,
+    timeMarkersOverride?: number,
+    options?: { skipOfficerPrompt?: boolean },
+  ) => void;
+  /** «Офицер»: выбрать/снять союзника для совместной Активации. */
+  toggleOfficerAlly: (unitId: string) => void;
+  /** «Офицер»: начать Активацию с выбранными союзниками. */
+  confirmOfficerActivation: () => void;
+  /** «Офицер»: отказаться от совместной Активации до её начала. */
+  cancelOfficerActivation: () => void;
   selectAction: (actionId: string) => void;
   /** Объявить/отменить «Перегрузку» перед Атакой Ближнего Боя. */
   toggleOverload: () => void;
@@ -2944,6 +2976,159 @@ const autoDeployItemUnits = (
     );
   }
   return { units, logs };
+};
+
+/** Все миниатюры одной связки: Лидер и его спутники. */
+const linkedGroupOf = (units: Unit[], unit: Unit): Unit[] =>
+  unit.linkGroupId
+    ? units.filter(
+        item =>
+          item.player === unit.player && item.linkGroupId === unit.linkGroupId,
+      )
+    : [];
+
+/**
+ * Группа общей Активации: либо связка «СВЯЗАННЫЙ», либо «СОВМЕСТНАЯ
+ * АКТИВАЦИЯ». Оба правила используют одно окно без передачи хода.
+ */
+const activationGroupIdOf = (unit: Unit): string | null =>
+  unit.temporaryActivationGroupId ??
+  unit.linkGroupId ??
+  unit.coActivationGroupId ??
+  null;
+
+const activationGroupOf = (units: Unit[], unit: Unit): Unit[] => {
+  const groupId = activationGroupIdOf(unit);
+  if (!groupId) return [];
+  return units.filter(
+    item =>
+      item.player === unit.player && activationGroupIdOf(item) === groupId,
+  );
+};
+
+const activationGroupLabel = (unit: Unit | undefined): string =>
+  unit?.coActivationGroupId || unit?.temporaryActivationGroupId
+    ? 'Совместная Активация'
+    : 'Связанная группа';
+
+/** Союзники, которых «Офицер» может взять в совместную Активацию. */
+const officerCandidatesFor = (state: GameState, officer: Unit): Unit[] => {
+  const keywords = officerKeywords(officer.abilities);
+  if (keywords.length === 0) return [];
+  const officerHexson = hexsonOf(officer.position, state.hexsonCenters);
+  return deployedUnits(state.units)
+    .filter(
+      unit =>
+        unit.id !== officer.id &&
+        unit.player === officer.player &&
+        !unit.isItem &&
+        !unit.activated &&
+        keywords.every(keyword => hasKeyword(unit, keyword)) &&
+        hexsonDistance(
+          officerHexson,
+          hexsonOf(unit.position, state.hexsonCenters),
+        ) <= 1,
+    )
+    .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+};
+
+const linkedGroupLeader = (units: Unit[], unit: Unit): Unit | undefined =>
+  linkedGroupOf(units, unit).find(item => item.linkRole === 'leader');
+
+const linkedGroupMembers = (units: Unit[], unit: Unit): Unit[] =>
+  linkedGroupOf(units, unit).filter(item => item.linkRole === 'member');
+
+const pendingLinkedMembers = (units: Unit[], leader: Unit): Unit[] =>
+  linkedGroupMembers(units, leader).filter(
+    item =>
+      !item.deployed &&
+      !item.reserve &&
+      !item.flankReady &&
+      !item.dead &&
+      item.hp > 0,
+  );
+
+/**
+ * Связанные миниатюры выставляются одновременно: после Лидера каждая
+ * занимает свободный Гекс в пределах 1 Гекса от него и внутри той же Зоны
+ * Расстановки. Если места не хватает, вся связка не выставляется.
+ */
+const deployLinkedMembers = (args: {
+  state: GameState;
+  units: Unit[];
+  leader: Unit;
+  leaderFootprint: ReturnType<typeof footprintAt>;
+  zone: DeploymentZone;
+}): { units: Unit[]; logs: string[]; error: string | null } => {
+  const { state, leader, leaderFootprint, zone } = args;
+  const members = pendingLinkedMembers(args.units, leader);
+  if (members.length === 0) return { units: args.units, logs: [], error: null };
+
+  let units = args.units;
+  const logs: string[] = [];
+
+  for (const member of members) {
+    const anchors = isHexsonMover(member.size)
+      ? Array.from(state.hexsonCenters).map(key => {
+          const [q, r] = key.split(',').map(Number);
+          return { q, r };
+        })
+      : state.grid;
+    const placed = deployedUnits(units);
+    const candidate = anchors
+      .map(anchor => {
+        const footprint = footprintAt(
+          member,
+          anchor,
+          state.hexsonCenters,
+          member.orientation,
+        );
+        return { anchor, footprint };
+      })
+      .filter(({ anchor, footprint }) => {
+        if (!footprint.hexes.every(inBounds)) return false;
+        if (!fitsInZone(zone, anchor, member.size, footprint.orientation)) {
+          return false;
+        }
+        if (minHexDistanceBetween(footprint, leaderFootprint) > 1) return false;
+        return !placed.some(existing =>
+          unitsOverlap(
+            existing,
+            { ...member, position: anchor, orientation: footprint.orientation },
+            state.hexsonCenters,
+          ),
+        );
+      })
+      .sort((a, b) => hexKey(a.anchor).localeCompare(hexKey(b.anchor)))[0];
+
+    if (!candidate) {
+      return {
+        units: args.units,
+        logs: [],
+        error:
+          `Связка «${leader.name}» выставляется одновременно, но для «${member.name}» ` +
+          'нет свободного Гекса в пределах 1 Гекса и внутри Зоны Расстановки. ' +
+          'Выберите другое место для всей связки.',
+      };
+    }
+
+    units = units.map(item =>
+      item.id === member.id
+        ? {
+            ...item,
+            position: candidate.anchor,
+            orientation: candidate.footprint.orientation,
+            deployed: true,
+            reserve: false,
+          }
+        : item,
+    );
+    logs.push(
+      `«${member.name}» выставлена связанной с «${leader.name}» в ${hexKey(candidate.anchor)}.`,
+    );
+  }
+
+  return { units, logs, error: null };
 };
 
 type BoilerKind = 'soup' | 'fish' | 'sausage';
@@ -5534,6 +5719,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  pendingActivationGroupId: null,
+  pendingOfficerActivation: null,
   whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
@@ -5635,6 +5822,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  pendingActivationGroupId: null,
+  pendingOfficerActivation: null,
   whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
@@ -9793,6 +9982,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  pendingActivationGroupId: null,
+  pendingOfficerActivation: null,
   whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
@@ -9846,8 +10037,18 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   hydrateGame: snapshot => {
     const current = get() as unknown as Record<string, unknown>;
+    const source = { ...snapshot };
+    // Совместимость со снимком до переименования поля.
+    if (
+      source.pendingActivationGroupId == null &&
+      typeof source.pendingLinkedGroupId === 'string'
+    ) {
+      source.pendingActivationGroupId = source.pendingLinkedGroupId;
+    }
+    delete source.pendingLinkedGroupId;
+
     const data: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(snapshot)) {
+    for (const [key, value] of Object.entries(source)) {
       // Защита от сохранения/подмены методов стора в localStorage.
       if (typeof current[key] !== 'function') data[key] = value;
     }
@@ -9912,6 +10113,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  pendingActivationGroupId: null,
+  pendingOfficerActivation: null,
   whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
@@ -9951,6 +10154,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  pendingActivationGroupId: null,
+  pendingOfficerActivation: null,
   whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
@@ -10038,6 +10243,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
 
+    // Спутник связки не выставляется отдельным кликом: его место
+    // определяется при выставлении Лидера связки.
+    if (unit.linkRole === 'member') {
+      const leader = linkedGroupLeader(state.units, unit);
+      log(
+        `«${unit.name}» — связанная миниатюра: она выставляется одновременно с «${leader?.name ?? 'Лидером связки'}».`,
+        'Шаг 3',
+      );
+      return false;
+    }
+
     const zone = state.deploymentZones.find(item => item.player === unit.player);
     const footprint = footprintAt(unit, hex, state.hexsonCenters);
     if (!footprint.hexes.every(inBounds)) {
@@ -10060,11 +10276,30 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
 
-    const units = state.units.map(item =>
+    let units = state.units.map(item =>
       item.id === unitId
         ? { ...item, position: footprint.anchor, orientation: footprint.orientation, deployed: true, reserve: false }
         : item,
     );
+
+    const placedLeader = units.find(item => item.id === unitId)!;
+    const linked = deployLinkedMembers({
+      state,
+      units,
+      leader: placedLeader,
+      leaderFootprint: footprintAt(
+        placedLeader,
+        placedLeader.position,
+        state.hexsonCenters,
+        placedLeader.orientation,
+      ),
+      zone,
+    });
+    if (linked.error) {
+      log(linked.error, 'Шаг 3');
+      return false;
+    }
+    units = linked.units;
 
     const nextPlayer = nextDeployingPlayer(units, unit.player);
     set({
@@ -10075,10 +10310,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       ),
     });
 
-    log(
-      `«${unit.name}» выставлена${nextPlayer ? '' : ' — все Миниатюры на поле'}.`,
-      'Шаг 3',
-    );
+    addLogs([
+      {
+        text: `«${unit.name}» выставлена${nextPlayer ? '' : ' — все Миниатюры на поле'}.`,
+        step: 'Шаг 3',
+      },
+      ...linked.logs.map(text => ({ text, step: 'Шаг 3' })),
+    ]);
 
     if (!nextPlayer) {
       log('Все Миниатюры выставлены. Завершите расстановку.', 'Шаг 3');
@@ -10156,6 +10394,21 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!unit || unit.deployed || unit.reserve || unit.isItem) return;
     if (unit.player !== state.deployingPlayer) return;
 
+    if (unit.linkRole === 'member') {
+      log(
+        `«${unit.name}» — связанная миниатюра: в Резерв её отправляет Лидер связки вместе с группой.`,
+        'Шаг 3',
+      );
+      return;
+    }
+    if (pendingLinkedMembers(state.units, unit).length > 0) {
+      log(
+        `«${unit.name}» — Лидер связки: сначала выставьте всю связку в Зоне Расстановки. Отправка связанной группы в Резерв пока не поддерживается.`,
+        'Шаг 3',
+      );
+      return;
+    }
+
     const units = state.units.map(item =>
       item.id === unitId ? { ...item, reserve: true, deployed: false } : item,
     );
@@ -10181,6 +10434,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || unit.deployed || unit.reserve || unit.flankReady || unit.isItem) return;
     if (unit.player !== state.deployingPlayer) return;
+    if (unit.linkRole === 'member') {
+      log(
+        `«${unit.name}» — связанная миниатюра: она выставляется вместе с Лидером связки, а не отдельно.`,
+        'Шаг 3',
+      );
+      return;
+    }
+    if (pendingLinkedMembers(state.units, unit).length > 0) {
+      log(
+        `«${unit.name}» — Лидер связки: связанная группа не может уйти на фланг по отдельности.`,
+        'Шаг 3',
+      );
+      return;
+    }
     if (!hasFlankAttack(unit)) {
       log(`«${unit.name}» не имеет «Атаки с Фланга».`, 'Шаг 3');
       return;
@@ -10357,6 +10624,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  pendingActivationGroupId: null,
+  pendingOfficerActivation: null,
   whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
@@ -11023,6 +11292,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   gameEventQueue: [],
   pendingGhostGate: null,
   firstFinishedPlayer: null,
+  pendingActivationGroupId: null,
+  pendingOfficerActivation: null,
   whirlwindMovement: null,
   selectionStack: [],
   lastMove: null,
@@ -11138,10 +11409,30 @@ export const useGameStore = create<GameState>((set, get) => ({
     get().selectAction(pending.actionId);
   },
 
-  beginActivation: (unitId, timeMarkersOverride) => {
+  beginActivation: (unitId, timeMarkersOverride, options) => {
     const state = get();
     if (state.phase !== 'activation') {
       log('Активация доступна только в Фазе IV.', 'Фаза IV');
+      return;
+    }
+    if (state.pendingOfficerActivation) {
+      if (state.pendingOfficerActivation.unitId === unitId) return;
+      log(
+        'Сначала выберите союзников для «Офицера» или отмените совместную Активацию.',
+        'Фаза IV',
+      );
+      return;
+    }
+    const linkedRequest = state.units.find(item => item.id === unitId);
+    if (
+      state.pendingActivationGroupId &&
+      (linkedRequest ? activationGroupIdOf(linkedRequest) : null) !==
+        state.pendingActivationGroupId
+    ) {
+      log(
+        'Сначала завершите Активацию общей группы: её участники активируются без передачи хода.',
+        'Фаза IV',
+      );
       return;
     }
     if (hasPendingDeathSaves(state)) {
@@ -11380,6 +11671,43 @@ export const useGameStore = create<GameState>((set, get) => ({
         'Фаза IV',
       );
       return;
+    }
+
+    if (state.pendingActivationGroupId && unit.activated) {
+      log(
+        `«${unit.name}» уже активирована в текущем окне связанной группы.`,
+        'Фаза IV',
+      );
+      return;
+    }
+
+    const officerRuleKeywords = officerKeywords(unit.abilities);
+    if (
+      !options?.skipOfficerPrompt &&
+      !state.pendingActivationGroupId &&
+      officerRuleKeywords.length > 0
+    ) {
+      const candidates = officerCandidatesFor(state, unit);
+      if (candidates.length > 0) {
+        set({
+          pendingOfficerActivation: {
+            unitId: unit.id,
+            player: unit.player,
+            unitName: unit.name,
+            keywords: officerRuleKeywords,
+            candidates: candidates.map(candidate => ({
+              id: candidate.id,
+              name: candidate.name,
+            })),
+            selectedIds: [],
+          },
+        });
+        log(
+          `«${unit.name}»: «Офицер» может заявить совместную Активацию с одним или двумя союзниками.`,
+          'Фаза IV',
+        );
+        return;
+      }
     }
 
     // Точка отмены: пока не сделано ни одного Действия, выбранную миниатюру
@@ -11744,9 +12072,28 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     }
 
+    const activationGroupId = activationGroupIdOf(unit);
+    const activationMembersLeft = activationGroupId
+      ? activationGroupOf(state.units, unit).filter(
+          item =>
+            item.id !== unit.id &&
+            item.deployed &&
+            !item.isItem &&
+            item.hp > 0 &&
+            !item.dead &&
+            !item.activated,
+        )
+      : [];
+    const pendingActivationGroupId =
+      state.pendingActivationGroupId ??
+      (activationGroupId && activationMembersLeft.length > 0
+        ? activationGroupId
+        : null);
+
     set({
       units: state.units.map(item => (item.id === unit.id ? working : item)),
       activeUnitId: unit.id,
+      pendingActivationGroupId,
       activation: {
         unitId: unit.id,
         owner: unit.player,
@@ -11829,6 +12176,52 @@ export const useGameStore = create<GameState>((set, get) => ({
         });
       }
     }
+  },
+
+  toggleOfficerAlly: unitId => {
+    const prompt = get().pendingOfficerActivation;
+    if (!prompt) return;
+    if (!prompt.candidates.some(candidate => candidate.id === unitId)) return;
+    const selectedIds = prompt.selectedIds.includes(unitId)
+      ? prompt.selectedIds.filter(id => id !== unitId)
+      : prompt.selectedIds.length >= 2
+        ? prompt.selectedIds
+        : [...prompt.selectedIds, unitId];
+    set({
+      pendingOfficerActivation: { ...prompt, selectedIds },
+    });
+  },
+
+  confirmOfficerActivation: () => {
+    const state = get();
+    const prompt = state.pendingOfficerActivation;
+    if (!prompt) return;
+    const officer = state.units.find(unit => unit.id === prompt.unitId);
+    if (!officer || officer.player !== state.currentPlayer || officer.activated) {
+      set({ pendingOfficerActivation: null });
+      return;
+    }
+    const candidateIds = new Set(prompt.candidates.map(candidate => candidate.id));
+    const selectedIds = prompt.selectedIds
+      .filter(id => candidateIds.has(id))
+      .slice(0, 2);
+    const groupId = `officer:${officer.id}:${Date.now()}`;
+    const units =
+      selectedIds.length > 0
+        ? state.units.map(unit =>
+            unit.id === officer.id || selectedIds.includes(unit.id)
+              ? { ...unit, temporaryActivationGroupId: groupId }
+              : unit,
+          )
+        : state.units;
+    set({ units, pendingOfficerActivation: null });
+    get().beginActivation(officer.id, undefined, { skipOfficerPrompt: true });
+  },
+
+  cancelOfficerActivation: () => {
+    if (!get().pendingOfficerActivation) return;
+    set({ pendingOfficerActivation: null });
+    log('«Офицер»: совместная Активация не заявлена.', 'Фаза IV');
   },
 
   toggleOverload: () => {
@@ -18946,6 +19339,32 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const current = activation.owner ?? state.currentPlayer;
     const opponent = otherPlayer(current);
+    const groupRemaining = state.pendingActivationGroupId
+      ? units.filter(
+          item =>
+            item.player === current &&
+            activationGroupIdOf(item) === state.pendingActivationGroupId &&
+            item.id !== activation.unitId &&
+            item.deployed &&
+            !item.isItem &&
+            item.hp > 0 &&
+            !item.dead &&
+            !item.activated,
+        )
+      : [];
+    const groupPending = groupRemaining.length > 0;
+    const groupLabel = activationGroupLabel(
+      state.units.find(item => item.id === activation.unitId),
+    );
+    if (
+      !groupPending &&
+      state.pendingActivationGroupId?.startsWith('officer:')
+    ) {
+      units = units.map(unit => ({
+        ...unit,
+        temporaryActivationGroupId: undefined,
+      }));
+    }
 
     const reconnaissance = state.cardEffects.some(
       effect =>
@@ -18955,13 +19374,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
 
     let nextPlayer = current;
-    if (remaining(opponent).length > 0) nextPlayer = opponent;
+    if (groupPending) nextPlayer = current;
+    else if (remaining(opponent).length > 0) nextPlayer = opponent;
     else if (remaining(current).length === 0) nextPlayer = opponent;
     // «Разведка» возвращает очередь Активации действующему игроку.
     if (reconnaissance && remaining(current).length > 0) nextPlayer = current;
 
     const bothDone =
-      remaining('player1').length === 0 && remaining('player2').length === 0;
+      !groupPending &&
+      remaining('player1').length === 0 &&
+      remaining('player2').length === 0;
     let firstFinishedPlayer = state.firstFinishedPlayer;
     if (!firstFinishedPlayer) {
       if (remaining(current).length === 0) firstFinishedPlayer = current;
@@ -18973,6 +19395,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       units,
       stats,
       firstFinishedPlayer,
+      pendingActivationGroupId: groupPending ? state.pendingActivationGroupId : null,
       scenarioMarkers: syncScenarioMarkers(
         state.scenarioMarkers,
         units,
@@ -19023,9 +19446,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...endEffectLogs.map(text => ({ text, step: 'Шаг 8' })),
       ...(expire?.logs ?? []),
       { text: `Активация завершена.`, step: 'Шаг 8' },
-      ...(bothDone
-        ? [{ text: 'Все миниатюры активированы — переход к Фазе V.', step: 'Фаза IV' }]
-        : [{ text: `Следующая активация: ${playerTitle(nextPlayer)}.`, step: 'Фаза IV' }]),
+      ...(groupPending
+        ? [
+            {
+              text: `${groupLabel}: без передачи хода активируется «${groupRemaining[0].name}».`,
+              step: 'Фаза IV',
+            },
+          ]
+        : bothDone
+          ? [{ text: 'Все миниатюры активированы — переход к Фазе V.', step: 'Фаза IV' }]
+          : [{ text: `Следующая активация: ${playerTitle(nextPlayer)}.`, step: 'Фаза IV' }]),
     ]);
 
     if (isSideWiped(get().units)) {
@@ -19363,12 +19793,15 @@ export const useGameStore = create<GameState>((set, get) => ({
             noStepRunUntilActivation: false,
             ignoreArmorRules: false,
             ignoreArmorPiercing: false,
+            temporaryActivationGroupId: undefined,
           };
         }),
         activeUnitId: null,
         activation: null,
         reachable: [],
         pendingEtherealReactivation: null,
+        pendingActivationGroupId: null,
+        pendingOfficerActivation: null,
         whirlwindDomainOverride: null,
         whirlwindMovement: createWhirlwindMovementState({
           whirlwinds: state.whirlwinds,

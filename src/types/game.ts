@@ -359,6 +359,14 @@ export type Unit = {
   isItem?: boolean;
   /** Предмет связан с этой миниатюрой после действия «Взять Предмет». */
   boundToUnitId?: string | null;
+  /** Связанная группа: одинаковый id у Лидера связки и его спутников. */
+  linkGroupId?: string;
+  /** Роль в связанной группе: лидер выставляет и ведёт связку. */
+  linkRole?: 'leader' | 'member';
+  /** Общая Активация: одинаковый id у всех миниатюр одной группы. */
+  coActivationGroupId?: string;
+  /** Временная группа, заявленная «Офицером» на текущую Активацию. */
+  temporaryActivationGroupId?: string;
   /** Роль в сценарии: Лейтенант/Сержант («Кровь и Пламя») или Цель Охоты. */
   scenarioRole?: 'lieutenant' | 'sergeant' | 'huntTarget';
   /** Артефакт сценария, который несёт миниатюра (пока действует его свойство). */
@@ -579,6 +587,11 @@ export type RosterUnitInput = {
   equipment?: EquipmentCardInput[];
   /** Пассивные бонусы назначенного снаряжения. */
   equipmentBonuses?: EquipmentBonuses;
+  /** Связанная группа: значение задаёт `expandUnitsForBattle`. */
+  linkGroupId?: string;
+  linkRole?: 'leader' | 'member';
+  /** Группа «Совместная Активация»: значение задаёт `expandUnitsForBattle`. */
+  coActivationGroupId?: string;
   isLeader?: boolean;
   points: number;
 };

@@ -22,6 +22,7 @@ import TakeItemPanel from './components/TakeItemPanel';
 import RampageCancelPanel from './components/RampageCancelPanel';
 import BellyEmptyingPanel from './components/BellyEmptyingPanel';
 import WhirlwindMovementPanel from './components/WhirlwindMovementPanel';
+import OfficerActivationPanel from './components/OfficerActivationPanel';
 import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib/rosterRules';
@@ -135,6 +136,7 @@ function App() {
     pendingStep11,
     phase,
     turn,
+    pendingActivationGroupId,
     currentPlayer,
     initiativeWinner,
     initiativeRolls,
@@ -188,6 +190,24 @@ function App() {
   const unitsP2 = units.filter(u => u.player === 'player2' && u.hp > 0 && u.deployed).length;
   const reserveP1 = units.filter(u => u.player === 'player1' && u.reserve && !u.dead).length;
   const reserveP2 = units.filter(u => u.player === 'player2' && u.reserve && !u.dead).length;
+  const pendingGroupUnits = pendingActivationGroupId
+    ? units.filter(
+        unit =>
+          (unit.linkGroupId === pendingActivationGroupId ||
+            unit.coActivationGroupId === pendingActivationGroupId ||
+            unit.temporaryActivationGroupId === pendingActivationGroupId) &&
+          unit.deployed &&
+          unit.hp > 0 &&
+          !unit.dead &&
+          !unit.activated,
+      )
+    : [];
+  const pendingGroupLabel =
+    pendingGroupUnits.some(
+      unit => unit.coActivationGroupId || unit.temporaryActivationGroupId,
+    )
+      ? 'Совместная Активация'
+      : 'Связанная группа';
 
   const backToBuilder = () => {
     resetGame();
@@ -334,7 +354,9 @@ function App() {
             <div style={{ fontSize: 15, opacity: 0.8 }}>
               {activation
                 ? 'Выполняйте Действия, затем завершите Активацию (Шаг 8).'
-                : 'Кликните по своей миниатюре, чтобы начать Активацию.'}
+                : pendingGroupUnits.length > 0
+                  ? `${pendingGroupLabel}: активируйте «${pendingGroupUnits.map(unit => unit.name).join('», «')}» без передачи хода оппоненту.`
+                  : 'Кликните по своей миниатюре, чтобы начать Активацию.'}
             </div>
             {activation && (
               <button
@@ -929,6 +951,7 @@ function App() {
             </div>
           )}
 
+          <OfficerActivationPanel />
           <FaithChoicePanel />
           <SealCancellationPanel />
           <EquipmentChoicePanel />

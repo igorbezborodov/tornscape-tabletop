@@ -31,6 +31,7 @@ import {
   equipmentBearersOf,
   expandUnitsForBattle,
   equipmentQuantityOf,
+  hasLinkedUnitRule,
   quantityOf,
   removeCompanion,
   removeEquipment,
@@ -745,6 +746,18 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       const quantity = quantityOf(selection, unit.slug);
       const verdict = canAddUnit(selection, unit);
       const conflict = uniqConflictFor(selection, unit);
+      const linkedRows = hasLinkedUnitRule(unit.abilities)
+        ? heroDetail.companions.filter(
+            companion =>
+              companion.parentSlug === unit.slug &&
+              hasLinkedUnitRule(companion.abilities),
+          )
+        : [];
+      const linkedSelected = linkedRows.reduce(
+        (total, companion) =>
+          total + companionQuantityOf(selection, companion.slug),
+        0,
+      );
 
       return (
         <div
@@ -803,6 +816,21 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
                 <> · требует: {unit.requires.map(item => item.name).join(', ')}</>
               )}
             </div>
+            {linkedRows.length > 0 && (
+              <div
+                style={{
+                  fontSize: 11,
+                  color: quantity > 0 && linkedSelected === 0 ? '#e0b060' : '#8fb8a0',
+                  marginTop: 2,
+                }}
+              >
+                {quantity > 0 && linkedSelected === 0
+                  ? `Связка не укомплектована: добавьте ${linkedRows
+                      .map(companion => companion.name)
+                      .join(', ')}.`
+                  : 'Связанная группа: при выставлении спутники встанут в соседние Гексы.'}
+              </div>
+            )}
             {(verdict.reason || conflict) && (
               <div style={{ fontSize: 11, color: '#e0a0a0', marginTop: 2 }}>
                 {conflict ? `Взаимоисключающий вариант: ${conflict}` : verdict.reason}
@@ -922,6 +950,11 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
             <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>
               Привязан к «{companion.parentName}» · доступно: {limit}
             </div>
+            {hasLinkedUnitRule(companion.abilities) && (
+              <div style={{ fontSize: 11, color: '#8fb8a0', marginTop: 2 }}>
+                Связан: выставляется одновременно с «{companion.parentName}» в пределах 1 Гекса.
+              </div>
+            )}
             {verdict.reason && (
               <div style={{ fontSize: 11, color: '#e0a0a0', marginTop: 2 }}>{verdict.reason}</div>
             )}
