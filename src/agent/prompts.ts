@@ -6,6 +6,7 @@ import {
   type PlayerId,
 } from '../types/game';
 import { currentSelection } from '../lib/selection';
+import { actionById } from '../lib/actions';
 import { hexKey } from '../lib/hex';
 import type { AgentOption, AgentPrompt } from './types';
 
@@ -732,9 +733,16 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
       });
     }
     if (state.activation.selectedActionId) {
-      const tile = state.units
-        .find(unit => unit.id === state.activation?.unitId)
-        ?.attackTiles.find(item => item.id === state.activation?.selectedActionId);
+      const activeUnit = state.units.find(
+        unit => unit.id === state.activation?.unitId,
+      );
+      const tile = activeUnit
+        ? actionById(
+            activeUnit,
+            state.activation.selectedActionId,
+            state.terrain.get(hexKey(activeUnit.position)),
+          )
+        : undefined;
       if (tile?.kind === 'step' || tile?.kind === 'run') {
         return makePrompt(state, {
           kind: 'movement',
@@ -835,6 +843,38 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
   }
 
   if (state.phase === 'endOfTurn') {
+    const flank = state.units.find(
+      unit =>
+        unit.player === state.currentPlayer &&
+        unit.flankReady &&
+        !unit.dead,
+    );
+    if (flank) {
+      return makePrompt(state, {
+        kind: 'flankEntry',
+        player: state.currentPlayer,
+        title: `«${flank.name}»: выход с фланга`,
+        required: true,
+        options: [{ id: 'open', label: 'Открыть выбор Гекса' }],
+        payload: { unitId: flank.id },
+      });
+    }
+    const ambush = state.units.find(
+      unit =>
+        unit.player === state.currentPlayer &&
+        unit.ambushReady &&
+        !unit.dead,
+    );
+    if (ambush) {
+      return makePrompt(state, {
+        kind: 'ambushEntry',
+        player: state.currentPlayer,
+        title: `«${ambush.name}»: выход из Засады`,
+        required: true,
+        options: [{ id: 'open', label: 'Открыть выбор Гекса' }],
+        payload: { unitId: ambush.id },
+      });
+    }
     return makePrompt(state, {
       kind: 'endOfTurn',
       player: state.currentPlayer,

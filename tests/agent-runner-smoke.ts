@@ -45,7 +45,7 @@ const roster = (tag: string): RosterUnitInput[] => [
 const controller = (seed: number): ControllerConfig => ({
   kind: 'bot',
   profile: 'balanced',
-  difficulty: 'easy',
+  difficulty: 'normal',
   seed,
 });
 

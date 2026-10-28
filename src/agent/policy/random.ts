@@ -33,12 +33,20 @@ const describeCommand = (command: AgentCommand): string => {
       return `вариант «${command.optionId}»`;
     case 'beginActivation':
       return `Активация «${command.unitId}»`;
+    case 'activateFromReserve':
+      return `Активация из Резерва «${command.unitId}»`;
     case 'deployUnit':
       return `выставление «${command.unitId}» в ${command.hex.q},${command.hex.r}`;
     case 'deployToReserve':
       return `Резерв «${command.unitId}»`;
+    case 'deployToFlank':
+      return `Атака с Фланга «${command.unitId}»`;
+    case 'deployToAmbush':
+      return `Засада «${command.unitId}»`;
     case 'finishDeployment':
       return 'завершение расстановки';
+    case 'discardEquipment':
+      return `сброс снаряжения «${command.slug}»`;
     case 'selectAction':
       return `Действие «${command.actionId}»`;
     case 'move':

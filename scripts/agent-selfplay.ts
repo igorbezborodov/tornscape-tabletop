@@ -25,6 +25,11 @@ const games = Math.max(1, readArg('games', 10));
 const baseSeed = readArg('seed', 1);
 const maxSteps = Math.max(100, readArg('max-steps', 4000));
 const withGodCards = args.includes('--god-cards');
+const easyMode = args.includes('--easy');
+const p1Easy = args.includes('--p1-easy');
+const p2Easy = args.includes('--p2-easy');
+const verbose = args.includes('--verbose');
+const noReactions = args.includes('--no-reactions');
 
 const melee: ActionTile = {
   id: 'selfplay-melee',
@@ -64,10 +69,13 @@ const roster = (tag: string): RosterUnitInput[] => [
   unit(`${tag}-soldier`, `Боец ${tag}`, false),
 ];
 
-const controller = (seed: number): ControllerConfig => ({
+const controller = (
+  seed: number,
+  difficulty: 'easy' | 'normal' = easyMode ? 'easy' : 'normal',
+): ControllerConfig => ({
   kind: 'bot',
   profile: 'balanced',
-  difficulty: 'easy',
+  difficulty,
   seed,
 });
 
@@ -80,6 +88,7 @@ const testCard = (name: string): GodCardInput => ({
 
 const failures: string[] = [];
 let totalSteps = 0;
+const wins = { player1: 0, player2: 0, draw: 0 };
 
 for (let index = 0; index < games; index += 1) {
   const seed = baseSeed + index * 1009;
@@ -103,12 +112,16 @@ for (let index = 0; index < games; index += 1) {
     const decisionLog: AgentDecision[] = [];
     const runner = new AgentRunner({
       controllers: {
-        player1: controller(seed + 1),
-        player2: controller(seed + 2),
+        player1: controller(seed + 1, p1Easy ? 'easy' : 'normal'),
+        player2: controller(seed + 2, p2Easy ? 'easy' : 'normal'),
       },
       intervalMs: 0,
+      reactions: !noReactions,
       onDecision: decision => {
         decisionLog.push(decision);
+        if (verbose && decision.promptId.includes(':player1')) {
+          console.log('  ', decision.rationale);
+        }
       },
     });
     const result = runner.run(maxSteps);
@@ -117,6 +130,7 @@ for (let index = 0; index < games; index += 1) {
     const decisionCount = state.battleJournal.events.filter(
       event => event.type === 'agent_decision',
     ).length;
+    if (state.score) wins[state.score.winner] += 1;
     const ok =
       result.reason === 'finished' &&
       state.matchFinished &&
@@ -132,6 +146,25 @@ for (let index = 0; index < games; index += 1) {
         `партия ${index + 1}: ${result.reason}, prompt ${result.lastPromptId ?? '—'}`,
       );
       console.log('Prompt:', JSON.stringify(promptFor(useGameStore.getState())));
+      console.log(
+        'Логи:',
+        useGameStore
+          .getState()
+          .logs.slice(0, 4)
+          .map(entry => entry.text)
+          .join(' | '),
+      );
+      console.log(
+        'Миниатюры:',
+        useGameStore
+          .getState()
+          .units.filter(unit => unit.player === 'player1')
+          .map(
+            unit =>
+              `${unit.id}: hp=${unit.hp} dead=${unit.dead} deployed=${unit.deployed} act=${unit.activated}/${unit.reactivations}`,
+          )
+          .join(' | '),
+      );
       console.log(
         'Последние решения:',
         decisionLog
@@ -151,6 +184,9 @@ for (let index = 0; index < games; index += 1) {
 
 console.log(
   `\nПрогон: ${games - failures.length}/${games} партий, всего шагов ${totalSteps}.`,
+);
+console.log(
+  `Победы: Игрок 1 — ${wins.player1}, Игрок 2 — ${wins.player2}, ничьи — ${wins.draw}.`,
 );
 if (failures.length > 0) {
   console.error(`Ошибки:\n- ${failures.join('\n- ')}`);

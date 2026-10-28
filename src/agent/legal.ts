@@ -1,10 +1,12 @@
 import {
   activeActions,
   autoMovePathFor,
+  godCardNeedsTarget,
   useGameStore,
   type GameState,
 } from '../store/gameStore';
 import { footprintAt, footprintsOverlap, unitDistance, unitFootprint } from '../lib/footprint';
+import { checkActionLegality } from '../lib/actions';
 import { hexDistance, hexKey } from '../lib/hex';
 import { fitsInZone } from '../lib/setup';
 import type {
@@ -139,20 +141,48 @@ export const commandsForPrompt = (
       return [{ type: 'advancePhase' }];
     case 'endOfTurn':
       return [{ type: 'endTurn' }];
-    case 'activationSelect':
-      return state.units
-        .filter(unit => canActivate(unit, prompt.player))
-        .map(unit => ({ type: 'beginActivation', unitId: unit.id }));
+    case 'activationSelect': {
+      const available = state.units.filter(unit =>
+        canActivate(unit, prompt.player),
+      );
+      const fromReserve = state.units.filter(unit =>
+        canActivateReserve(unit, prompt.player),
+      );
+      const commands: AgentCommand[] = [
+        ...available.map(unit => ({
+          type: 'beginActivation' as const,
+          unitId: unit.id,
+        })),
+        ...fromReserve.flatMap(unit =>
+          deploymentPlacements(state, unit)
+            .slice(0, 40)
+            .map(hex => ({
+              type: 'activateFromReserve' as const,
+              unitId: unit.id,
+              hex,
+            })),
+        ),
+      ];
+      return commands.length > 0
+        ? commands
+        : [{ type: 'advancePhase' }];
+    }
     case 'actionSelect': {
       const unit = state.units.find(item => item.id === state.activation?.unitId);
-      if (!unit) return [];
+      const usage = state.activation?.usage;
+      if (!unit || !usage) return [];
       return [
         ...activeActions(state)
           .filter(
             tile =>
               tile.timeCost <= unit.timeMarkers &&
               faithEnough(state, prompt.player, tile) &&
-              actionUseful(state, unit, tile),
+              actionUseful(state, unit, tile) &&
+              !(
+                state.activation?.selectedActionId === tile.id &&
+                (state.activation.targetIds.length ?? 0) === 0
+              ) &&
+              checkActionLegality(unit, tile, usage).allowed,
           )
           .map(tile => ({ type: 'selectAction' as const, actionId: tile.id })),
         { type: 'finishActivation' },
@@ -188,19 +218,36 @@ export const commandsForPrompt = (
       return [{ type: 'promptOption', optionId: 'continue' }];
     case 'whirlwindMovement':
       return commandsForWhirlwindMovement(prompt);
-    case 'godCard':
-      // Phase 1: бот не разыгрывает Карты Богов, чтобы не застрять на цели
-      // карты. Он всегда может передать приоритет — это легальный ход.
-      return prompt.options
-        .filter(
-          option =>
-            option.id === 'pass' ||
-            option.id === 'confirmGodCard',
-        )
-        .map(option => ({
+    case 'godCard': {
+      const pending =
+        typeof prompt.payload?.pendingSlug === 'string'
+          ? prompt.payload.pendingSlug
+          : null;
+      if (pending) {
+        return prompt.options
+          .filter(
+            option =>
+              option.id === 'confirmGodCard' ||
+              option.id === 'pass',
+          )
+          .map(option => ({
+            type: 'promptOption',
+            optionId: option.id,
+          }));
+      }
+      const commands: AgentCommand[] = [
+        { type: 'promptOption', optionId: 'pass' },
+      ];
+      for (const card of state.godHand[prompt.player]) {
+        if (godCardNeedsTarget(card)) continue;
+        if (!state.godCardStatus(card.slug).allowed) continue;
+        commands.push({
           type: 'promptOption',
-          optionId: option.id,
-        }));
+          optionId: `card:${card.slug}`,
+        });
+      }
+      return commands;
+    }
     case 'selection':
     case 'abilityChoice':
     case 'officer':
@@ -218,6 +265,8 @@ export const commandsForPrompt = (
     case 'rampageCancel':
     case 'bellyEmptying':
     case 'surface':
+    case 'flankEntry':
+    case 'ambushEntry':
     case 'ghostGate':
     case 'deathSave':
     case 'ethereal':
@@ -230,6 +279,50 @@ export const commandsForPrompt = (
       return [];
   }
 };
+
+const deploymentPlacements = (
+  state: GameState,
+  unit: GameState['units'][number],
+): HexCoord[] => {
+  const zone = state.deploymentZones.find(item => item.player === unit.player);
+  if (!zone) return [];
+  const gridKeys = new Set(state.grid.map(hexKey));
+  const occupied = state.units
+    .filter(item => item.deployed && !item.dead && item.hp > 0)
+    .map(item => unitFootprint(item, state.hexsonCenters));
+  const orientation = unit.orientation ?? 0;
+  return state.grid.filter(hex => {
+    if (!fitsInZone(zone, hex, unit.size, orientation)) return false;
+    const footprint = footprintAt(
+      unit,
+      hex,
+      state.hexsonCenters,
+      orientation,
+    );
+    if (!footprint.hexes.every(cell => gridKeys.has(hexKey(cell)))) {
+      return false;
+    }
+    return !occupied.some(item => footprintsOverlap(footprint, item));
+  });
+};
+
+const canActivateReserve = (
+  unit: GameState['units'][number],
+  player: PlayerId,
+): boolean =>
+  unit.player === player &&
+  unit.reserve &&
+  !unit.dead &&
+  unit.hp > 0 &&
+  !unit.isItem &&
+  !(unit.activated && unit.reactivations >= 1);
+
+const unitHasRuleText = (
+  unit: GameState['units'][number],
+  text: string,
+): boolean =>
+  [...(unit.abilities ?? []).map(ability => ability.name), ...(unit.keywords ?? [])]
+    .some(value => value.toUpperCase().includes(text));
 
 const commandsForDeployment = (
   state: GameState,
@@ -248,28 +341,20 @@ const commandsForDeployment = (
     return [{ type: 'finishDeployment' }];
   }
 
-  const zone = state.deploymentZones.find(item => item.player === prompt.player);
-  if (!zone) return [];
-  const gridKeys = new Set(state.grid.map(hexKey));
-  const occupied = state.units
-    .filter(unit => unit.deployed && !unit.dead && unit.hp > 0)
-    .map(unit => unitFootprint(unit, state.hexsonCenters));
-
   const commands: AgentCommand[] = [];
   for (const unit of pendingUnits) {
     if (unit.linkRole === 'member') continue;
-    const orientation = unit.orientation ?? 0;
-    for (const hex of state.grid) {
-      if (!fitsInZone(zone, hex, unit.size, orientation)) continue;
-      const footprint = footprintAt(
-        unit,
-        hex,
-        state.hexsonCenters,
-        orientation,
-      );
-      if (!footprint.hexes.every(cell => gridKeys.has(hexKey(cell)))) continue;
-      if (occupied.some(item => footprintsOverlap(footprint, item))) continue;
+    for (const hex of deploymentPlacements(state, unit)) {
       commands.push({ type: 'deployUnit', unitId: unit.id, hex });
+    }
+    if (unitHasRuleText(unit, 'АТАКА С ФЛАНГА')) {
+      commands.push({ type: 'deployToFlank', unitId: unit.id });
+    }
+    if (
+      unitHasRuleText(unit, 'ЗАСАДА') ||
+      unitHasRuleText(unit, 'ЛЕСНАЯ ЗАСАДА')
+    ) {
+      commands.push({ type: 'deployToAmbush', unitId: unit.id });
     }
   }
 
@@ -288,20 +373,33 @@ const commandsForAttackStage = (
   if (!stage) return [];
   const commands: AgentCommand[] = [
     { type: 'promptOption', optionId: 'continue' },
-    { type: 'promptOption', optionId: 'skipAgility' },
   ];
+  if (stage.phase === 'attackAgility' || stage.phase === 'defenseAgility') {
+    commands.push({ type: 'promptOption', optionId: 'skipAgility' });
+  }
+  const rerollPhase =
+    stage.phase === 'attackerReroll' ||
+    stage.phase === 'defenderDefenseReroll';
   const actorId =
     stage.phase === 'defenderDefenseReroll'
       ? stage.targetId
       : stage.attackerId;
-  if ((state.crystals[state.units.find(unit => unit.id === actorId)?.player ?? 'player1'] ?? 0) > 0) {
+  const canReroll =
+    stage.phase === 'attackerReroll'
+      ? !stage.staged.attackCrystalUsed &&
+        stage.attackDice.some(
+          die => die.type === 'attack' && die.face === 'blank',
+        )
+      : !stage.staged.defenseCrystalUsed &&
+        (stage.defenseDice ?? []).some(
+          die => die.type === 'defense' && die.face === 'blank',
+        );
+  if (
+    rerollPhase &&
+    canReroll &&
+    (state.crystals[state.units.find(unit => unit.id === actorId)?.player ?? 'player1'] ?? 0) > 0
+  ) {
     commands.push({ type: 'promptOption', optionId: 'spendCrystal' });
-  }
-  if (stage.phase === 'comparison' && stage.ctx.kind === 'melee') {
-    commands.push(
-      { type: 'promptOption', optionId: 'defenseCritical:cancelCritical' },
-      { type: 'promptOption', optionId: 'defenseCritical:counter' },
-    );
   }
   return commands;
 };
@@ -348,19 +446,45 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
     case 'beginActivation':
       store.beginActivation(command.unitId);
       return true;
+    case 'activateFromReserve':
+      return store.activateFromReserve(command.unitId, command.hex);
     case 'deployUnit':
       return store.deployUnit(command.unitId, command.hex);
     case 'deployToReserve':
       store.deployToReserve(command.unitId);
       return true;
+    case 'deployToFlank':
+      store.deployToFlank(command.unitId);
+      return true;
+    case 'deployToAmbush':
+      store.deployToAmbush(command.unitId);
+      return true;
     case 'finishDeployment':
       store.finishDeployment();
+      return true;
+    case 'discardEquipment':
+      store.discardEquipment(command.unitId, command.slug);
       return true;
     case 'selectAction':
       store.selectAction(command.actionId);
       return true;
-    case 'move':
-      return store.moveActiveUnit(command.to, command.path);
+    case 'move': {
+      const moved = store.moveActiveUnit(command.to, command.path);
+      if (!moved) {
+        const current = useGameStore.getState();
+        const active = current.units.find(
+          unit => unit.id === current.activation?.unitId,
+        );
+        if (!active || active.dead || active.hp <= 0) {
+          current.finishActivation();
+          const after = useGameStore.getState();
+          if (!after.activation && after.selectionStack.length > 0) {
+            after.closeSelection();
+          }
+        }
+      }
+      return moved;
+    }
     case 'selectAttackTarget':
       store.selectAttackTarget(command.targetId);
       return true;
@@ -373,6 +497,16 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
       return true;
     case 'finishActivation':
       store.finishActivation();
+      return true;
+    case 'declareReaction':
+      store.declareReaction(
+        command.unitId,
+        command.reaction,
+        command.tileId,
+      );
+      return true;
+    case 'setDefenseChoice':
+      store.setDefenseChoice(command.choice);
       return true;
     case 'startWhirlwindMovement':
       store.startWhirlwindMovement();
@@ -525,6 +659,24 @@ const applyPromptOption = (optionId: string): boolean => {
       if (!hex) return false;
       return state.resolveSurfacePlacement(hex);
     }
+    case 'flankEntry': {
+      const unitId =
+        typeof prompt.payload?.unitId === 'string'
+          ? prompt.payload.unitId
+          : null;
+      if (!unitId) return false;
+      state.openFlankEntry(unitId);
+      return true;
+    }
+    case 'ambushEntry': {
+      const unitId =
+        typeof prompt.payload?.unitId === 'string'
+          ? prompt.payload.unitId
+          : null;
+      if (!unitId) return false;
+      state.openAmbushEntry(unitId);
+      return true;
+    }
     case 'deathSave': {
       const unitId =
         typeof prompt.payload?.unitId === 'string'
@@ -655,6 +807,34 @@ const applySelectionOption = (
     if (!hex) return false;
     const path = autoMovePathFor(state, hex) ?? undefined;
     return state.moveActiveUnit(hex, path);
+  }
+  if (purpose === 'deployHex') {
+    const unitId =
+      typeof prompt.payload?.unitId === 'string'
+        ? prompt.payload.unitId
+        : null;
+    const hex = parseHex(optionId);
+    return unitId && hex ? state.deployUnit(unitId, hex) : false;
+  }
+  if (purpose === 'reserveHex') {
+    const unitId =
+      typeof prompt.payload?.unitId === 'string'
+        ? prompt.payload.unitId
+        : null;
+    const hex = parseHex(optionId);
+    return unitId && hex ? state.activateFromReserve(unitId, hex) : false;
+  }
+  if (purpose === 'flankEntry') {
+    const hex = parseHex(optionId);
+    return hex ? state.placeFlankUnit(hex) : false;
+  }
+  if (purpose === 'ambushEntry') {
+    const hex = parseHex(optionId);
+    return hex ? state.placeAmbushUnit(hex) : false;
+  }
+  if (purpose === 'ghostGateHex') {
+    const hex = parseHex(optionId);
+    return hex ? state.placeGhostGateUnit(hex) : false;
   }
   state.selectSelectionOption(optionId);
   return true;

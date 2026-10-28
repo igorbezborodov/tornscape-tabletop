@@ -38,7 +38,7 @@ export const useAgentConfigStore = create<AgentConfigState>(set => ({
           ? {
               kind: 'bot',
               profile: 'balanced',
-              difficulty: 'easy',
+              difficulty: 'normal',
               seed,
             }
           : { kind: 'human' },

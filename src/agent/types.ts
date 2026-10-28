@@ -85,6 +85,8 @@ export type AgentPromptKind =
   | 'rampageCancel'
   | 'bellyEmptying'
   | 'surface'
+  | 'flankEntry'
+  | 'ambushEntry'
   | 'ghostGate'
   | 'deathSave'
   | 'ethereal'
@@ -143,9 +145,13 @@ export type AgentObservation = {
 export type AgentCommand =
   | { type: 'promptOption'; optionId: string }
   | { type: 'beginActivation'; unitId: string }
+  | { type: 'activateFromReserve'; unitId: string; hex: HexCoord }
   | { type: 'deployUnit'; unitId: string; hex: HexCoord }
   | { type: 'deployToReserve'; unitId: string }
+  | { type: 'deployToFlank'; unitId: string }
+  | { type: 'deployToAmbush'; unitId: string }
   | { type: 'finishDeployment' }
+  | { type: 'discardEquipment'; unitId: string; slug: string }
   | { type: 'selectAction'; actionId: string }
   | { type: 'move'; to: HexCoord; path?: HexCoord[] }
   | { type: 'selectAttackTarget'; targetId: string }
@@ -157,6 +163,13 @@ export type AgentCommand =
       skipAgility?: boolean;
     }
   | { type: 'finishActivation' }
+  | {
+      type: 'declareReaction';
+      unitId: string;
+      reaction: 'defend' | 'counterAttack' | 'action';
+      tileId?: string;
+    }
+  | { type: 'setDefenseChoice'; choice: 'defend' | 'evasion' }
   | { type: 'advancePhase' }
   | { type: 'rollInitiative' }
   | { type: 'endTurn' }

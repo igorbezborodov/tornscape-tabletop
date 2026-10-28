@@ -7185,7 +7185,7 @@ const ALLY_TARGET_GOD_CARDS = new Set([
   'unlife',
 ]);
 
-const godCardNeedsTarget = (card: GodCardInput): boolean =>
+export const godCardNeedsTarget = (card: GodCardInput): boolean =>
   !NO_TARGET_GOD_CARDS.has(card.slug) &&
   !/все Миниатюры|все Союзники|все Пехотные|все Большие/i.test(card.effectText ?? '');
 
@@ -18075,6 +18075,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         activation: null,
         activeUnitId: null,
         reachable: [],
+        // Миниатюра погибла до завершения маршрута: окно выбора маршрута
+        // больше не имеет активной Активации и должно быть закрыто.
+        selectionStack: state.selectionStack.filter(
+          request =>
+            request.payload?.purpose !== 'moveDestination' &&
+            request.payload?.purpose !== 'attackTarget',
+        ),
       });
       addLogs([
         ...freeLogs.map(text => ({ text, step: 'Свободная Атака' })),

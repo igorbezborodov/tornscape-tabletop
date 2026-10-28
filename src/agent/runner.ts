@@ -1,4 +1,5 @@
 import {
+  reactionChoicesFor,
   useGameStore,
   type GameState,
 } from '../store/gameStore';
@@ -13,6 +14,7 @@ import { observationFor } from './observation';
 import { promptFor } from './prompts';
 import { applyAgentCommand, legalCommandsFor } from './legal';
 import { createRandomPolicy, type AgentPolicy } from './policy/random';
+import { createHeuristicPolicy } from './policy/heuristic';
 
 export type AgentRunnerConfig = {
   controllers: Record<PlayerId, ControllerConfig>;
@@ -20,6 +22,8 @@ export type AgentRunnerConfig = {
   maxSteps?: number;
   /** Задержка между решениями при запуске через start(). */
   intervalMs?: number;
+  /** Разрешить автоматические Реакции защищающегося бота. */
+  reactions?: boolean;
   /** Колбэк для UI/тестов: решение и состояние до его применения. */
   onDecision?: (decision: AgentDecision, state: GameState) => void;
   /** Колбэк автоматической остановки: партия завершена или ход человека. */
@@ -43,6 +47,8 @@ export class AgentRunner {
   private readonly config: AgentRunnerConfig;
   private readonly policies: Record<PlayerId, AgentPolicy>;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly reactionHandled = new Set<string>();
+  private readonly consumableHandled = new Set<string>();
 
   constructor(config: AgentRunnerConfig) {
     this.config = config;
@@ -51,7 +57,9 @@ export class AgentRunner {
       if (controller.kind !== 'bot') {
         return () => null;
       }
-      return createRandomPolicy(controller.seed);
+      return controller.difficulty === 'easy'
+        ? createRandomPolicy(controller.seed)
+        : createHeuristicPolicy(controller.seed);
     };
     this.policies = {
       player1: policyFor('player1'),
@@ -59,10 +67,186 @@ export class AgentRunner {
     };
   }
 
+  /**
+   * Базовое использование зелий: лечебное зелье при ранении, противоядие
+   * при Отравлении, «Зелье Чистоты» при Маркерах Состояния.
+   */
+  private evaluateConsumable(): AgentDecision | null {
+    const state = useGameStore.getState();
+    const activation = state.activation;
+    if (!activation || state.pendingPotion) return null;
+    if (
+      state.pendingAttackStage ||
+      state.pendingStep11 ||
+      state.pendingActionRoll ||
+      state.pendingAbilityChoice
+    ) {
+      return null;
+    }
+    const unit = state.units.find(item => item.id === activation.unitId);
+    if (!unit || unit.dead || unit.hp <= 0) return null;
+    if (this.config.controllers[unit.player].kind !== 'bot') return null;
+
+    const potion = (unit.equipment ?? []).find(item => {
+      if (item.discarded) return false;
+      if (item.slug === 'healing_potion') {
+        return unit.hp < unit.maxHp;
+      }
+      if (item.slug === 'antidote') {
+        return unit.stateMarkers.includes('poisoned');
+      }
+      if (item.slug === 'potion_of_purity') {
+        return unit.stateMarkers.length > 0;
+      }
+      return false;
+    });
+    if (!potion) return null;
+    const key = `${state.turn}:${state.phase}:${unit.id}:${potion.slug}`;
+    if (this.consumableHandled.has(key)) return null;
+    this.consumableHandled.add(key);
+
+    const command: AgentCommand = {
+      type: 'discardEquipment',
+      unitId: unit.id,
+      slug: potion.slug,
+    };
+    if (!applyAgentCommand(command)) return null;
+    const decision: AgentDecision = {
+      promptId: `consumable:${key}`,
+      command,
+      rationale: `Зелье «${potion.name}»: базовое использование по состоянию.`,
+      score: 1,
+    };
+    state.logAgentDecision(decision.rationale, {
+      promptId: decision.promptId,
+      promptKind: 'consumable',
+      player: unit.player,
+      commandType: command.type,
+      command,
+    });
+    this.config.onDecision?.(decision, state);
+    return decision;
+  }
+
+  /**
+   * Реакция защищающегося бота до подтверждения атаки. Если реакции нет,
+   * шаг просто помечается обработанным, и раннер переходит к обычному окну.
+   */
+  private evaluateReaction(): AgentDecision | null {
+    const state = useGameStore.getState();
+    const activation = state.activation;
+    if (!activation?.selectedTargetId || activation.targetConfirmed) {
+      return null;
+    }
+    if (state.pendingAttackStage || state.pendingStep11) return null;
+    const target = state.units.find(
+      unit => unit.id === activation.selectedTargetId,
+    );
+    if (!target || target.dead || target.hp <= 0) return null;
+    if (this.config.controllers[target.player].kind !== 'bot') return null;
+
+    const key = [
+      state.turn,
+      state.phase,
+      activation.unitId,
+      target.id,
+    ].join(':');
+    if (this.reactionHandled.has(key)) return null;
+    this.reactionHandled.add(key);
+
+    const choices = reactionChoicesFor(state).filter(
+      item => item.player === target.player,
+    );
+    const choice =
+      choices.find(item => item.unitId === target.id) ?? choices[0];
+    if (!choice) {
+      if (
+        target.hp <= 3 &&
+        (target.defensePool?.agility ?? 0) > 0
+      ) {
+        const command: AgentCommand = {
+          type: 'setDefenseChoice',
+          choice: 'evasion',
+        };
+        if (!applyAgentCommand(command)) return null;
+        const decision: AgentDecision = {
+          promptId: `defense:${key}`,
+          command,
+          rationale: `«${target.name}» выбирает Уклонение при малом запасе Жизней.`,
+          score: 1,
+        };
+        state.logAgentDecision(decision.rationale, {
+          promptId: decision.promptId,
+          promptKind: 'defenseChoice',
+          player: target.player,
+          commandType: command.type,
+          command,
+        });
+        this.config.onDecision?.(decision, state);
+        return decision;
+      }
+      return null;
+    }
+    const reactor =
+      state.units.find(item => item.id === choice.unitId) ?? target;
+    const counter = choice.tiles.find(
+      tile => tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
+    );
+    const defend = choice.tiles.find(tile => tile.kind === 'defend');
+    const tile = reactor.hp <= 3 && defend ? defend : (counter ?? defend);
+    if (!tile) return null;
+
+    const command: AgentCommand | null =
+      tile.kind === 'defend'
+        ? {
+            type: 'declareReaction',
+            unitId: choice.unitId,
+            reaction: 'defend',
+          }
+        : tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack'
+          ? {
+              type: 'declareReaction',
+              unitId: choice.unitId,
+              reaction: 'counterAttack',
+              tileId: tile.id,
+            }
+          : {
+              type: 'declareReaction',
+              unitId: choice.unitId,
+              reaction: 'action',
+              tileId: tile.id,
+            };
+    if (!command || !applyAgentCommand(command)) return null;
+    const decision: AgentDecision = {
+      promptId: `reaction:${key}`,
+      command,
+      rationale:
+        tile.kind === 'defend'
+          ? `Реакция «${reactor.name}»: Защита перед атакой.`
+          : `Реакция «${reactor.name}»: ${tile.name} по атакующему.`,
+      score: 1,
+    };
+    state.logAgentDecision(decision.rationale, {
+      promptId: decision.promptId,
+      promptKind: 'reaction',
+      player: target.player,
+      commandType: command.type,
+      command,
+    });
+    this.config.onDecision?.(decision, state);
+    return decision;
+  }
+
   /** Один шаг: выбрать команду и применить её. */
   step(): AgentDecision | null {
     const state = useGameStore.getState();
     if (state.matchFinished) return null;
+    const consumable = this.evaluateConsumable();
+    if (consumable) return consumable;
+    if (this.config.reactions !== false) {
+      const reaction = this.evaluateReaction();
+      if (reaction) return reaction;
+    }
     const prompt = promptFor(state);
     if (!prompt) return null;
     const controller = this.config.controllers[prompt.player];

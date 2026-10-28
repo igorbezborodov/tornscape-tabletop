@@ -1,0 +1,393 @@
+import type { GameState } from '../../store/gameStore';
+import { actionById } from '../../lib/actions';
+import { hexDistance, hexKey } from '../../lib/hex';
+import { unitDistance } from '../../lib/footprint';
+import type { HexCoord, PlayerId, TerrainType, Unit } from '../../types/game';
+import type {
+  AgentCommand,
+  AgentDecision,
+  AgentPrompt,
+} from '../types';
+import {
+  createSeededRandom,
+  describeCommand,
+  type AgentPolicy,
+  type AgentPolicyInput,
+} from './random';
+
+const hazardous: TerrainType[] = ['flame', 'swamp', 'quicksand', 'deepWater'];
+const cover: TerrainType[] = ['ruins', 'etherCrystals'];
+
+const enemiesOf = (state: GameState, player: PlayerId): Unit[] =>
+  state.units.filter(
+    unit =>
+      unit.player !== player &&
+      !unit.dead &&
+      unit.hp > 0 &&
+      unit.deployed &&
+      !unit.reserve,
+  );
+
+const unitById = (state: GameState, id: string): Unit | undefined =>
+  state.units.find(unit => unit.id === id);
+
+const tileFor = (
+  state: GameState,
+  unit: Unit,
+  actionId: string,
+) =>
+  actionById(
+    unit,
+    actionId,
+    state.terrain.get(hexKey(unit.position)),
+  );
+
+const nearestEnemyDistance = (
+  state: GameState,
+  player: PlayerId,
+  hex: HexCoord,
+): number => {
+  const enemies = enemiesOf(state, player);
+  if (enemies.length === 0) return 0;
+  return Math.min(...enemies.map(enemy => hexDistance(hex, enemy.position)));
+};
+
+const objectivePositions = (state: GameState): HexCoord[] =>
+  state.scenarioMarkers.map(marker => marker.position);
+
+const nearestObjectiveDistance = (
+  state: GameState,
+  hex: HexCoord,
+): number => {
+  const positions = objectivePositions(state);
+  if (positions.length === 0) return 0;
+  return Math.min(...positions.map(position => hexDistance(hex, position)));
+};
+
+const terrainScore = (state: GameState, hex: HexCoord): number => {
+  const type = state.terrain.get(`${hex.q},${hex.r}`)?.type;
+  if (!type) return 0;
+  if (hazardous.includes(type)) return -5;
+  if (cover.includes(type)) return 2;
+  return 0;
+};
+
+const isRangedUnit = (unit: Unit): boolean =>
+  unit.attackTiles.some(tile => tile.kind === 'rangedAttack');
+
+const positionScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  hex: HexCoord,
+): number => {
+  const enemyDistance = nearestEnemyDistance(state, player, hex);
+  const desired = isRangedUnit(unit) ? 3 : 1;
+  const approach = -Math.abs(enemyDistance - desired) * 2.5;
+  const objective = -nearestObjectiveDistance(state, hex) * 0.6;
+  const vortex = state.whirlwinds.some(
+    whirlwind => hexDistance(whirlwind.position, hex) <= 1,
+  )
+    ? -1
+    : 0;
+  const smoke = state.smokeCharges.some(
+    charge => hexDistance(charge.position, hex) <= 1,
+  )
+    ? 0.5
+    : 0;
+  return approach + objective + terrainScore(state, hex) + vortex + smoke;
+};
+
+const attackScore = (
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+): number => {
+  const tiles = attacker.attackTiles.filter(
+    tile => tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
+  );
+  const best = tiles
+    .filter(
+      tile =>
+        unitDistance(attacker, target, state.hexsonCenters) <= tile.range,
+    )
+    .map(tile => {
+      const damage = tile.damage ?? 1;
+      const attackDice =
+        (tile.pool?.attack ?? 0) + (tile.pool?.mastery ?? 0);
+      const defense = target.defensePool.defense + target.defenseBonus;
+      const expected = damage * Math.max(0.5, (attackDice + 1) / 2 - defense * 0.3);
+      const kill = expected >= target.hp ? target.points * 2 : 0;
+      const wounded = target.hp * 2 <= target.maxHp ? 2 : 0;
+      const leader = target.isLeader ? 3 : 0;
+      return expected + kill + wounded + leader;
+    });
+  return best.length > 0 ? Math.max(...best) : Number.NEGATIVE_INFINITY;
+};
+
+const bestEnemyAttackScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+): number => {
+  const enemies = enemiesOf(state, player);
+  if (enemies.length === 0) return Number.NEGATIVE_INFINITY;
+  return Math.max(...enemies.map(enemy => attackScore(state, unit, enemy)));
+};
+
+const scoreActivation = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+): number => {
+  const attack = bestEnemyAttackScore(state, player, unit);
+  const attackValue = Number.isFinite(attack) ? attack * 0.8 : 0;
+  const carrier = state.scenarioMarkers.some(
+    marker => marker.carrierUnitId === unit.id,
+  )
+    ? 3
+    : 0;
+  const health = (unit.hp / Math.max(1, unit.maxHp)) * 2;
+  const distance = nearestEnemyDistance(state, player, unit.position);
+  const alreadyActivated = unit.activated ? -2 : 0;
+  return attackValue + carrier + health - distance * 0.1 + alreadyActivated;
+};
+
+const scoreAction = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  actionId: string,
+): number => {
+  const tile = tileFor(state, unit, actionId);
+  if (!tile) return 0;
+  if (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') {
+    const attack = bestEnemyAttackScore(state, player, unit);
+    return Number.isFinite(attack) ? attack + 3 : -2;
+  }
+  if (tile.kind === 'step' || tile.kind === 'run') {
+    const enemies = enemiesOf(state, player);
+    const closest = enemies.length
+      ? Math.min(
+          ...enemies.map(enemy =>
+            unitDistance(unit, enemy, state.hexsonCenters),
+          ),
+        )
+      : 0;
+    if (closest <= 1) return 1;
+    const runReach = Math.max(2, unit.runMovement ?? unit.movement * 2);
+    if (closest > runReach) {
+      return tile.kind === 'run' ? 5 : 2;
+    }
+    return tile.kind === 'step' ? 4 : 3;
+  }
+  if (tile.kind === 'healWounds') return 8;
+  if (tile.kind === 'dispel') return 6;
+  if (tile.kind === 'investigate') return 2;
+  if (tile.kind === 'takeItem') return 2;
+  if (tile.kind === 'concentrate') return 1;
+  if (tile.kind === 'defend') return 1;
+  if (tile.kind === 'summon') return 2;
+  return 1;
+};
+
+const scoreTarget = (
+  state: GameState,
+  attackerId: string,
+  targetId: string,
+): number => {
+  const attacker = unitById(state, attackerId);
+  const target = unitById(state, targetId);
+  if (!attacker || !target) return 0;
+  return attackScore(state, attacker, target);
+};
+
+const scoreDeployment = (
+  state: GameState,
+  player: PlayerId,
+  unitId: string,
+  hex: HexCoord,
+): number => {
+  const unit = unitById(state, unitId);
+  if (!unit) return 0;
+  const enemyZone = state.deploymentZones.find(zone => zone.player !== player);
+  const enemyAnchor = enemyZone && enemyZone.hexsons.length > 0
+    ? enemyZone.hexsons.reduce(
+        (acc, center) => ({
+          q: acc.q + center.q / enemyZone.hexsons.length,
+          r: acc.r + center.r / enemyZone.hexsons.length,
+        }),
+        { q: 0, r: 0 },
+      )
+    : null;
+  const enemyDistance = enemyAnchor
+    ? hexDistance(hex, enemyAnchor)
+    : nearestEnemyDistance(state, player, hex);
+  const allies = state.units.filter(
+    ally =>
+      ally.player === player &&
+      ally.deployed &&
+      !ally.dead &&
+      ally.hp > 0,
+  );
+  const cohesion = allies.length
+    ? -Math.min(...allies.map(ally => hexDistance(ally.position, hex))) * 0.8
+    : 0;
+  const objective = -nearestObjectiveDistance(state, hex) * 0.5;
+  return -enemyDistance * 1.5 + objective + terrainScore(state, hex) + cohesion;
+};
+
+const optionScore = (optionId: string): number => {
+  if (/^(confirm|resolve|unlife|serum)$/i.test(optionId)) return 2;
+  if (/^(cancel|skip|decline|death|pass)$/i.test(optionId)) return 0;
+  if (optionId === 'evasion') return 1;
+  return 1;
+};
+
+const scoreCommand = (
+  state: GameState,
+  prompt: AgentPrompt,
+  command: AgentCommand,
+): number => {
+  const player = prompt.player;
+  const activation = state.activation;
+  switch (command.type) {
+    case 'beginActivation': {
+      const unit = unitById(state, command.unitId);
+      return unit ? scoreActivation(state, player, unit) : 0;
+    }
+    case 'activateFromReserve': {
+      const unit = unitById(state, command.unitId);
+      return unit ? scoreActivation(state, player, unit) - 0.5 : 0;
+    }
+    case 'deployUnit':
+      return scoreDeployment(state, player, command.unitId, command.hex);
+    case 'discardEquipment':
+      return 0;
+    case 'deployToReserve':
+      return -2;
+    case 'deployToFlank':
+    case 'deployToAmbush':
+      return 0.5;
+    case 'finishDeployment':
+      return 1;
+    case 'selectAction': {
+      const unit = activation
+        ? unitById(state, activation.unitId)
+        : undefined;
+      return unit ? scoreAction(state, player, unit, command.actionId) : 0;
+    }
+    case 'move': {
+      const unit = activation
+        ? unitById(state, activation.unitId)
+        : undefined;
+      return unit ? positionScore(state, player, unit, command.to) : 0;
+    }
+    case 'selectAttackTarget':
+      return activation
+        ? scoreTarget(
+            state,
+            activation.unitId,
+            command.targetId,
+          )
+        : 0;
+    case 'confirmAttack':
+      return 2;
+    case 'finishActivation':
+      return 0;
+    case 'advancePhase':
+    case 'rollInitiative':
+    case 'endTurn':
+    case 'startWhirlwindMovement':
+    case 'rollWhirlwindMovement':
+      return 1;
+    case 'selectWhirlwind':
+      return 1;
+    case 'rotateWhirlwind':
+      return 0.5;
+    case 'promptOption': {
+      if (prompt.kind === 'selection') {
+        const purpose = prompt.payload?.purpose;
+        if (purpose === 'attackTarget' && activation) {
+          return scoreTarget(
+            state,
+            activation.unitId,
+            command.optionId,
+          );
+        }
+        if (purpose === 'moveDestination' && activation) {
+          const unit = unitById(state, activation.unitId);
+          const [q, r] = command.optionId.split(',').map(Number);
+          if (
+            unit &&
+            Number.isFinite(q) &&
+            Number.isFinite(r)
+          ) {
+            return positionScore(state, player, unit, { q: q!, r: r! });
+          }
+        }
+      }
+      if (prompt.kind === 'initiativeChoice') {
+        const dice = prompt.payload?.dice;
+        const index = Number(command.optionId.split(':')[1]);
+        if (Array.isArray(dice) && typeof dice[index] === 'object') {
+          const face = (dice[index] as { face?: string }).face;
+          return face === 'critical' ? 3 : face === 'success' ? 2 : 0;
+        }
+        return command.optionId === 'confirm' ? 1 : 0;
+      }
+      if (prompt.kind === 'attackStage') {
+        if (command.optionId === 'continue') return 2;
+        if (command.optionId === 'skipAgility') return 0;
+        return 1;
+      }
+      if (prompt.kind === 'setupAttacker') {
+        return command.optionId === player ? 2 : 1;
+      }
+      if (prompt.kind === 'setupZone') {
+        const preferred = player === 'player1' ? 'west' : 'east';
+        return command.optionId === preferred ? 2 : 1;
+      }
+      if (prompt.kind === 'godCard') {
+        const pending =
+          typeof prompt.payload?.pendingSlug === 'string';
+        if (pending) {
+          if (command.optionId === 'confirmGodCard') return 3;
+          return command.optionId === 'pass' ? 1 : 0;
+        }
+        if (command.optionId.startsWith('card:')) return 2;
+        return command.optionId === 'pass' ? 1 : 0;
+      }
+      return optionScore(command.optionId);
+    }
+    default:
+      return 0;
+  }
+};
+
+/**
+ * Эвристическая политика: оценивает легальные команды по приблизительной
+ * выгоде (урон, убийство, ПО, позиция, укрытия и опасный ландшафт).
+ */
+export const createHeuristicPolicy = (seed: number): AgentPolicy => {
+  const random = createSeededRandom(seed);
+  return ({ state, prompt, commands }: AgentPolicyInput): AgentDecision | null => {
+    if (commands.length === 0) return null;
+    const scored = commands.map(command => ({
+      command,
+      score: scoreCommand(state, prompt, command) + random() * 0.001,
+    }));
+    scored.sort((a, b) => b.score - a.score);
+    const best = scored[0]!;
+    return {
+      promptId: prompt.id,
+      command: best.command,
+      score: best.score,
+      rationale: `Эвристика: ${describeCommand(best.command)} (оценка ${best.score.toFixed(1)}).`,
+      alternatives: scored.slice(1, 4).map(item => ({
+        command: item.command,
+        score: item.score,
+      })),
+    };
+  };
+};
