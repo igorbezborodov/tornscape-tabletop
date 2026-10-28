@@ -141,15 +141,25 @@ import {
 } from '../lib/actions';
 import { bigMiniatureDefenseBonus, canSee } from '../lib/visibility';
 import {
+  attackingLinkBonus,
   avangardLevel,
   beastTongueRerollFor,
   blocksConcentration,
   compileAbilityEffects,
   defendReactionBonus,
+  defensiveLinkBonus,
   flightLevel,
   hasAbility,
-  hasKeyword,
   hasChronicler,
+  hasDustShield,
+  hasFavoredByOraaks,
+  hasHadirLabas,
+  hasHeadhunter,
+  hasKeyword,
+  hasLightStep,
+  hasSmallTargetDefense,
+  hasToughStance,
+  hasUnwieldy,
   hasVisionsOfEther,
   inspiringBalladBonus,
   partnerRerollFor,
@@ -1215,6 +1225,7 @@ const canPerformFreeAttack = (
 ): boolean => {
   if (unit.hp <= 0 || unit.dead || !unit.deployed) return false;
   if (unit.isItem) return false;
+  if (hasUnwieldy(unit) || hasLightStep(target)) return false;
   if (
     unit.stateMarkers.length > 0 &&
     !hasEquipmentSlug(unit, 'blades_of_bloodthirst')
@@ -2190,15 +2201,18 @@ const resolvePush = (
   }
 
   // «Твёрдая Стойка»: Миниатюру нельзя сдвинуть с занимаемого Гекса/Гексона.
-  if (hasAbility(target, 'ТВЁРДАЯ СТОЙКА')) {
+  if (hasToughStance(target, units, state.hexsonCenters)) {
     logs.push(
       `«${target.name}» имеет «Твёрдую Стойку» и не смещается от Толчка.`,
     );
     return { units, stats, faithMarkers, logs, killed: false };
   }
 
+  // «Раздавить»: цель, прошедшая проверку Уклонения, не отвечает Свободной Атакой.
+  const crushingPush = hasAbility(pusher, 'РАЗДАВИТЬ');
+
   // Свободная Атака цели по толкающему (если цель — враг).
-  if (target.player !== pusher.player) {
+  if (!crushingPush && target.player !== pusher.player) {
     const pusherNow = units.find(item => item.id === pusher.id);
     if (pusherNow) {
       const outcome = resolveFreeAttack(
@@ -2278,6 +2292,20 @@ const resolvePush = (
     );
   } else {
     logs.push(`Толчок (${reason}): «${targetNow.name}» осталась на месте.`);
+  }
+
+  if (crushingPush && !dodged) {
+    const crushed = damageUnit(
+      { ...state, units, stats },
+      targetNow.id,
+      10,
+    );
+    units = crushed.units;
+    stats = crushed.stats;
+    logs.push(
+      `«Раздавить»: «${targetNow.name}» получает 10 урона кулаком.`,
+      ...crushed.logs,
+    );
   }
 
   return {
@@ -4922,6 +4950,7 @@ const buildAttackContextFor = (
     hexNeighbors(attacker.position).some(
       hex => state.terrain.get(hexKey(hex))?.type === 'etherCrystals',
     );
+  const rangedTarget = tile.kind === 'rangedAttack';
   const defenseBonus =
     target.defenseBonus +
     statusDefenseBonus(target) +
@@ -4931,7 +4960,16 @@ const buildAttackContextFor = (
       attacker,
       state.terrain,
       state.hexsonCenters,
-    );
+    ) +
+    (rangedTarget
+      ? defensiveLinkBonus(target, state.units, state.hexsonCenters) +
+        (hasDustShield(target) ? 2 : 0)
+      : 0) +
+    (tile.kind === 'meleeAttack' &&
+    attacker.maxHp <= 3 &&
+    hasSmallTargetDefense(target)
+      ? 1
+      : 0);
   const defenseArc = defenseArcFor(target, attacker, state.hexsonCenters);
   const meleeTile = target.attackTiles.find(
     item => item.kind === 'meleeAttack',
@@ -4965,6 +5003,13 @@ const buildAttackContextFor = (
     state.hexsonCenters,
   );
   const beastReroll = beastTongueRerollFor(target, attacker);
+  const attackingLink = attackingLinkBonus(
+    attacker,
+    state.units,
+    state.hexsonCenters,
+  );
+  const blurredTarget =
+    rangedTarget && hasAbility(target, 'РАЗМЫТЫЙ ОБЛИК');
 
   return {
     context: {
@@ -4992,6 +5037,7 @@ const buildAttackContextFor = (
         concentration: fearBlocks ? 0 : attacker.concentration,
         hunger: attacker.statuses.includes('hunger'),
         nearEtherCrystals,
+        conditionalMastery: attackingLink,
         meleeAttackBonus: meleeAttackBonusFor(attacker),
         meleeMasteryBonus: attacker.meleeMasteryBonusUntilActivation ?? 0,
         meleeAgilityBonus: attacker.meleeAgilityBonusUntilActivation ?? 0,
@@ -5005,7 +5051,7 @@ const buildAttackContextFor = (
       },
       rerolls: {
         attackerStep4: partnerReroll,
-        defenderStep5: beastReroll,
+        defenderStep5: beastReroll + (blurredTarget ? 99 : 0),
       },
       defenseBonus,
       defender: {
@@ -5591,6 +5637,7 @@ const creditFaithMarkers = (
   stats: Record<PlayerId, PlayerScenarioStats>;
 } => {
   if (amount <= 0) return { faithMarkers, faithByDomain, stats };
+  if (unit && hasFavoredByOraaks(unit)) amount += 1;
   let chosen = domain;
   if (unit && Array.isArray(unit.faithDomains)) {
     if (unit.faithDomains.length === 0) {
@@ -12612,12 +12659,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Шаг 3: начало Активации — выдача Маркеров Времени.
     const reservePenalty = working.reserveActivationPenalty === true;
     const timeGain =
-      timeMarkersOverride ??
-      (reservePenalty
-        ? Math.max(0, ACTIVATION_TIME_MARKERS - 1)
-        : working.scenarioArtifact === 'stoneOtraaks'
-          ? 3
-          : ACTIVATION_TIME_MARKERS);
+      (timeMarkersOverride ??
+        (reservePenalty
+          ? Math.max(0, ACTIVATION_TIME_MARKERS - 1)
+          : working.scenarioArtifact === 'stoneOtraaks'
+            ? 3
+            : ACTIVATION_TIME_MARKERS)) +
+      (hasHadirLabas(working) ? 1 : 0);
     working = {
       ...working,
       timeMarkers:
@@ -12635,6 +12683,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       text: `Шаг 3: выдано ${timeGain} Маркера Времени (всего ${working.timeMarkers}, максимум ${MAX_TIME_MARKERS}).`,
       step: 'Шаг 3',
     });
+
+    if (
+      hasAbility(working, 'СМЕРТЕЛЬНАЯ ИНЪЕКЦИЯ') &&
+      !working.stateMarkers.includes('poisoned')
+    ) {
+      const poisoned = addStateMarker(working, 'poisoned');
+      working = poisoned.unit;
+      logs.push({
+        text: `«${working.name}» получает Маркер «Отравление» в начале Активации.`,
+        step: 'Шаг 3',
+      });
+    }
 
     // Шаг 4: срабатывание Маркеров Состояний.
     if (!working.underground && working.stateMarkers.length > 0) {
@@ -15894,10 +15954,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (damageBlocked) {
       // Сообщения об иммунитете/перенаправлении уже добавлены выше.
     } else if (damageToDefender > 0) {
+      const headhunterDamage =
+        hasHeadhunter(attacker) && dealtCriticalDamage(result) ? 1 : 0;
+      if (headhunterDamage > 0) {
+        entries.push(
+          createNewLog(
+            `«Охотник за Головами»: критический урон увеличен на 1.`,
+            'Шаг 11',
+          ),
+        );
+      }
       const applied = damageUnit(
         { ...state, units, stats },
         target.id,
-        damageToDefender,
+        damageToDefender + headhunterDamage,
         {
           deferDeath: true,
           killer: attacker,

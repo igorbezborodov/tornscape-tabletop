@@ -133,6 +133,86 @@ export const hasVisionsOfEther = (unit: Unit): boolean =>
 export const hasChronicler = (unit: Unit): boolean =>
   hasAbility(unit, 'ЛЕТОПИСЕЦ');
 
+/** «Сцепить Щиты» даёт «Твёрдую Стойку» рядом с другим носителем правила. */
+export const hasToughStance = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  hasAbility(unit, 'ТВЁРДАЯ СТОЙКА') ||
+  (hasAbility(unit, 'СЦЕПИТЬ ЩИТЫ') &&
+    units.some(
+      other =>
+        other.id !== unit.id &&
+        other.player === unit.player &&
+        other.hp > 0 &&
+        !other.dead &&
+        hasAbility(other, 'СЦЕПИТЬ ЩИТЫ') &&
+        unitsAdjacent(unit, other, hexsonCenters),
+    ));
+
+/** «Атакующее Звено»: до +2 чёрных кубиков от союзников в 2 Гексонах. */
+export const attackingLinkBonus = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): number =>
+  Math.min(
+    2,
+    units.filter(
+      other =>
+        other.id !== unit.id &&
+        other.player === unit.player &&
+        other.hp > 0 &&
+        !other.dead &&
+        other.deployed &&
+        hasAbility(other, 'АТАКУЮЩЕЕ ЗВЕНО') &&
+        withinHexsons(other, unit, hexsonCenters, 2),
+    ).length,
+  );
+
+/** «Защитное Звено»: до +2 белых кубиков от Гвардейцев со Щитом рядом. */
+export const defensiveLinkBonus = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): number =>
+  Math.min(
+    2,
+    units.filter(
+      other =>
+        other.id !== unit.id &&
+        other.player === unit.player &&
+        other.hp > 0 &&
+        !other.dead &&
+        other.deployed &&
+        hasKeyword(other, 'ГВАРДЕЕЦ') &&
+        hasKeyword(other, 'ЩИТ') &&
+        unitsAdjacent(unit, other, hexsonCenters),
+    ).length,
+  );
+
+export const hasDustShield = (unit: Unit): boolean =>
+  hasAbility(unit, 'ПЫЛЕВОЙ ЩИТ');
+
+export const hasSmallTargetDefense = (unit: Unit): boolean =>
+  hasAbility(unit, 'ЗАЩИТА ОТ МАЛЫХ');
+
+export const hasHeadhunter = (unit: Unit): boolean =>
+  hasAbility(unit, 'ОХОТНИК ЗА ГОЛОВАМИ');
+
+export const hasLightStep = (unit: Unit): boolean =>
+  hasAbility(unit, 'ЛЁГКАЯ ПОСТУПЬ');
+
+export const hasUnwieldy = (unit: Unit): boolean =>
+  hasAbility(unit, 'НЕПОВОРОТЛИВЫЙ');
+
+export const hasFavoredByOraaks = (unit: Unit): boolean =>
+  hasAbility(unit, 'ЛЮБИМЕЦ ОТРААКСА');
+
+export const hasHadirLabas = (unit: Unit): boolean =>
+  hasAbility(unit, 'ХАДИР-ЛАБАС');
+
 /** «Полёт»: 1 или 2 уровень; движение игнорирует эффекты ландшафта. */
 export const flightLevel = (unit: Unit): number => {
   const parsed = unitProperties(unit).flightLevel ?? 0;

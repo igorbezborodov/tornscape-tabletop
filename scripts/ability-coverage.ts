@@ -56,6 +56,23 @@ const HANDLED = new Set([
   'ЛЕТОПИСЕЦ',
   'ЗАСАДА',
   'ЛЕСНАЯ ЗАСАДА',
+  'ОХОТНИК ЗА ГОЛОВАМИ',
+  'АТАКУЮЩЕЕ ЗВЕНО',
+  'ЗАЩИТНОЕ ЗВЕНО',
+  'РАЗМЫТЫЙ ОБЛИК',
+  'НЕПОВОРОТЛИВЫЙ',
+  'ЛЁГКАЯ ПОСТУПЬ',
+  'СЦЕПИТЬ ЩИТЫ',
+  'ЛЮБИМЕЦ ОТРААКСА',
+  'ХАДИР-ЛАБАС',
+  'СМЕРТЕЛЬНАЯ ИНЪЕКЦИЯ',
+  'ЗАЩИТА ОТ МАЛЫХ',
+  'ТЕХНИКА',
+  'ПОХОДНОЕ СНАРЯЖЕНИЕ',
+  'УДАР МОЛНИИ',
+  'ЗАРЯЖЕННОЕ ОРУЖИЕ',
+  'ГЕНЕРАТОР МОЛНИЙ',
+  'РАЗДАВИТЬ',
 ]);
 
 const HANDLED_PREFIXES = [
@@ -120,4 +137,6 @@ const missing = total - covered;
 console.log(`Уникальных умений: ${total}`);
 console.log(`Покрыто обработчиками: ${covered} (${Math.round((covered / total) * 100)}%)`);
 console.log(`Требуют ручного обработчика: ${missing}`);
-for (const example of examples.slice(0, 20)) console.log(`  - ${example}`);
+for (const example of process.argv.includes('--all') ? examples : examples.slice(0, 20)) {
+  console.log(`  - ${example}`);
+}

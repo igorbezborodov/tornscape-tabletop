@@ -581,6 +581,11 @@ const HexGrid = () => {
     });
     return paths;
   }, [grid, hexsonCenters]);
+  // Один составной path на слой: меньше SVG-узлов без потери контуров.
+  const hexsonOutlinePath = useMemo(
+    () => hexsonOutlines.join(' '),
+    [hexsonOutlines],
+  );
 
   const hazardHexsons = useMemo(() => {
     const present = new Set(grid.map(hexKey));
@@ -1210,28 +1215,24 @@ const HexGrid = () => {
             линию предыдущего на общем ребре.
           */}
           <g style={{ pointerEvents: 'none' }}>
-            {hexsonOutlines.map((d, i) => (
-              <path
-                key={`hexson-backdrop-${i}`}
-                d={d}
-                fill="none"
-                stroke={BORDER_BACKDROP}
-                strokeWidth={BORDER_BACKDROP_WIDTH}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-            ))}
-            {hexsonOutlines.map((d, i) => (
-              <path
-                key={`hexson-line-${i}`}
-                d={d}
-                fill="none"
-                stroke={BORDER_COLOR}
-                strokeWidth={BORDER_WIDTH}
-                strokeLinejoin="round"
-                strokeLinecap="round"
-              />
-            ))}
+            <path
+              d={hexsonOutlinePath}
+              fill="none"
+              stroke={BORDER_BACKDROP}
+              strokeWidth={BORDER_BACKDROP_WIDTH}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              shapeRendering="geometricPrecision"
+            />
+            <path
+              d={hexsonOutlinePath}
+              fill="none"
+              stroke={BORDER_COLOR}
+              strokeWidth={BORDER_WIDTH}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              shapeRendering="geometricPrecision"
+            />
           </g>
 
           {/* СЛОЙ 3: Декор — ландшафт, маркеры сценария и миниатюры */}
