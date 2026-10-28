@@ -93,11 +93,16 @@ const positionScore = (
   const desired = isRangedUnit(unit) ? 3 : 1;
   const approach = -Math.abs(enemyDistance - desired) * 2.5;
   const objective = -nearestObjectiveDistance(state, hex) * 0.6;
-  const vortex = state.whirlwinds.some(
-    whirlwind => hexDistance(whirlwind.position, hex) <= 1,
-  )
-    ? -1
-    : 0;
+  const onWhirlwind = state.whirlwinds.some(
+    whirlwind => hexKey(whirlwind.position) === hexKey(hex),
+  );
+  const nearWhirlwind = state.whirlwinds.some(
+    whirlwind => hexDistance(whirlwind.position, hex) === 1,
+  );
+  // Вход в Вихрь запускает негативный эффект домена: бот не должен
+  // заходить в него без отдельной цели (например, «Исследовать»),
+  // поэтому центр штрафуется значительно сильнее соседних Гексов.
+  const vortex = onWhirlwind ? -30 : nearWhirlwind ? -2 : 0;
   const smoke = state.smokeCharges.some(
     charge => hexDistance(charge.position, hex) <= 1,
   )

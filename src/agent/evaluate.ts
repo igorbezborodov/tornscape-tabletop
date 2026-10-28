@@ -149,6 +149,80 @@ const nearestMarkerDistance = (
   );
 };
 
+// Веса подобраны self-play-регрессией hard vs normal (200 партий).
+const HARD_ATTACK_MOVE_WEIGHT = 0.6;
+const HARD_ADJACENCY_PENALTY = 0.3;
+const HARD_THREAT_WEIGHT = 0.6;
+const HARD_TARGET_WEIGHT = 2.2;
+const HARD_LEADER_TARGET_BONUS = 20;
+
+const threatAt = (state: GameState, target: Unit): number =>
+  state.units
+    .filter(
+      enemy => enemy.player !== target.player && alive(enemy),
+    )
+    .reduce((sum, enemy) => {
+      const tiles = (enemy.attackTiles ?? []).filter(
+        tile =>
+          tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
+      );
+      const best = tiles.reduce(
+        (value, tile) =>
+          Math.max(value, expectedAttackValue(state, enemy, target, tile)),
+        0,
+      );
+      return sum + best;
+    }, 0);
+
+/**
+ * Оценка перемещения сложным ботом. Учитывает атаку из новой позиции,
+ * общую цель армии, сохранение строя и риск оказаться в окружении.
+ */
+const movementBonus = (
+  state: GameState,
+  active: Unit,
+  to: HexCoord,
+  profile: AgentProfile,
+): number => {
+  const moveTile = activeActions(state).find(
+    tile => tile.id === state.activation?.selectedActionId,
+  );
+  const remaining = active.timeMarkers - (moveTile?.timeCost ?? 0);
+  let bonus = 0;
+  if (remaining >= 1) {
+    bonus += bestAttackFrom(state, active, to) * HARD_ATTACK_MOVE_WEIGHT;
+  }
+  const moved = { ...active, position: to };
+  const threatScale =
+    HARD_THREAT_WEIGHT *
+    (active.isLeader ? 1.5 : active.hp <= 3 ? 1.25 : 1);
+  bonus -= threatAt(state, moved) * threatScale;
+  const adjacentEnemies = state.units.filter(
+    enemy =>
+      enemy.player !== active.player &&
+      alive(enemy) &&
+      unitDistance(moved, enemy, state.hexsonCenters) <= 1,
+  ).length;
+  bonus -= adjacentEnemies * HARD_ADJACENCY_PENALTY;
+  if (profile === 'objective') {
+    const before = nearestMarkerDistance(
+      state,
+      active.player,
+      active.position,
+    );
+    const after = nearestMarkerDistance(state, active.player, to);
+    bonus += (before - after) * 0.6;
+  }
+  return bonus;
+};
+
+const parseHexOption = (optionId: string): HexCoord | null => {
+  const [q, r] = optionId.split(',').map(Number);
+  return Number.isFinite(q) && Number.isFinite(r)
+    ? { q: q!, r: r! }
+    : null;
+};
+
 /**
  * Бонус сложного уровня: статический просмотр на один шаг.
  * Мы не мутируем стор: для движения оцениваем лучшую атаку из новой позиции,
@@ -156,7 +230,7 @@ const nearestMarkerDistance = (
  */
 export const lookaheadBonus = (
   state: GameState,
-  _prompt: AgentPrompt,
+  prompt: AgentPrompt,
   command: AgentCommand,
   difficulty: AgentDifficulty,
   profile: AgentProfile,
@@ -168,21 +242,7 @@ export const lookaheadBonus = (
     : undefined;
   let bonus = 0;
   if (command.type === 'move' && active) {
-    const moveTile = activeActions(state).find(
-      tile => tile.id === activation?.selectedActionId,
-    );
-    const remaining = active.timeMarkers - (moveTile?.timeCost ?? 0);
-    if (remaining >= 1) {
-      bonus += bestAttackFrom(state, active, command.to) * 0.6;
-    }
-    const moved = { ...active, position: command.to };
-    const adjacentEnemies = state.units.filter(
-      enemy =>
-        enemy.player !== active.player &&
-        alive(enemy) &&
-        unitDistance(moved, enemy, state.hexsonCenters) <= 1,
-    ).length;
-    bonus -= adjacentEnemies * 0.3;
+    bonus += movementBonus(state, active, command.to, profile);
   }
   if (command.type === 'selectAttackTarget' && active) {
     const target = state.units.find(unit => unit.id === command.targetId);
@@ -190,11 +250,17 @@ export const lookaheadBonus = (
       item => item.id === activation?.selectedActionId,
     );
     if (target && tile) {
-      bonus += expectedAttackValue(state, active, target, tile) * 2;
+      bonus +=
+        expectedAttackValue(state, active, target, tile) * 2 +
+        (target.isLeader ? HARD_LEADER_TARGET_BONUS : 0);
     }
   }
   if (command.type === 'promptOption') {
-    const purpose = _prompt.payload?.purpose;
+    const purpose = prompt.payload?.purpose;
+    if ((purpose === 'moveDestination' || prompt.kind === 'movement') && active) {
+      const to = parseHexOption(command.optionId);
+      if (to) bonus += movementBonus(state, active, to, profile);
+    }
     if (purpose === 'attackTarget' && active) {
       const target = state.units.find(
         unit => unit.id === command.optionId,
@@ -203,10 +269,10 @@ export const lookaheadBonus = (
         item => item.id === activation?.selectedActionId,
       );
       if (target && tile) {
-        bonus += expectedAttackValue(state, active, target, tile) * 2.2;
         bonus +=
-          ((target.maxHp - target.hp) / Math.max(1, target.maxHp)) * 8;
-        if (target.hp <= 3) bonus += 4;
+          expectedAttackValue(state, active, target, tile) *
+          HARD_TARGET_WEIGHT;
+        if (target.isLeader) bonus += HARD_LEADER_TARGET_BONUS;
       }
     }
     if (command.optionId.startsWith('target:') && active) {
@@ -224,37 +290,6 @@ export const lookaheadBonus = (
     ) {
       bonus += 1;
     }
-  }
-  if (command.type === 'selectAction' && active) {
-    const tile = active.attackTiles.find(
-      item => item.id === command.actionId,
-    );
-    if (tile && (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack')) {
-      const best = state.units
-        .filter(enemy => enemy.player !== active.player && alive(enemy))
-        .reduce(
-          (value, enemy) =>
-            Math.max(
-              value,
-              expectedAttackValue(state, active, enemy, tile),
-            ),
-          0,
-        );
-      bonus += best * 1;
-    }
-  }
-  if (profile === 'objective' && active && command.type === 'move') {
-    const before = nearestMarkerDistance(
-      state,
-      active.player,
-      active.position,
-    );
-    const after = nearestMarkerDistance(
-      state,
-      active.player,
-      command.to,
-    );
-    bonus += (before - after) * 0.6;
   }
   return bonus;
 };

@@ -759,7 +759,8 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
                 !unit.reserve &&
                 !unit.dead &&
                 unit.hp > 0 &&
-                !unit.isItem,
+                !unit.isItem &&
+                !unit.activated,
             )
             .map(unit => unit.id),
         },

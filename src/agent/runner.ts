@@ -414,6 +414,14 @@ const fallbackCommand = (prompt: AgentPrompt): AgentCommand | null => {
     case 'actionSelect':
     case 'movement':
       return { type: 'finishActivation' };
+    case 'activationSelect': {
+      const ids = prompt.payload?.availableUnitIds;
+      const unitId =
+        Array.isArray(ids) && typeof ids[0] === 'string' ? ids[0] : null;
+      return unitId
+        ? { type: 'beginActivation', unitId }
+        : { type: 'advancePhase' };
+    }
     case 'deployment': {
       const ids = prompt.payload?.pendingUnits;
       const unitId = Array.isArray(ids) && typeof ids[0] === 'string' ? ids[0] : null;

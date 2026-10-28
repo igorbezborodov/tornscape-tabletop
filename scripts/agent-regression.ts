@@ -3,6 +3,7 @@
  *
  * Запуск:
  *   npm run agent:regression -- --games 20 --seed 1
+ *   npm run agent:regression -- --games 100 --matchup hard
  *
  * Сравнивает эвристические профили на одинаковых сидах. Стороны меняются
  * местами, чтобы первое преимущество не искажало результат.
@@ -24,8 +25,13 @@ const readArg = (name: string, fallback: number): number => {
   const value = Number(args[index + 1]);
   return Number.isFinite(value) ? value : fallback;
 };
+const readStringArg = (name: string, fallback: string): string => {
+  const index = args.indexOf(`--${name}`);
+  return index >= 0 ? (args[index + 1] ?? fallback) : fallback;
+};
 const games = Math.max(1, readArg('games', 20));
 const baseSeed = readArg('seed', 1);
+const matchupFilter = readStringArg('matchup', '').toLowerCase();
 
 const melee: ActionTile = {
   id: 'regression-melee',
@@ -38,22 +44,34 @@ const melee: ActionTile = {
   pool: { attack: 2, agility: 0, mastery: 0 },
 };
 
+const ranged: ActionTile = {
+  id: 'regression-ranged',
+  name: 'Выстрел',
+  kind: 'rangedAttack',
+  timeCost: 1,
+  range: 3,
+  damage: 2,
+  damageType: 'physical',
+  pool: { attack: 2, agility: 0, mastery: 0 },
+};
+
 const unit = (
   id: string,
   name: string,
   isLeader: boolean,
+  kind: 'melee' | 'ranged' = 'melee',
 ): RosterUnitInput => ({
   id,
   name,
   factionSlug: id.startsWith('p1') ? 'regression-p1' : 'regression-p2',
   size: 'infantry',
-  maxHp: 10,
+  maxHp: kind === 'ranged' ? 8 : 10,
   movement: 3,
   runMovement: 6,
   canStep: true,
   canRun: true,
   defensePool: { defense: 1, agility: 0 },
-  attackTiles: [melee],
+  attackTiles: [kind === 'ranged' ? ranged : melee],
   points: isLeader ? 120 : 80,
   isLeader,
   keywords: [],
@@ -64,6 +82,14 @@ const unit = (
 const roster = (tag: string): RosterUnitInput[] => [
   unit(`${tag}-leader`, `Лидер ${tag}`, true),
   unit(`${tag}-soldier`, `Боец ${tag}`, false),
+];
+
+/** Ростер с дальней атакой: на нём сложнее уровень проверяется внятнее. */
+const tacticalRoster = (tag: string): RosterUnitInput[] => [
+  unit(`${tag}-leader`, `Лидер ${tag}`, true),
+  unit(`${tag}-soldier-1`, `Боец 1 ${tag}`, false),
+  unit(`${tag}-soldier-2`, `Боец 2 ${tag}`, false),
+  unit(`${tag}-archer`, `Стрелок ${tag}`, false, 'ranged'),
 ];
 
 const controller = (
@@ -86,6 +112,7 @@ type Matchup = {
   name: string;
   a: BotControllerBase;
   b: BotControllerBase;
+  roster?: 'duel' | 'tactical';
 };
 
 type MatchupResult = {
@@ -105,7 +132,13 @@ const matchups: Matchup[] = [
   },
   {
     name: 'hard vs normal',
-    a: { kind: 'bot', difficulty: 'hard', profile: 'defensive' },
+    a: { kind: 'bot', difficulty: 'hard', profile: 'balanced' },
+    b: { kind: 'bot', difficulty: 'normal', profile: 'balanced' },
+  },
+  {
+    name: 'hard vs normal (tactical)',
+    roster: 'tactical',
+    a: { kind: 'bot', difficulty: 'hard', profile: 'balanced' },
     b: { kind: 'bot', difficulty: 'normal', profile: 'balanced' },
   },
   {
@@ -129,9 +162,12 @@ const run = (matchup: Matchup): MatchupResult => {
     const originalRandom = Math.random;
     Math.random = createSeededRandom(seed);
     try {
+      const buildRoster = matchup.roster === 'tactical'
+        ? tacticalRoster
+        : roster;
       useGameStore
         .getState()
-        .startGameWithRosters(roster('p1'), roster('p2'), {
+        .startGameWithRosters(buildRoster('p1'), buildRoster('p2'), {
           scenario: 'meetingEngagement',
           hazard: 'none',
         });
@@ -139,11 +175,11 @@ const run = (matchup: Matchup): MatchupResult => {
       const runner = new AgentRunner({
         controllers: {
           player1: aFirst
-            ? controller(matchup.a.difficulty, matchup.a.profile, seed + 1)
-            : controller(matchup.b.difficulty, matchup.b.profile, seed + 1),
+            ? controller(matchup.a.difficulty, matchup.a.profile, seed)
+            : controller(matchup.b.difficulty, matchup.b.profile, seed),
           player2: aFirst
-            ? controller(matchup.b.difficulty, matchup.b.profile, seed + 2)
-            : controller(matchup.a.difficulty, matchup.a.profile, seed + 2),
+            ? controller(matchup.b.difficulty, matchup.b.profile, seed)
+            : controller(matchup.a.difficulty, matchup.a.profile, seed),
         },
         maxSteps: 5000,
       });
@@ -167,7 +203,17 @@ const run = (matchup: Matchup): MatchupResult => {
   return result;
 };
 
-const results = matchups.map(run);
+const selected = matchupFilter
+  ? matchups.filter(matchup =>
+      matchup.name.toLowerCase().includes(matchupFilter),
+    )
+  : matchups;
+if (selected.length === 0) {
+  console.error('Нет матчапов по фильтру:', matchupFilter);
+  process.exit(1);
+}
+
+const results = selected.map(run);
 for (const result of results) {
   console.log(
     `${result.name}: ${result.aWins} : ${result.bWins} (ничьих ${result.draws}, сбоев ${result.failures}, шагов ${result.steps})`,

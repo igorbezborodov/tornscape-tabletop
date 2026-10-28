@@ -1657,6 +1657,210 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       </div>
 
       <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'flex-start',
+          gap: 14,
+          marginTop: 14,
+          maxWidth: 1240,
+        }}
+      >
+          <div
+            style={{
+              flex: '2 1 600px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 7,
+              padding: 10,
+              borderRadius: 8,
+              border: '1px solid #3a4a5d',
+              background: '#243243',
+            }}
+          >
+            <b style={{ fontSize: 14 }}>Контроллеры игроков</b>
+            {(['player1', 'player2'] as const).map(player => {
+              const controller = controllers[player];
+              const isBot = controller.kind === 'bot';
+              const seed = isBot ? controller.seed : 1;
+              return (
+                <div
+                  key={player}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 6,
+                    rowGap: 6,
+                    fontSize: 13,
+                    minWidth: 0,
+                  }}
+                >
+                  <span style={{ width: 64 }}>{PLAYER_META[player].title}</span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <input
+                      type="checkbox"
+                      checked={isBot}
+                      aria-label={`Бот, ${PLAYER_META[player].title}`}
+                      onChange={event => setBot(player, event.target.checked, seed)}
+                    />
+                    Бот
+                  </label>
+                  <select
+                    value={rosterModes[player]}
+                    onChange={event =>
+                      setRosterMode(player, event.target.value as RosterMode)
+                    }
+                    aria-label={`Способ сборки ростера, ${PLAYER_META[player].title}`}
+                    title="Способ сборки ростера"
+                    style={{ padding: '2px 3px', marginLeft: isBot ? 0 : 'auto' }}
+                  >
+                    <option value="manual">вручную</option>
+                    <option value="fill">дополнить</option>
+                    <option value="auto">авто</option>
+                  </select>
+                  {isBot && (
+                    <>
+                      <select
+                        value={controller.difficulty}
+                        onChange={event =>
+                          setDifficulty(
+                            player,
+                            event.target.value as 'easy' | 'normal' | 'hard',
+                          )
+                        }
+                        title="Сложность"
+                        aria-label={`Сложность, ${PLAYER_META[player].title}`}
+                        style={{ padding: '2px 3px' }}
+                      >
+                        <option value="easy">лёгкий</option>
+                        <option value="normal">обычный</option>
+                        <option value="hard">сложный</option>
+                      </select>
+                      <select
+                        value={controller.profile}
+                        onChange={event =>
+                          setProfile(
+                            player,
+                            event.target.value as
+                              | 'balanced'
+                              | 'aggressive'
+                              | 'defensive'
+                              | 'objective',
+                          )
+                        }
+                        title="Характер"
+                        aria-label={`Характер, ${PLAYER_META[player].title}`}
+                        style={{ padding: '2px 3px' }}
+                      >
+                        <option value="balanced">ровный</option>
+                        <option value="aggressive">агрессивный</option>
+                        <option value="defensive">оборонительный</option>
+                        <option value="objective">на ПО</option>
+                      </select>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        Сид
+                        <input
+                          type="number"
+                          value={seed}
+                          onChange={event =>
+                            setSeed(player, Number(event.target.value) || 1)
+                          }
+                          style={{ width: 48, padding: '2px 4px' }}
+                        />
+                      </label>
+                    </>
+                  )}
+                  {!isBot && (
+                    <span style={{ marginLeft: 'auto', fontSize: 11, opacity: 0.55 }}>
+                      управляет человек
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+            <div style={{ fontSize: 11, opacity: 0.55 }}>
+              Бот играет ростером, собранным вручную или автоматически.
+              После старта партии запуск, пауза и шаг доступны в панели
+              наблюдателя.
+            </div>
+          </div>
+
+          <div
+            style={{
+              flex: '1 1 320px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 7,
+              padding: 10,
+              borderRadius: 8,
+              border: '1px solid #3a4a5d',
+              background: '#243243',
+            }}
+          >
+            <b style={{ fontSize: 14 }}>
+              Автоподбор — {PLAYER_META[activePlayer].title}
+            </b>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                disabled={autoLoading}
+                onClick={() => void runAutoRoster('fill')}
+                style={{ ...smallButtonStyle, opacity: autoLoading ? 0.5 : 1 }}
+              >
+                Заполнить до бюджета
+              </button>
+              <button
+                type="button"
+                disabled={autoLoading}
+                onClick={() => void runAutoRoster('auto')}
+                style={{ ...smallButtonStyle, opacity: autoLoading ? 0.5 : 1 }}
+              >
+                Собрать с нуля
+              </button>
+            </div>
+            <div style={{ fontSize: 11, opacity: 0.55 }}>
+              «Заполнить» сохраняет лидера и уже выбранных юнитов.
+              «С нуля» оставляет выбранных домен, фракцию и лидера, но
+              пересобирает состав. Без выбранного лидера бот выберет его сам.
+            </div>
+            {autoLoading && (
+              <div style={{ fontSize: 12, opacity: 0.75 }}>
+                Подбираю ростер…
+              </div>
+            )}
+            {autoError && (
+              <div style={{ fontSize: 12, color: '#ffb0b0' }}>{autoError}</div>
+            )}
+            {autoReport && (
+              <div
+                style={{
+                  fontSize: 12,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  maxHeight: 180,
+                  overflowY: 'auto',
+                }}
+              >
+                {autoReport.explanation.map(line => (
+                  <div key={line} style={{ opacity: line.startsWith('Проблемы') ? 0.9 : 0.8 }}>
+                    {line}
+                  </div>
+                ))}
+                {autoReport.problems.length > 0 && (
+                  <div style={{ color: '#ffb0b0' }}>
+                    Нужна ручная правка: {autoReport.problems.join(' ')}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+      </div>
+
+
+      <div
         style={{ display: 'flex', gap: 20, marginTop: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}
       >
         {/* Каталог */}
@@ -1878,182 +2082,6 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
             </div>
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 7,
-              padding: 10,
-              borderRadius: 8,
-              border: '1px solid #3a4a5d',
-              background: '#243243',
-            }}
-          >
-            <b style={{ fontSize: 14 }}>Контроллеры игроков</b>
-            {(['player1', 'player2'] as const).map(player => {
-              const controller = controllers[player];
-              const isBot = controller.kind === 'bot';
-              const seed = isBot ? controller.seed : 1;
-              return (
-                <div
-                  key={player}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}
-                >
-                  <span style={{ width: 64 }}>{PLAYER_META[player].title}</span>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <input
-                      type="checkbox"
-                      checked={isBot}
-                      onChange={event => setBot(player, event.target.checked, seed)}
-                    />
-                    Бот
-                  </label>
-                  <select
-                    value={rosterModes[player]}
-                    onChange={event =>
-                      setRosterMode(player, event.target.value as RosterMode)
-                    }
-                    aria-label={`Способ сборки ростера, ${PLAYER_META[player].title}`}
-                    title="Способ сборки ростера"
-                    style={{ padding: '2px 3px', marginLeft: isBot ? 0 : 'auto' }}
-                  >
-                    <option value="manual">ростер вручную</option>
-                    <option value="fill">дополнить</option>
-                    <option value="auto">авто</option>
-                  </select>
-                  {isBot && (
-                    <>
-                      <select
-                        value={controller.difficulty}
-                        onChange={event =>
-                          setDifficulty(
-                            player,
-                            event.target.value as 'easy' | 'normal' | 'hard',
-                          )
-                        }
-                        title="Сложность"
-                        style={{ marginLeft: 'auto', padding: '2px 3px' }}
-                      >
-                        <option value="easy">лёгкий</option>
-                        <option value="normal">обычный</option>
-                        <option value="hard">сложный</option>
-                      </select>
-                      <select
-                        value={controller.profile}
-                        onChange={event =>
-                          setProfile(
-                            player,
-                            event.target.value as
-                              | 'balanced'
-                              | 'aggressive'
-                              | 'defensive'
-                              | 'objective',
-                          )
-                        }
-                        title="Характер"
-                        style={{ padding: '2px 3px' }}
-                      >
-                        <option value="balanced">ровный</option>
-                        <option value="aggressive">агрессивный</option>
-                        <option value="defensive">оборонительный</option>
-                        <option value="objective">на ПО</option>
-                      </select>
-                      <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        Сид
-                        <input
-                          type="number"
-                          value={seed}
-                          onChange={event =>
-                            setSeed(player, Number(event.target.value) || 1)
-                          }
-                          style={{ width: 58, padding: '2px 4px' }}
-                        />
-                      </label>
-                    </>
-                  )}
-                  {!isBot && (
-                    <span style={{ marginLeft: 'auto', fontSize: 11, opacity: 0.55 }}>
-                      управляет человек
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-            <div style={{ fontSize: 11, opacity: 0.55 }}>
-              Бот использует выбранный вручную ростер. После старта партии
-              запуск, пауза и шаг доступны в панели наблюдателя.
-            </div>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 7,
-              padding: 10,
-              borderRadius: 8,
-              border: '1px solid #3a4a5d',
-              background: '#243243',
-            }}
-          >
-            <b style={{ fontSize: 14 }}>
-              Автоподбор — {PLAYER_META[activePlayer].title}
-            </b>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                disabled={autoLoading}
-                onClick={() => void runAutoRoster('fill')}
-                style={{ ...smallButtonStyle, opacity: autoLoading ? 0.5 : 1 }}
-              >
-                Заполнить до бюджета
-              </button>
-              <button
-                type="button"
-                disabled={autoLoading}
-                onClick={() => void runAutoRoster('auto')}
-                style={{ ...smallButtonStyle, opacity: autoLoading ? 0.5 : 1 }}
-              >
-                Собрать с нуля
-              </button>
-            </div>
-            <div style={{ fontSize: 11, opacity: 0.55 }}>
-              «Заполнить» сохраняет лидера и уже выбранных юнитов.
-              «С нуля» оставляет выбранных домен, фракцию и лидера, но
-              пересобирает состав. Без выбранного лидера бот выберет его сам.
-            </div>
-            {autoLoading && (
-              <div style={{ fontSize: 12, opacity: 0.75 }}>
-                Подбираю ростер…
-              </div>
-            )}
-            {autoError && (
-              <div style={{ fontSize: 12, color: '#ffb0b0' }}>{autoError}</div>
-            )}
-            {autoReport && (
-              <div
-                style={{
-                  fontSize: 12,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 3,
-                  maxHeight: 180,
-                  overflowY: 'auto',
-                }}
-              >
-                {autoReport.explanation.map(line => (
-                  <div key={line} style={{ opacity: line.startsWith('Проблемы') ? 0.9 : 0.8 }}>
-                    {line}
-                  </div>
-                ))}
-                {autoReport.problems.length > 0 && (
-                  <div style={{ color: '#ffb0b0' }}>
-                    Нужна ручная правка: {autoReport.problems.join(' ')}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
 
           <button
             onClick={() => {
