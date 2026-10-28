@@ -813,6 +813,18 @@ export const selectionProblems = (selection: RosterSelection): string[] => {
   return problems;
 };
 
+/** Как ростер попадёт в партию: вручную или его соберёт автоподбор. */
+export type RosterBuildMode = 'manual' | 'fill' | 'auto';
+
+/**
+ * Готов ли игрок к старту. В режимах автоподбора текущий ростер может быть
+ * пустым или неполным — он будет собран до начала партии.
+ */
+export const rosterReadyForStart = (
+  selection: RosterSelection,
+  mode: RosterBuildMode = 'manual',
+): boolean => mode !== 'manual' || selectionProblems(selection).length === 0;
+
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 

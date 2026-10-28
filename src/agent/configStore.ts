@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { RosterBuildMode } from '../lib/rosterRules';
 import type { PlayerId } from '../types/game';
 import type {
   AgentDifficulty,
@@ -7,6 +8,7 @@ import type {
 } from './types';
 
 export type AgentControllers = Record<PlayerId, ControllerConfig>;
+export type RosterMode = RosterBuildMode;
 
 const human: ControllerConfig = { kind: 'human' };
 const initialControllers: AgentControllers = {
@@ -16,12 +18,14 @@ const initialControllers: AgentControllers = {
 
 type AgentConfigState = {
   controllers: AgentControllers;
+  rosterModes: Record<PlayerId, RosterMode>;
   setController: (player: PlayerId, controller: ControllerConfig) => void;
   /** Включить или выключить бота, сохранив выбранный сид. */
   setBot: (player: PlayerId, enabled: boolean, seed?: number) => void;
   setSeed: (player: PlayerId, seed: number) => void;
   setDifficulty: (player: PlayerId, difficulty: AgentDifficulty) => void;
   setProfile: (player: PlayerId, profile: AgentProfile) => void;
+  setRosterMode: (player: PlayerId, mode: RosterMode) => void;
   resetControllers: () => void;
 };
 
@@ -32,6 +36,7 @@ type AgentConfigState = {
  */
 export const useAgentConfigStore = create<AgentConfigState>(set => ({
   controllers: initialControllers,
+  rosterModes: { player1: 'manual', player2: 'manual' },
   setController: (player, controller) =>
     set(state => ({
       controllers: { ...state.controllers, [player]: controller },
@@ -89,5 +94,13 @@ export const useAgentConfigStore = create<AgentConfigState>(set => ({
         },
       };
     }),
-  resetControllers: () => set({ controllers: initialControllers }),
+  setRosterMode: (player, mode) =>
+    set(state => ({
+      rosterModes: { ...state.rosterModes, [player]: mode },
+    })),
+  resetControllers: () =>
+    set({
+      controllers: initialControllers,
+      rosterModes: { player1: 'manual', player2: 'manual' },
+    }),
 }));

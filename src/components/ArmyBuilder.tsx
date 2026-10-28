@@ -39,6 +39,7 @@ import {
   removeSpell,
   removeUnit,
   removeUnitAll,
+  rosterReadyForStart,
   selectionPoints,
   selectionProblems,
   selectionSpellCount,
@@ -53,7 +54,10 @@ import {
   type RosterUnitOption,
 } from '../lib/rosterRules';
 import { useGameStore } from '../store/gameStore';
-import { useAgentConfigStore } from '../agent/configStore';
+import {
+  useAgentConfigStore,
+  type RosterMode,
+} from '../agent/configStore';
 import { autoBuildRoster, type AutoRosterCatalog } from '../lib/autoRoster';
 import { SCENARIO_LIST, scenarioById, type ScenarioId } from '../lib/scenarios';
 import type { HazardTerrainChoice } from '../lib/setup';
@@ -82,6 +86,13 @@ export const DEFAULT_FORMAT_POINTS = 200;
 const PLAYER_META: Record<PlayerId, { title: string; side: string; accent: string }> = {
   player1: { title: 'Игрок 1', side: 'Синие', accent: '#4a6a8a' },
   player2: { title: 'Игрок 2', side: 'Красные', accent: '#8a4a4a' },
+};
+
+const AUTO_ROSTER_CATALOG: AutoRosterCatalog = {
+  listDomains: () => fetchDomains(),
+  listFactions: domainSlug => fetchFactions(domainSlug),
+  listHeroes: factionSlug => fetchHeroes(factionSlug),
+  loadHero: heroSlug => fetchHeroDetail(heroSlug),
 };
 
 const createEmptyRosters = (formatPoints: number): RosterMap => ({
@@ -183,6 +194,10 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
   const setSeed = useAgentConfigStore(state => state.setSeed);
   const setDifficulty = useAgentConfigStore(state => state.setDifficulty);
   const setProfile = useAgentConfigStore(state => state.setProfile);
+  const rosterModes = useAgentConfigStore(state => state.rosterModes);
+  const setRosterMode = useAgentConfigStore(state => state.setRosterMode);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
   const [autoLoading, setAutoLoading] = useState(false);
   const [autoReport, setAutoReport] = useState<{
     explanation: string[];
@@ -533,7 +548,8 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
   }, [availableUnits, availableCompanions]);
 
   const canStart =
-    selectionProblems(rosters.player1).length === 0 && selectionProblems(rosters.player2).length === 0;
+    rosterReadyForStart(rosters.player1, rosterModes.player1) &&
+    rosterReadyForStart(rosters.player2, rosterModes.player2);
 
   const rosterPoints = selectionPoints(selection);
   const problems = selectionProblems(selection);
@@ -642,18 +658,12 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
     setAutoLoading(true);
     setAutoError(null);
     setAutoReport(null);
-    const catalog: AutoRosterCatalog = {
-      listDomains: () => fetchDomains(),
-      listFactions: domainSlug => fetchFactions(domainSlug),
-      listHeroes: factionSlug => fetchHeroes(factionSlug),
-      loadHero: heroSlug => fetchHeroDetail(heroSlug),
-    };
     try {
       const priors = await fetchAgentPriors().catch(() => undefined);
       const result = await autoBuildRoster({
         mode,
         formatPoints: selection.formatPoints,
-        catalog,
+        catalog: AUTO_ROSTER_CATALOG,
         base: selection,
         domainSlug: selection.domainSlug,
         factionSlug: selection.factionSlug,
@@ -679,8 +689,10 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
     }
   };
 
-  const startGame = () => {
-    if (!canStart) return;
+  const startGame = async () => {
+    if (!canStart || starting) return;
+    setStarting(true);
+    setStartError(null);
 
     const godCards = (selection: RosterSelection) =>
       selection.spells.flatMap(spell =>
@@ -695,19 +707,55 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
           imageUrl: spell.imageUrl ?? null,
         })),
       );
-    startGameWithRosters(
-      expandUnitsForBattle(rosters.player1),
-      expandUnitsForBattle(rosters.player2),
-      {
-        scenario,
-        hazard: hazardField,
-        godCards: {
-          player1: godCards(rosters.player1),
-          player2: godCards(rosters.player2),
+
+    try {
+      const priors = await fetchAgentPriors().catch(() => undefined);
+      const finalRosters: RosterMap = { ...rosters };
+      for (const player of ['player1', 'player2'] as const) {
+        const mode = rosterModes[player];
+        if (mode === 'manual') continue;
+        const base = rosters[player];
+        const result = await autoBuildRoster({
+          mode,
+          formatPoints: base.formatPoints,
+          catalog: AUTO_ROSTER_CATALOG,
+          base,
+          domainSlug: base.domainSlug,
+          factionSlug: base.factionSlug,
+          heroSlug: base.heroSlug,
+          scenario,
+          hazard: hazardField,
+          priors,
+        });
+        if (result.problems.length > 0) {
+          throw new Error(
+            `Ростер ${PLAYER_META[player].title} не собран: ${result.problems.join(' ')}`,
+          );
+        }
+        finalRosters[player] = result.selection;
+      }
+
+      setRosters(finalRosters);
+      startGameWithRosters(
+        expandUnitsForBattle(finalRosters.player1),
+        expandUnitsForBattle(finalRosters.player2),
+        {
+          scenario,
+          hazard: hazardField,
+          godCards: {
+            player1: godCards(finalRosters.player1),
+            player2: godCards(finalRosters.player2),
+          },
         },
-      },
-    );
-    onStart(rosters);
+      );
+      onStart(finalRosters);
+    } catch (error) {
+      setStartError(
+        error instanceof Error ? error.message : 'Не удалось начать партию.',
+      );
+    } finally {
+      setStarting(false);
+    }
   };
 
   const renderPlayerTabs = () => (
@@ -1860,6 +1908,19 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
                     />
                     Бот
                   </label>
+                  <select
+                    value={rosterModes[player]}
+                    onChange={event =>
+                      setRosterMode(player, event.target.value as RosterMode)
+                    }
+                    aria-label={`Способ сборки ростера, ${PLAYER_META[player].title}`}
+                    title="Способ сборки ростера"
+                    style={{ padding: '2px 3px', marginLeft: isBot ? 0 : 'auto' }}
+                  >
+                    <option value="manual">ростер вручную</option>
+                    <option value="fill">дополнить</option>
+                    <option value="auto">авто</option>
+                  </select>
                   {isBot && (
                     <>
                       <select
@@ -1995,8 +2056,10 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
           </div>
 
           <button
-            onClick={startGame}
-            disabled={!canStart}
+            onClick={() => {
+              void startGame();
+            }}
+            disabled={!canStart || starting}
             title={
               canStart
                 ? 'Перейти на игровое поле'
@@ -2009,16 +2072,24 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
               color: canStart ? '#000' : '#bdbdbd',
               border: 'none',
               borderRadius: 8,
-              cursor: canStart ? 'pointer' : 'not-allowed',
+              cursor: canStart && !starting ? 'pointer' : 'not-allowed',
               fontWeight: 'bold',
+              opacity: starting ? 0.65 : 1,
             }}
           >
-            Начать игру
+            {starting ? 'Подбираю ростеры…' : 'Начать игру'}
           </button>
+
+          {startError && (
+            <div style={{ fontSize: 12, color: '#ffb0b0', textAlign: 'center' }}>
+              {startError}
+            </div>
+          )}
 
           {!canStart && (
             <div style={{ fontSize: 13, opacity: 0.6, textAlign: 'center', marginTop: -6 }}>
-              Оба игрока должны выбрать лидера и юнитов в пределах бюджета.
+              Оба игрока должны выбрать лидера и юнитов в пределах бюджета
+              либо включить автоподбор ростера.
             </div>
           )}
 
