@@ -379,10 +379,21 @@ const scoreCommand = (
         return command.optionId === preferred ? 2 : 1;
       }
       if (prompt.kind === 'godCard') {
-        const pending =
-          typeof prompt.payload?.pendingSlug === 'string';
+        const pending = typeof prompt.payload?.pendingSlug === 'string';
+        const stage = prompt.payload?.stage;
+        if (pending && stage === 'chooseTarget') {
+          if (command.optionId.startsWith('target:')) {
+            const target = unitById(
+              state,
+              command.optionId.slice('target:'.length),
+            );
+            return target ? 2 + (target.hp <= 3 ? 1 : 0) : 0;
+          }
+          return command.optionId === 'cancelGodCard' ? 0.5 : 0;
+        }
         if (pending) {
           if (command.optionId === 'confirmGodCard') return 3;
+          if (command.optionId === 'cancelGodCard') return 0.5;
           return command.optionId === 'pass' ? 1 : 0;
         }
         if (command.optionId.startsWith('card:')) return 2;

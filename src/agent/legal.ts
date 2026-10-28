@@ -1,7 +1,6 @@
 import {
   activeActions,
   autoMovePathFor,
-  godCardNeedsTarget,
   useGameStore,
   type GameState,
 } from '../store/gameStore';
@@ -259,22 +258,15 @@ export const commandsForPrompt = (
           ? prompt.payload.pendingSlug
           : null;
       if (pending) {
-        return prompt.options
-          .filter(
-            option =>
-              option.id === 'confirmGodCard' ||
-              option.id === 'pass',
-          )
-          .map(option => ({
-            type: 'promptOption',
-            optionId: option.id,
-          }));
+        return prompt.options.map(option => ({
+          type: 'promptOption',
+          optionId: option.id,
+        }));
       }
       const commands: AgentCommand[] = [
         { type: 'promptOption', optionId: 'pass' },
       ];
       for (const card of state.godHand[prompt.player]) {
-        if (godCardNeedsTarget(card)) continue;
         if (!state.godCardStatus(card.slug).allowed) continue;
         commands.push({
           type: 'promptOption',
@@ -712,6 +704,9 @@ const applyPromptOption = (optionId: string): boolean => {
       state.openAmbushEntry(unitId);
       return true;
     }
+    case 'ghostGate':
+      state.openGhostGatePlacement();
+      return true;
     case 'deathSave': {
       const unitId =
         typeof prompt.payload?.unitId === 'string'
@@ -732,8 +727,18 @@ const applyPromptOption = (optionId: string): boolean => {
         state.passGodPriority();
         return true;
       }
+      if (optionId === 'cancelGodCard') {
+        state.cancelGodCard();
+        state.closeSelection();
+        return true;
+      }
       if (optionId === 'confirmGodCard') {
         state.playGodCard();
+        return true;
+      }
+      if (optionId.startsWith('target:')) {
+        state.playGodCard(optionId.slice('target:'.length));
+        state.closeSelection();
         return true;
       }
       if (optionId.startsWith('card:')) {

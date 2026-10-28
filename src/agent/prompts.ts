@@ -1,4 +1,4 @@
-import type { GameState } from '../store/gameStore';
+import { godCardNeedsTarget, type GameState } from '../store/gameStore';
 import {
   DOMAIN_LABEL,
   STATE_MARKER_LABEL,
@@ -568,12 +568,69 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
       state.resolvingGodCardPlayer ??
       state.godPriority ??
       state.currentPlayer;
+    const pending = state.pendingGodCard;
+    if (pending && godCardNeedsTarget(pending)) {
+      const ally =
+        /Союзн/i.test(
+          `${pending.conditionText ?? ''} ${pending.effectText ?? ''}`,
+        ) ||
+        [
+          'sun_mark',
+          'will_of_light',
+          'strengthen_the_armor',
+          'gift_of_life',
+          'unlife',
+        ].includes(pending.slug);
+      const targets = state.units.filter(
+        unit =>
+          unit.hp > 0 &&
+          !unit.dead &&
+          unit.deployed &&
+          (ally ? unit.player === player : unit.player !== player),
+      );
+      return makePrompt(state, {
+        kind: 'godCard',
+        player,
+        title: `Карта «${pending.name}»: выберите цель`,
+        required: true,
+        options: [
+          ...targets.map(unit => ({
+            id: `target:${unit.id}`,
+            label: `${unit.name} (${unit.hp}/${unit.maxHp})`,
+          })),
+          { id: 'cancelGodCard', label: 'Отменить карту' },
+        ],
+        payload: {
+          stage: 'chooseTarget',
+          stackSize: state.godStack.length,
+          pendingSlug: pending.slug,
+          priority: state.godPriority,
+        },
+      });
+    }
+    if (pending) {
+      return makePrompt(state, {
+        kind: 'godCard',
+        player,
+        title: `Карта «${pending.name}»: подтвердите применение`,
+        required: true,
+        options: [
+          { id: 'confirmGodCard', label: 'Применить' },
+          { id: 'cancelGodCard', label: 'Отменить карту' },
+          { id: 'pass', label: 'Передать приоритет' },
+        ],
+        payload: {
+          stage: 'confirm',
+          stackSize: state.godStack.length,
+          pendingSlug: pending.slug,
+          priority: state.godPriority,
+        },
+      });
+    }
     return makePrompt(state, {
       kind: 'godCard',
       player,
-      title: state.pendingGodCard
-        ? `Карта «${state.pendingGodCard.name}»: выберите цель или подтвердите`
-        : 'Окно Карт Богов: сыграть карту или передать приоритет',
+      title: 'Окно Карт Богов: сыграть карту или передать приоритет',
       required: false,
       options: [
         ...state.godHand[player].map(card => ({
@@ -581,14 +638,11 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
           label: card.name,
           detail: card.effectText ?? card.conditionText ?? undefined,
         })),
-        ...(state.pendingGodCard
-          ? [{ id: 'confirmGodCard', label: 'Подтвердить карту' }]
-          : []),
         { id: 'pass', label: 'Передать приоритет' },
       ],
       payload: {
         stackSize: state.godStack.length,
-        pendingSlug: state.pendingGodCard?.slug ?? null,
+        pendingSlug: null,
         priority: state.godPriority,
       },
     });
@@ -795,6 +849,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
         title: 'Фаза V: начните движение Вихрей',
         required: true,
         options: [{ id: 'start', label: 'Начать движение Вихрей' }],
+        payload: { stage: 'start' },
       });
     }
     const movement = state.whirlwindMovement;
@@ -843,6 +898,16 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
   }
 
   if (state.phase === 'endOfTurn') {
+    if (state.pendingGhostGate?.unitIds.length) {
+      return makePrompt(state, {
+        kind: 'ghostGate',
+        player: state.pendingGhostGate.nextPlayer ?? state.currentPlayer,
+        title: '«Призрачные Врата»: выставьте убранные миниатюры',
+        required: true,
+        options: [{ id: 'open', label: 'Открыть выбор Гекса' }],
+        payload: { unitIds: state.pendingGhostGate.unitIds },
+      });
+    }
     const flank = state.units.find(
       unit =>
         unit.player === state.currentPlayer &&
