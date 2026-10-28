@@ -161,10 +161,15 @@ export const unitProperties = (unit: Unit): UnitProperties => {
           ...(unit.keywords ?? []),
           ...(unit.abilities ?? []).map(ability => ability.name),
         ]);
-  if (!unit.technique) return base;
+  const hasMachine =
+    unit.technique ||
+    (unit.abilities ?? []).some(ability =>
+      ability.name.toUpperCase().includes('МЕХАНИЗМ'),
+    );
+  if (!hasMachine) return base;
   return {
     ...base,
-    technique: true,
+    ...(unit.technique ? { technique: true } : {}),
     immunities: base.immunities.includes('mental')
       ? base.immunities
       : [...base.immunities, 'mental'],

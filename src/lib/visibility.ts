@@ -134,8 +134,12 @@ export const canSee = (
   target: Unit,
   terrain: Map<string, { type: TerrainType }>,
   hexsonCenters: Set<string>,
+  extraCovers?: Set<string>,
 ): VisibilityResult => {
   const covers = coverHexsons(terrain, hexsonCenters);
+  if (extraCovers) {
+    for (const cover of extraCovers) covers.add(cover);
+  }
   const attackerCenter = hexsonOf(attacker.position, hexsonCenters);
   const targetCenter = hexsonOf(target.position, hexsonCenters);
 

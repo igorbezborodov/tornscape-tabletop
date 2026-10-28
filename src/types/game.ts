@@ -255,6 +255,8 @@ export type ActionTile = {
   pull?: boolean;
   /** «Натиск Тауроса»: действие доступно только после Бега. */
   requiresRunAction?: boolean;
+  /** «Натиск»: бонусные кубики, если действие совершено после Бега. */
+  charge?: DicePool;
   /** Атака по площади / региону / полю: особая зона поражения. */
   area?: 'area' | 'region' | 'field';
   /** Атака по цепи: вторая и третья цели. */
@@ -425,6 +427,29 @@ export type Unit = {
   meleeAgilityBonusUntilActivation?: number;
   /** «Дар Варгата»: получить «Разгул» в конце Активации за убийство. */
   pendingRampageAtActivationEnd?: boolean;
+  /** «Кровавая Бойня»: в этой Активации был убит враг в Ближнем Бою. */
+  bloodyMassacreThisActivation?: boolean;
+  /** «Боевые Трофеи»: Зурбаг-Разоритель убил врага стоимостью 20+. */
+  battleTrophyKill?: boolean;
+  /** «Метка Охотника»: выбранная цель. */
+  hunterMarkTargetId?: string;
+  /** «Метка Охотника»: награда уже получена. */
+  hunterMarkClaimed?: boolean;
+  /** «Дыхание Бездны» уже заявлено в этой Активации. */
+  breathOfAbyssUsed?: boolean;
+  /** «Око Вихря» уже использовано в этом Ходу. */
+  okoWhirlTurn?: number;
+  /** «Дыхание Бездны» даёт Боевое Безумие до конца Активации. */
+  forcedMeleeUntilActivation?: boolean;
+  /** «На Грани Слияния»: убит подходящий враг, трансформация в конце Активации. */
+  nagraniReady?: boolean;
+  /** «Благословение Отраакса» уже оплачено в этой Активации. */
+  blessingOtraaksUsed?: boolean;
+  /** «Мы-Покорители!»: переброс красного/белого кубика уже использован. */
+  weConquerorsRedUsed?: boolean;
+  weConquerorsWhiteUsed?: boolean;
+  /** «Быстрая Перезарядка» уже использована в этой Активации. */
+  quickReloadUsed?: boolean;
   /** «Слово Войны»: бонус Кубиков Дистанционной Атаки до конца Хода. */
   rangedAttackBonus?: number;
   /** «Ускорение»: временный бонус к Шагу до конца Активации. */

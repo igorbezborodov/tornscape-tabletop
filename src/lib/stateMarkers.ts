@@ -31,7 +31,14 @@ import type {
   Unit,
 } from '../types/game';
 import { MINI_STATUS_LABEL, STATE_MARKER_LABEL, STATE_MARKER_ORDER } from '../types/game';
-import { flightLevel, isPanicImmune } from './abilities';
+import {
+  flightLevel,
+  hasDefenseMask,
+  hasDustShield,
+  hasMachineImmunity,
+  hasWalkingArmor,
+  isPanicImmune,
+} from './abilities';
 import { countAnySuccess, countCriticals, describeDice, rollPool } from './dice';
 
 /** При Активации миниатюра получает 2 Маркера Времени, накопить можно не более 3. */
@@ -88,6 +95,42 @@ export const addStateMarker = (
       applied: false,
       reason: `«${unit.name}» не получает Маркер «Паника» (Фанатик/Бесстрашие).`,
     };
+  }
+
+  if (
+    (marker === 'poisoned' || marker === 'bleeding') &&
+    hasMachineImmunity(unit)
+  ) {
+    return {
+      unit,
+      applied: false,
+      reason: `«${unit.name}» — «Механизм»: иммунитет к Маркеру «${STATE_MARKER_LABEL[marker]}».`,
+    };
+  }
+  if (marker === 'poisoned' && hasDefenseMask(unit)) {
+    return {
+      unit,
+      applied: false,
+      reason: `«${unit.name}» — «Защитная Маска»: иммунитет к Маркеру «Отравление».`,
+    };
+  }
+  if (marker === 'burning' && hasDustShield(unit)) {
+    return {
+      unit,
+      applied: false,
+      reason: `«${unit.name}» — «Пылевой Щит»: иммунитет к Маркеру «Горение».`,
+    };
+  }
+
+  if (marker !== 'panic' && hasWalkingArmor(unit)) {
+    const save = rollPool({ attack: 0, agility: 0, mastery: 0, defense: 1 });
+    if (countAnySuccess(save) > 0) {
+      return {
+        unit,
+        applied: false,
+        reason: `«${unit.name}» — «Ходячая Броня»: ${describeDice(save)} — Маркер «${STATE_MARKER_LABEL[marker]}» не накладывается.`,
+      };
+    }
   }
 
   if (unit.technique) {
@@ -203,7 +246,7 @@ export type MarkerTriggerResult = {
  */
 export const triggerStateMarkers = (
   unit: Unit,
-  options: { bindWounds?: boolean } = {},
+  options: { bindWounds?: boolean; stickyFog?: boolean } = {},
 ): MarkerTriggerResult => {
   const logs: string[] = [];
   let current: Unit = { ...unit, stateMarkers: [...unit.stateMarkers] };
@@ -228,6 +271,19 @@ export const triggerStateMarkers = (
 
     switch (marker) {
       case 'burning': {
+        if (options.stickyFog) {
+          const smoke = rollPool({ attack: 1, agility: 0, mastery: 0 });
+          if (countAnySuccess(smoke) === 0) {
+            current = removeStateMarker(current, 'burning');
+            logs.push(
+              `«Липкий Туман»: ${describeDice(smoke)} — Горение по союзнику не срабатывает, Маркер снят.`,
+            );
+            break;
+          }
+          logs.push(
+            `«Липкий Туман»: ${describeDice(smoke)} — Горение всё равно срабатывает.`,
+          );
+        }
         const dice = rollPool({ attack: 2, agility: 0, mastery: 0 });
         const damageDone = countAnySuccess(dice);
         logs.push(

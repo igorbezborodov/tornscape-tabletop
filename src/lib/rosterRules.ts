@@ -918,6 +918,31 @@ const STATE_MARKER_PATTERNS: Array<[StateMarker, RegExp]> = [
 const stateMarkerOf = (text: string): StateMarker | undefined =>
   STATE_MARKER_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0];
 
+/** «Натиск»: бонусные кубики к атаке после Бега. */
+const chargeBonusesOf = (
+  text: string,
+): { attack: number; mastery: number; agility: number } | undefined => {
+  const match = text.match(/Натиск\s*:\s*([^·]+)/i);
+  if (!match) return undefined;
+  const source = match[1];
+  const pool = { attack: 0, mastery: 0, agility: 0 };
+  const dice = /(\d+)\s*\(?\s*(красн|чёрн|черн|зелён|зелен)/gi;
+  let parsed = false;
+  for (const diceMatch of source.matchAll(dice)) {
+    const amount = Number(diceMatch[1]);
+    const color = diceMatch[2].toLowerCase();
+    if (color.startsWith('красн')) pool.attack += amount;
+    else if (color.startsWith('зел')) pool.agility += amount;
+    else pool.mastery += amount;
+    parsed = true;
+  }
+  if (!parsed) {
+    const amount = Number(source.match(/(\d+)/)?.[1] ?? 0);
+    if (amount > 0) pool.attack = amount;
+  }
+  return pool.attack + pool.mastery + pool.agility > 0 ? pool : undefined;
+};
+
 /** Стандартные действия по названию плитки: карты печатают одни и те же имена. */
 const standardKindOf = (name: string): ActionKind | null => {
   const lower = name.toLowerCase();
@@ -1027,6 +1052,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     breaching,
     push: pushMatch ? Number(pushMatch[1]) : undefined,
     pull: /Притянуть/i.test(description) ? true : undefined,
+    charge: chargeBonusesOf(description),
     area,
     chain,
     circular: /Круговая атака/i.test(description),
@@ -1416,6 +1442,68 @@ export const specialAttackTilesFor = (
       push: 2,
       requiresRunAction: true,
       description: 'После Бега — атака по смежной миниатюре с Толчком 2.',
+    });
+  }
+  if (names.some(name => /^НАТИСК БЫКА/i.test(name))) {
+    tiles.push({
+      id: 'ability:bull_charge',
+      name: 'Натиск Быка',
+      kind: 'meleeAttack',
+      timeCost: 0,
+      range: 1,
+      damage: 1,
+      damageType: 'physical',
+      pool: { attack: 2, mastery: 0, agility: 0 },
+      push: 2,
+      requiresRunAction: true,
+      description: 'После Бега — атака по смежной миниатюре с Толчком 2.',
+    });
+  }
+  if (names.some(name => /^ШТЫКОВАЯ АТАКА/i.test(name))) {
+    tiles.push({
+      id: 'ability:bayonet_charge',
+      name: 'Штыковая Атака',
+      kind: 'meleeAttack',
+      timeCost: 0,
+      range: 1,
+      damage: 2,
+      damageType: 'physical',
+      pool: { attack: 2, mastery: 1, agility: 1 },
+      requiresRunAction: true,
+      description: 'После Бега — атака по смежной миниатюре.',
+    });
+  }
+  if (names.some(name => /^СМЕРТОНОСНЫЕ ЛЕЗВИЯ/i.test(name))) {
+    const sharifa = slug === 'sharifa_glider';
+    tiles.push({
+      id: 'ability:deadly_blades',
+      name: 'Смертоносные Лезвия',
+      kind: 'meleeAttack',
+      timeCost: 0,
+      range: 1,
+      damage: sharifa ? 2 : 1,
+      damageType: 'physical',
+      pool: sharifa
+        ? { attack: 2, mastery: 0, agility: 0 }
+        : { attack: 5, mastery: 0, agility: 0 },
+      circular: true,
+      requiresRunAction: true,
+      description: 'После Бега — круговая атака по пройденным врагам.',
+    });
+  }
+  if (names.some(name => /^БОМБАРДИРОВКА/i.test(name))) {
+    tiles.push({
+      id: 'ability:bombardment',
+      name: 'Бомбардировка',
+      kind: 'rangedAttack',
+      timeCost: 0,
+      range: 3,
+      damage: 1,
+      damageType: 'fire',
+      pool: { attack: 3, mastery: 1, agility: 1 },
+      area: 'region',
+      requiresRunAction: true,
+      description: 'После Разбега и Взлёта — огненная атака по региону.',
     });
   }
   return tiles;

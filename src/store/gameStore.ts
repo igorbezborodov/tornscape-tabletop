@@ -151,25 +151,41 @@ import {
   flightLevel,
   hasAbility,
   hasChronicler,
+  chargeAuraBonus,
+  faithCritSuppressed,
+  hasBladeMasteryAura,
+  hasBloodyMassacreRule,
+  hasDemonSlayerAura,
   hasDustShield,
   hasFavoredByOraaks,
+  hasForestCharge,
   hasHadirLabas,
   hasHeadhunter,
   hasKeyword,
+  hasLeaderGuardAura,
   hasLightStep,
+  hasOculars,
+  hasPrayerWallProtection,
   hasSmallTargetDefense,
+  hasThreat,
   hasToughStance,
   hasUnwieldy,
   hasVisionsOfEther,
+  hasWalkingArmor,
+  etherActionBlockedByAura,
   inspiringBalladBonus,
-  partnerRerollFor,
-  whirlwindResistanceLevel,
-  isPanicImmune,
+  isPanicImmuneWithAura,
   isProtectedByDefenderOfWeak,
+  isProtectedByPresenceLeader,
+  isThreatDetected,
+  miragePenaltyFor,
   officerKeywords,
   panicDefenseDice,
+  partnerRerollFor,
   regenerationLevel,
   targetMaxRange,
+  whirlwindResistanceLevel,
+  zurbagOrdaBonus,
 } from '../lib/abilities';
 import {
   isMarkerBlockedByDefense,
@@ -260,7 +276,15 @@ const unitFaithDomainsForInteraction = (unit: Unit): DomainSlug[] => {
  * Позиция по умолчанию — центр поля; она заменяется при выставлении.
  */
 const summonTemplates: Record<
-  'alraune' | 'untoten' | 'thornling' | 'marauder' | 'succubus',
+  | 'alraune'
+  | 'untoten'
+  | 'thornling'
+  | 'marauder'
+  | 'succubus'
+  | 'pilot'
+  | 'valafar'
+  | 'kellantra'
+  | 'thicketGuardian',
   RosterUnitInput
 > = {
   alraune: {
@@ -408,6 +432,132 @@ const summonTemplates: Record<
     keywords: ['Живой', 'Демон', 'Бездна', 'Суккуб'],
     points: 0,
   },
+  pilot: {
+    id: 'transform-pilot',
+    name: 'Пилот-инженер Ангельна',
+    factionSlug: 'angelin',
+    size: 'infantry',
+    maxHp: 5,
+    movement: 3,
+    runMovement: 6,
+    defensePool: { defense: 1, agility: 1 },
+    attackTiles: [
+      {
+        id: 'pilot-shot',
+        name: 'Выстрел',
+        kind: 'rangedAttack',
+        timeCost: 1,
+        range: 2,
+        damage: 1,
+        damageType: 'electric',
+        pool: { attack: 3, mastery: 1, agility: 1 },
+        fastAttack: true,
+      },
+      {
+        id: 'pilot-blade',
+        name: 'Удар клинком',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 1,
+        damage: 2,
+        pool: { attack: 1, mastery: 1, agility: 1 },
+      },
+    ],
+    keywords: ['Живой', 'Человек', 'Ангельн', 'Инженер'],
+    points: 0,
+  },
+  valafar: {
+    id: 'transform-valafar',
+    name: 'Валафар Кровавый Истязатель',
+    factionSlug: 'abyss',
+    size: 'infantry',
+    maxHp: 8,
+    movement: 4,
+    runMovement: 7,
+    defensePool: { defense: 1, agility: 1 },
+    attackTiles: [
+      {
+        id: 'valafar-axe',
+        name: 'Удар секирой',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 2,
+        damage: 3,
+        pool: { attack: 3, mastery: 2, agility: 1 },
+        breaching: true,
+        armorPiercing: 2,
+      },
+      {
+        id: 'valafar-circular',
+        name: 'Круговая атака',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 1,
+        damage: 3,
+        pool: { attack: 2, mastery: 2, agility: 1 },
+        circular: true,
+      },
+    ],
+    keywords: ['Живой', 'Демон', 'Бездна', 'Воин', 'Персонаж', 'Секира'],
+    abilities: [
+      { name: 'ЗАЩИТА ОТ ОГНЯ УРОВЕНЬ 1', text: '' },
+      { name: 'КРОВАВАЯ КАЗНЬ', text: '' },
+      { name: 'БЕССТРАШИЕ', text: '' },
+    ],
+    points: 0,
+  },
+  kellantra: {
+    id: 'transform-kellantra',
+    name: 'Келлантра, Ярость Леса',
+    factionSlug: 'rouna',
+    size: 'infantry',
+    maxHp: 4,
+    movement: 4,
+    runMovement: 7,
+    defensePool: { defense: 1, agility: 2 },
+    attackTiles: [
+      {
+        id: 'kellantra-axe',
+        name: 'Удар секиры',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 1,
+        damage: 3,
+        pool: { attack: 2, mastery: 2, agility: 2 },
+        breaching: true,
+      },
+    ],
+    keywords: ['Живой', 'Дриаданта', 'Кельд', 'Воин', 'Персонаж', 'Секира'],
+    abilities: [
+      { name: 'ЗАЩИТА ОТ ФИЗИЧЕСКОГО УРОНА - УРОВЕНЬ 1', text: '' },
+      { name: 'ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 1', text: '' },
+      { name: 'ВЕТЕРАН', text: '' },
+    ],
+    points: 0,
+  },
+  thicketGuardian: {
+    id: 'transform-thicket-guardian',
+    name: 'Обезумевший Страж Чащи с Мечом',
+    factionSlug: 'rouna',
+    size: 'big',
+    maxHp: 14,
+    movement: 4,
+    runMovement: 7,
+    defensePool: { defense: 2, agility: 1 },
+    attackTiles: [
+      {
+        id: 'guardian-sword',
+        name: 'Удар мечом',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 1,
+        damage: 3,
+        pool: { attack: 3, mastery: 1, agility: 1 },
+      },
+    ],
+    keywords: ['Живой', 'Древесный', 'Дриадинта', 'Кельд', 'Воин', 'Меч'],
+    points: 0,
+  },
 };
 
 let summonCounter = 0;
@@ -443,6 +593,40 @@ const makeSummonedUnit = (
       ({
         kind: summonKindByTemplate[template.id] ?? 'summon',
       } satisfies Unit['summoned']),
+  };
+};
+
+/** Трансформация на месте: сохраняет владельца, позицию и нужные Маркеры. */
+const makeTransformedUnit = (
+  template: RosterUnitInput,
+  source: Unit,
+  position: HexCoord,
+  options: { hp?: number; keepMarkers?: boolean } = {},
+): Unit => {
+  const transformed = makeSummonedUnit(
+    template,
+    source.player,
+    position,
+    template.name,
+  );
+  return {
+    ...transformed,
+    summoned: undefined,
+    transformed: true,
+    activated: false,
+    timeMarkers: 0,
+    orientation: source.orientation,
+    position,
+    hp: Math.max(0, options.hp ?? template.maxHp),
+    maxHp: template.maxHp,
+    stateMarkers: options.keepMarkers ? [...source.stateMarkers] : [],
+    statuses: options.keepMarkers ? [...source.statuses] : [],
+    isLeader: source.isLeader,
+    scenarioRole: source.scenarioRole,
+    scenarioArtifact: source.scenarioArtifact,
+    linkGroupId: undefined,
+    linkRole: undefined,
+    coActivationGroupId: undefined,
   };
 };
 
@@ -1256,6 +1440,7 @@ const resolveFreeAttack = (
   activeUnitId: string,
   reason: string,
   passHex?: HexCoord,
+  options: { suppressMasteryAgility?: boolean } = {},
 ): CombatOutcome | null => {
   if (
     !canPerformFreeAttack(
@@ -1289,11 +1474,31 @@ const resolveFreeAttack = (
     bigMiniatureDefenseBonus(target, freeAttacker, state.terrain, state.hexsonCenters);
   const defenseArc = defenseArcFor(target, freeAttacker, state.hexsonCenters);
   const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
+  const freeMirage = miragePenaltyFor(target);
+  const freeFullEvasion =
+    tile.kind === 'rangedAttack' &&
+    hasAbility(target, 'МОЛНИЕНОСНЫЕ РЕФЛЕКСЫ');
   const result = resolveAttack(
     {
       action: tile,
       kind: tile.kind === 'meleeAttack' ? 'melee' : 'ranged',
       freeAttack: true,
+      evasion: freeFullEvasion,
+      fullEvasion: freeFullEvasion,
+      suppressMasteryAgility:
+        Boolean(options.suppressMasteryAgility) || freeMirage.suppress,
+      masteryPenalty: freeMirage.mastery,
+      agilityPenalty: freeMirage.agility,
+      suppressAttackerFaith: faithCritSuppressed(
+        freeAttacker,
+        state.units,
+        state.hexsonCenters,
+      ),
+      suppressDefenderFaith: faithCritSuppressed(
+        target,
+        state.units,
+        state.hexsonCenters,
+      ),
       ignoreDefenseDice: Boolean(target.noShieldDiceUntilActivation),
       damageBonus:
         tile.kind === 'rangedAttack'
@@ -1330,6 +1535,8 @@ const resolveFreeAttack = (
         properties: unitProperties(target),
         ignoreArmorRules: target.ignoreArmorRules,
         ignoreArmorPiercing: target.ignoreArmorPiercing,
+        ignoreCrushing:
+          hasWalkingArmor(target) && (tile.damage ?? 0) === 5,
         equipmentBonuses: target.equipmentBonuses,
         technique: target.technique,
         frontArc: defenseArc === 'front',
@@ -1555,6 +1762,8 @@ const resolveEtherealMelee = (
         properties: unitProperties(target),
         ignoreArmorRules: target.ignoreArmorRules,
         ignoreArmorPiercing: target.ignoreArmorPiercing,
+        ignoreCrushing:
+          hasWalkingArmor(target) && (tile.damage ?? 0) === 5,
         equipmentBonuses: target.equipmentBonuses,
         technique: target.technique,
         frontArc: defenseArc === 'front',
@@ -1674,7 +1883,7 @@ const meleeAttackAvailable = (state: GameState, unit: Unit): boolean => {
         if (unitDistance(unit, enemy, state.hexsonCenters) > melee.range) {
           return false;
         }
-        if (!canSee(unit, enemy, state.terrain, state.hexsonCenters).visible) {
+        if (!canSeeInState(state, unit, enemy).visible) {
           return false;
         }
         return !isProtectedByDefenderOfWeak(
@@ -1697,9 +1906,47 @@ const inTechniqueFrontArc = (
   !attacker.defenseArcs ||
   defenseArcFor(attacker, target, hexsonCenters) === 'front';
 
+/** «Живая Стена» и «Исполин»: союзные миниатюры дают Укрытие как ландшафт. */
+const abilityCoverHexsonsFor = (state: GameState, target: Unit): Set<string> => {
+  const covers = new Set<string>();
+  for (const other of deployedUnits(state.units)) {
+    if (
+      other.id === target.id ||
+      other.player !== target.player ||
+      other.hp <= 0 ||
+      other.dead
+    ) {
+      continue;
+    }
+    const livingWall =
+      hasAbility(other, 'ЖИВАЯ СТЕНА') &&
+      (target.size === 'infantry' || target.size === 'largeInfantry');
+    const giant = hasAbility(other, 'ИСПОЛИН');
+    const highPlatform =
+      hasAbility(other, 'ВЫСОКАЯ ПЛАТФОРМА (3)') &&
+      (target.size === 'infantry' || target.size === 'largeInfantry');
+    if (!livingWall && !giant && !highPlatform) continue;
+    for (const center of unitFootprint(other, state.hexsonCenters).hexsons) {
+      covers.add(hexKey(center));
+    }
+  }
+  return covers;
+};
+
+const canSeeInState = (state: GameState, attacker: Unit, target: Unit) =>
+  canSee(
+    attacker,
+    target,
+    state.terrain,
+    state.hexsonCenters,
+    abilityCoverHexsonsFor(state, target),
+  );
+
 /** «Боевое Безумие»: есть ли доступная цель для обязательной Атаки Ближнего Боя. */
 const battleMadnessForced = (state: GameState, unit: Unit): boolean =>
-  hasEquipmentSlug(unit, 'mark_wild_rage') &&
+  (hasEquipmentSlug(unit, 'mark_wild_rage') ||
+    hasAbility(unit, 'БОЕВОЕ БЕЗУМИЕ') ||
+    unit.forcedMeleeUntilActivation === true) &&
   !unit.underground &&
   meleeAttackAvailable(state, unit);
 
@@ -2211,8 +2458,27 @@ const resolvePush = (
   // «Раздавить»: цель, прошедшая проверку Уклонения, не отвечает Свободной Атакой.
   const crushingPush = hasAbility(pusher, 'РАЗДАВИТЬ');
 
+  // «Натиск Леса»: выталкивание не провоцирует Свободную Атаку по толкающему.
+  const forestCharge = hasForestCharge(pusher);
+  if (forestCharge) {
+    logs.push(
+      `«Натиск Леса»: «${target.name}» не совершает Свободную Атаку по «${pusher.name}».`,
+    );
+  }
+  if (hasThreat(pusher)) {
+    logs.push(
+      `«Угроза»: Свободная Атака по «${pusher.name}» не использует Кубики Мастерства и Ловкости.`,
+    );
+  }
+
   // Свободная Атака цели по толкающему (если цель — враг).
-  if (!crushingPush && target.player !== pusher.player) {
+  if (
+    !crushingPush &&
+    !forestCharge &&
+    !hasAbility(pusher, 'СОТРЯСЕНИЕ ЗЕМЛИ') &&
+    !hasAbility(pusher, 'ТЯЖЕЛАЯ ТУША') &&
+    target.player !== pusher.player
+  ) {
     const pusherNow = units.find(item => item.id === pusher.id);
     if (pusherNow) {
       const outcome = resolveFreeAttack(
@@ -2221,6 +2487,8 @@ const resolvePush = (
         pusherNow,
         activeUnitId,
         `Толчок: ${reason}`,
+        undefined,
+        { suppressMasteryAgility: hasThreat(pusherNow) },
       );
       if (outcome) {
         units = outcome.units;
@@ -2294,6 +2562,57 @@ const resolvePush = (
     logs.push(`Толчок (${reason}): «${targetNow.name}» осталась на месте.`);
   }
 
+  if (
+    (hasAbility(pusher, 'СОТРЯСЕНИЕ ЗЕМЛИ') ||
+      hasAbility(pusher, 'ТЯЖЕЛАЯ ТУША')) &&
+    targetNow.hp > 0 &&
+    !targetNow.dead
+  ) {
+    const quakeTile = pusher.attackTiles.find(
+      tile => tile.kind === 'meleeAttack',
+    );
+    if (quakeTile) {
+      const quaked = resolveAttack(
+        {
+          action: quakeTile,
+          kind: 'melee',
+          attackerEffects: pusher.effects,
+          defenderEffects: targetNow.effects,
+          defenderKeywords: targetNow.keywords,
+          defenderWounded: targetNow.hp < targetNow.maxHp,
+          defenderStatuses: targetNow.statuses,
+          defender: {
+            name: targetNow.name,
+            size: targetNow.size,
+            defensePool: scenarioDefensePool(targetNow),
+            maxHp: targetNow.maxHp,
+            properties: unitProperties(targetNow),
+            ignoreArmorRules: targetNow.ignoreArmorRules,
+            ignoreArmorPiercing: targetNow.ignoreArmorPiercing,
+            equipmentBonuses: targetNow.equipmentBonuses,
+          },
+        },
+        targetNow.name,
+      );
+      if (quaked.damageToDefender > 0) {
+        const applied = damageUnit(
+          { ...state, units, stats },
+          targetNow.id,
+          quaked.damageToDefender,
+          {
+            killer: pusher,
+            attackCritical: dealtCriticalDamage(quaked),
+          },
+        );
+        units = applied.units;
+        stats = applied.stats;
+        logs.push(
+          `«${hasAbility(pusher, 'СОТРЯСЕНИЕ ЗЕМЛИ') ? 'Сотрясение Земли' : 'Тяжёлая Туша'}»: «${targetNow.name}» получает ${quaked.damageToDefender} урона.`,
+        );
+      }
+    }
+  }
+
   if (crushingPush && !dodged) {
     const crushed = damageUnit(
       { ...state, units, stats },
@@ -2314,6 +2633,105 @@ const resolvePush = (
     faithMarkers,
     logs,
     killed: isUnitDead(units.find(item => item.id === targetNow.id)),
+  };
+};
+
+/** «Мастер Прорыва»: сдвиг к ближайшему врагу на дистанцию Шага. */
+const shiftUnitTowardEnemies = (
+  state: GameState,
+  units: Unit[],
+  unit: Unit,
+  distance: number,
+): Unit[] => {
+  let current = unit.position;
+  for (let step = 0; step < distance; step += 1) {
+    const enemies = deployedUnits(units).filter(
+      enemy => enemy.player !== unit.player,
+    );
+    if (enemies.length === 0) break;
+    const nearest = (pos: HexCoord) =>
+      Math.min(...enemies.map(enemy => hexDistance(pos, enemy.position)));
+    const occupied = occupiedHexKeys(
+      deployedUnits(units).filter(item => item.id !== unit.id),
+      state.hexsonCenters,
+    );
+    const next = hexNeighbors(current)
+      .filter(
+        hex =>
+          inBounds(hex) &&
+          !isCoverCell(state.terrain, hex) &&
+          !occupied.has(hexKey(hex)) &&
+          nearest(hex) < nearest(current),
+      )
+      .sort((a, b) => nearest(a) - nearest(b))
+      .find(hex => {
+        const footprint = footprintAt(
+          { ...unit, position: hex },
+          hex,
+          state.hexsonCenters,
+        );
+        return (
+          footprint.hexes.every(inBounds) &&
+          !footprint.hexes.some(cell => isCoverCell(state.terrain, cell))
+        );
+      });
+    if (!next) break;
+    current = next;
+  }
+  if (hexKey(current) === hexKey(unit.position)) return units;
+  return units.map(item =>
+    item.id === unit.id ? { ...item, position: current } : item,
+  );
+};
+
+/** «Мощная Отдача» и подобные эффекты: сдвиг от цели на N гексов. */
+const shiftUnitAwayFrom = (
+  state: GameState,
+  units: Unit[],
+  unit: Unit,
+  target: Unit,
+  distance: number,
+): { units: Unit[]; moved: number } => {
+  let current = unit.position;
+  let moved = 0;
+  for (let step = 0; step < distance; step += 1) {
+    const occupied = occupiedHexKeys(
+      deployedUnits(units).filter(item => item.id !== unit.id),
+      state.hexsonCenters,
+    );
+    const candidates = hexNeighbors(current)
+      .filter(hex => inBounds(hex) && !isCoverCell(state.terrain, hex))
+      .filter(hex => !occupied.has(hexKey(hex)))
+      .filter(
+        hex =>
+          hexDistance(hex, target.position) >
+          hexDistance(current, target.position),
+      )
+      .sort(
+        (a, b) =>
+          hexDistance(b, target.position) - hexDistance(a, target.position),
+      );
+    const next = candidates.find(hex => {
+      const footprint = footprintAt(
+        { ...unit, position: hex },
+        hex,
+        state.hexsonCenters,
+      );
+      return (
+        footprint.hexes.every(inBounds) &&
+        !footprint.hexes.some(cell => isCoverCell(state.terrain, cell))
+      );
+    });
+    if (!next) break;
+    current = next;
+    moved += 1;
+  }
+  if (moved === 0) return { units, moved };
+  return {
+    units: units.map(item =>
+      item.id === unit.id ? { ...item, position: current } : item,
+    ),
+    moved,
   };
 };
 
@@ -2350,6 +2768,29 @@ const nextDeployingPlayer = (units: Unit[], after: PlayerId): PlayerId | null =>
  * Если все выпавшие значения обоих игроков равны, они заново совершают бросок
  * трех Кубиков Атаки».
  */
+const masterOfTricksBonus = (
+  units: Unit[],
+): Record<PlayerId, number> => ({
+  player1: units.some(
+    unit =>
+      unit.player === 'player1' &&
+      !unit.dead &&
+      unit.hp > 0 &&
+      hasAbility(unit, 'МАСТЕР УЛОВОК'),
+  )
+    ? 1
+    : 0,
+  player2: units.some(
+    unit =>
+      unit.player === 'player2' &&
+      !unit.dead &&
+      unit.hp > 0 &&
+      hasAbility(unit, 'МАСТЕР УЛОВОК'),
+  )
+    ? 1
+    : 0,
+});
+
 const rollInitiativePair = (
   bonus: Record<PlayerId, number> = { player1: 0, player2: 0 },
 ): { rolls: InitiativeRoll[]; winner: PlayerId; equal: boolean } => {
@@ -2769,6 +3210,8 @@ type GameState = {
   whirlwindDomainOverride: DomainSlug | null;
   etherMarkers: Record<PlayerId, number>;
   crystals: Record<PlayerId, number>;
+  /** «Заклятый Враг»: кто убил Верену и Вольфа Бальдауф. */
+  vendettaKillerIds: { sister?: string; brother?: string };
   godCards: Record<PlayerId, number>;
   /** Колода, рука и сброс Карт Богов. */
   godDeck: Record<PlayerId, GodCardInput[]>;
@@ -2953,6 +3396,13 @@ function addLogs(entries: Array<string | { text: string; step?: string }>): void
 }
 
 const log = (text: string, step?: string) => addLogs([{ text, step }]);
+
+/** «Чутьё Эфира»: проход через обычный Вихрь не вызывает эффектов. */
+const ignoresWhirlwindEffects = (
+  unit: Unit,
+  whirlwind: { domain?: DomainSlug | null },
+): boolean =>
+  hasAbility(unit, 'ЧУТЬЁ ЭФИРА') && whirlwind.domain !== 'noktiis';
 
 /** Ландшафт под миниатюрой. */
 const terrainAt = (terrain: Map<string, TerrainData>, position: HexCoord): TerrainData | undefined =>
@@ -3222,6 +3672,69 @@ const activationGroupLabel = (unit: Unit | undefined): string =>
   unit?.coActivationGroupId || unit?.temporaryActivationGroupId
     ? 'Совместная Активация'
     : 'Связанная группа';
+
+/** Союзники, которых карточные правила тянут в общее окно Активации. */
+const autoActivationCompanionsFor = (
+  state: GameState,
+  unit: Unit,
+): Unit[] => {
+  if (activationGroupIdOf(unit)) return [];
+  const ready = deployedUnits(state.units).filter(
+    other =>
+      other.id !== unit.id &&
+      other.player === unit.player &&
+      !other.isItem &&
+      !other.activated &&
+      other.hp > 0 &&
+      !other.dead,
+  );
+  const near = (other: Unit) => unitDistance(unit, other, state.hexsonCenters) <= 1;
+  if (hasAbility(unit, 'БОЕВОЙ ВОЖАК')) {
+    return ready
+      .filter(other => hasKeyword(other, 'ЗУРБАГ') && near(other))
+      .slice(0, 3);
+  }
+  if (hasAbility(unit, 'ТЕНЬ ШАКТАНА')) {
+    return ready.filter(other => /ШАКТАН/i.test(other.name) && near(other));
+  }
+  if (/ШАКТАН/i.test(unit.name)) {
+    return ready.filter(
+      other => hasAbility(other, 'ТЕНЬ ШАКТАНА') && near(other),
+    );
+  }
+  if (hasAbility(unit, 'ЗА ТОЛЕРО')) {
+    const faithAvailable = Object.values(state.faithByDomain[unit.player]).some(
+      amount => amount >= 2,
+    );
+    if (!faithAvailable) return [];
+    return ready
+      .filter(
+        other =>
+          hasKeyword(other, 'ПРИОРАТ НАДЕЖДЫ') &&
+          hasKeyword(other, 'КАВАЛЕРИСТ') &&
+          near(other),
+      )
+      .slice(0, 2);
+  }
+  const hadirLevel = (() => {
+    const ability = (unit.abilities ?? []).find(candidate =>
+      candidate.name.toUpperCase().includes('ОПТИЧЕСКИЙ МАНИПУЛЯТОР'),
+    );
+    if (!ability) return 0;
+    const match = ability.name.match(/УР\.?(\d+)|УРОВЕНЬ\s*(\d+)/i);
+    return Number(match?.[1] ?? match?.[2] ?? 1);
+  })();
+  if (hadirLevel > 0) {
+    const range = hadirLevel >= 2 ? 3 : 2;
+    return ready.filter(
+      other =>
+        (other.abilities ?? []).some(candidate =>
+          candidate.name.toUpperCase().includes('ОПТИЧЕСКИЙ КОНТРОЛЕР'),
+        ) && unitDistance(unit, other, state.hexsonCenters) <= range,
+    );
+  }
+  return [];
+};
 
 /** Союзники, которых «Офицер» может взять в совместную Активацию. */
 const officerCandidatesFor = (state: GameState, officer: Unit): Unit[] => {
@@ -3881,6 +4394,142 @@ const onUnitDeath = (
   const opponent = otherPlayer(unit.player);
   const logs: string[] = [`«${unit.name}» уничтожена.`];
 
+  // «Подрыв Мины»: гибель Кёфера взрывается по всем врагам в 1 Гексе.
+  if (hasAbility(unit, 'ПОДРЫВ МИНЫ')) {
+    const victims = deployedUnits(state.units).filter(
+      enemy =>
+        enemy.player !== unit.player &&
+        enemy.id !== unit.id &&
+        unitDistance(enemy, unit, state.hexsonCenters) <= 1,
+    );
+    if (victims.length > 0) {
+      const ids = new Set(victims.map(enemy => enemy.id));
+      state = {
+        ...state,
+        units: state.units.map(ally =>
+          ids.has(ally.id)
+            ? {
+                ...ally,
+                hp: Math.max(0, ally.hp - 3),
+                dead: ally.hp - 3 <= 0 ? true : ally.dead,
+              }
+            : ally,
+        ),
+      };
+      logs.push(
+        `«Подрыв Мины»: «${unit.name}» наносит 3 урона всем врагам в пределах 1 Гекса.`,
+      );
+    }
+  }
+
+  // «Возвратить к Не-Жизни»: союзный пехотинец может восстать Возвратившимся.
+  if (hasKeyword(unit, 'ЖИВОЙ') && unit.size === 'infantry') {
+    const returner = deployedUnits(state.units).find(ally => {
+      if (
+        ally.player !== unit.player ||
+        ally.id === unit.id ||
+        !hasAbility(ally, 'ВОЗВРАТИТЬ К НЕ-ЖИЗНИ')
+      ) {
+        return false;
+      }
+      const assistant = deployedUnits(state.units).find(
+        other =>
+          other.player === ally.player &&
+          other.linkGroupId &&
+          other.linkGroupId === ally.linkGroupId &&
+          hasAbility(other, 'ПОМОЩНИК'),
+      );
+      return (
+        unitDistance(assistant ?? ally, unit, state.hexsonCenters) <= 3
+      );
+    });
+    if (returner) {
+      const roll = rollPool({ attack: 1, agility: 0, mastery: 0 });
+      if (countAnySuccess(roll) > 0) {
+        const returned = makeTransformedUnit(
+          summonTemplates.untoten,
+          unit,
+          unit.position,
+        );
+        return {
+          units: state.units.map(item =>
+            item.id === unit.id ? returned : item,
+          ),
+          stats: state.stats,
+          logs: [
+            ...logs,
+            `«Возвратить к Не-Жизни»: ${describeDice(roll)} — «${unit.name}» становится Возвратившимся Мод.1.`,
+          ],
+        };
+      }
+      logs.push(
+        `«Возвратить к Не-Жизни»: ${describeDice(roll)} — успеха нет.`,
+      );
+    }
+  }
+
+  // «Вытягивание Жизни»: Кристоф лечится, когда рядом погибает Нежить.
+  if (hasKeyword(unit, 'НЕЖИТЬ')) {
+    const kristoff = deployedUnits(state.units).find(
+      ally =>
+        hasAbility(ally, 'ВЫТЯГИВАНИЕ ЖИЗНИ') &&
+        unitDistance(ally, unit, state.hexsonCenters) <= 1 &&
+        ally.hp > 0,
+    );
+    if (kristoff) {
+      state = {
+        ...state,
+        units: state.units.map(ally =>
+          ally.id === kristoff.id
+            ? { ...ally, hp: Math.min(ally.maxHp, ally.hp + 1) }
+            : ally,
+        ),
+      };
+      logs.push(
+        `«Вытягивание Жизни»: «${kristoff.name}» восстанавливает 1 Жизнь.`,
+      );
+    }
+  }
+
+  // «Благословение Дэа’Мор»: гибель союзного Великого Терновника лечит.
+  if (
+    unit.player &&
+    hasKeyword(unit, 'ВЕЛИКИЙ ТЕРНОВНИК')
+  ) {
+    const dalHiar = deployedUnits(state.units).find(
+      ally =>
+        ally.player === unit.player &&
+        hasAbility(ally, 'БЛАГОСЛОВЕНИЕ ДЭА’МОР') &&
+        unitDistance(ally, unit, state.hexsonCenters) <= 1,
+    );
+    if (dalHiar) {
+      const roll = rollPool({ attack: 3, agility: 0, mastery: 0 });
+      const successes = countAnySuccess(roll);
+      const healed = Math.min(successes, dalHiar.maxHp - dalHiar.hp);
+      const crit = countCriticals(roll) > 0;
+      const marker = dalHiar.stateMarkers[0];
+      const next: Unit = {
+        ...dalHiar,
+        hp: dalHiar.hp + healed,
+        stateMarkers:
+          crit && marker
+            ? dalHiar.stateMarkers.filter(item => item !== marker)
+            : dalHiar.stateMarkers,
+      };
+      state = {
+        ...state,
+        units: state.units.map(ally =>
+          ally.id === dalHiar.id ? next : ally,
+        ),
+      };
+      logs.push(
+        `«Благословение Дэа’Мор»: ${describeDice(roll)} — восстановлено ${healed} Жизней${
+          crit && marker ? ` и снят Маркер «${STATE_MARKER_LABEL[marker]}»` : ''
+        }.`,
+      );
+    }
+  }
+
   const stats: Record<PlayerId, PlayerScenarioStats> = {
     ...state.stats,
     [opponent]: {
@@ -4042,11 +4691,23 @@ const onUnitDeath = (
     logs.push(
       `Лидер Экспедиции ${playerLabel(unit.player)} погиб — все миниатюры проходят Тест на Панику.`,
     );
-    units = units.map(item => {
-      if (item.player !== unit.player || item.dead || item.hp <= 0) return item;
-      if (isPanicImmune(item)) {
-        logs.push(`«${item.name}»: Тест на Панику автоматически пройден (иммунитет к Панике).`);
-        return item;
+    const panicPassed = new Set<string>();
+    const panicFailures = new Map<string, string>();
+    for (const item of units) {
+      if (item.player !== unit.player || item.dead || item.hp <= 0) continue;
+      if (isPanicImmuneWithAura(item, units, state.hexsonCenters)) {
+        logs.push(
+          `«${item.name}»: Тест на Панику автоматически пройден (иммунитет к Панике).`,
+        );
+        panicPassed.add(item.id);
+        continue;
+      }
+      if (hasLeaderGuardAura(item, units, state.hexsonCenters)) {
+        logs.push(
+          `«${item.name}»: Тест на Панику автоматически пройден («Лидер Гвардии» в пределах 2 Гексонов).`,
+        );
+        panicPassed.add(item.id);
+        continue;
       }
       // «Кровь и Пламя»: Лейтенант, Сержант и союзники в 1 Гексоне
       // от них проходят Тест на Панику автоматически при потере Лидера.
@@ -4095,7 +4756,8 @@ const onUnitDeath = (
               : ' (в 1 Гексоне от Лейтенанта/Сержанта)'
           }.`,
         );
-        return item;
+        panicPassed.add(item.id);
+        continue;
       }
       const dice = rollPool({
         attack: 0,
@@ -4103,12 +4765,41 @@ const onUnitDeath = (
         mastery: 0,
         defense: panicDefenseDice(item, units, state.hexsonCenters),
       });
-      const passed = countAnySuccess(dice) > 0;
-      if (passed) {
+      if (countAnySuccess(dice) > 0) {
         logs.push(`«${item.name}»: Тест на Панику → ${describeDice(dice)} — пройден.`);
-        return item;
+        panicPassed.add(item.id);
+      } else {
+        panicFailures.set(item.id, describeDice(dice));
       }
-      logs.push(`«${item.name}»: Тест на Панику → ${describeDice(dice)} — провален, Маркер «Паника».`);
+    }
+
+    // «Присутствие Лидера» может спасти Линейную Пехоту даже после
+    // собственного броска: важен лишь успешный Тест носителя правила.
+    for (const [id, dice] of [...panicFailures]) {
+      const item = units.find(unitItem => unitItem.id === id);
+      if (!item) continue;
+      if (
+        isProtectedByPresenceLeader(
+          item,
+          units,
+          state.hexsonCenters,
+          panicPassed,
+        )
+      ) {
+        logs.push(
+          `«${item.name}»: Тест на Панику → ${dice} — провален, но «Присутствие Лидера» в том же Гексоне считается успешным прохождением.`,
+        );
+        panicPassed.add(item.id);
+        panicFailures.delete(id);
+      }
+    }
+
+    units = units.map(item => {
+      const dice = panicFailures.get(item.id);
+      if (!dice) return item;
+      logs.push(
+        `«${item.name}»: Тест на Панику → ${dice} — провален, Маркер «Паника».`,
+      );
       return addStateMarker(item, 'panic').unit;
     });
   }
@@ -4190,6 +4881,7 @@ const resolveDeathSave = (
   unitId: string,
   stats: Record<PlayerId, PlayerScenarioStats>,
   logs: string[],
+  suppressDeathSave = false,
 ): {
   units: Unit[];
   stats: Record<PlayerId, PlayerScenarioStats>;
@@ -4200,7 +4892,9 @@ const resolveDeathSave = (
     return { units, stats, logs };
   }
 
-  const ability = deathSaveAbilityFor(unit, state.turn);
+  const ability = suppressDeathSave
+    ? null
+    : deathSaveAbilityFor(unit, state.turn);
   if (!ability) {
     const death = onUnitDeath({ ...state, units, stats }, unit);
     return {
@@ -4299,6 +4993,44 @@ const damageUnit = (
     return { units: state.units, stats: state.stats, logs: [] };
   }
 
+  if (damage === 1 && !options.attackCritical && hasWalkingArmor(target)) {
+    return {
+      units: state.units,
+      stats: state.stats,
+      logs: [
+        `«Ходячая Броня»: «${target.name}» игнорирует 1 урон (не критический).`,
+      ],
+    };
+  }
+
+  if (
+    target.hp - damage <= 0 &&
+    hasAbility(target, 'АМУЛЕТ ЗАПРЕТНОГО ИМЕНИ')
+  ) {
+    const seal = deployedUnits(state.units).find(
+      ally =>
+        ally.player === target.player &&
+        ally.id !== target.id &&
+        ally.hp > 0 &&
+        !ally.dead &&
+        hasAbility(ally, 'ПЕЧАТЬ ЗАПРЕТНОГО ИМЕНИ'),
+    );
+    if (seal) {
+      const death = onUnitDeath(
+        { ...state, units: state.units },
+        seal,
+      );
+      return {
+        units: death.units,
+        stats: death.stats,
+        logs: [
+          `«Печать Запретного Имени»: «${seal.name}» пожертвована; урон по «${target.name}» игнорирован.`,
+          ...death.logs,
+        ],
+      };
+    }
+  }
+
   if (damage <= 3 && hasEquipmentSlug(target, 'garkrand_seal')) {
     const ally = state.units.find(
       unit =>
@@ -4339,6 +5071,26 @@ const damageUnit = (
 
   let hp = Math.max(0, target.hp - damage);
   const logs = [`«${target.name}» получает ${damage} урона (Жизни ${hp}/${target.maxHp}).`];
+
+  // «Хадир-айн: Автоиньектор»: реакция на 3+ урона.
+  let autoinjectorRemovedMarker: StateMarker | undefined;
+  if (damage >= 3 && hasAbility(target, 'ХАДИР-АЙН: АВТОИНЬЕКТОР')) {
+    const injection = rollPool({ attack: 0, agility: 0, mastery: 0, defense: 1 });
+    const face = injection[0]?.face ?? 'blank';
+    const healed = face === 'blank' ? 1 : 2;
+    const before = hp;
+    hp = Math.min(target.maxHp, hp + healed);
+    const marker =
+      face === 'success' || face === 'critical'
+        ? target.stateMarkers[0]
+        : undefined;
+    logs.push(
+      `«Автоиньектор»: ${describeDice(injection)} — восстановлено ${hp - before} Жизней${
+        face === 'critical' ? ' (Критический Успех)' : ''
+      }${marker ? `; снят Маркер «${STATE_MARKER_LABEL[marker]}»` : ''}.`,
+    );
+    autoinjectorRemovedMarker = marker;
+  }
 
   if (hp <= 0 && hasEquipmentSlug(target, 'scions_mask')) {
     const imp = state.units.find(
@@ -4403,7 +5155,17 @@ const damageUnit = (
     logs.push(`Камень Ноктиис: ${describeDice(roll)} — успеха нет.`);
   }
 
-  const damaged: Unit = { ...target, hp };
+  const damaged: Unit = {
+    ...target,
+    hp,
+    ...(autoinjectorRemovedMarker
+      ? {
+          stateMarkers: target.stateMarkers.filter(
+            item => item !== autoinjectorRemovedMarker,
+          ),
+        }
+      : {}),
+  };
   if (hp > 0 && !options.conduitDamage) {
     const level = lifeConduitLevel(target);
     const lost = target.hp - hp;
@@ -4431,7 +5193,19 @@ const damageUnit = (
     }
   }
   if (hp > 0 && options.killer && !options.conduitDamage) {
-    const level = deathConduitLevel(target);
+    let level = deathConduitLevel(target);
+    if (
+      level > 0 &&
+      hasKeyword(target, 'ДРИАДИНТА') &&
+      deployedUnits(state.units).some(
+        ally =>
+          ally.player === target.player &&
+          hasAbility(ally, 'ВОЛНЫ БОЛИ') &&
+          unitDistance(ally, target, state.hexsonCenters) <= 2,
+      )
+    ) {
+      level += 1;
+    }
     if (level > 0) {
       const chain: Unit[] = [target];
       const queue: Unit[] = [target];
@@ -4474,6 +5248,36 @@ const damageUnit = (
       }
     }
   }
+  if (
+    options.attackCritical &&
+    hp > 0 &&
+    hasAbility(target, 'УПРАВЛЯЕМЫЙ') &&
+    !target.transformed
+  ) {
+    const roll = rollPool({ attack: 0, agility: 2, mastery: 0 });
+    if (countAnySuccess(roll) === 0) {
+      const guardian = makeTransformedUnit(
+        summonTemplates.thicketGuardian,
+        target,
+        target.position,
+        { hp, keepMarkers: true },
+      );
+      return {
+        units: state.units.map(unit =>
+          unit.id === unitId ? guardian : unit,
+        ),
+        stats: state.stats,
+        logs: [
+          ...logs,
+          `«Управляемый»: ${describeDice(roll)} — «${target.name}» трансформируется в Обезумевшего Стража Чащи, сохраняя Жизни и Маркеры.`,
+        ],
+      };
+    }
+    logs.push(
+      `«Управляемый»: ${describeDice(roll)} — трансформации удалось избежать.`,
+    );
+  }
+
   if (hp > 0) {
     return {
       units: state.units.map(unit => (unit.id === unitId ? damaged : unit)),
@@ -4520,6 +5324,84 @@ const damageUnit = (
     };
   }
 
+  // «Пилотируемый»: вместо смерти появляется Пилот-инженер.
+  if (hasAbility(target, 'ПИЛОТИРУЕМЫЙ') && !target.transformed) {
+    const roll = rollPool({ attack: 5, agility: 0, mastery: 0 });
+    const pilotHp = Math.max(1, 5 - countAnySuccess(roll));
+    const pilot = makeTransformedUnit(
+      summonTemplates.pilot,
+      target,
+      target.position,
+      { hp: pilotHp },
+    );
+    return {
+      units: state.units.map(unit => (unit.id === unitId ? pilot : unit)),
+      stats: state.stats,
+      logs: [
+        ...logs,
+        `«Пилотируемый»: «${target.name}» уничтожен; ${describeDice(roll)} — Пилот-инженер Ангельна появляется с ${pilotHp} Жизнями.`,
+      ],
+    };
+  }
+
+  // «Трансформация: Келлантра, Ярость Леса»: избыточный урон пропадает.
+  if (
+    hasAbility(target, 'ТРАНСФОРМАЦИЯ: КЕЛЛАНТРА, ЯРОСТЬ ЛЕСА') &&
+    !target.transformed
+  ) {
+    const kellantra = makeTransformedUnit(
+      summonTemplates.kellantra,
+      target,
+      target.position,
+    );
+    return {
+      units: state.units.map(unit =>
+        unit.id === unitId ? kellantra : unit,
+      ),
+      stats: state.stats,
+      logs: [
+        ...logs,
+        `«Трансформация»: «${target.name}» становится Келлантрой, Яростью Леса.`,
+      ],
+    };
+  }
+
+  // «Несущий Жизнь»: критически убитый пехотный враг становится Альрауном.
+  if (
+    options.killer &&
+    options.attackCritical &&
+    target.size === 'infantry' &&
+    target.player !== options.killer.player &&
+    !target.transformed &&
+    hasAbility(options.killer, 'НЕСУЩИЙ ЖИЗНЬ')
+  ) {
+    const alraune = {
+      ...makeSummonedUnit(
+        summonTemplates.alraune,
+        options.killer.player,
+        target.position,
+        'Альраун, Семя Аэнта',
+        {
+          kind: 'life_bringer',
+          sourceUnitId: options.killer.id,
+          sourceName: options.killer.name,
+        },
+      ),
+      orientation: target.orientation,
+      transformed: true,
+    };
+    return {
+      units: state.units.map(unit =>
+        unit.id === unitId ? alraune : unit,
+      ),
+      stats: state.stats,
+      logs: [
+        ...logs,
+        `«Несущий Жизнь»: «${target.name}» становится Альрауном под контролем ${playerLabel(options.killer.player)}.`,
+      ],
+    };
+  }
+
   if (options.deferDeath) {
     return {
       units: state.units.map(unit =>
@@ -4536,6 +5418,7 @@ const damageUnit = (
     unitId,
     state.stats,
     logs,
+    Boolean(options.killer && hasAbility(options.killer, 'КРЕПКИЕ ЧЕЛЮСТИ')),
   );
 };
 
@@ -4940,11 +5823,13 @@ const buildAttackContextFor = (
   fearBlocks: boolean;
   noDamage: boolean;
 } => {
-  const poorVisibility = state.whirlwinds.some(
-    whirlwind =>
-      isInWhirlwind(whirlwind, attacker.position) ||
-      isInWhirlwind(whirlwind, target.position),
-  );
+  const poorVisibility =
+    !hasOculars(attacker) &&
+    state.whirlwinds.some(
+      whirlwind =>
+        isInWhirlwind(whirlwind, attacker.position) ||
+        isInWhirlwind(whirlwind, target.position),
+    );
   const nearEtherCrystals =
     state.terrain.get(hexKey(attacker.position))?.type === 'etherCrystals' ||
     hexNeighbors(attacker.position).some(
@@ -4979,7 +5864,12 @@ const buildAttackContextFor = (
     !noDamage &&
     !target.ignoreArmorRules &&
     (tile.damage ?? 0) >= target.maxHp;
-  const evasion = !noDamage && (Boolean(options.evasion) || crushing);
+  const fullEvasion =
+    !noDamage &&
+    rangedTarget &&
+    hasAbility(target, 'МОЛНИЕНОСНЫЕ РЕФЛЕКСЫ');
+  const evasion =
+    !noDamage && (Boolean(options.evasion) || crushing || fullEvasion);
   const fearBlocks = blocksConcentration(target, attacker);
   const overload =
     !options.reaction &&
@@ -5008,8 +5898,42 @@ const buildAttackContextFor = (
     state.units,
     state.hexsonCenters,
   );
+  const ordaBonus = zurbagOrdaBonus(
+    attacker,
+    target,
+    state.units,
+    state.hexsonCenters,
+  );
+  const vendettaBonus =
+    (hasAbility(attacker, 'ЗАКЛЯТЫЙ ВРАГ: УБИЙЦА СЕСТРЫ') &&
+    state.vendettaKillerIds?.sister === target.id
+      ? 1
+      : 0) +
+    (hasAbility(attacker, 'ЗАКЛЯТЫЙ ВРАГ: УБИЙЦА БРАТА') &&
+    state.vendettaKillerIds?.brother === target.id
+      ? 1
+      : 0);
+  const charging =
+    Boolean(tile.charge) &&
+    Boolean(state.activation?.usage.actionIds.includes('run'));
+  const chargeBonus = charging ? tile.charge : undefined;
+  const chargeAura =
+    charging && tile.charge
+      ? chargeAuraBonus(attacker, state.units, state.hexsonCenters)
+      : 0;
+  const mirage = miragePenaltyFor(target);
   const blurredTarget =
-    rangedTarget && hasAbility(target, 'РАЗМЫТЫЙ ОБЛИК');
+    rangedTarget &&
+    hasAbility(target, 'РАЗМЫТЫЙ ОБЛИК') &&
+    !isThreatDetected(target, state.units, state.hexsonCenters);
+  const conquerorRed =
+    hasAbility(attacker, 'МЫ-ПОКОРИТЕЛИ!') &&
+    !attacker.weConquerorsRedUsed &&
+    (state.crystals[attacker.player] ?? 0) > 0;
+  const conquerorWhite =
+    hasAbility(target, 'МЫ-ПОКОРИТЕЛИ!') &&
+    !target.weConquerorsWhiteUsed &&
+    (state.crystals[target.player] ?? 0) > 0;
 
   return {
     context: {
@@ -5019,7 +5943,25 @@ const buildAttackContextFor = (
           ? 'melee'
           : 'ranged',
       evasion,
+      fullEvasion,
       noDefense: noDamage,
+      suppressMasteryAgility: mirage.suppress,
+      masteryPenalty: mirage.mastery,
+      agilityPenalty: mirage.agility,
+      suppressAttackerFaith: faithCritSuppressed(
+        attacker,
+        state.units,
+        state.hexsonCenters,
+      ),
+      suppressDefenderFaith: faithCritSuppressed(
+        target,
+        state.units,
+        state.hexsonCenters,
+      ),
+      rerollAllAttackOnce:
+        rangedTarget &&
+        hasAbility(attacker, 'БЫСТРАЯ ПЕРЕЗАРЯДКА') &&
+        !attacker.quickReloadUsed,
       ignoreDefenseDice: Boolean(target.noShieldDiceUntilActivation),
       damageBonus:
         (tile.kind === 'rangedAttack'
@@ -5038,20 +5980,32 @@ const buildAttackContextFor = (
         hunger: attacker.statuses.includes('hunger'),
         nearEtherCrystals,
         conditionalMastery: attackingLink,
-        meleeAttackBonus: meleeAttackBonusFor(attacker),
-        meleeMasteryBonus: attacker.meleeMasteryBonusUntilActivation ?? 0,
-        meleeAgilityBonus: attacker.meleeAgilityBonusUntilActivation ?? 0,
+        meleeAttackBonus:
+          meleeAttackBonusFor(attacker) +
+          ordaBonus +
+          vendettaBonus +
+          (chargeBonus?.attack ?? 0) +
+          chargeAura,
+        meleeMasteryBonus:
+          (attacker.meleeMasteryBonusUntilActivation ?? 0) +
+          (chargeBonus?.mastery ?? 0),
+        meleeAgilityBonus:
+          (attacker.meleeAgilityBonusUntilActivation ?? 0) +
+          (chargeBonus?.agility ?? 0),
         rangedAttackBonus:
           (attacker.rangedAttackBonus ?? 0) +
-          (attacker.rangedAttackBonusUntilActivation ?? 0),
+          (attacker.rangedAttackBonusUntilActivation ?? 0) +
+          ordaBonus +
+          vendettaBonus,
         rangedMasteryBonus:
           attacker.rangedMasteryBonusUntilActivation ?? 0,
         equipmentAgility:
           (attacker.equipmentBonuses?.attackAgility ?? 0) + attackerBallad,
       },
       rerolls: {
-        attackerStep4: partnerReroll,
+        attackerStep4: partnerReroll + (conquerorRed ? 1 : 0),
         defenderStep5: beastReroll + (blurredTarget ? 99 : 0),
+        defenderStep8: conquerorWhite ? 1 : 0,
       },
       defenseBonus,
       defender: {
@@ -5067,6 +6021,8 @@ const buildAttackContextFor = (
         properties: unitProperties(target),
         ignoreArmorRules: target.ignoreArmorRules,
         ignoreArmorPiercing: target.ignoreArmorPiercing,
+        ignoreCrushing:
+          hasWalkingArmor(target) && (tile.damage ?? 0) === 5,
         equipmentBonuses: target.equipmentBonuses,
         technique: target.technique,
         frontArc: defenseArc === 'front',
@@ -5305,6 +6261,45 @@ const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
         .map(tile => ({ id: tile.id, name: tile.name })),
     }))
     .filter(option => option.tiles.length > 0);
+
+/**
+ * «Стена Копий»: +1 красный кубик за каждого союзника с этим правилом в
+ * смежном Гексе, если враг находится в пределах дистанции его атак.
+ */
+const spearWallBonusFor = (
+  state: GameState,
+  reactor: Unit,
+  attacker: Unit,
+): number => {
+  if (!hasAbility(reactor, 'СТЕНА КОПИЙ')) return 0;
+  const helpers = state.units.filter(ally => {
+    if (
+      ally.id === reactor.id ||
+      ally.player !== reactor.player ||
+      ally.hp <= 0 ||
+      ally.dead ||
+      !ally.deployed ||
+      !hasAbility(ally, 'СТЕНА КОПИЙ') ||
+      !unitsAdjacent(reactor, ally, state.hexsonCenters)
+    ) {
+      return false;
+    }
+    return ally.attackTiles.some(
+      tile =>
+        tile.kind === 'meleeAttack' &&
+        targetMaxRange(attacker, tile.range, 'melee') >=
+          attackDistance(ally, attacker, state.hexsonCenters, 'melee'),
+    );
+  });
+  return Math.min(2, helpers.length);
+};
+
+/** «Стена Копий»: Первый Удар по Крупным, Большим и Огромным врагам. */
+const spearWallFirstStrikeFor = (reactor: Unit, attacker: Unit): boolean =>
+  hasAbility(reactor, 'СТЕНА КОПИЙ') &&
+  (attacker.size === 'largeInfantry' ||
+    attacker.size === 'big' ||
+    attacker.size === 'huge');
 
 /** Маркер виден на поле: переносимый у носителя убирается с поля. */
 const markerOnField = (marker: ScenarioMarker): boolean =>
@@ -6223,6 +7218,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
   etherMarkers: { player1: 0, player2: 0 },
   crystals: { player1: 0, player2: 0 },
+  vendettaKillerIds: {},
   godCards: { player1: 0, player2: 0 },
   godDeck: { player1: [], player2: [] },
   godHand: { player1: [], player2: [] },
@@ -6260,6 +7256,107 @@ export const useGameStore = create<GameState>((set, get) => ({
   setupInitiativeWinner: null,
 
   startGameWithRosters: (p1Units, p2Units, options = {}) => {
+    const grantDeploymentAbilities = (army: Unit[]): Unit[] => {
+      let result = [...army];
+      for (const guide of army.filter(unit =>
+        hasAbility(unit, 'ПРОВОДНИК ИЗ ПУСТОШЕЙ'),
+      )) {
+        const index = result.findIndex(
+          unit =>
+            unit.player === guide.player &&
+            unit.id !== guide.id &&
+            unit.size === 'infantry' &&
+            !hasAbility(unit, 'АВАНГАРД - УРОВЕНЬ 1') &&
+            !hasAbility(unit, 'АВАНГАРД - УРОВЕНЬ 2'),
+        );
+        if (index >= 0) {
+          result[index] = {
+            ...result[index],
+            abilities: [
+              ...(result[index].abilities ?? []),
+              { name: 'АВАНГАРД - УРОВЕНЬ 1', text: '' },
+            ],
+          };
+        }
+      }
+      // «Бросок Малого Голема»: Осадный Голем получает метательное действие.
+      const smallGolem = result.find(unit =>
+        /МАЛЫЙ ГОЛЕМ/i.test(unit.name),
+      );
+      if (smallGolem) {
+        result = result.map(unit => {
+          if (
+            unit.player !== smallGolem.player ||
+            !/ОСАДНЫЙ ГОЛЕМ/i.test(unit.name) ||
+            unit.attackTiles.some(tile => tile.id === 'ability:throw_golem')
+          ) {
+            return unit;
+          }
+          return {
+            ...unit,
+            attackTiles: [
+              ...unit.attackTiles,
+              {
+                id: 'ability:throw_golem',
+                name: 'Бросок Камня',
+                kind: 'rangedAttack',
+                timeCost: 1,
+                range: 4,
+                damage: 5,
+                damageType: 'physical',
+                pool: { attack: 1, mastery: 0, agility: 0 },
+                description:
+                  'Малый Голем наносит удар; после атаки он смещается к цели.',
+              },
+            ],
+          };
+        });
+      }
+
+      // «Пища Брумгаров»: котлы дают союзным Брумгарам действие.
+      for (const boiler of result.filter(unit =>
+        (unit.abilities ?? []).some(ability =>
+          ability.name.toUpperCase().includes('ПИЩА БРУМГАРОВ'),
+        ),
+      )) {
+        const meal = boiler.attackTiles.find(tile =>
+          /ОПУСТОШИТЬ КОТЕЛ/i.test(tile.name),
+        );
+        if (!meal) continue;
+        result = result.map(unit =>
+          unit.player === boiler.player &&
+          hasKeyword(unit, 'БРУМГАР') &&
+          !(unit.attackTiles ?? []).some(tile =>
+            tile.id.startsWith(`boiler:${boiler.id}:`),
+          )
+            ? {
+                ...unit,
+                attackTiles: [
+                  ...unit.attackTiles,
+                  {
+                    ...meal,
+                    id: `boiler:${boiler.id}:${meal.id}`,
+                    name: `${meal.name} (${boiler.name})`,
+                  },
+                ],
+              }
+            : unit,
+        );
+      }
+      // «Лидер Стаи»: Зурбаги теряют «Совместную Актив.
+      if (
+        result.some(
+          unit => unit.isLeader && hasAbility(unit, 'ЛИДЕР СТАИ'),
+        )
+      ) {
+        result = result.map(unit =>
+          hasKeyword(unit, 'ЗУРБАГ')
+            ? { ...unit, coActivationGroupId: undefined }
+            : unit,
+        );
+      }
+      return result;
+    };
     activationStartSnapshot = null;
     activationStartUnitId = null;
     const scenario = options.scenario ?? get().scenario;
@@ -6279,11 +7376,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     const deck2 = shuffleCards(options.godCards?.player2 ?? []);
     const hand1 = deck1.slice(0, 2);
     const hand2 = deck2.slice(0, 2);
-    const army1 = p1Units.map((template, index) =>
-      unitFromRoster(template, 'player1', center, index),
+    const army1 = grantDeploymentAbilities(
+      p1Units.map((template, index) =>
+        unitFromRoster(template, 'player1', center, index),
+      ),
     );
-    const army2 = p2Units.map((template, index) =>
-      unitFromRoster(template, 'player2', center, index),
+    const army2 = grantDeploymentAbilities(
+      p2Units.map((template, index) =>
+        unitFromRoster(template, 'player2', center, index),
+      ),
     );
 
     set({
@@ -6328,6 +7429,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
+  vendettaKillerIds: {},
       godCards: { player1: hand1.length, player2: hand2.length },
       godDeck: { player1: deck1.slice(2), player2: deck2.slice(2) },
       godHand: { player1: hand1, player2: hand2 },
@@ -6501,6 +7603,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       'seal_chasm_wings',
       'call_of_the_roots',
       'seal_fire_defence',
+      'antidote',
       'food_supplies',
       'reinforced_plates',
       'stasis_pendant',
@@ -6541,6 +7644,31 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
+    if (slug === 'antidote') {
+      const next = unit.stateMarkers.includes('poisoned')
+        ? removeStateMarker(unit, 'poisoned')
+        : { ...unit, defenseBonus: unit.defenseBonus + 1 };
+      set({
+        units: state.units.map(item =>
+          item.id === unit.id
+            ? {
+                ...next,
+                equipment: (next.equipment ?? []).map(equipment =>
+                  equipment.slug === 'antidote'
+                    ? { ...equipment, discarded: true }
+                    : equipment,
+                ),
+              }
+            : item,
+        ),
+      });
+      log(
+        `«Противоядие»: «${unit.name}» ${unit.stateMarkers.includes('poisoned') ? 'снимает Отравление' : 'получает +1 Защиты до конца Активации'}.`,
+        'Снаряжение',
+      );
+      return;
+    }
+
     if (slug === 'absorption_sphere') {
       const request = currentSelection(state.selectionStack);
       if (
@@ -7326,7 +8454,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     let next: Unit = { ...unit };
-    const entries: string[] = [`«${pending.name}» сброшена.`];
+    const entries: string[] = [`«${pending.name}» применена.`];
     if (pending.slug === 'potion_of_purity') {
       if (!marker || !pending.markers.includes(marker)) return;
       if (!next.stateMarkers.includes(marker)) {
@@ -7359,10 +8487,28 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    // «Запас Зелий»: при успехе зелёного кубика зелье остаётся в снаряжении.
+    let discardPotion = true;
+    if (hasAbility(unit, 'ЗАПАС ЗЕЛИЙ')) {
+      const stashRoll = rollPool({ attack: 0, agility: 1, mastery: 0 });
+      discardPotion = countAnySuccess(stashRoll) === 0;
+      entries.push(
+        `«Запас Зелий»: ${describeDice(stashRoll)} — ${
+          discardPotion
+            ? 'зелье сбрасывается.'
+            : 'зелье не сбрасывается и остаётся доступным.'
+        }`,
+      );
+    } else {
+      entries.push('Зелье сбрасывается.');
+    }
+
     next = {
       ...next,
       equipment: (next.equipment ?? []).map(item =>
-        item.slug === pending.slug ? { ...item, discarded: true } : item,
+        item.slug === pending.slug && discardPotion
+          ? { ...item, discarded: true }
+          : item,
       ),
     };
     set({
@@ -7501,8 +8647,25 @@ export const useGameStore = create<GameState>((set, get) => ({
       pending.level,
       { conduitDamage: true },
     );
+    let units = applied.units;
+    const patron = deployedUnits(units).find(
+      ally =>
+        hasAbility(ally, 'ЛЮБИМИЦА ТЕРНОВНИКА') &&
+        ally.player !== victim.player &&
+        unitDistance(ally, victim, state.hexsonCenters) <= 1,
+    );
+    if (patron) {
+      units = units.map(unit =>
+        unit.id === patron.id
+          ? {
+              ...unit,
+              hp: Math.min(unit.maxHp, unit.hp + pending.level),
+            }
+          : unit,
+      );
+    }
     set({
-      units: applied.units,
+      units,
       stats: applied.stats,
       pendingDeathConduit: null,
     });
@@ -7511,6 +8674,14 @@ export const useGameStore = create<GameState>((set, get) => ({
         text: `«Проводник Смерти»: «${pending.sourceName}» наносит ${pending.level} урона «${victim.name}».`,
         step: 'Снаряжение',
       },
+      ...(patron
+        ? [
+            {
+              text: `«Любимица Терновника»: «${patron.name}» восстанавливает ${pending.level} Жизней.`,
+              step: 'Снаряжение',
+            },
+          ]
+        : []),
       ...applied.logs.map(text => ({ text, step: 'Снаряжение' })),
     ]);
     if (isSideWiped(applied.units)) get().finishMatch();
@@ -8086,6 +9257,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     let whirlwind = found;
     let whirlwinds = state.whirlwinds;
+    const senseUnit = state.units.find(item => item.id === context.unitId);
+    if (senseUnit && hasAbility(senseUnit, 'ЧУТЬЕ ЖИЗНИ')) {
+      whirlwind = { ...whirlwind, domain: 'rouna' };
+      whirlwinds = whirlwinds.map(item =>
+        item.id === whirlwind.id ? whirlwind : item,
+      );
+      log(
+        `«Чутьё Жизни»: Вихрь получает Приверженность Жизнь.`,
+        'Эфирные Явления',
+      );
+    }
     const activation = state.activation;
     const stabilizationAllowed =
       options.stabilizationAllowed ??
@@ -8231,10 +9413,30 @@ export const useGameStore = create<GameState>((set, get) => ({
     const target = targetId ? state.units.find(unit => unit.id === targetId) : undefined;
     const amuletReduction =
       target && hasEquipmentSlug(target, 'amulet_divine_gaze') ? 1 : 0;
-    const domainCost = reduceDomainCost(
+    let domainCost = reduceDomainCost(
       godCardDomainCost(card),
       amuletReduction,
     );
+    const fogTax =
+      target &&
+      target.player !== player &&
+      deployedUnits(state.units).some(
+        watcher =>
+          watcher.player !== player &&
+          hasAbility(watcher, 'ЖУТКИЙ ТУМАН') &&
+          unitDistance(watcher, target, state.hexsonCenters) <= 1,
+      )
+        ? 2
+        : 0;
+    if (fogTax > 0) {
+      const domain = (Object.entries(domainCost).find(
+        ([, amount]) => amount > 0,
+      )?.[0] ?? 'noktiis') as DomainSlug;
+      domainCost = {
+        ...domainCost,
+        [domain]: (domainCost[domain] ?? 0) + fogTax,
+      };
+    }
     const cost = Object.values(domainCost).reduce((sum, value) => sum + value, 0);
     if (!resolving && !canPayDomainCost(player, domainCost, state.faithByDomain)) {
       log('Не хватает цветных Маркеров Веры.', 'Карты Богов');
@@ -8509,14 +9711,19 @@ export const useGameStore = create<GameState>((set, get) => ({
           continue;
         }
         if (operation.op === 'panicAll') {
+          const panicPassed = new Set<string>();
+          const panicFailures = new Map<
+            string,
+            { unit: Unit; dice: string; hadPanic: boolean }
+          >();
           for (const unit of deployedUnits(units)) {
             const current = units.find(item => item.id === unit.id);
             if (!current || current.hp <= 0 || current.dead) continue;
-            const hadPanic = current.stateMarkers.includes('panic');
-            if (isPanicImmune(current)) {
+            if (isPanicImmuneWithAura(current, units, state.hexsonCenters)) {
               entries.push(
                 `«${current.name}»: Тест на Панику автоматически пройден.`,
               );
+              panicPassed.add(current.id);
               continue;
             }
             const dice = rollPool({
@@ -8529,18 +9736,40 @@ export const useGameStore = create<GameState>((set, get) => ({
                 state.hexsonCenters,
               ),
             });
-            if (countAnySuccess(dice) === 0) {
-              const applied = addStateMarker(current, 'panic');
-              units = units.map(item =>
-                item.id === current.id ? applied.unit : item,
-              );
-              entries.push(
-                `«${current.name}»: Тест на Панику провален, Маркер «Паника».`,
-              );
-            } else {
+            if (countAnySuccess(dice) > 0) {
               entries.push(`«${current.name}»: Тест на Панику пройден.`);
+              panicPassed.add(current.id);
+            } else {
+              panicFailures.set(current.id, {
+                unit: current,
+                dice: describeDice(dice),
+                hadPanic: current.stateMarkers.includes('panic'),
+              });
             }
-            if (hadPanic) applyDamage(current.id, 1);
+          }
+          for (const [id, failure] of [...panicFailures]) {
+            if (
+              isProtectedByPresenceLeader(
+                failure.unit,
+                units,
+                state.hexsonCenters,
+                panicPassed,
+              )
+            ) {
+              entries.push(
+                `«${failure.unit.name}»: «Присутствие Лидера» в том же Гексоне — Тест на Панику считается пройденным.`,
+              );
+              panicPassed.add(id);
+              panicFailures.delete(id);
+            }
+          }
+          for (const [id, failure] of panicFailures) {
+            const applied = addStateMarker(failure.unit, 'panic');
+            units = units.map(item => (item.id === id ? applied.unit : item));
+            entries.push(
+              `«${failure.unit.name}»: Тест на Панику → ${failure.dice} — провален, Маркер «Паника».`,
+            );
+            if (failure.hadPanic) applyDamage(id, 1);
           }
           continue;
         }
@@ -10486,6 +11715,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
+  vendettaKillerIds: {},
       godCards: { player1: 0, player2: 0 },
   godDeck: { player1: [], player2: [] },
   godHand: { player1: [], player2: [] },
@@ -10629,7 +11859,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    const { rolls, winner, equal } = rollInitiativePair(state.initiativeBonus);
+    const tricks = masterOfTricksBonus(state.units);
+    const { rolls, winner, equal } = rollInitiativePair({
+      player1: state.initiativeBonus.player1 + tricks.player1,
+      player2: state.initiativeBonus.player2 + tricks.player2,
+    });
     const [p1, p2] = rolls.slice(-2);
 
     set({
@@ -11232,6 +12466,69 @@ export const useGameStore = create<GameState>((set, get) => ({
     const deployed2 = deployedUnits(state.units).filter(item => item.player === 'player2').length;
     const reserveCount = state.units.filter(item => item.reserve).length;
     const roles = assignScenarioRoles(state.units, state.scenario);
+
+    // «Метка Охотника»: автоматически отмечаем сильнейшую легальную цель.
+    let trainedUnits = roles.units;
+    for (const hunter of trainedUnits.filter(
+      unit =>
+        unit.player &&
+        unit.deployed &&
+        !unit.dead &&
+        hasAbility(unit, 'МЕТКА ОХОТНИКА') &&
+        !unit.hunterMarkTargetId,
+    )) {
+      const prey = trainedUnits
+        .filter(
+          enemy =>
+            enemy.player !== hunter.player &&
+            enemy.deployed &&
+            !enemy.dead &&
+            enemy.hp > 0 &&
+            enemy.points >= 10,
+        )
+        .sort((a, b) => b.points - a.points)[0];
+      if (prey) {
+        trainedUnits = trainedUnits.map(item =>
+          item.id === hunter.id
+            ? { ...item, hunterMarkTargetId: prey.id }
+            : item,
+        );
+      }
+    }
+
+    // «Мастер Прорыва»: до двух пехотных миниатюр делают Шаг в конце расстановки.
+    let advancedUnits = trainedUnits;
+    const breakthroughOrder: PlayerId[] = state.initiativeWinner
+      ? [state.initiativeWinner, otherPlayer(state.initiativeWinner)]
+      : ['player1', 'player2'];
+    for (const player of breakthroughOrder) {
+      const bearer = advancedUnits.find(
+        unit =>
+          unit.player === player &&
+          unit.deployed &&
+          !unit.dead &&
+          hasAbility(unit, 'МАСТЕР ПРОРЫВА'),
+      );
+      if (!bearer) continue;
+      const movers = advancedUnits
+        .filter(
+          unit =>
+            unit.player === player &&
+            unit.deployed &&
+            !unit.dead &&
+            unit.size === 'infantry',
+        )
+        .slice(0, 2);
+      for (const mover of movers) {
+        advancedUnits = shiftUnitTowardEnemies(
+          { ...state, units: advancedUnits },
+          advancedUnits,
+          mover,
+          Math.max(1, mover.movement),
+        );
+      }
+    }
+
     let scenarioMarkers = state.scenarioMarkers;
     const sabotageLogs: string[] = [];
     if (state.scenario === 'sabotage') {
@@ -11270,7 +12567,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     set({
-      units: roles.units,
+      units: advancedUnits,
       scenarioMarkers,
       setupStage: 'complete',
       phase: 'startOfTurn',
@@ -12025,7 +13322,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    const { rolls, winner, equal } = rollInitiativePair(state.initiativeBonus);
+    const tricks = masterOfTricksBonus(state.units);
+    const { rolls, winner, equal } = rollInitiativePair({
+      player1: state.initiativeBonus.player1 + tricks.player1,
+      player2: state.initiativeBonus.player2 + tricks.player2,
+    });
     const pairs = rolls.length / 2;
     const p1 = rolls[rolls.length - 2];
     const p2 = rolls[rolls.length - 1];
@@ -12459,6 +13760,119 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    // Карточные правила совместной Активации: «Боевой Вожак», «Тень
+    // Шактана» и «За Толеро!». Группа создаётся автоматически.
+    const autoCompanions = autoActivationCompanionsFor(state, unit);
+    if (autoCompanions.length > 0) {
+      const groupId = `ability-group:${unit.id}:${Date.now()}`;
+      const companionIds = new Set(autoCompanions.map(item => item.id));
+      let units = state.units.map(item =>
+        item.id === unit.id || companionIds.has(item.id)
+          ? { ...item, temporaryActivationGroupId: groupId }
+          : item,
+      );
+      let faithByDomain = state.faithByDomain;
+      let faithMarkers = state.faithMarkers;
+      const notes: string[] = [];
+      if (hasAbility(unit, 'ТЕНЬ ШАКТАНА') || /ШАКТАН/i.test(unit.name)) {
+        const grokh = units.find(
+          item =>
+            (item.id === unit.id || companionIds.has(item.id)) &&
+            hasAbility(item, 'ТЕНЬ ШАКТАНА'),
+        );
+        if (grokh) {
+          units = units.map(item =>
+            item.id === grokh.id
+              ? {
+                  ...item,
+                  meleeAttackBonusUntilActivation:
+                    (item.meleeAttackBonusUntilActivation ?? 0) + 1,
+                  movementBonus: (item.movementBonus ?? 0) + 1,
+                  runBonus: (item.runBonus ?? 0) + 1,
+                }
+              : item,
+          );
+          notes.push(
+            `«Тень Шактана»: «${grokh.name}» получает +1 красный кубик, +1 Шаг и +1 Бег.`,
+          );
+        }
+      }
+      if (hasAbility(unit, 'ЗА ТОЛЕРО')) {
+        const domain = (Object.keys(faithByDomain[unit.player]) as DomainSlug[]).find(
+          key => faithByDomain[unit.player][key] >= 2,
+        );
+        if (domain) {
+          faithByDomain = {
+            ...faithByDomain,
+            [unit.player]: {
+              ...faithByDomain[unit.player],
+              [domain]: faithByDomain[unit.player][domain] - 2,
+            },
+          };
+          faithMarkers = {
+            ...faithMarkers,
+            [unit.player]: Math.max(0, faithMarkers[unit.player] - 2),
+          };
+          units = units.map(item =>
+            item.id === unit.id || companionIds.has(item.id)
+              ? {
+                  ...item,
+                  meleeAttackBonus: (item.meleeAttackBonus ?? 0) + 1,
+                }
+              : item,
+          );
+          notes.push(
+            `«За Толеро!»: потрачено 2 Веры; участники получают +1 красный кубик до конца Хода.`,
+          );
+        }
+      }
+      const manipulator = (unit.abilities ?? []).find(candidate =>
+        candidate.name.toUpperCase().includes('ОПТИЧЕСКИЙ МАНИПУЛЯТОР'),
+      );
+      if (manipulator) {
+        const levelMatch = manipulator.name.match(
+          /УР\.?(\d+)|УРОВЕНЬ\s*(\d+)/i,
+        );
+        const level = Number(levelMatch?.[1] ?? levelMatch?.[2] ?? 1);
+        const controller = units.find(
+          item =>
+            companionIds.has(item.id) &&
+            (item.abilities ?? []).some(candidate =>
+              candidate.name.toUpperCase().includes('ОПТИЧЕСКИЙ КОНТРОЛЕР'),
+            ),
+        );
+        if (controller) {
+          units = units.map(item =>
+            item.id === controller.id
+              ? {
+                  ...item,
+                  reserveActivationPenalty: true,
+                  meleeMasteryBonusUntilActivation:
+                    (item.meleeMasteryBonusUntilActivation ?? 0) +
+                    (level >= 1 ? 1 : 0),
+                  meleeAgilityBonusUntilActivation:
+                    (item.meleeAgilityBonusUntilActivation ?? 0) +
+                    (level >= 2 ? 1 : 0),
+                  meleeAttackBonusUntilActivation:
+                    (item.meleeAttackBonusUntilActivation ?? 0) +
+                    (level >= 3 ? 1 : 0),
+                }
+              : item,
+          );
+          notes.push(
+            `«Хадир-айн»: «${controller.name}» получает −1 Маркер Времени и бонусы Контроля.`,
+          );
+        }
+      }
+      set({ units, faithByDomain, faithMarkers });
+      addLogs(notes.map(text => ({ text, step: 'Фаза IV' })));
+      get().beginActivation(unit.id, timeMarkersOverride, {
+        ...options,
+        skipOfficerPrompt: true,
+      });
+      return;
+    }
+
     // Точка отмены: пока не сделано ни одного Действия, выбранную миниатюру
     // можно заменить, вернув состояние к этому снимку.
     activationStartSnapshot = state;
@@ -12483,6 +13897,49 @@ export const useGameStore = create<GameState>((set, get) => ({
     const terrain = terrainAt(state.terrain, unit.position);
     let working = unit;
     const hazardsTriggered: TerrainType[] = [];
+
+    // «Эфирная Телепортация»: из Вихря или рядом с ним — к любому Вихрю.
+    if (
+      hasAbility(working, 'ЭФИРНАЯ ТЕЛЕПОРТАЦИЯ') &&
+      state.whirlwinds.some(
+        whirlwind =>
+          isInWhirlwind(whirlwind, working.position) ||
+          hexNeighbors(working.position).some(hex =>
+            isInWhirlwind(whirlwind, hex),
+          ),
+      )
+    ) {
+      const occupied = occupiedHexKeys(
+        deployedUnits(state.units).filter(item => item.id !== working.id),
+        state.hexsonCenters,
+      );
+      const enemies = deployedUnits(state.units).filter(
+        item => item.player !== working.player,
+      );
+      const nearestEnemy = (hex: HexCoord) =>
+        enemies.length === 0
+          ? 0
+          : Math.min(...enemies.map(enemy => hexDistance(hex, enemy.position)));
+      const destination = state.whirlwinds
+        .flatMap(whirlwind => [
+          whirlwind.position,
+          ...hexNeighbors(whirlwind.position),
+        ])
+        .filter(
+          hex =>
+            inBounds(hex) &&
+            !occupied.has(hexKey(hex)) &&
+            !isCoverCell(state.terrain, hex),
+        )
+        .sort((a, b) => nearestEnemy(a) - nearestEnemy(b))[0];
+      if (destination) {
+        working = { ...working, position: destination };
+        logs.push({
+          text: `«Эфирная Телепортация»: «${working.name}» перемещается в ${hexKey(destination)}.`,
+          step: 'Шаг 2',
+        });
+      }
+    }
     if (
       terrain &&
       terrain.type !== 'plain' &&
@@ -12678,11 +14135,51 @@ export const useGameStore = create<GameState>((set, get) => ({
       slowPenalty: 0,
       noStepRunUntilActivation: false,
       reserveActivationPenalty: false,
+      bloodyMassacreThisActivation: false,
+      forcedMeleeUntilActivation: false,
+      nagraniReady: false,
+      breathOfAbyssUsed: false,
+      blessingOtraaksUsed: false,
+      weConquerorsRedUsed: false,
+      weConquerorsWhiteUsed: false,
+      quickReloadUsed: false,
     };
     logs.push({
       text: `Шаг 3: выдано ${timeGain} Маркера Времени (всего ${working.timeMarkers}, максимум ${MAX_TIME_MARKERS}).`,
       step: 'Шаг 3',
     });
+
+    // «Дыхание Бездны»: автоматически заявляется в начале Активации.
+    const breathAbility = (working.abilities ?? []).find(candidate =>
+      candidate.name.toUpperCase().includes('ДЫХАНИЕ БЕЗДНЫ'),
+    );
+    if (breathAbility) {
+      const levelMatch = breathAbility.name.match(
+        /УРОВЕНЬ\s*(\d+)|УР\.?\s*(\d+)/i,
+      );
+      const level = Number(levelMatch?.[1] ?? levelMatch?.[2] ?? 1);
+      if (level < 2 || working.hp > 1) {
+        working = {
+          ...working,
+          movementBonus: (working.movementBonus ?? 0) + 1,
+          runBonus: (working.runBonus ?? 0) + 1,
+          meleeMasteryBonusUntilActivation:
+            (working.meleeMasteryBonusUntilActivation ?? 0) + 1,
+          meleeAttackBonusUntilActivation:
+            (working.meleeAttackBonusUntilActivation ?? 0) +
+            (level >= 2 ? 1 : 0),
+          forcedMeleeUntilActivation: meleeAttackAvailable(state, working),
+          breathOfAbyssUsed: true,
+          hp: level >= 2 ? working.hp - 1 : working.hp,
+        };
+        logs.push({
+          text: `«Дыхание Бездны» Ур.${level}: +1 Шаг/Бег, +1 Мастерство${
+            level >= 2 ? ', +1 Атака и −1 Жизнь' : ''
+          }; Боевое Безумие до конца Активации.`,
+          step: 'Шаг 3',
+        });
+      }
+    }
 
     if (
       hasAbility(working, 'СМЕРТЕЛЬНАЯ ИНЪЕКЦИЯ') &&
@@ -12698,7 +14195,14 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // Шаг 4: срабатывание Маркеров Состояний.
     if (!working.underground && working.stateMarkers.length > 0) {
-      const markers = triggerStateMarkers(working);
+      const markers = triggerStateMarkers(working, {
+        stickyFog: deployedUnits(state.units).some(
+          ally =>
+            ally.player === working.player &&
+            hasAbility(ally, 'ЛИПКИЙ ТУМАН') &&
+            unitDistance(ally, working, state.hexsonCenters) <= 2,
+        ),
+      });
       logs.push({ text: markers.logs.join(' '), step: 'Шаг 4' });
       working = markers.unit;
 
@@ -12822,6 +14326,68 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     }
 
+    // «Опытный Рубака»: Налётчик рядом с командиром получает вторую Атаку.
+    if (
+      hasKeyword(working, 'НАЛЁТЧИК') &&
+      hasBladeMasteryAura(working, state.units, state.hexsonCenters)
+    ) {
+      const sword = working.attackTiles.find(
+        tile => tile.kind === 'meleeAttack' && /МЕЧ/i.test(tile.name),
+      );
+      if (sword) {
+        working = {
+          ...working,
+          temporaryActionTiles: [
+            ...(working.temporaryActionTiles ?? []),
+            {
+              ...sword,
+              id: `multiattack:${sword.id}`,
+              name: `${sword.name} (Мультиатака)`,
+              timeCost: 1,
+              fastAttack: true,
+            },
+          ],
+        };
+      }
+    }
+
+    // «Срочная доставка»: союзный Персонаж получает снаряжение за Эфир.
+    if (hasKeyword(working, 'ПЕРСОНАЖ')) {
+      const supplier = deployedUnits(state.units).find(
+        ally =>
+          ally.player === working.player &&
+          ally.id !== working.id &&
+          hasAbility(ally, 'СРОЧНАЯ ДОСТАВКА') &&
+          unitDistance(ally, working, state.hexsonCenters) <= 1,
+      );
+      if (supplier && (state.crystals[working.player] ?? 0) > 0) {
+        const crystalNow = state.crystals[working.player];
+        const spend = Math.min(1, crystalNow);
+        set({
+          crystals: {
+            ...state.crystals,
+            [working.player]: crystalNow - spend,
+          },
+        });
+        working = {
+          ...working,
+          equipment: [
+            ...(working.equipment ?? []),
+            {
+              slug: 'antidote',
+              name: 'Противоядие',
+              points: 1,
+              discarded: false,
+            },
+          ],
+        };
+        logs.push({
+          text: `«Срочная доставка»: «${supplier.name}» передаёт «${working.name}» Противоядие за ${spend} Кристалл Эфира.`,
+          step: 'Шаг 3',
+        });
+      }
+    }
+
     const grantedItemTiles = itemActionTilesFor(state, working).filter(
       tile =>
         !(working.temporaryActionTiles ?? []).some(
@@ -12836,6 +14402,54 @@ export const useGameStore = create<GameState>((set, get) => ({
           ...grantedItemTiles,
         ],
       };
+    }
+
+    let hunterTargets: Unit[] = [];
+    if (
+      working.statuses.includes('hunger') &&
+      hasAbility(working, 'ИНСТИНКТЫ ОХОТНИКА')
+    ) {
+      working = { ...working, timeMarkers: 0 };
+      const enemies = deployedUnits(state.units).filter(
+        enemy => enemy.player !== working.player && enemy.hp > 0 && !enemy.dead,
+      );
+      const melee = working.attackTiles.find(
+        tile => tile.kind === 'meleeAttack',
+      );
+      if (melee && enemies.length > 0) {
+        const nearestDistance = Math.min(
+          ...enemies.map(enemy =>
+            unitDistance(working, enemy, state.hexsonCenters),
+          ),
+        );
+        if (nearestDistance > melee.range) {
+          const moved = shiftUnitTowardEnemies(
+            state,
+            state.units.map(item =>
+              item.id === working.id ? working : item,
+            ),
+            working,
+            effectiveRunMovement(working),
+          ).find(item => item.id === working.id);
+          if (moved) working = moved;
+        }
+        const afterMove = enemies
+          .map(enemy => ({
+            enemy,
+            distance: unitDistance(working, enemy, state.hexsonCenters),
+          }))
+          .filter(entry => entry.distance <= melee.range);
+        if (afterMove.length > 0) {
+          const closest = Math.min(...afterMove.map(entry => entry.distance));
+          hunterTargets = afterMove
+            .filter(entry => entry.distance === closest)
+            .map(entry => entry.enemy);
+        }
+      }
+      logs.push({
+        text: `«Инстинкты Охотника»: «${working.name}» теряет Маркеры Времени и атакует ближайшего врага.`,
+        step: 'Шаг 3',
+      });
     }
 
     const activationGroupId = activationGroupIdOf(unit);
@@ -12856,8 +14470,48 @@ export const useGameStore = create<GameState>((set, get) => ({
         ? activationGroupId
         : null);
 
+    let unitsForActivation = state.units.map(item =>
+      item.id === unit.id ? working : item,
+    );
+    if (
+      hasAbility(working, 'КОМАНДА: ВЗЯТЬ!') ||
+      hasAbility(working, 'КОМАНДА: УНИЧТОЖИТЬ!')
+    ) {
+      const houndIds = new Set(
+        state.units
+          .filter(
+            item =>
+              item.player === unit.player &&
+              item.linkGroupId &&
+              item.linkGroupId === unit.linkGroupId &&
+              hasKeyword(item, 'ШТАЛЬХУНД'),
+          )
+          .map(item => item.id),
+      );
+      unitsForActivation = unitsForActivation.map(item =>
+        houndIds.has(item.id)
+          ? {
+              ...item,
+              movementBonus:
+                (item.movementBonus ?? 0) +
+                (hasAbility(working, 'КОМАНДА: ВЗЯТЬ!') ? 2 : 0),
+              runBonus:
+                (item.runBonus ?? 0) +
+                (hasAbility(working, 'КОМАНДА: ВЗЯТЬ!') ? 2 : 0),
+              meleeMasteryBonusUntilActivation:
+                (item.meleeMasteryBonusUntilActivation ?? 0) +
+                (hasAbility(working, 'КОМАНДА: УНИЧТОЖИТЬ!') ? 1 : 0),
+            }
+          : item,
+      );
+      logs.push({
+        text: `«Команда»: связанные Штальхунды получают командные бонусы.`,
+        step: 'Шаг 3',
+      });
+    }
+
     set({
-      units: state.units.map(item => (item.id === unit.id ? working : item)),
+      units: unitsForActivation,
       activeUnitId: unit.id,
       pendingActivationGroupId,
       activation: {
@@ -12876,6 +14530,14 @@ export const useGameStore = create<GameState>((set, get) => ({
         selectedTargetId: null,
         counterOptions: [],
         pendingCounters: [],
+        ...(hunterTargets.length > 0
+          ? {
+              forcedAction: {
+                kind: 'meleeAttack' as const,
+                candidateIds: hunterTargets.map(enemy => enemy.id),
+              },
+            }
+          : {}),
       },
       reachable: [],
       pendingAttack: null,
@@ -12885,6 +14547,22 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     addLogs(logs);
+    if (hunterTargets.length > 0) {
+      get().openSelection({
+        kind: 'unit',
+        title: 'Инстинкты Охотника: выберите цель вынужденной атаки',
+        required: true,
+        options: hunterTargets.map(enemy => ({
+          id: enemy.id,
+          label: `${enemy.name} (${enemy.hp}/${enemy.maxHp})`,
+        })),
+        payload: {
+          purpose: 'madnessTarget',
+          unitId: unit.id,
+          player: unit.player,
+        },
+      });
+    }
     get().dispatchGameEvent({
       type: 'activationStart',
       turn: state.turn,
@@ -12901,8 +14579,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Попадание в Вихрь: начало Активации внутри Вихря (Шаг 2).
     const startWhirlwind = working.underground
       ? undefined
-      : get().whirlwinds.find(item =>
-          isInWhirlwind(item, working.position),
+      : get().whirlwinds.find(
+          item =>
+            isInWhirlwind(item, working.position) &&
+            !ignoresWhirlwindEffects(working, item),
         );
     if (startWhirlwind) {
       const current = get();
@@ -13135,6 +14815,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(`Действие «${actionId}» недоступно этой миниатюре.`, 'Шаг 5');
       return;
     }
+    if (tile.ether && etherActionBlockedByAura(unit, state.units, state.hexsonCenters)) {
+      log(
+        `«Отрицатель Эфира»: «${unit.name}» не может совершать Эфирные действия рядом с врагом.`,
+        'Шаг 5',
+      );
+      return;
+    }
     if (!hasActionFaith(state, unit, tile)) {
       log(
         `«${tile.name}»: нужно ${tile.faithCost?.amount} Маркер(а) Веры «${
@@ -13228,6 +14915,31 @@ export const useGameStore = create<GameState>((set, get) => ({
     const engaged =
       !unit.underground &&
       adjacentEnemies(state, unit).length > 0;
+    if (
+      (tile.kind === 'step' || tile.kind === 'run') &&
+      adjacentEnemies(state, unit).filter(enemy =>
+        hasKeyword(enemy, 'ШТАЛЬХУНД'),
+      ).length >= 2
+    ) {
+      log(
+        `«Мёртвая Хватка»: «${unit.name}» связан двумя Штальхундами и не может совершать Шаг или Бег.`,
+        'Шаг 5',
+      );
+      return;
+    }
+    if (
+      (tile.kind === 'step' || tile.kind === 'run') &&
+      (unit.size === 'infantry' || unit.size === 'largeInfantry') &&
+      adjacentEnemies(state, unit).some(enemy =>
+        hasAbility(enemy, 'УДУШАЮЩИЕ ОБЪЯТЬЯ'),
+      )
+    ) {
+      log(
+        `«Удушающие Объятья»: «${unit.name}» не может совершать Шаг или Бег рядом с врагом.`,
+        'Шаг 5',
+      );
+      return;
+    }
     if (
       engaged &&
       hasAbility(unit, 'ФАНАТИК') &&
@@ -14051,6 +15763,98 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
+    if (tile.id.startsWith('boiler:')) {
+      const boilerId = tile.id.split(':')[1] ?? '';
+      const boiler = state.units.find(item => item.id === boilerId);
+      if (!boiler || boiler.hp <= 0 || boiler.dead) {
+        log(
+          '«Пища Брумгаров»: котёл уже убран с поля.',
+          'Шаг 6',
+        );
+        return;
+      }
+      const mealName = (boiler.abilities ?? [])
+        .find(ability => ability.name.toUpperCase().includes('ПИЩА БРУМГАРОВ'))
+        ?.name.toUpperCase() ?? '';
+      const roll = rollPool({ attack: 1, agility: 0, mastery: 0 });
+      const face = roll[0]?.face ?? 'blank';
+      const isSoup = mealName.includes('СУП');
+      const isFish = mealName.includes('РЫБ');
+      let next = unit;
+      if (isSoup) {
+        const healed = face === 'critical' ? 2 : face === 'success' ? 2 : 1;
+        next = { ...next, hp: Math.min(next.maxHp, next.hp + healed) };
+        if (face === 'critical') {
+          next = {
+            ...next,
+            stateMarkers: [],
+            statuses: [...next.statuses.filter(status => status !== 'rampage'), 'rampage'],
+          };
+        } else {
+          const rampage = gainStatus(next, 'rampage');
+          next = rampage.unit;
+        }
+      } else if (isFish) {
+        const bonus = face === 'critical' ? 4 : face === 'success' ? 3 : 2;
+        next = {
+          ...next,
+          movementBonus: (next.movementBonus ?? 0) + bonus,
+          runBonus: (next.runBonus ?? 0) + bonus,
+        };
+      } else {
+        next = {
+          ...next,
+          meleeAttackBonusUntilActivation:
+            (next.meleeAttackBonusUntilActivation ?? 0) +
+            (face === 'critical' || face === 'blank' ? 1 : 0),
+          meleeMasteryBonusUntilActivation:
+            (next.meleeMasteryBonusUntilActivation ?? 0) +
+            (face === 'critical' || face === 'success' ? 1 : 0),
+        };
+      }
+      if (!isSoup) {
+        const rampage = gainStatus(next, 'rampage');
+        next = rampage.unit;
+      }
+      next = { ...next, timeMarkers: next.timeMarkers - tile.timeCost };
+      const units = state.units.map(item => {
+        if (item.id === unit.id) return next;
+        if (item.id === boiler.id) {
+          return {
+            ...item,
+            hp: 0,
+            dead: true,
+            deployed: false,
+            timeMarkers: 0,
+          };
+        }
+        return item;
+      });
+      set({
+        units,
+        activation: {
+          ...activation,
+          usage: {
+            actionIds: [...activation.usage.actionIds, tile.id],
+            attackUsed: activation.usage.attackUsed,
+            timeSpent: activation.usage.timeSpent + tile.timeCost,
+          },
+          selectedActionId: null,
+          reachable: [],
+          targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
+        },
+        reachable: [],
+      });
+      log(
+        `«${tile.name}»: ${describeDice(roll)} — «${unit.name}» получает эффект пищи; котёл убран с поля.`,
+        'Шаг 6',
+      );
+      return;
+    }
+
     if (tile.kind === 'investigate' || tile.kind === 'takeItem') {
       let crystals = state.crystals;
       let whirlwinds = state.whirlwinds;
@@ -14139,6 +15943,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           state.units,
           state.hexsonCenters,
         );
+        if (
+          hasAbility(unit, 'ПЫТЛИВЫЙ УМ') &&
+          unit.statuses.includes('rampage')
+        ) {
+          pool.attack += 1;
+        }
         const pendingRoll =
           state.pendingActionRoll?.unitId === unit.id &&
           state.pendingActionRoll.actionId === tile.id
@@ -14275,7 +16085,40 @@ export const useGameStore = create<GameState>((set, get) => ({
             );
           }
           if (depleted) {
-            if (keepEmpty) {
+            if (hasAbility(unit, 'ЭФИРНАЯ ПОРЧА')) {
+              const available = faithByDomain[unit.player]?.noktiis ?? 0;
+              const spend = Math.min(3, available);
+              if (spend > 0) {
+                faithByDomain = {
+                  ...faithByDomain,
+                  [unit.player]: {
+                    ...faithByDomain[unit.player],
+                    noktiis: available - spend,
+                  },
+                };
+                faithMarkers = {
+                  ...faithMarkers,
+                  [unit.player]: Math.max(0, faithMarkers[unit.player] - spend),
+                };
+                whirlwinds = whirlwinds.map(item =>
+                  item.id === whirlwind.id
+                    ? {
+                        ...item,
+                        domain: 'noktiis',
+                        etherCrystals: spend,
+                      }
+                    : item,
+                );
+                depletedWhirlwindId = null;
+                entries.push(
+                  `«Эфирная Порча»: потрачено ${spend} Веры Смерти; Вихрь получает Приверженность Смерти и ${spend} Кристалла Эфира.`,
+                );
+              } else {
+                entries.push(
+                  '«Эфирная Порча»: нет Веры Смерти для поддержания Вихря.',
+                );
+              }
+            } else if (keepEmpty) {
               entries.push(
                 'Запас Эфира Вихря исчерпан — Вихрь остался на поле без Кристаллов.',
               );
@@ -14575,7 +16418,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           inTechniqueFrontArc(unit, target, state.hexsonCenters) &&
           attackDistance(unit, target, state.hexsonCenters, attackKind) <=
             targetMaxRange(target, tile.range, attackKind) &&
-          canSee(unit, target, state.terrain, state.hexsonCenters).visible,
+          canSeeInState(state, unit, target).visible,
       );
 
       // Ближний бой с дистанцией больше 1: целью могут быть только ближайшие враги.
@@ -14585,6 +16428,19 @@ export const useGameStore = create<GameState>((set, get) => ({
               ...visibleEnemies.map(target => unitDistance(unit, target, state.hexsonCenters)),
             )
           : 0;
+
+      const reflector =
+        tile.kind === 'rangedAttack' &&
+        (hasKeyword(unit, 'ЛУК') || hasKeyword(unit, 'СВЕТОВОЕ'))
+          ? deployedUnits(state.units).find(
+              ally =>
+                ally.player === unit.player &&
+                ally.id !== unit.id &&
+                hasAbility(ally, 'ОПТИЧЕСКИЙ РЕФЛЕКТОР') &&
+                unitDistance(unit, ally, state.hexsonCenters) <= tile.range &&
+                canSeeInState(state, unit, ally).visible,
+            )
+          : undefined;
 
       const targets = deployedUnits(state.units).filter(target => {
         const isEnemy = target.player !== unit.player;
@@ -14596,6 +16452,13 @@ export const useGameStore = create<GameState>((set, get) => ({
           isEnemy &&
           tile.kind === 'rangedAttack' &&
           target.untargetableByRangedUntilActivation
+        ) {
+          return false;
+        }
+        if (
+          isEnemy &&
+          tile.ether &&
+          hasPrayerWallProtection(target, state.units, state.hexsonCenters)
         ) {
           return false;
         }
@@ -14618,8 +16481,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           state.hexsonCenters,
           attackKind,
         );
-        const visibility = canSee(unit, target, state.terrain, state.hexsonCenters);
-        if (!visibility.visible) return false;
+        const viaReflector =
+          isEnemy &&
+          Boolean(reflector && unitDistance(target, reflector, state.hexsonCenters) <= 1);
+        const visibility = canSeeInState(state, unit, target);
+        if (!visibility.visible && !viaReflector) return false;
+        if (viaReflector) return true;
         // «Сфера Морока»: носитель не может быть целью Дистанционных Атак
         // с дистанции 3 Гексонов или больше.
         if (
@@ -14988,6 +16855,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Попадание в Вихрь: вход, выход или пересечение за одну Активацию.
     const hitWhirlwind = state.whirlwinds.find(whirlwind => {
       if ((activation.whirlwindHits ?? []).includes(whirlwind.id)) return false;
+      if (ignoresWhirlwindEffects(unit, whirlwind)) return false;
       const startIn = isInWhirlwind(whirlwind, unit.position);
       const endIn = isInWhirlwind(whirlwind, to);
       const crossed = path.some(
@@ -15243,7 +17111,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const attacker = state.units.find(item => item.id === activation.unitId);
     const markerTarget = state.scenarioMarkers.find(marker => marker.id === targetId);
-    const target = state.units.find(item => item.id === targetId);
+    let target = state.units.find(item => item.id === targetId);
     if (!attacker || (!target && !markerTarget)) return;
 
     if (!activation.targetIds.includes(targetId)) {
@@ -15264,6 +17132,112 @@ export const useGameStore = create<GameState>((set, get) => ({
       poisonArrowsProtects(state, attacker)
     ) {
       tile = { ...tile, effectOnCritical: 'poisoned' };
+    }
+    if (
+      tile.kind === 'meleeAttack' &&
+      hasDemonSlayerAura(attacker, state.units, state.hexsonCenters)
+    ) {
+      tile = { ...tile, circular: true };
+    }
+    const blessingDomain = (
+      Object.keys(state.faithByDomain[attacker.player]) as DomainSlug[]
+    ).find(
+      domain =>
+        state.faithByDomain[attacker.player][domain] >= 2 &&
+        !attacker.blessingOtraaksUsed &&
+        hasAbility(attacker, 'БЛАГОСЛОВЕНИЕ ОТРААКСА') &&
+        tile.kind === 'meleeAttack',
+    );
+    if (blessingDomain) {
+      tile = { ...tile, armorPiercing: 2 };
+    }
+    if (
+      tile.ether &&
+      etherActionBlockedByAura(attacker, state.units, state.hexsonCenters)
+    ) {
+      log(
+        `«Отрицатель Эфира»: «${attacker.name}» не может совершать Эфирные действия рядом с врагом.`,
+        'Шаг 5',
+      );
+      return;
+    }
+    if (
+      target &&
+      tile.ether &&
+      hasPrayerWallProtection(target, state.units, state.hexsonCenters)
+    ) {
+      log(
+        `«Писания Стены Веры»: «${target.name}» не может стать целью Эфирного действия.`,
+        'Шаг 1',
+      );
+      return;
+    }
+
+    // «Не трогай Отпрыска!/Отца!»: союзник-защитник бьёт до вражеской атаки.
+    if (target) {
+      const protectedTarget = target;
+      const protector = deployedUnits(state.units).find(ally => {
+        if (
+          ally.player !== protectedTarget.player ||
+          ally.id === protectedTarget.id
+        ) {
+          return false;
+        }
+        const protectsOffspring =
+          hasAbility(ally, 'НЕ ТРОГАЙ ОТПРЫСКА!') &&
+          /ЧАЗЗ/i.test(protectedTarget.name);
+        const protectsFather =
+          hasAbility(ally, 'НЕ ТРОГАЙ ОТЦА!') &&
+          /АБГОРР/i.test(protectedTarget.name);
+        return (
+          (protectsOffspring || protectsFather) &&
+          !ally.activated &&
+          unitDistance(ally, attacker, state.hexsonCenters) <=
+            effectiveRunMovement(ally)
+        );
+      });
+      if (protector) {
+        const outcome = resolveFreeAttack(
+          state,
+          protector,
+          attacker,
+          attacker.id,
+          'Защита союзника',
+        );
+        if (outcome) {
+          set({
+            units: outcome.units,
+            stats: outcome.stats,
+            faithMarkers: outcome.faithMarkers,
+            faithByDomain: outcome.faithByDomain,
+          });
+          addLogs(outcome.logs.map(text => ({ text, step: 'Шаг 6' })));
+          return;
+        }
+      }
+    }
+
+    // «Прикрой Меня!»: цель подменяется союзным Импом.
+    if (
+      target &&
+      tile.kind === 'rangedAttack' &&
+      hasAbility(target, 'ПРИКРОЙ МЕНЯ!')
+    ) {
+      const coveredTarget = target;
+      const bodyguard = deployedUnits(state.units).find(
+        ally =>
+          ally.player === coveredTarget.player &&
+          ally.id !== coveredTarget.id &&
+          /(ИМП|КАТТИМП|ЭТТИМП)/i.test(ally.name) &&
+          unitDistance(ally, coveredTarget, state.hexsonCenters) <= 2,
+      );
+      if (bodyguard) {
+        log(
+          `«Прикрой Меня!»: «${coveredTarget.name}» меняется местами с «${bodyguard.name}»; цель атаки — «${bodyguard.name}».`,
+          'Шаг 6',
+        );
+        target = bodyguard;
+      }
     }
 
     const legality = checkActionLegality(attacker, tile, activation.usage);
@@ -15535,7 +17509,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({ selectionStack: withoutAttackSelection });
     }
 
-    const visibility = canSee(attacker, target, state.terrain, state.hexsonCenters);
+    const visibility = canSeeInState(state, attacker, target);
     const {
       context: attackContext,
       poorVisibility,
@@ -15706,13 +17680,30 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
           return null;
         }
-        return { reactor, tile: counterTile };
+        const spearWallBonus =
+          counterKind === 'melee'
+            ? spearWallBonusFor(state, reactor, attacker)
+            : 0;
+        return {
+          reactor,
+          tile: counterTile,
+          spearWallBonus,
+          firstStrike: spearWallFirstStrikeFor(reactor, attacker),
+        };
       })
       .filter(
-        (entry): entry is { reactor: Unit; tile: ActionTile } => entry !== null,
+        (
+          entry,
+        ): entry is {
+          reactor: Unit;
+          tile: ActionTile;
+          spearWallBonus: number;
+          firstStrike: boolean;
+        } => entry !== null,
       );
 
-    const counterResults = declaredCounters.map(({ reactor, tile: counterTile }) => {
+    const counterResults = declaredCounters.map(
+      ({ reactor, tile: counterTile, spearWallBonus, firstStrike }) => {
       const counterPoorVisibility = state.whirlwinds.some(
         whirlwind =>
           isInWhirlwind(whirlwind, reactor.position) ||
@@ -15729,10 +17720,26 @@ export const useGameStore = create<GameState>((set, get) => ({
         reactor,
         state.hexsonCenters,
       );
+      const counterMirage = miragePenaltyFor(attacker);
       const counterResult = resolveAttack(
         {
           action: effectiveCounterTile,
           kind: effectiveCounterTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
+          // «Град Ударов» и «Генератор Миража» ограничивают кубики.
+          suppressMasteryAgility:
+            hasAbility(attacker, 'ГРАД УДАРОВ') || counterMirage.suppress,
+          masteryPenalty: counterMirage.mastery,
+          agilityPenalty: counterMirage.agility,
+          suppressAttackerFaith: faithCritSuppressed(
+            reactor,
+            state.units,
+            state.hexsonCenters,
+          ),
+          suppressDefenderFaith: faithCritSuppressed(
+            attacker,
+            state.units,
+            state.hexsonCenters,
+          ),
           ignoreDefenseDice: Boolean(attacker.noShieldDiceUntilActivation),
           parry:
             Boolean(tile.parry) &&
@@ -15754,7 +17761,8 @@ export const useGameStore = create<GameState>((set, get) => ({
               : reactor.concentration,
             hunger: reactor.statuses.includes('hunger') && counterTile.kind === 'meleeAttack',
             nearEtherCrystals: false,
-            meleeAttackBonus: meleeAttackBonusFor(reactor),
+            meleeAttackBonus:
+              meleeAttackBonusFor(reactor) + spearWallBonus,
             meleeMasteryBonus: reactor.meleeMasteryBonusUntilActivation ?? 0,
             meleeAgilityBonus: reactor.meleeAgilityBonusUntilActivation ?? 0,
             rangedAttackBonus:
@@ -15778,6 +17786,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             properties: unitProperties(attacker),
         ignoreArmorRules: attacker.ignoreArmorRules,
         ignoreArmorPiercing: attacker.ignoreArmorPiercing,
+        ignoreCrushing:
+          hasWalkingArmor(attacker) && (counterTile.damage ?? 0) === 5,
         equipmentBonuses: attacker.equipmentBonuses,
             technique: attacker.technique,
             frontArc: counterDefenseArc === 'front',
@@ -15785,8 +17795,29 @@ export const useGameStore = create<GameState>((set, get) => ({
         },
         attacker.name,
       );
-      return { reactor, tile: counterTile, result: counterResult };
+      return {
+        reactor,
+        tile: counterTile,
+        result: counterResult,
+        spearWallBonus,
+        firstStrike,
+      };
     });
+
+    // «Стена Копий»: Первый Удар Встречной Атаки отменяет основную атаку,
+    // если защищающийся убивает Крупную, Большую или Огромную миниатюру.
+    const spearWallFirstStrike = counterResults.some(
+      counter =>
+        counter.firstStrike &&
+        !counter.result.immune &&
+        counter.result.damageToDefender >= attacker.hp,
+    );
+    if (spearWallFirstStrike) {
+      result.damageToDefender = 0;
+      result.stateMarker = null;
+      result.effectMarkers = [];
+      result.effectStatuses = [];
+    }
 
     const counterDamageToAttacker = counterResults.reduce(
       (sum, counter) => sum + counter.result.damageToDefender,
@@ -15794,6 +17825,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
 
     const entries: BattleLog[] = [
+      ...(spearWallFirstStrike
+        ? [
+            createNewLog(
+              `Первый Удар «Стены Копий»: основная атака «${attacker.name}» отменена.`,
+              'Шаг 6',
+            ),
+          ]
+        : []),
       createNewLog(
         `Шаг 6: «${attacker.name}» атакует «${target.name}» действием «${tile.name}».` +
           (poorVisibility ? ' Зона Плохой Видимости: успехи Атаки перебрасываются.' : '') +
@@ -15816,6 +17855,22 @@ export const useGameStore = create<GameState>((set, get) => ({
           `Шаг 6: Встречная Атака «${counter.reactor.name}» действием «${counter.tile.name}» по «${attacker.name}».`,
           'Шаг 6',
         ),
+        ...(counter.spearWallBonus > 0
+          ? [
+              createNewLog(
+                `«Стена Копий»: +${counter.spearWallBonus} красных кубика к Встречной Атаке.`,
+                'Шаг 6',
+              ),
+            ]
+          : []),
+        ...(hasAbility(attacker, 'ГРАД УДАРОВ')
+          ? [
+              createNewLog(
+                `«Град Ударов»: «${counter.reactor.name}» не использует Кубики Мастерства и Ловкости.`,
+                'Шаг 6',
+              ),
+            ]
+          : []),
         ...counter.result.steps.map(stepLog =>
           createNewLog(
             `Встречная Атака, шаг ${stepLog.step}: ${stepLog.title} — ${stepLog.detail}`,
@@ -15836,6 +17891,76 @@ export const useGameStore = create<GameState>((set, get) => ({
     let stats = state.stats;
     let faithMarkers: Record<PlayerId, number> = { ...state.faithMarkers };
     let faithByDomain = { ...state.faithByDomain };
+    if (blessingDomain) {
+      faithByDomain = {
+        ...faithByDomain,
+        [attacker.player]: {
+          ...faithByDomain[attacker.player],
+          [blessingDomain]: faithByDomain[attacker.player][blessingDomain] - 2,
+        },
+      };
+      faithMarkers = {
+        ...faithMarkers,
+        [attacker.player]: Math.max(0, faithMarkers[attacker.player] - 2),
+      };
+      units = units.map(item =>
+        item.id === attacker.id
+          ? { ...item, blessingOtraaksUsed: true }
+          : item,
+      );
+    }
+
+    if (
+      tile.kind === 'rangedAttack' &&
+      hasAbility(attacker, 'БЫСТРАЯ ПЕРЕЗАРЯДКА') &&
+      !attacker.quickReloadUsed
+    ) {
+      units = units.map(item =>
+        item.id === attacker.id
+          ? { ...item, quickReloadUsed: true }
+          : item,
+      );
+    }
+
+    // «Мы-Покорители!»: по одному перебросу красного и белого кубика.
+    let conquerorCrystals = { ...state.crystals };
+    if (
+      hasAbility(attacker, 'МЫ-ПОКОРИТЕЛИ!') &&
+      !attacker.weConquerorsRedUsed &&
+      conquerorCrystals[attacker.player] > 0
+    ) {
+      conquerorCrystals = {
+        ...conquerorCrystals,
+        [attacker.player]: conquerorCrystals[attacker.player] - 1,
+      };
+      units = units.map(item =>
+        item.id === attacker.id
+          ? { ...item, weConquerorsRedUsed: true }
+          : item,
+      );
+    }
+    if (
+      target &&
+      hasAbility(target, 'МЫ-ПОКОРИТЕЛИ!') &&
+      !target.weConquerorsWhiteUsed &&
+      conquerorCrystals[target.player] > 0
+    ) {
+      conquerorCrystals = {
+        ...conquerorCrystals,
+        [target.player]: conquerorCrystals[target.player] - 1,
+      };
+      units = units.map(item =>
+        item.id === target!.id
+          ? { ...item, weConquerorsWhiteUsed: true }
+          : item,
+      );
+    }
+    if (
+      conquerorCrystals.player1 !== state.crystals.player1 ||
+      conquerorCrystals.player2 !== state.crystals.player2
+    ) {
+      set({ crystals: conquerorCrystals });
+    }
 
     // Маркеры Веры за Критические Успехи: атакующему — за бросок Атаки,
     // защищающемуся — за Бросок Защиты.
@@ -16505,10 +18630,407 @@ export const useGameStore = create<GameState>((set, get) => ({
         dying.id,
         stats,
         [],
+        hasAbility(attacker, 'КРЕПКИЕ ЧЕЛЮСТИ'),
       );
       units = resolved.units;
       stats = resolved.stats;
       entries.push(...resolved.logs.map(text => createNewLog(text, 'Шаг 11')));
+    }
+
+    if (
+      tile.kind === 'rangedAttack' &&
+      target.size === 'big' &&
+      hasAbility(attacker, 'ОХОТНИК НА КРУПНУЮ ДИЧЬ')
+    ) {
+      const victim = units.find(item => item.id === target.id);
+      if (victim && victim.hp > 0 && !victim.dead) {
+        let marked = victim;
+        for (const marker of ['bleeding', 'slowed'] as const) {
+          const applied = addStateMarker(marked, marker);
+          if (applied.applied) {
+            marked = applied.unit;
+            entries.push(
+              createNewLog(
+                `«Охотник на Крупную Дичь»: «${victim.name}» получает Маркер «${STATE_MARKER_LABEL[marker]}».`,
+                'Шаг 11',
+              ),
+            );
+          }
+        }
+        units = units.map(item => (item.id === victim.id ? marked : item));
+      }
+    }
+
+    if (
+      tile.kind === 'rangedAttack' &&
+      dealtCriticalDamage(result) &&
+      hasAbility(attacker, 'МОЩНАЯ ОТДАЧА')
+    ) {
+      const shooter = units.find(item => item.id === attacker.id);
+      const targetNow = units.find(item => item.id === target.id) ?? target;
+      if (shooter) {
+        const shifted = shiftUnitAwayFrom(state, units, shooter, targetNow, 2);
+        units = shifted.units;
+        entries.push(
+          createNewLog(
+            `«Мощная Отдача»: «${attacker.name}» смещается от цели на ${shifted.moved} Гекса.`,
+            'Шаг 11',
+          ),
+        );
+      }
+    }
+
+    if (
+      isMeleeAttack &&
+      hasBloodyMassacreRule(attacker, units, state.hexsonCenters) &&
+      isUnitDead(units.find(item => item.id === target.id))
+    ) {
+      units = units.map(item =>
+        item.id === attacker.id
+          ? { ...item, bloodyMassacreThisActivation: true }
+          : item,
+      );
+      entries.push(
+        createNewLog(
+          `«Кровавая Бойня»: «${attacker.name}» реактивируется в конце Активации.`,
+          'Шаг 11',
+        ),
+      );
+    }
+
+    if (tile.id === 'ability:throw_golem') {
+      const thrower = units.find(
+        item =>
+          item.player === attacker.player &&
+          /МАЛЫЙ ГОЛЕМ/i.test(item.name) &&
+          item.hp > 0 &&
+          !item.dead,
+      );
+      if (thrower) {
+        const occupied = occupiedHexKeys(
+          deployedUnits(units).filter(item => item.id !== thrower.id),
+          state.hexsonCenters,
+        );
+        const landing = hexNeighbors(target.position).find(
+          hex =>
+            inBounds(hex) &&
+            !occupied.has(hexKey(hex)) &&
+            !isCoverCell(state.terrain, hex),
+        );
+        if (landing) {
+          units = units.map(item =>
+            item.id === thrower.id ? { ...item, position: landing } : item,
+          );
+          entries.push(
+            createNewLog(
+              `«Бросок Малого Голема»: «${thrower.name}» перемещается в ${hexKey(landing)}.`,
+              'Шаг 11',
+            ),
+          );
+        }
+      }
+    }
+
+    if (
+      hasAbility(attacker, 'БРАНДЕР') &&
+      countAnySuccess(
+        result.attackDice.filter(die => die.type === 'attack'),
+      ) === 0
+    ) {
+      const blast = damageUnit(
+        { ...state, units, stats },
+        attacker.id,
+        3,
+      );
+      units = blast.units;
+      stats = blast.stats;
+      entries.push(
+        createNewLog(
+          `«Брандер»: атака не дала успехов — «${attacker.name}» получает 3 урона.`,
+          'Шаг 11',
+        ),
+        ...blast.logs.map(text => createNewLog(text, 'Шаг 11')),
+      );
+    }
+
+    const damagedTarget = units.find(item => item.id === target.id);
+    if (damagedTarget && damagedTarget.hp > 0 && !damagedTarget.dead && result.damageToDefender > 0) {
+      // «Яд Земли»: оплата ромба превращает урон в Отравление.
+      if (hasAbility(attacker, 'ЯД ЗЕМЛИ')) {
+        const applied = addStateMarker(damagedTarget, 'poisoned');
+        if (applied.applied) {
+          units = units.map(item =>
+            item.id === damagedTarget.id ? applied.unit : item,
+          );
+          entries.push(
+            createNewLog(
+              `«Яд Земли»: «${damagedTarget.name}» получает Маркер «Отравление».`,
+              'Шаг 11',
+            ),
+          );
+        }
+      }
+      const poisonCloudTile: ActionTile = {
+        id: 'ability:poison-cloud',
+        name: 'Ядовитое Облако',
+        kind: 'meleeAttack',
+        timeCost: 0,
+        range: 1,
+        damage: 1,
+        damageType: 'poison',
+        effectOnCritical: 'poisoned',
+        pool: { attack: 3, mastery: 0, agility: 0 },
+      };
+      const poisonTargets =
+        hasAbility(attacker, 'ЯДОВИТОЕ ОБЛАКО') &&
+        isMeleeAttack &&
+        dealtCriticalDamage(result)
+          ? deployedUnits(units).filter(
+              mini =>
+                mini.id !== attacker.id &&
+                unitDistance(mini, target, state.hexsonCenters) <= 1,
+            )
+          : hasAbility(damagedTarget, 'ОБЛАКО СПОР')
+            ? deployedUnits(units).filter(
+                mini =>
+                  mini.id !== damagedTarget.id &&
+                  mini.id !== attacker.id &&
+                  unitDistance(mini, damagedTarget, state.hexsonCenters) <= 1,
+              )
+            : [];
+      for (const mini of poisonTargets) {
+        const current = units.find(item => item.id === mini.id);
+        if (!current || current.hp <= 0 || current.dead) continue;
+        const resultPoison = resolveAttack(
+          {
+            action: poisonCloudTile,
+            kind: 'melee',
+            attackerEffects: attacker.effects,
+            defenderEffects: current.effects,
+            defenderKeywords: current.keywords,
+            defenderWounded: current.hp < current.maxHp,
+            defenderStatuses: current.statuses,
+            defender: {
+              name: current.name,
+              size: current.size,
+              defensePool: scenarioDefensePool(current),
+              maxHp: current.maxHp,
+              properties: unitProperties(current),
+              ignoreArmorRules: current.ignoreArmorRules,
+              ignoreArmorPiercing: current.ignoreArmorPiercing,
+              equipmentBonuses: current.equipmentBonuses,
+            },
+          },
+          current.name,
+        );
+        if (resultPoison.damageToDefender <= 0) continue;
+        const applied = damageUnit(
+          { ...state, units, stats },
+          current.id,
+          resultPoison.damageToDefender,
+          { killer: attacker, attackCritical: dealtCriticalDamage(resultPoison) },
+        );
+        units = applied.units;
+        stats = applied.stats;
+        entries.push(
+          createNewLog(
+            `«${hasAbility(attacker, 'ЯДОВИТОЕ ОБЛАКО') ? 'Ядовитое Облако' : 'Облако Спор'}»: «${current.name}» получает ${resultPoison.damageToDefender} урона.`,
+            'Шаг 11',
+          ),
+        );
+      }
+    }
+
+    const killedTarget = units.find(item => item.id === target.id);
+    if (isMeleeAttack && isUnitDead(killedTarget)) {
+      if (/ВЕРЕНА БАЛЬДАУФ/i.test(target.name)) {
+        set({
+          vendettaKillerIds: {
+            ...get().vendettaKillerIds,
+            sister: attacker.id,
+          },
+        });
+      } else if (/ВОЛЬФ БАЛЬДАУФ/i.test(target.name)) {
+        set({
+          vendettaKillerIds: {
+            ...get().vendettaKillerIds,
+            brother: attacker.id,
+          },
+        });
+      }
+      if (hasAbility(attacker, 'МАРОДЁР')) {
+        const carried = state.scenarioMarkers.find(
+          marker => marker.carrierUnitId === target.id,
+        );
+        if (carried && canCarryMarker(carried, attacker, state.scenarioMarkers)) {
+          const nextMarkers = state.scenarioMarkers.map(marker =>
+            marker.id === carried.id
+              ? {
+                  ...marker,
+                  carrierUnitId: attacker.id,
+                  owner: attacker.player,
+                  position: attacker.position,
+                }
+              : marker,
+          );
+          set({
+            scenarioMarkers: syncScenarioMarkers(
+              nextMarkers,
+              units,
+              state.hexsonCenters,
+              state.terrain,
+            ),
+          });
+          entries.push(
+            createNewLog(
+              `«Мародёр»: «${attacker.name}» забирает маркер убитой миниатюры.`,
+              'Шаг 11',
+            ),
+          );
+        }
+      }
+      if (
+        hasAbility(attacker, 'СМЕРТЕЛЬНЫЙ ШАГ') &&
+        attacker.timeMarkers === 0
+      ) {
+        const mover = units.find(item => item.id === attacker.id);
+        if (mover && mover.hp > 0 && !mover.dead) {
+          units = shiftUnitTowardEnemies(
+            { ...state, units },
+            units,
+            mover,
+            Math.max(1, mover.movement),
+          );
+          entries.push(
+            createNewLog(
+              `«Смертельный Шаг»: «${attacker.name}» перемещается после убийства.`,
+              'Шаг 11',
+            ),
+          );
+        }
+      }
+      if (hasAbility(attacker, 'МЕСТЬ ПОКИНУТЫХ')) {
+        const revenge = creditFaithMarkers(
+          faithMarkers,
+          faithByDomain,
+          stats,
+          attacker.player,
+          1,
+          attacker.domain ?? 'otraaks',
+          attacker,
+        );
+        faithMarkers = revenge.faithMarkers;
+        faithByDomain = revenge.faithByDomain;
+        stats = revenge.stats;
+        entries.push(
+          createNewLog(
+            `«Месть Покинутых»: «${attacker.name}» получает красный ромб Веры.`,
+            'Шаг 11',
+          ),
+        );
+      }
+      if (
+        hasAbility(attacker, 'КРОВАВАЯ КАЗНЬ') &&
+        dealtCriticalDamage(result) &&
+        target.points >= 15 &&
+        hasKeyword(target, 'ЖИВОЙ')
+      ) {
+        const victims = deployedUnits(units).filter(
+          enemy =>
+            enemy.player !== attacker.player &&
+            enemy.id !== target.id &&
+            unitDistance(enemy, target, state.hexsonCenters) <= 3,
+        );
+        for (const enemy of victims) {
+          if (isPanicImmuneWithAura(enemy, units, state.hexsonCenters)) {
+            entries.push(
+              createNewLog(
+                `«Кровавая Казнь»: «${enemy.name}» не поддаётся Панике.`,
+                'Шаг 11',
+              ),
+            );
+            continue;
+          }
+          const dice = rollPool({
+            attack: 0,
+            agility: 0,
+            mastery: 0,
+            defense: panicDefenseDice(enemy, units, state.hexsonCenters),
+          });
+          if (countAnySuccess(dice) === 0) {
+            const applied = addStateMarker(enemy, 'panic');
+            units = units.map(item =>
+              item.id === enemy.id ? applied.unit : item,
+            );
+            entries.push(
+              createNewLog(
+                `«Кровавая Казнь»: «${enemy.name}» → ${describeDice(dice)} — Паника.`,
+                'Шаг 11',
+              ),
+            );
+          }
+        }
+      }
+      if (
+        hasAbility(attacker, 'НА ГРАНИ СЛИЯНИЯ') &&
+        attacker.breathOfAbyssUsed &&
+        target.points >= 15
+      ) {
+        units = units.map(item =>
+          item.id === attacker.id ? { ...item, nagraniReady: true } : item,
+        );
+        entries.push(
+          createNewLog(
+            `«На Грани Слияния»: «${attacker.name}» трансформируется в конце Активации.`,
+            'Шаг 11',
+          ),
+        );
+      }
+      if (
+        hasAbility(attacker, 'БОЕВЫЕ ТРОФЕИ') &&
+        target.points >= 20 &&
+        /РАЗОРИТЕЛЬ/i.test(attacker.name)
+      ) {
+        units = units.map(item =>
+          item.id === attacker.id ? { ...item, battleTrophyKill: true } : item,
+        );
+        entries.push(
+          createNewLog(
+            `«Боевые Трофеи»: «${attacker.name}» засчитывает убийство цели стоимостью ${target.points}.`,
+            'Шаг 11',
+          ),
+        );
+      }
+      if (
+        hasAbility(attacker, 'МЕТКА ОХОТНИКА') &&
+        attacker.hunterMarkTargetId === target.id &&
+        !attacker.hunterMarkClaimed
+      ) {
+        units = units.map(item =>
+          item.id === attacker.id
+            ? { ...item, hunterMarkClaimed: true }
+            : item,
+        );
+        stats = {
+          ...stats,
+          [attacker.player]: {
+            ...stats[attacker.player],
+            crystals: stats[attacker.player].crystals + 2,
+          },
+        };
+        set({
+          crystals: {
+            ...get().crystals,
+            [attacker.player]: get().crystals[attacker.player] + 2,
+          },
+        });
+        entries.push(
+          createNewLog(
+            `«Метка Охотника»: цель уничтожена — +2 зелёных Кристалла Эфира.`,
+            'Шаг 11',
+          ),
+        );
+      }
     }
 
     set({
@@ -16731,7 +19253,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
-      if (!canSee(unit, active, state.terrain, state.hexsonCenters).visible) {
+      if (!canSeeInState(state, unit, active).visible) {
         log('Цель Реакционной атаки вне видимости.', 'Шаг 6');
         return;
       }
@@ -17257,6 +19779,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         dying.id,
         stats,
         [],
+        Boolean(
+          units.find(item => item.id === pending.attackerId) &&
+            hasAbility(
+              units.find(item => item.id === pending.attackerId)!,
+              'КРЕПКИЕ ЧЕЛЮСТИ',
+            ),
+        ),
       );
       units = resolved.units;
       stats = resolved.stats;
@@ -17264,6 +19793,21 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const attacker = units.find(item => item.id === pending.attackerId);
+    if (
+      attacker &&
+      pending.kind === 'melee' &&
+      hasBloodyMassacreRule(attacker, units, state.hexsonCenters) &&
+      pending.dyingIds.some(id => isUnitDead(units.find(item => item.id === id)))
+    ) {
+      units = units.map(item =>
+        item.id === attacker.id
+          ? { ...item, bloodyMassacreThisActivation: true }
+          : item,
+      );
+      deathLogs.push(
+        `«Кровавая Бойня»: «${attacker.name}» реактивируется в конце Активации.`,
+      );
+    }
     let chargedLogs: string[] = [];
     if (attacker) {
       const charged = resolveChargedWeapon(
@@ -18322,7 +20866,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               return (
                 distance <= targetMaxRange(enemy, melee.range, 'melee') &&
                 inTechniqueFrontArc(placed, enemy, state.hexsonCenters) &&
-                canSee(placed, enemy, state.terrain, state.hexsonCenters)
+                canSeeInState(state, placed, enemy)
                   .visible &&
                 !isProtectedByDefenderOfWeak(
                   enemy,
@@ -18824,6 +21368,45 @@ export const useGameStore = create<GameState>((set, get) => ({
           whirlwindId: context.whirlwindId,
         },
       });
+      return;
+    }
+
+    // «Око Вихря»: раз в Ход можно потерять 1 Жизнь и заменить негативную карту.
+    if (
+      draw.side === 'negative' &&
+      hasAbility(unit, 'ОКО ВИХРЯ') &&
+      unit.okoWhirlTurn !== state.turn &&
+      unit.hp > 1 &&
+      state.ethereal.deck.length > 0
+    ) {
+      const deck = [...state.ethereal.deck];
+      const nextCard = deck.shift()!;
+      const replacement = makeEtherealDraw(nextCard, draw.side);
+      const current = get();
+      set({
+        units: current.units.map(item =>
+          item.id === unit.id
+            ? {
+                ...item,
+                hp: item.hp - 1,
+                okoWhirlTurn: state.turn,
+              }
+            : item,
+        ),
+        ethereal: {
+          ...current.ethereal,
+          deck,
+          draws: [replacement, ...current.ethereal.draws.slice(1)],
+          unreturned: [...current.ethereal.unreturned, nextCard],
+        },
+      });
+      addLogs([
+        {
+          text: `«Око Вихря»: «${unit.name}» теряет 1 Жизнь; «${card.name}» заменена на «${etherealCardFor(replacement).name}».`,
+          step: 'Эфирные Явления',
+        },
+      ]);
+      get().resolveNextEthereal();
       return;
     }
 
@@ -20629,6 +23212,121 @@ export const useGameStore = create<GameState>((set, get) => ({
       endEffectLogs.push(...endEffects.logs);
     }
 
+    // «Мастер Выживания» и «Медпакет»: лечение Маркеров в конце Активации.
+    const endAbilityUnit = units.find(item => item.id === activation.unitId);
+    if (endAbilityUnit && endAbilityUnit.hp > 0 && !endAbilityUnit.dead) {
+      if (hasAbility(endAbilityUnit, 'МАСТЕР ВЫЖИВАНИЯ')) {
+        const marker = endAbilityUnit.stateMarkers.find(
+          item => item === 'poisoned' || item === 'bleeding',
+        );
+        if (marker) {
+          units = units.map(item =>
+            item.id === endAbilityUnit.id
+              ? removeStateMarker(item, marker)
+              : item,
+          );
+          endEffectLogs.push(
+            `«Мастер Выживания»: «${endAbilityUnit.name}» снимает Маркер «${STATE_MARKER_LABEL[marker]}».`,
+          );
+        }
+      }
+      if (hasAbility(endAbilityUnit, 'МЕДПАКЕТ')) {
+        const patient = deployedUnits(units)
+          .filter(
+            item =>
+              item.player === endAbilityUnit.player &&
+              item.id !== endAbilityUnit.id &&
+              item.stateMarkers.includes('bleeding') &&
+              unitDistance(item, endAbilityUnit, state.hexsonCenters) <= 3,
+          )
+          .sort((a, b) => a.hp - b.hp)[0];
+        if (patient) {
+          units = units.map(item =>
+            item.id === patient.id
+              ? removeStateMarker(item, 'bleeding')
+              : item,
+          );
+          endEffectLogs.push(
+            `«Медпакет»: «${patient.name}» теряет Маркер «Кровотечение».`,
+          );
+        }
+      }
+      if (
+        (endAbilityUnit.size === 'infantry' ||
+          endAbilityUnit.size === 'largeInfantry') &&
+        adjacentEnemies(state, endAbilityUnit).some(enemy =>
+          hasAbility(enemy, 'УДУШАЮЩИЕ ОБЪЯТЬЯ'),
+        )
+      ) {
+        const crushed = damageUnit(
+          { ...state, units, stats },
+          endAbilityUnit.id,
+          1,
+        );
+        units = crushed.units;
+        stats = crushed.stats;
+        endEffectLogs.push(
+          `«Удушающие Объятья»: «${endAbilityUnit.name}» теряет 1 Жизнь в конце Активации.`,
+          ...crushed.logs,
+        );
+      }
+      if (hasAbility(endAbilityUnit, 'ТРУСЛИВЫЙ')) {
+        const hasAllyNearby = deployedUnits(units).some(
+          item =>
+            item.id !== endAbilityUnit.id &&
+            item.player === endAbilityUnit.player &&
+            item.hp > 0 &&
+            !item.dead &&
+            unitsAdjacent(item, endAbilityUnit, state.hexsonCenters),
+        );
+        if (!hasAllyNearby) {
+          const dice = rollPool({
+            attack: 0,
+            agility: 0,
+            mastery: 0,
+            defense: panicDefenseDice(
+              endAbilityUnit,
+              units,
+              state.hexsonCenters,
+            ),
+          });
+          if (countAnySuccess(dice) === 0) {
+            const applied = addStateMarker(endAbilityUnit, 'panic');
+            units = units.map(item =>
+              item.id === endAbilityUnit.id ? applied.unit : item,
+            );
+            endEffectLogs.push(
+              `«Трусливый»: ${describeDice(dice)} — «${endAbilityUnit.name}» получает Маркер «Паника».`,
+            );
+          } else {
+            endEffectLogs.push(
+              `«Трусливый»: ${describeDice(dice)} — Тест на Панику пройден.`,
+            );
+          }
+        }
+      }
+    }
+
+    const nagraniUnit = units.find(
+      item =>
+        item.id === activation.unitId &&
+        item.nagraniReady &&
+        hasAbility(item, 'НА ГРАНИ СЛИЯНИЯ'),
+    );
+    if (nagraniUnit) {
+      const valafar = makeTransformedUnit(
+        summonTemplates.valafar,
+        nagraniUnit,
+        nagraniUnit.position,
+      );
+      units = units.map(item =>
+        item.id === nagraniUnit.id ? valafar : item,
+      );
+      endEffectLogs.push(
+        `«На Грани Слияния»: «${nagraniUnit.name}» становится Валафаром, Кровавым Истязателем.`,
+      );
+    }
+
     units = units.map(item => {
       if (!item.pendingRampageAtActivationEnd) return item;
       const cleared = { ...item, pendingRampageAtActivationEnd: false };
@@ -20647,9 +23345,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         activeAtEnd &&
           activeAtEnd.hp > 0 &&
           !activeAtEnd.dead &&
-          !activeAtEnd.underground,
-      ) &&
-      state.pendingEtherealReactivation === activation.unitId;
+          !activeAtEnd.underground &&
+          (state.pendingEtherealReactivation === activation.unitId ||
+            (hasBloodyMassacreRule(activeAtEnd, units, state.hexsonCenters) &&
+              activeAtEnd.bloodyMassacreThisActivation)),
+      );
     const endWhirlwind =
       activeAtEnd &&
       activeAtEnd.hp > 0 &&
@@ -20658,7 +23358,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         ? state.whirlwinds.find(
             whirlwind =>
               isInWhirlwind(whirlwind, activeAtEnd.position) &&
-              !(activation.whirlwindHits ?? []).includes(whirlwind.id),
+              !(activation.whirlwindHits ?? []).includes(whirlwind.id) &&
+              !ignoresWhirlwindEffects(activeAtEnd, whirlwind),
           )
         : undefined;
 
@@ -20703,6 +23404,14 @@ export const useGameStore = create<GameState>((set, get) => ({
         rangedMasteryBonusUntilActivation: 0,
         meleeLifeDrainUntilActivation: false,
         pendingRampageAtActivationEnd: false,
+        bloodyMassacreThisActivation: false,
+        forcedMeleeUntilActivation: false,
+        nagraniReady: false,
+        breathOfAbyssUsed: false,
+        blessingOtraaksUsed: false,
+        weConquerorsRedUsed: false,
+        weConquerorsWhiteUsed: false,
+        quickReloadUsed: false,
         temporaryActionTiles: [],
             aetherCompassUsed: false,
       };
@@ -20779,7 +23488,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
     if (
       !groupPending &&
-      state.pendingActivationGroupId?.startsWith('officer:')
+      (state.pendingActivationGroupId?.startsWith('officer:') ||
+        state.pendingActivationGroupId?.startsWith('ability-group:'))
     ) {
       units = units.map(unit => ({
         ...unit,
@@ -21378,10 +24088,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       player1: onFieldOf('player1').some(hasChronicler) ? 1 : 0,
       player2: onFieldOf('player2').some(hasChronicler) ? 1 : 0,
     };
+    const trophyBonus: Record<PlayerId, number> = {
+      player1: onFieldOf('player1').some(unit => unit.battleTrophyKill) ? 1 : 0,
+      player2: onFieldOf('player2').some(unit => unit.battleTrophyKill) ? 1 : 0,
+    };
     const finalScore = {
       ...score,
-      player1: Math.min(MAX_VP, clampVp(score.player1 + chroniclerBonus.player1)),
-      player2: Math.min(MAX_VP, clampVp(score.player2 + chroniclerBonus.player2)),
+      player1: Math.min(
+        MAX_VP,
+        clampVp(score.player1 + chroniclerBonus.player1 + trophyBonus.player1),
+      ),
+      player2: Math.min(
+        MAX_VP,
+        clampVp(score.player2 + chroniclerBonus.player2 + trophyBonus.player2),
+      ),
     };
     finalScore.winner =
       finalScore.player1 === finalScore.player2
@@ -21489,7 +24209,7 @@ export const reactionChoicesFor = (state: GameState): ReactionChoice[] => {
         ) {
           return false;
         }
-        if (!canSee(unit, active, state.terrain, state.hexsonCenters).visible) {
+        if (!canSeeInState(state, unit, active).visible) {
           return false;
         }
         const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
@@ -21614,7 +24334,7 @@ const resolveGroupAttack = (
       inTechniqueFrontArc(attacker, target, state.hexsonCenters) &&
       attackDistance(attacker, target, state.hexsonCenters, 'ranged') <=
         targetMaxRange(target, tile.range, 'ranged') &&
-      canSee(attacker, target, state.terrain, state.hexsonCenters).visible,
+      canSeeInState(state, attacker, target).visible,
   );
   if (candidates.length === 0) return null;
 

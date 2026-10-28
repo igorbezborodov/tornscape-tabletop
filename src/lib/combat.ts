@@ -64,8 +64,20 @@ export type AttackContext = {
   kind: 'melee' | 'ranged';
   /** Свободная Атака: Критические Успехи Защиты урона атакующему не наносят. */
   freeAttack?: boolean;
+  /** «Град Ударов»/«Угроза»: атакующий не использует Мастерство и Ловкость. */
+  suppressMasteryAgility?: boolean;
+  /** «Генератор Миража»: сколько чёрных и зелёных кубиков снять. */
+  masteryPenalty?: number;
+  agilityPenalty?: number;
+  /** «Икона/Иконостас Вечного Безмолвия»: не получать Веру за криты. */
+  suppressAttackerFaith?: boolean;
+  suppressDefenderFaith?: boolean;
+  /** «Быстрая Перезарядка»: один раз перебросить все Кубики Атаки. */
+  rerollAllAttackOnce?: boolean;
   /** Уклонение: Бросок Защиты совершается только Кубиками Ловкости. */
   evasion?: boolean;
+  /** «Молниеносные Рефлексы»: успешное Уклонение полностью отменяет атаку. */
+  fullEvasion?: boolean;
   /** Шаг 10: Критический Успех Защиты отменяет критическую атаку или бьёт в ответ. */
   defenseCriticalStrategy?: 'cancelCritical' | 'counter';
   /** «Кара»: весь урон Атаки Ближнего Боя получает атакующий. */
@@ -153,6 +165,8 @@ export type AttackContext = {
     ignoreArmorRules?: boolean;
     /** «Укреплённые Пластины»: игнорирует только Бронебойность и Пробивание. */
     ignoreArmorPiercing?: boolean;
+    /** «Ходячая Броня»: игнорирует Сокрушительный Урон от атаки силой 5. */
+    ignoreCrushing?: boolean;
     /** Пассивные бонусы снаряжения защищающегося. */
     equipmentBonuses?: EquipmentBonuses;
     /** «Техника»: игнорирует 1 урон и запрет Кубиков Защиты. */
@@ -292,6 +306,7 @@ const mustEvadeFor = (
   !immune &&
   !ctx.noDefense &&
   !ctx.defender?.ignoreArmorRules &&
+  !ctx.defender?.ignoreCrushing &&
   action.damage !== undefined &&
   ctx.defender?.maxHp !== undefined &&
   action.damage >= ctx.defender.maxHp;
@@ -381,6 +396,13 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   pool.mastery += effectPools.mastery;
   pool.agility +=
     effectPools.agility + (ctx.attackerBonuses?.equipmentAgility ?? 0);
+  if (ctx.suppressMasteryAgility) {
+    pool.mastery = 0;
+    pool.agility = 0;
+  } else {
+    pool.mastery = Math.max(0, pool.mastery - (ctx.masteryPenalty ?? 0));
+    pool.agility = Math.max(0, pool.agility - (ctx.agilityPenalty ?? 0));
+  }
   attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
   steps.push({
     step: 2,
@@ -436,6 +458,17 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
         detail: `Переброшен 1 успешный Кубик Атаки → ${describeDice(attackDice)}`,
       });
     }
+  }
+
+  if (ctx.rerollAllAttackOnce) {
+    attackDice = attackDice.map(die =>
+      die.type === 'attack' ? rerollDie(die) : die,
+    );
+    steps.push({
+      step: 2,
+      title: 'Быстрая Перезарядка',
+      detail: `Все Кубики Атаки переброшены → ${describeDice(attackDice)}`,
+    });
   }
 
   // --- Шаг 3: Ловкость атакующего -------------------------------------------
@@ -516,7 +549,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       stateMarker: null,
       effectMarkers: [],
       effectStatuses: [],
-      faithToAttacker: countCriticals(attackDice),
+      faithToAttacker: ctx.suppressAttackerFaith ? 0 : countCriticals(attackDice),
       faithToDefender: 0,
       mustEvade: false,
       summary: 'Бросок Атаки выполнен; ожидается Бросок Защиты.',
@@ -664,8 +697,8 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       stateMarker: null,
       effectMarkers: [],
       effectStatuses: [],
-      faithToAttacker: countCriticals(attackDice),
-      faithToDefender: countCriticals(defenseDice),
+      faithToAttacker: ctx.suppressAttackerFaith ? 0 : countCriticals(attackDice),
+      faithToDefender: ctx.suppressDefenderFaith ? 0 : countCriticals(defenseDice),
       mustEvade: false,
       summary: 'Бросок Защиты выполнен; ожидается Шаг 11.',
     };
@@ -673,13 +706,16 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
 
   // --- Шаг 10: Сравнение значений -------------------------------------------
   const remaining = [...attackDice];
-  const defenseCriticals = ctx.noDefense
+  const fullEvasionSucceeded =
+    Boolean(ctx.fullEvasion) && countAnySuccess(defenseDice) > 0;
+  if (fullEvasionSucceeded) remaining.length = 0;
+  const defenseCriticals = ctx.noDefense || fullEvasionSucceeded
     ? []
     : ctx.defenseSuccessesAsCriticals
       ? defenseDice.filter(die => die.face === 'success' || die.face === 'critical')
       : defenseDice.filter(die => die.face === 'critical');
   const defenseSuccesses =
-    ctx.noDefense || ctx.defenseSuccessesAsCriticals
+    ctx.noDefense || ctx.defenseSuccessesAsCriticals || fullEvasionSucceeded
       ? []
       : evasion
         ? defenseDice.filter(die => die.face === 'success')
@@ -812,8 +848,12 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     ),
   ];
 
-  const faithToAttacker = countCriticals(attackDice);
-  const faithToDefender = countCriticals(defenseDice);
+  const faithToAttacker = ctx.suppressAttackerFaith
+    ? 0
+    : countCriticals(attackDice);
+  const faithToDefender = ctx.suppressDefenderFaith
+    ? 0
+    : countCriticals(defenseDice);
 
   steps.push({
     step: 11,
@@ -970,6 +1010,13 @@ export const previewAttackPool = (ctx: AttackContext): DicePool => {
   pool.mastery += setup.effectPools.mastery;
   pool.agility +=
     setup.effectPools.agility + (ctx.attackerBonuses?.equipmentAgility ?? 0);
+  if (ctx.suppressMasteryAgility) {
+    pool.mastery = 0;
+    pool.agility = 0;
+  } else {
+    pool.mastery = Math.max(0, pool.mastery - (ctx.masteryPenalty ?? 0));
+    pool.agility = Math.max(0, pool.agility - (ctx.agilityPenalty ?? 0));
+  }
   return pool;
 };
 
@@ -1073,7 +1120,19 @@ export const beginStagedAttack = (
   pool.mastery += setup.effectPools.mastery;
   pool.agility +=
     setup.effectPools.agility + (ctx.attackerBonuses?.equipmentAgility ?? 0);
+  if (ctx.suppressMasteryAgility) {
+    pool.mastery = 0;
+    pool.agility = 0;
+  } else {
+    pool.mastery = Math.max(0, pool.mastery - (ctx.masteryPenalty ?? 0));
+    pool.agility = Math.max(0, pool.agility - (ctx.agilityPenalty ?? 0));
+  }
   let attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
+  if (ctx.rerollAllAttackOnce) {
+    attackDice = attackDice.map(die =>
+      die.type === 'attack' ? rerollDie(die) : die,
+    );
+  }
   steps.push({
     step: 2,
     title: 'Бросок Атаки',
@@ -1156,8 +1215,12 @@ export const stagedAttackPreview = (state: StagedAttack): AttackResult => {
     stateMarker: null,
     effectMarkers: [],
     effectStatuses: [],
-    faithToAttacker: countCriticals(state.attackDice),
-    faithToDefender: countCriticals(state.defenseDice),
+    faithToAttacker: state.ctx.suppressAttackerFaith
+      ? 0
+      : countCriticals(state.attackDice),
+    faithToDefender: state.ctx.suppressDefenderFaith
+      ? 0
+      : countCriticals(state.defenseDice),
     mustEvade: mustEvadeFor(action, state.ctx, setup.immune),
     summary: summaries[state.phase],
   };

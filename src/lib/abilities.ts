@@ -60,6 +60,82 @@ const withinHexsons = (
     hexsonOf(b.position, hexsonCenters),
   ) <= range;
 
+const sameHexson = (
+  a: Unit,
+  b: Unit,
+  hexsonCenters: Set<string>,
+): boolean =>
+  hexKey(hexsonOf(a.position, hexsonCenters)) ===
+  hexKey(hexsonOf(b.position, hexsonCenters));
+
+/** «Аура Бесстрашия»: союзники в 1 Гексоне получают Бесстрашие. */
+export const hasFearlessAura = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  units.some(
+    other =>
+      other.id !== unit.id &&
+      other.player === unit.player &&
+      other.hp > 0 &&
+      !other.dead &&
+      other.deployed &&
+      hasAbility(other, 'АУРА БЕССТРАШИЯ') &&
+      withinHexsons(other, unit, hexsonCenters, 1),
+  );
+
+/** Иммунитет к Панике с учётом союзной «Ауры Бесстрашия». */
+export const isPanicImmuneWithAura = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  isPanicImmune(unit) ||
+  hasFearlessAura(unit, units, hexsonCenters);
+
+/**
+ * «Лидер Гвардии»: при гибели Лидера союзники в 2 Гексонах проходят
+ * Тест на Панику автоматически.
+ */
+export const hasLeaderGuardAura = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  units.some(
+    other =>
+      other.id !== unit.id &&
+      other.player === unit.player &&
+      other.hp > 0 &&
+      !other.dead &&
+      other.deployed &&
+      hasAbility(other, 'ЛИДЕР ГВАРДИИ') &&
+      withinHexsons(other, unit, hexsonCenters, 2),
+  );
+
+/**
+ * «Присутствие Лидера»: если носитель правила успешно прошёл Тест на Панику,
+ * Линейная Пехота в том же Гексоне считается успешно прошедшей.
+ */
+export const isProtectedByPresenceLeader = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+  panicPassedIds: ReadonlySet<string>,
+): boolean =>
+  hasKeyword(unit, 'ЛИНЕЙНАЯ ПЕХОТА') &&
+  units.some(
+    other =>
+      other.id !== unit.id &&
+      other.player === unit.player &&
+      other.hp > 0 &&
+      !other.dead &&
+      panicPassedIds.has(other.id) &&
+      hasAbility(other, 'ПРИСУТСТВИЕ ЛИДЕРА') &&
+      sameHexson(other, unit, hexsonCenters),
+  );
+
 /** «Вдохновляющая Баллада»: +1 зелёный кубик всем в пределах 1 Гексона. */
 export const inspiringBalladBonus = (
   unit: Unit,
@@ -195,6 +271,22 @@ export const defensiveLinkBonus = (
 export const hasDustShield = (unit: Unit): boolean =>
   hasAbility(unit, 'ПЫЛЕВОЙ ЩИТ');
 
+/** «Механизм»: иммунитет к ментальным источникам, Отравлению и Кровотечению. */
+export const hasMachineImmunity = (unit: Unit): boolean =>
+  hasAbility(unit, 'МЕХАНИЗМ');
+
+/** «Защитная Маска»: иммунитет к Отравлению. */
+export const hasDefenseMask = (unit: Unit): boolean =>
+  hasAbility(unit, 'ЗАЩИТНАЯ МАСКА');
+
+/** «Угроза»: враги не используют Мастерство и Ловкость в Свободной Атаке. */
+export const hasThreat = (unit: Unit): boolean =>
+  hasAbility(unit, 'УГРОЗА');
+
+/** «Натиск Леса»: выталкивание не провоцирует Свободных Атак. */
+export const hasForestCharge = (unit: Unit): boolean =>
+  hasAbility(unit, 'НАТИСК ЛЕСА');
+
 export const hasSmallTargetDefense = (unit: Unit): boolean =>
   hasAbility(unit, 'ЗАЩИТА ОТ МАЛЫХ');
 
@@ -212,6 +304,183 @@ export const hasFavoredByOraaks = (unit: Unit): boolean =>
 
 export const hasHadirLabas = (unit: Unit): boolean =>
   hasAbility(unit, 'ХАДИР-ЛАБАС');
+
+/** «Командир Штурмптрупперов»: аура Ветерана и Кровавой Бойни. */
+export const hasSturmtruppenCommanderAura = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  hasKeyword(unit, 'ШТУРМПТРУППЕР') &&
+  friendlyWithin(unit, units, hexsonCenters, 2, other =>
+    hasAbility(other, 'КОМАНДИР ШТУРМПТРУППЕРОВ'),
+  ).length > 0;
+
+export const hasBloodyMassacreRule = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  hasAbility(unit, 'КРОВАВАЯ БОЙНЯ') ||
+  hasSturmtruppenCommanderAura(unit, units, hexsonCenters);
+
+const abilityLevel = (unit: Unit, prefix: string): number => {
+  const target = normalize(prefix);
+  const ability = (unit.abilities ?? []).find(candidate =>
+    normalize(candidate.name).startsWith(target),
+  );
+  if (!ability) return 0;
+  const match = normalize(ability.name).match(/УРОВЕНЬ\s*(\d+)|УР\s*(\d+)/);
+  return match ? Number(match[1] ?? match[2]) : 1;
+};
+
+export const friendlyWithin = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+  range: number,
+  predicate: (other: Unit) => boolean = () => true,
+): Unit[] =>
+  units.filter(
+    other =>
+      other.id !== unit.id &&
+      other.player === unit.player &&
+      other.hp > 0 &&
+      !other.dead &&
+      other.deployed &&
+      predicate(other) &&
+      withinHexsons(other, unit, hexsonCenters, range),
+  );
+
+/** «Генератор Миража»: штраф атакующему, когда цель — его носитель. */
+export const miragePenaltyFor = (
+  target: Unit,
+): { mastery: number; agility: number; suppress: boolean } => {
+  const level = abilityLevel(target, 'ХАДИР-АЙН: ГЕНЕРАТОР МИРАЖА');
+  if (level >= 3) return { mastery: 0, agility: 0, suppress: true };
+  if (level === 2) return { mastery: 1, agility: 1, suppress: false };
+  if (level === 1) return { mastery: 0, agility: 1, suppress: false };
+  return { mastery: 0, agility: 0, suppress: false };
+};
+
+/** «Оккуляры Сумрачного Взора»: игнорирует Зону Плохой Видимости. */
+export const hasOculars = (unit: Unit): boolean =>
+  hasAbility(unit, 'ОККУЛЯРЫ СУМРАЧНОГО ВЗОРА');
+
+/** «Ходячая Броня»: снижение урона и проверка против Маркеров. */
+export const hasWalkingArmor = (unit: Unit): boolean =>
+  hasAbility(unit, 'ХОДЯЧАЯ БРОНЯ');
+
+/** «Орда Зурбагов»: +1 Кубик Атаки, если цель связана другим Зурбагом. */
+export const zurbagOrdaBonus = (
+  attacker: Unit,
+  target: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): number =>
+  hasAbility(attacker, 'ОРДА ЗУРБАГОВ') &&
+  hasKeyword(attacker, 'ЗУРБАГ') &&
+  units.some(
+    other =>
+      other.id !== attacker.id &&
+      other.player === attacker.player &&
+      other.hp > 0 &&
+      !other.dead &&
+      other.deployed &&
+      hasKeyword(other, 'ЗУРБАГ') &&
+      unitsAdjacent(target, other, hexsonCenters),
+  )
+    ? 1
+    : 0;
+
+/** «Мастер Абордажа»: +1 красный кубик к правилу «Натиск» у союзников. */
+export const chargeAuraBonus = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): number =>
+  friendlyWithin(unit, units, hexsonCenters, 2, other =>
+    hasAbility(other, 'МАСТЕР АБОРДАЖА'),
+  ).length > 0
+    ? 1
+    : 0;
+
+/** «Опытный Рубака»: Налётчики рядом получают Мультиатаку 2. */
+export const hasBladeMasteryAura = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  friendlyWithin(unit, units, hexsonCenters, 2, other =>
+    hasAbility(other, 'ОПЫТНЫЙ РУБАКА'),
+  ).length > 0;
+
+/** «Мастеррезни»: союзные Демоны рядом получают Круговую Атаку. */
+export const hasDemonSlayerAura = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  hasKeyword(unit, 'ДЕМОН') &&
+  friendlyWithin(unit, units, hexsonCenters, 2, other =>
+    hasAbility(other, 'МАСТЕРРЕЗНИ'),
+  ).length > 0;
+
+/** «Икона/Иконостас Вечного Безмолвия»: подавляет Веру за криты. */
+export const faithCritSuppressed = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  friendlyWithin(unit, units, hexsonCenters, 3, other =>
+    hasAbility(other, 'ИКОНА ВЕЧНОГО БЕЗМОЛВИЯ'),
+  ).length > 0 ||
+  friendlyWithin(unit, units, hexsonCenters, 2, other =>
+    hasAbility(other, 'ИКОНОСТАС ВЕЧНОГО БЕЗМОЛВИЯ'),
+  ).length > 0;
+
+/** «Отрицатель Эфира»: враги рядом не могут совершать Эфирные действия. */
+export const etherActionBlockedByAura = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  units.some(
+    other =>
+      other.player !== unit.player &&
+      other.hp > 0 &&
+      !other.dead &&
+      other.deployed &&
+      hasAbility(other, 'ОТРИЦАТЕЛЬ ЭФИРА') &&
+      withinHexsons(other, unit, hexsonCenters, 1),
+  );
+
+/** «Писания Стены Веры»: защита от вражеских Эфирных действий. */
+export const hasPrayerWallProtection = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  friendlyWithin(unit, units, hexsonCenters, 2, other =>
+    hasAbility(other, 'ПИСАНИЯ СТЕНЫ ВЕРЫ'),
+  ).length > 0;
+
+/** «Обнаружение Угрозы»: снимает скрытность у врагов рядом со Штальхундом. */
+export const isThreatDetected = (
+  unit: Unit,
+  units: Unit[],
+  hexsonCenters: Set<string>,
+): boolean =>
+  units.some(
+    other =>
+      other.player !== unit.player &&
+      other.hp > 0 &&
+      !other.dead &&
+      other.deployed &&
+      hasKeyword(other, 'ШТАЛЬХУНД') &&
+      hasAbility(other, 'ОБНАРУЖЕНИЕ УГРОЗЫ') &&
+      withinHexsons(other, unit, hexsonCenters, 3),
+  );
 
 /** «Полёт»: 1 или 2 уровень; движение игнорирует эффекты ландшафта. */
 export const flightLevel = (unit: Unit): number => {
@@ -248,6 +517,10 @@ export const panicDefenseDice = (
   if (hasAbility(unit, 'ОСТОРОЖНЫЙ')) return 0;
   let dice = hasAbility(unit, 'ВЕТЕРАН') ? 2 : 1;
   if (!units || !hexsonCenters) return dice;
+
+  if (hasSturmtruppenCommanderAura(unit, units, hexsonCenters)) {
+    dice = Math.max(dice, 2);
+  }
 
   for (const other of units) {
     if (
