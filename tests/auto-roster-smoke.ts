@@ -192,10 +192,17 @@ const heroDetail = (
 const domains = [domain('life', 'Жизнь'), domain('death', 'Смерть')];
 const factions = [
   faction('bright', 'Светлые', 'life'),
+  faction('weak', 'Слабые', 'life'),
   faction('dark', 'Тёмные', 'death'),
 ];
 const heroSummaries = [
   heroSummary('hero-bright', 'Светлый Лидер', 'bright', 'Светлые', 'life', 100),
+  {
+    ...heroSummary('hero-weak', 'Слабый Лидер', 'weak', 'Слабые', 'life', 60),
+    unitCount: 1,
+    spellCount: 10,
+    equipmentCount: 0,
+  },
   heroSummary('hero-dark', 'Тёмный Лидер', 'dark', 'Тёмные', 'death', 90),
 ];
 const details = new Map<string, HeroDetailDto>(
@@ -204,6 +211,16 @@ const details = new Map<string, HeroDetailDto>(
     heroDetail(summary, index === 0 ? 'melee' : 'ranged', summary.factionName),
   ]),
 );
+const weakSummary = heroSummaries.find(hero => hero.slug === 'hero-weak')!;
+const weakDetail = details.get('hero-weak')!;
+weakDetail.units = weakDetail.units.slice(0, 1).map(unit => ({
+  ...unit,
+  points: 80,
+  limit: 1,
+}));
+weakDetail.spells = weakDetail.spells.slice(0, 10);
+weakDetail.equipment = [];
+details.set(weakSummary.slug, weakDetail);
 
 const catalog: AutoRosterCatalog = {
   listDomains: async () => domains,
@@ -242,6 +259,26 @@ if (selectionPoints(auto.selection) > 300) {
 }
 if (auto.explanation.length < 5) {
   throw new Error('Автоподбор не объяснил выбор');
+}
+if (auto.selection.factionSlug !== 'bright') {
+  throw new Error(
+    `Автоподбор выбрал не лучшую фракцию домена: ${auto.selection.factionSlug}`,
+  );
+}
+
+const domainOnly = await autoBuildRoster({
+  mode: 'auto',
+  formatPoints: 300,
+  catalog,
+  domainSlug: 'life',
+});
+if (domainOnly.selection.domainSlug !== 'life') {
+  throw new Error('Автоподбор перевыбрал явно заданный домен');
+}
+if (domainOnly.selection.factionSlug !== 'bright') {
+  throw new Error(
+    `При заданном домене выбрана не лучшая фракция: ${domainOnly.selection.factionSlug}`,
+  );
 }
 
 const lockedUnit = auto.selection.units[0]!;

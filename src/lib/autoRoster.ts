@@ -261,6 +261,54 @@ const equipmentValue = (item: RosterEquipmentOption): number => {
   return value;
 };
 
+const heroDetailScore = (
+  detail: HeroDetailDto,
+  options: AutoRosterOptions,
+): number => {
+  const affordable = detail.units.filter(
+    unit => detail.hero.points + unit.points <= options.formatPoints,
+  );
+  const quality = affordable
+    .map(unit => unitValue(unit, options) / Math.max(1, unit.points))
+    .sort((a, b) => b - a)
+    .slice(0, 3);
+  const unitQuality =
+    quality.length > 0
+      ? (quality.reduce((sum, value) => sum + value, 0) / quality.length) * 25
+      : 0;
+  const roles = new Set(affordable.map(unit => unitRole(unit))).size;
+  const spellBonus = Math.min(10, detail.spells.length) * 0.4;
+  const equipmentBonus = Math.min(2, detail.equipment.length) * 0.5;
+  return (
+    heroSummaryScore(detail.hero) +
+    unitQuality +
+    roles * 4 +
+    spellBonus +
+    equipmentBonus
+  );
+};
+
+const bestHeroInFaction = async (
+  faction: FactionDto,
+  options: AutoRosterOptions,
+): Promise<{ detail: HeroDetailDto; score: number } | null> => {
+  const heroes = await options.catalog.listHeroes(faction.slug);
+  if (heroes.length === 0) return null;
+  const ranked = await Promise.all(
+    heroes.map(async summary => {
+      const detail = await options.catalog.loadHero(summary.slug);
+      return { detail, score: heroDetailScore(detail, options) };
+    }),
+  );
+  return (
+    ranked.sort(
+      (a, b) =>
+        b.score - a.score ||
+        a.detail.hero.slug.localeCompare(b.detail.hero.slug),
+    )[0] ?? null
+  );
+};
+
 const chooseHero = async (
   options: AutoRosterOptions,
 ): Promise<{
@@ -284,28 +332,89 @@ const chooseHero = async (
     return { detail, domain, faction };
   }
 
-  const domain =
-    domains.find(item => item.slug === (options.domainSlug ?? options.base?.domainSlug)) ??
-    domains[0];
+  const lockedFactionSlug =
+    options.factionSlug ?? options.base?.factionSlug ?? null;
+  let domain =
+    domains.find(
+      item =>
+        item.slug ===
+        (options.domainSlug ?? options.base?.domainSlug),
+    ) ?? null;
+
+  // Фракция могла быть выбрана без домена: берём домен из её карточки.
+  if (!domain && lockedFactionSlug) {
+    const allFactions = await options.catalog.listFactions();
+    const locked = allFactions.find(
+      item => item.slug === lockedFactionSlug,
+    );
+    if (locked?.domainSlug) {
+      domain =
+        domains.find(item => item.slug === locked.domainSlug) ?? null;
+    }
+  }
+
+  if (!domain) {
+    // Полностью автоматический режим: сначала выбираем домен по лучшему
+    // доступному лидеру, не загружая все карточки.
+    const rankedDomains = await Promise.all(
+      domains.map(async item => {
+        const list = await options.catalog.listFactions(item.slug);
+        let best = Number.NEGATIVE_INFINITY;
+        for (const faction of list) {
+          const heroes = await options.catalog.listHeroes(faction.slug);
+          for (const hero of heroes) {
+            best = Math.max(best, heroSummaryScore(hero));
+          }
+        }
+        return { domain: item, score: best };
+      }),
+    );
+    domain =
+      rankedDomains.sort(
+        (a, b) =>
+          b.score - a.score ||
+          a.domain.slug.localeCompare(b.domain.slug),
+      )[0]?.domain ?? domains[0] ?? null;
+  }
   if (!domain) throw new Error('Каталог не вернул ни одного домена.');
 
   const factions = await options.catalog.listFactions(domain.slug);
-  const faction =
-    factions.find(item => item.slug === (options.factionSlug ?? options.base?.factionSlug)) ??
-    factions[0];
-  if (!faction) throw new Error(`У домена «${domain.name}» нет фракций.`);
-
-  const heroes = await options.catalog.listHeroes(faction.slug);
-  if (heroes.length === 0) {
-    throw new Error(`У фракции «${faction.name}» нет лидеров.`);
+  const lockedFaction = factions.find(
+    item => item.slug === lockedFactionSlug,
+  );
+  if (lockedFaction) {
+    const best = await bestHeroInFaction(lockedFaction, options);
+    if (!best) {
+      throw new Error(`У фракции «${lockedFaction.name}» нет лидеров.`);
+    }
+    return { detail: best.detail, domain, faction: lockedFaction };
   }
-  const chosen = [...heroes].sort(
+
+  const rankedFactions = (
+    await Promise.all(
+      factions.map(async faction => ({
+        faction,
+        best: await bestHeroInFaction(faction, options),
+      })),
+    )
+  ).filter(
+    (entry): entry is { faction: FactionDto; best: { detail: HeroDetailDto; score: number } } =>
+      Boolean(entry.best),
+  );
+  if (rankedFactions.length === 0) {
+    throw new Error(`У домена «${domain.name}» нет фракций с лидерами.`);
+  }
+  rankedFactions.sort(
     (a, b) =>
-      heroSummaryScore(b) - heroSummaryScore(a) ||
-      a.slug.localeCompare(b.slug),
-  )[0]!;
-  const detail = await options.catalog.loadHero(chosen.slug);
-  return { detail, domain, faction };
+      b.best.score - a.best.score ||
+      a.faction.slug.localeCompare(b.faction.slug),
+  );
+  const chosen = rankedFactions[0]!;
+  return {
+    detail: chosen.best.detail,
+    domain,
+    faction: chosen.faction,
+  };
 };
 
 const fillUnits = (
