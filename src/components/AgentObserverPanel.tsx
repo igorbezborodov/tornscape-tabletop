@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { AgentRunner } from '../agent/runner';
 import { promptFor } from '../agent/prompts';
-import type { ControllerConfig } from '../agent/types';
+import { useAgentConfigStore } from '../agent/configStore';
 import { useGameStore } from '../store/gameStore';
 
 const buttonStyle = (active = true): CSSProperties => ({
@@ -15,26 +15,19 @@ const buttonStyle = (active = true): CSSProperties => ({
   fontSize: 12,
 });
 
-const bot = (seed: number): ControllerConfig => ({
-  kind: 'bot',
-  profile: 'balanced',
-  difficulty: 'easy',
-  seed,
-});
-
 /**
- * Минимальный наблюдатель Phase 1: запускает случайных легальных ботов за
- * выбранных игроков, умеет ставить их на паузу и делать один шаг.
+ * Минимальный наблюдатель Phase 1: запускает ботов, выбранных на экране
+ * сборки, умеет ставить их на паузу и делать один шаг.
  */
 const AgentObserverPanel = () => {
   const state = useGameStore();
-  const [bot1, setBot1] = useState(true);
-  const [bot2, setBot2] = useState(true);
+  const controllers = useAgentConfigStore(state => state.controllers);
   const [running, setRunning] = useState(false);
   const [speed, setSpeed] = useState(250);
-  const [seed, setSeed] = useState(1);
   const [lastDecision, setLastDecision] = useState('');
   const runnerRef = useRef<AgentRunner | null>(null);
+  const startRef = useRef<() => void>(() => {});
+  const autoStartedRef = useRef(false);
 
   useEffect(
     () => () => {
@@ -43,27 +36,44 @@ const AgentObserverPanel = () => {
     [],
   );
 
-  const controllers = (): Record<'player1' | 'player2', ControllerConfig> => ({
-    player1: bot1 ? bot(seed) : { kind: 'human' },
-    player2: bot2 ? bot(seed + 1) : { kind: 'human' },
-  });
-
   const createRunner = (): AgentRunner =>
     new AgentRunner({
-      controllers: controllers(),
+      controllers: useAgentConfigStore.getState().controllers,
       intervalMs: speed,
       onDecision: decision => setLastDecision(decision.rationale),
       onStop: () => setRunning(false),
     });
 
   const startBots = () => {
-    if (state.matchFinished) return;
+    if (useGameStore.getState().matchFinished) return;
     runnerRef.current?.stop();
     const runner = createRunner();
     runnerRef.current = runner;
     setRunning(true);
     runner.start();
   };
+
+  useEffect(() => {
+    startRef.current = startBots;
+  });
+
+  useEffect(() => {
+    if (autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    const timer = setTimeout(() => {
+      const current = useAgentConfigStore.getState().controllers;
+      if (current.player1.kind !== 'bot' && current.player2.kind !== 'bot') {
+        return;
+      }
+      if (
+        useGameStore.getState().units.length > 0 &&
+        !useGameStore.getState().matchFinished
+      ) {
+        startRef.current();
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   const pauseBots = () => {
     runnerRef.current?.stop();
@@ -81,8 +91,18 @@ const AgentObserverPanel = () => {
   };
 
   if (state.units.length === 0) return null;
+  const anyBot =
+    controllers.player1.kind === 'bot' || controllers.player2.kind === 'bot';
+  if (!anyBot) return null;
+
   const prompt = promptFor(state);
-  const anyBot = bot1 || bot2;
+  const waitingHuman = Boolean(
+    prompt && controllers[prompt.player].kind === 'human',
+  );
+  const botNames = (['player1', 'player2'] as const)
+    .filter(player => controllers[player].kind === 'bot')
+    .map(player => (player === 'player1' ? 'Игрок 1' : 'Игрок 2'))
+    .join(', ');
 
   return (
     <div
@@ -106,46 +126,18 @@ const AgentObserverPanel = () => {
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
         <b>Наблюдатель агентов</b>
         <span style={{ opacity: 0.7, fontSize: 11 }}>
-          {running ? 'боты ходят' : 'пауза'}
+          {running ? (waitingHuman ? 'ждём человека' : 'боты ходят') : 'пауза'}
         </span>
       </div>
-
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-        <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          <input
-            type="checkbox"
-            checked={bot1}
-            disabled={running}
-            onChange={event => setBot1(event.target.checked)}
-          />
-          Игрок 1
-        </label>
-        <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          <input
-            type="checkbox"
-            checked={bot2}
-            disabled={running}
-            onChange={event => setBot2(event.target.checked)}
-          />
-          Игрок 2
-        </label>
-        <label style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-          Сид
-          <input
-            type="number"
-            value={seed}
-            disabled={running}
-            onChange={event => setSeed(Number(event.target.value) || 1)}
-            style={{ width: 54, padding: '2px 4px' }}
-          />
-        </label>
+      <div style={{ fontSize: 12, opacity: 0.75 }}>
+        Боты: {botNames}
       </div>
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <button
           type="button"
-          style={buttonStyle(anyBot && !running && !state.matchFinished)}
-          disabled={!anyBot || running || state.matchFinished}
+          style={buttonStyle(!running && !state.matchFinished)}
+          disabled={running || state.matchFinished}
           onClick={startBots}
         >
           Запустить
@@ -160,8 +152,8 @@ const AgentObserverPanel = () => {
         </button>
         <button
           type="button"
-          style={buttonStyle(anyBot && !state.matchFinished)}
-          disabled={!anyBot || state.matchFinished}
+          style={buttonStyle(!state.matchFinished)}
+          disabled={state.matchFinished}
           onClick={stepOnce}
         >
           Шаг

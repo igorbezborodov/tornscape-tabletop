@@ -12,7 +12,7 @@ import { createSeededRandom } from '../src/agent/policy/random';
 import type { AgentDecision, ControllerConfig } from '../src/agent/types';
 import { useGameStore } from '../src/store/gameStore';
 import { promptFor } from '../src/agent/prompts';
-import type { ActionTile, RosterUnitInput } from '../src/types/game';
+import type { ActionTile, GodCardInput, RosterUnitInput } from '../src/types/game';
 
 const args = process.argv.slice(2);
 const readArg = (name: string, fallback: number): number => {
@@ -24,6 +24,7 @@ const readArg = (name: string, fallback: number): number => {
 const games = Math.max(1, readArg('games', 10));
 const baseSeed = readArg('seed', 1);
 const maxSteps = Math.max(100, readArg('max-steps', 4000));
+const withGodCards = args.includes('--god-cards');
 
 const melee: ActionTile = {
   id: 'selfplay-melee',
@@ -70,6 +71,13 @@ const controller = (seed: number): ControllerConfig => ({
   seed,
 });
 
+const testCard = (name: string): GodCardInput => ({
+  slug: name,
+  name,
+  faithCost: 1,
+  tags: [],
+});
+
 const failures: string[] = [];
 let totalSteps = 0;
 
@@ -83,6 +91,14 @@ for (let index = 0; index < games; index += 1) {
       .startGameWithRosters(roster('p1'), roster('p2'), {
         scenario: 'meetingEngagement',
         hazard: 'none',
+        ...(withGodCards
+          ? {
+              godCards: {
+                player1: [testCard('test-god-p1')],
+                player2: [testCard('test-god-p2')],
+              },
+            }
+          : {}),
       });
     const decisionLog: AgentDecision[] = [];
     const runner = new AgentRunner({

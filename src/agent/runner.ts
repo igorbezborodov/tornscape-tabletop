@@ -163,17 +163,30 @@ export class AgentRunner {
     };
   }
 
-  /** Запуск с интервалом для будущего режима наблюдателя. */
+  /** Запуск с интервалом для режима наблюдателя. */
   start(): void {
     if (this.timer) return;
     const tick = () => {
       this.timer = null;
-      if (useGameStore.getState().matchFinished) {
+      const state = useGameStore.getState();
+      if (state.matchFinished) {
         this.config.onStop?.();
         return;
       }
       const decision = this.step();
       if (!decision) {
+        const prompt = promptFor(state);
+        if (
+          prompt &&
+          this.config.controllers[prompt.player].kind === 'human'
+        ) {
+          // Ждём хода человека и продолжаем следить за партией.
+          this.timer = setTimeout(
+            tick,
+            Math.max(100, this.config.intervalMs ?? 250),
+          );
+          return;
+        }
         this.config.onStop?.();
         return;
       }

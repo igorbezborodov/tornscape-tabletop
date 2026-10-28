@@ -189,6 +189,18 @@ export const commandsForPrompt = (
     case 'whirlwindMovement':
       return commandsForWhirlwindMovement(prompt);
     case 'godCard':
+      // Phase 1: бот не разыгрывает Карты Богов, чтобы не застрять на цели
+      // карты. Он всегда может передать приоритет — это легальный ход.
+      return prompt.options
+        .filter(
+          option =>
+            option.id === 'pass' ||
+            option.id === 'confirmGodCard',
+        )
+        .map(option => ({
+          type: 'promptOption',
+          optionId: option.id,
+        }));
     case 'selection':
     case 'abilityChoice':
     case 'officer':

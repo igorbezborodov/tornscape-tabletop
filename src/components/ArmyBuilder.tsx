@@ -52,6 +52,7 @@ import {
   type RosterUnitOption,
 } from '../lib/rosterRules';
 import { useGameStore } from '../store/gameStore';
+import { useAgentConfigStore } from '../agent/configStore';
 import { SCENARIO_LIST, scenarioById, type ScenarioId } from '../lib/scenarios';
 import type { HazardTerrainChoice } from '../lib/setup';
 import type { DomainSlug, PlayerId } from '../types/game';
@@ -175,6 +176,9 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
   );
 
   const startGameWithRosters = useGameStore(state => state.startGameWithRosters);
+  const controllers = useAgentConfigStore(state => state.controllers);
+  const setBot = useAgentConfigStore(state => state.setBot);
+  const setSeed = useAgentConfigStore(state => state.setSeed);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1771,6 +1775,63 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
             </button>
             <div style={{ fontSize: 12, opacity: 0.55 }}>
               После начала партии сценарий изменить нельзя.
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 7,
+              padding: 10,
+              borderRadius: 8,
+              border: '1px solid #3a4a5d',
+              background: '#243243',
+            }}
+          >
+            <b style={{ fontSize: 14 }}>Контроллеры игроков</b>
+            {(['player1', 'player2'] as const).map(player => {
+              const controller = controllers[player];
+              const isBot = controller.kind === 'bot';
+              const seed = isBot ? controller.seed : 1;
+              return (
+                <div
+                  key={player}
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}
+                >
+                  <span style={{ width: 64 }}>{PLAYER_META[player].title}</span>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <input
+                      type="checkbox"
+                      checked={isBot}
+                      onChange={event => setBot(player, event.target.checked, seed)}
+                    />
+                    Бот
+                  </label>
+                  {isBot && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+                      Сид
+                      <input
+                        type="number"
+                        value={seed}
+                        onChange={event =>
+                          setSeed(player, Number(event.target.value) || 1)
+                        }
+                        style={{ width: 64, padding: '2px 4px' }}
+                      />
+                    </label>
+                  )}
+                  {!isBot && (
+                    <span style={{ marginLeft: 'auto', fontSize: 11, opacity: 0.55 }}>
+                      управляет человек
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+            <div style={{ fontSize: 11, opacity: 0.55 }}>
+              Бот использует выбранный вручную ростер. После старта партии
+              запуск, пауза и шаг доступны в панели наблюдателя.
             </div>
           </div>
 

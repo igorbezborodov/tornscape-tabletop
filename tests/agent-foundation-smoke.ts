@@ -8,6 +8,7 @@ import { useGameStore } from '../src/store/gameStore';
 import { legalCommandsFor, applyAgentCommand } from '../src/agent/legal';
 import { observationFor } from '../src/agent/observation';
 import { promptFor } from '../src/agent/prompts';
+import { useAgentConfigStore } from '../src/agent/configStore';
 import type { GodCardInput } from '../src/types/game';
 
 const store = useGameStore;
@@ -245,6 +246,25 @@ if (
   )
 ) {
   throw new Error('Нет команды выбора Вихря');
+}
+
+// Настройка контроллеров с экрана сборки.
+const config = useAgentConfigStore.getState();
+config.setBot('player1', true, 5);
+config.setSeed('player1', 9);
+const configured = useAgentConfigStore.getState().controllers.player1;
+if (
+  configured.kind !== 'bot' ||
+  configured.seed !== 9 ||
+  useAgentConfigStore.getState().controllers.player2.kind !== 'human'
+) {
+  throw new Error('Контроллеры игроков не сохраняются в общем сторе');
+}
+config.resetControllers();
+if (
+  useAgentConfigStore.getState().controllers.player1.kind !== 'human'
+) {
+  throw new Error('Сброс контроллеров не вернул человека');
 }
 
 console.log('OK: контракты агента, наблюдение и окна ввода');
