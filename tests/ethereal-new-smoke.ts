@@ -216,6 +216,20 @@ if (slowed.hp !== 7 || !slowed.stateMarkers.includes('slowed')) {
   throw new Error(`Оковы Земли: hp ${slowed.hp}, markers ${slowed.stateMarkers.join(',')}`);
 }
 
+// Кристальный Двойник: цель в пределах 1 Гексона, атака ждёт окна Защиты.
+setup('crystal_doppelganger', 'positive');
+const enemyHpBefore = store.getState().units.find(unit => unit.id === enemy.id)!.hp;
+state = resolveWith(options => options.find(option => option.id === enemy.id)?.id);
+if (state.ethereal.pendingAttack?.targetId !== enemy.id) {
+  throw new Error('Кристальный Двойник не открыл окно Защиты цели');
+}
+store.getState().resolveEtherealCopyAttack('defend');
+state = store.getState();
+const enemyAfterCopy = state.units.find(unit => unit.id === enemy.id)!;
+if (state.ethereal.pendingAttack || enemyAfterCopy.hp >= enemyHpBefore) {
+  throw new Error('Атака Кристального Двойника не разрешилась через Защиту');
+}
+
 Math.random = originalRandom;
 
 const unique = new Set(ETHEREAL_DECK);

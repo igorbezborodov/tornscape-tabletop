@@ -5,6 +5,7 @@ import {
 } from '../src/lib/rosterRules';
 import { useGameStore } from '../src/store/gameStore';
 import { AgentRunner } from '../src/agent/runner';
+import { emptyEtherealState } from '../src/lib/etherealPhenomena';
 
 const build = (tag: string): RosterSelection => {
   const selection = createEmptySelection(300);
@@ -58,6 +59,13 @@ store.setState(state => ({
   activeUnitId: null,
   matchFinished: false,
   score: null,
+  setupStage: 'complete',
+  ethereal: emptyEtherealState(),
+  selectionStack: [],
+  pendingActionRoll: null,
+  pendingWhirlwindDomain: null,
+  pendingAttackStage: null,
+  pendingStep11: null,
   units: state.units.map(unit => ({
     ...unit,
     dead: false,
@@ -83,6 +91,13 @@ store.setState(state => ({
   activeUnitId: null,
   matchFinished: false,
   score: null,
+  setupStage: 'complete',
+  ethereal: emptyEtherealState(),
+  selectionStack: [],
+  pendingActionRoll: null,
+  pendingWhirlwindDomain: null,
+  pendingAttackStage: null,
+  pendingStep11: null,
   units: state.units.map(unit => ({
     ...unit,
     dead: false,

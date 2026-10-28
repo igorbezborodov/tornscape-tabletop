@@ -1740,6 +1740,7 @@ const resolveEtherealMelee = (
   targetId: string,
   label: string,
   creditFaith: boolean,
+  options: { evasion?: boolean; extraDefenseBonus?: number } = {},
 ): CombatOutcome | null => {
   const target = state.units.find(item => item.id === targetId);
   if (!target || target.hp <= 0 || target.dead) return null;
@@ -1757,13 +1758,15 @@ const resolveEtherealMelee = (
       state.terrain,
       state.hexsonCenters,
       smokeCoverHexsons(state),
-    );
+    ) +
+    (options.extraDefenseBonus ?? 0);
   const targetMelee = target.attackTiles.find(item => item.kind === 'meleeAttack');
   const defenseArc = defenseArcFor(target, attacker, state.hexsonCenters);
   const result = resolveAttack(
     {
       action: tile,
       kind: 'melee',
+      evasion: options.evasion,
       defenseBonus,
       attackerEffects: attacker.effects,
       defenderEffects: target.effects,
@@ -3568,6 +3571,8 @@ export type GameState = {
   resolveNextEthereal: () => void;
   /** Выбор игрока внутри эффекта Карты Эфирного Явления. */
   chooseEtherealOption: (optionId: string) => void;
+  /** Разрешить отложенную атаку Кристального Двойника. */
+  resolveEtherealCopyAttack: (defense: 'defend' | 'evasion') => void;
 
   /** Фаза V: инициализировать пошаговое движение Вихрей. */
   startWhirlwindMovement: () => void;
@@ -22914,6 +22919,51 @@ export const useGameStore = create<GameState>((set, get) => ({
     get().resolveNextEthereal();
   },
 
+  resolveEtherealCopyAttack: defense => {
+    const state = get();
+    const pending = state.ethereal.pendingAttack;
+    if (!pending) return;
+    const target = state.units.find(item => item.id === pending.targetId);
+    const nextEthereal = {
+      ...state.ethereal,
+      draws: state.ethereal.draws.slice(1),
+      pendingAttack: null,
+    };
+    if (!target || target.hp <= 0 || target.dead) {
+      set({ ethereal: nextEthereal });
+      log('Цель Кристального Двойника уже недоступна.', 'Эфирные Явления');
+      get().resolveNextEthereal();
+      return;
+    }
+    const outcome = resolveEtherealMelee(
+      state,
+      pending.copy,
+      target.id,
+      pending.cardName,
+      true,
+      { evasion: defense === 'evasion' },
+    );
+    if (!outcome) {
+      set({ ethereal: nextEthereal });
+      log('Копия не смогла совершить Атаку по выбранному врагу.', 'Эфирные Явления');
+      get().resolveNextEthereal();
+      return;
+    }
+    set({
+      units: outcome.units,
+      stats: outcome.stats,
+      faithMarkers: outcome.faithMarkers,
+      faithByDomain: outcome.faithByDomain,
+      ethereal: nextEthereal,
+    });
+    addLogs(outcome.logs.map(text => ({ text, step: 'Эфирные Явления' })));
+    if (isSideWiped(outcome.units)) {
+      get().finishMatch();
+      return;
+    }
+    get().resolveNextEthereal();
+  },
+
   resolveNextEthereal: () => {
     const state = get();
     const ethereal = state.ethereal;
@@ -23468,21 +23518,20 @@ export const useGameStore = create<GameState>((set, get) => ({
             timeMarkers: 0,
             freeAttacksUsed: [],
           };
-          const outcome = resolveEtherealMelee(
-            state,
-            copy,
-            unit.id,
-            `${card.name}, отрицательный эффект`,
-            false,
+          set({
+            ethereal: {
+              ...state.ethereal,
+              pendingAttack: {
+                copy,
+                targetId: unit.id,
+                cardName: `${card.name}, отрицательный эффект`,
+              },
+            },
+          });
+          logs.push(
+            `«${card.name}»: копия появляется в пределах 1 Гексона от Вихря и готовит атаку по «${unit.name}».`,
           );
-          if (outcome) {
-            units = outcome.units;
-            stats = outcome.stats;
-            logs.push(...outcome.logs);
-          } else {
-            logs.push('Копия не смогла совершить Атаку Ближнего Боя.');
-          }
-          finish();
+          addLogs(logs.map(text => ({ text, step: 'Эфирные Явления' })));
           break;
         }
         const targets = deployedUnits(units).filter(
@@ -23491,7 +23540,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             item.hp > 0 &&
             !item.dead &&
             whirlwindPosition &&
-            etherealFootprintWithin(state, item, whirlwindPosition, 2),
+            etherealFootprintWithin(state, item, whirlwindPosition, 1),
         );
         openChoice(
           'doppelgangerTarget',
@@ -24328,32 +24377,23 @@ export const useGameStore = create<GameState>((set, get) => ({
         freeAttacksUsed: [],
         position: target.position,
       };
-      const outcome = resolveEtherealMelee(
-        state,
-        copy,
-        target.id,
-        'Кристальный Двойник, положительный эффект',
-        true,
-      );
-      if (outcome) {
-        finishChoice({
-          units: outcome.units,
-          stats: outcome.stats,
-          faithMarkers: outcome.faithMarkers,
-          faithByDomain: outcome.faithByDomain,
-        });
-        addLogs(
-          outcome.logs.map(text => ({ text, step: 'Эфирные Явления' })),
-        );
-      } else {
-        finishChoice();
-        addLogs([
-          {
-            text: 'Копия не смогла совершить Атаку по выбранному врагу.',
-            step: 'Эфирные Явления',
+      set({
+        ethereal: {
+          ...state.ethereal,
+          pendingAttack: {
+            copy,
+            targetId: target.id,
+            cardName: 'Кристальный Двойник, положительный эффект',
           },
-        ]);
-      }
+        },
+        selectionStack: popSelection(state.selectionStack),
+      });
+      addLogs([
+        {
+          text: `«Кристальный Двойник»: у Вихря появляется копия «${unit.name}»; выберите способ Защиты цели.`,
+          step: 'Эфирные Явления',
+        },
+      ]);
       return;
     }
 

@@ -7,6 +7,7 @@ const ArmyBuilder = lazy(() => import('./components/ArmyBuilder'));
 import GodHandPanel from './components/GodHandPanel';
 import FaithChoicePanel from './components/FaithChoicePanel';
 import EtherealPanel from './components/EtherealPanel';
+import EtherealCopyAttackPanel from './components/EtherealCopyAttackPanel';
 import SealCancellationPanel from './components/SealCancellationPanel';
 import SurfacePanel from './components/SurfacePanel';
 import StrikeShadowPanel from './components/StrikeShadowPanel';
@@ -1203,6 +1204,7 @@ function App() {
             </div>
           )}
 
+          <EtherealCopyAttackPanel />
           <AgentObserverPanel />
           <MulLinkPanel />
           <OfficerActivationPanel />

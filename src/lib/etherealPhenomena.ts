@@ -7,7 +7,13 @@
  * Вихря и типу взаимодействия.
  */
 
-import type { DomainSlug, HexCoord, PlayerId, StateMarker } from '../types/game';
+import type {
+  DomainSlug,
+  HexCoord,
+  PlayerId,
+  StateMarker,
+  Unit,
+} from '../types/game';
 import { STATE_MARKER_ORDER } from '../types/game';
 
 export type EtherealPhenomenonSlug =
@@ -219,6 +225,12 @@ export type EtherealContext = {
   removeWhirlwindAfter?: boolean;
 };
 
+export type EtherealPendingAttack = {
+  copy: Unit;
+  targetId: string;
+  cardName: string;
+};
+
 export type EtherealState = {
   deck: EtherealPhenomenonSlug[];
   /** Вытянутые карты, которые вернутся в колоду после разрешения всей пачки. */
@@ -227,6 +239,8 @@ export type EtherealState = {
   draws: EtherealDraw[];
   context: EtherealContext | null;
   resolving: boolean;
+  /** Атака Кристального Двойника ждёт выбора Защиты/Уклонения. */
+  pendingAttack?: EtherealPendingAttack | null;
 };
 
 let drawCounter = 0;
@@ -248,6 +262,7 @@ export const emptyEtherealState = (): EtherealState => ({
   draws: [],
   context: null,
   resolving: false,
+  pendingAttack: null,
 });
 
 /**
