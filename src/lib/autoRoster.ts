@@ -11,6 +11,7 @@ import {
   canAddUnit,
   createEmptySelection,
   eligibleBearersFor,
+  faithDomainsOf,
   selectionPoints,
   selectionProblems,
   selectionSpellCount,
@@ -255,7 +256,117 @@ const signature = (selection: RosterSelection): string =>
       .sort(),
   ].join('|');
 
-const spellValue = (spell: RosterSpellOption): number => {
+type FaithSources = Map<string, number>;
+
+const DOMAIN_ALIAS: Record<string, string> = {
+  creation: 'torgvar',
+  destruction: 'otraaks',
+  life: 'rouna',
+  death: 'noktiis',
+  torgvar: 'torgvar',
+  otraaks: 'otraaks',
+  rouna: 'rouna',
+  noktiis: 'noktiis',
+};
+
+const domainOf = (value: string | null | undefined): string | null => {
+  const key = value?.trim().toLowerCase();
+  return key ? (DOMAIN_ALIAS[key] ?? null) : null;
+};
+
+const addFaithSources = (
+  sources: FaithSources,
+  faith: string[] | undefined,
+  quantity: number,
+): void => {
+  for (const domain of faithDomainsOf(faith)) {
+    sources.set(domain, (sources.get(domain) ?? 0) + quantity);
+  }
+};
+
+/**
+ * Источники Веры в собранном ростере: лидер, юниты и спутники. Карта,
+ * требующая домен, которого в отряде нет, почти бесполезна независимо
+ * от силы текста.
+ */
+const faithSourcesOf = (selection: RosterSelection): FaithSources => {
+  const sources: FaithSources = new Map();
+  addFaithSources(sources, selection.heroCard?.faith, 1);
+  for (const unit of selection.units) {
+    addFaithSources(sources, unit.faith, unit.quantity);
+  }
+  for (const companion of selection.companions) {
+    addFaithSources(sources, companion.faith, companion.quantity);
+  }
+  return sources;
+};
+
+type FaithRequirement = { domain: string | null; amount: number };
+
+const spellFaithRequirements = (
+  spell: RosterSpellOption,
+): FaithRequirement[] => {
+  const raw = spell.faithCost;
+  if (typeof raw === 'number') {
+    return [{ domain: domainOf(spell.domainSlug), amount: raw }];
+  }
+  if (typeof raw === 'string') {
+    const amount = Number(raw);
+    return Number.isFinite(amount)
+      ? [{ domain: domainOf(spell.domainSlug), amount }]
+      : [];
+  }
+  if (raw && typeof raw === 'object') {
+    const record = raw as Record<string, unknown>;
+    if (
+      typeof record.domain === 'string' &&
+      typeof record.amount === 'number'
+    ) {
+      return [{ domain: domainOf(record.domain), amount: record.amount }];
+    }
+    return Object.entries(record)
+      .filter((entry): entry is [string, number] =>
+        typeof entry[1] === 'number',
+      )
+      .map(([domain, amount]) => ({
+        domain: domainOf(domain),
+        amount,
+      }));
+  }
+  return [];
+};
+
+const spellFaithValue = (
+  spell: RosterSpellOption,
+  sources: FaithSources,
+): number => {
+  const requirements = spellFaithRequirements(spell);
+  if (requirements.length === 0) return 0;
+  const totalSources = [...sources.values()].reduce(
+    (sum, value) => sum + value,
+    0,
+  );
+  let support = Number.POSITIVE_INFINITY;
+  let cost = 0;
+  for (const requirement of requirements) {
+    const available = requirement.domain
+      ? (sources.get(requirement.domain) ?? 0)
+      : totalSources;
+    support = Math.min(support, available);
+    cost += requirement.amount;
+  }
+  if (cost <= 0) return 0;
+  // Один источник примерно покрывает 3 очка стоимости за партию.
+  const covered = Number.isFinite(support) ? support * 3 : 0;
+  const deficit = Math.max(0, cost - covered);
+  const missingDomain = Number.isFinite(support) && support === 0 ? 20 : 0;
+  return -deficit * 1.5 - missingDomain;
+};
+
+const spellValue = (
+  spell: RosterSpellOption,
+  sources: FaithSources = new Map(),
+): number => {
   const text = `${spell.name} ${spell.effectText ?? ''} ${spell.conditionText ?? ''}`;
   let value = 1;
   if (/леч|исцел|жизн/i.test(text)) value += 3;
@@ -265,7 +376,7 @@ const spellValue = (spell: RosterSpellOption): number => {
   if (spell.rarity === 'legendary') value += 2;
   else if (spell.rarity === 'epic') value += 1.5;
   else if (spell.rarity === 'rare') value += 1;
-  return value;
+  return value + spellFaithValue(spell, sources);
 };
 
 const equipmentValue = (item: RosterEquipmentOption): number => {
@@ -516,9 +627,10 @@ const fillSpells = (
   detail: HeroDetailDto,
 ): RosterSelection => {
   let next = selection;
+  const sources = faithSourcesOf(selection);
   const candidates = [...detail.spells].sort(
     (a, b) =>
-      spellValue(b) - spellValue(a) ||
+      spellValue(b, sources) - spellValue(a, sources) ||
       a.weight - b.weight ||
       a.slug.localeCompare(b.slug),
   );

@@ -2913,6 +2913,16 @@ const nextDeployingPlayer = (units: Unit[], after: PlayerId): PlayerId | null =>
         !item.ambushReady,
     );
 
+  // Связанная группа выставляется одним игроком: сначала Лидер, затем
+  // каждый помощник в выбранный соседний Гекс, и только после этого ход
+  // расстановки переходит сопернику.
+  const linkedPending = pending(after).filter(
+    item =>
+      item.linkRole === 'member' &&
+      linkedGroupLeader(units, item)?.deployed,
+  );
+  if (linkedPending.length > 0) return after;
+
   const opponent = otherPlayer(after);
   if (pending(opponent).length > 0) return opponent;
   if (pending(after).length > 0) return after;
@@ -4056,89 +4066,6 @@ const pendingLinkedMembers = (units: Unit[], leader: Unit): Unit[] =>
       !item.dead &&
       item.hp > 0,
   );
-
-/**
- * Связанные миниатюры выставляются одновременно: после Лидера каждая
- * занимает свободный Гекс в пределах 1 Гекса от него и внутри той же Зоны
- * Расстановки. Если места не хватает, вся связка не выставляется.
- */
-const deployLinkedMembers = (args: {
-  state: GameState;
-  units: Unit[];
-  leader: Unit;
-  leaderFootprint: ReturnType<typeof footprintAt>;
-  zone: DeploymentZone;
-}): { units: Unit[]; logs: string[]; error: string | null } => {
-  const { state, leader, leaderFootprint, zone } = args;
-  const members = pendingLinkedMembers(args.units, leader);
-  if (members.length === 0) return { units: args.units, logs: [], error: null };
-
-  let units = args.units;
-  const logs: string[] = [];
-
-  for (const member of members) {
-    const anchors = isHexsonMover(member.size)
-      ? Array.from(state.hexsonCenters).map(key => {
-          const [q, r] = key.split(',').map(Number);
-          return { q, r };
-        })
-      : state.grid;
-    const placed = deployedUnits(units);
-    const candidate = anchors
-      .map(anchor => {
-        const footprint = footprintAt(
-          member,
-          anchor,
-          state.hexsonCenters,
-          member.orientation,
-        );
-        return { anchor, footprint };
-      })
-      .filter(({ anchor, footprint }) => {
-        if (!footprint.hexes.every(inBounds)) return false;
-        if (!fitsInZone(zone, anchor, member.size, footprint.orientation)) {
-          return false;
-        }
-        if (minHexDistanceBetween(footprint, leaderFootprint) > 1) return false;
-        return !placed.some(existing =>
-          unitsOverlap(
-            existing,
-            { ...member, position: anchor, orientation: footprint.orientation },
-            state.hexsonCenters,
-          ),
-        );
-      })
-      .sort((a, b) => hexKey(a.anchor).localeCompare(hexKey(b.anchor)))[0];
-
-    if (!candidate) {
-      return {
-        units: args.units,
-        logs: [],
-        error:
-          `Связка «${leader.name}» выставляется одновременно, но для «${member.name}» ` +
-          'нет свободного Гекса в пределах 1 Гекса и внутри Зоны Расстановки. ' +
-          'Выберите другое место для всей связки.',
-      };
-    }
-
-    units = units.map(item =>
-      item.id === member.id
-        ? {
-            ...item,
-            position: candidate.anchor,
-            orientation: candidate.footprint.orientation,
-            deployed: true,
-            reserve: false,
-          }
-        : item,
-    );
-    logs.push(
-      `«${member.name}» выставлена связанной с «${leader.name}» в ${hexKey(candidate.anchor)}.`,
-    );
-  }
-
-  return { units, logs, error: null };
-};
 
 /**
  * Ввод группы из Резерва: связанная группа встаёт рядом с Лидером, участники
@@ -12593,17 +12520,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
 
-    // Спутник связки не выставляется отдельным кликом: его место
-    // определяется при выставлении Лидера связки.
-    if (unit.linkRole === 'member') {
-      const leader = linkedGroupLeader(state.units, unit);
-      log(
-        `«${unit.name}» — связанная миниатюра: она выставляется одновременно с «${leader?.name ?? 'Лидером связки'}».`,
-        'Шаг 3',
-      );
-      return false;
-    }
-
     const zone = state.deploymentZones.find(item => item.player === unit.player);
     const footprint = footprintAt(
       unit,
@@ -12632,6 +12548,30 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
 
+    if (unit.linkRole === 'member') {
+      const leader = linkedGroupLeader(state.units, unit);
+      if (!leader?.deployed) {
+        log(
+          `Сначала выставьте Лидера связки «${leader?.name ?? '—'}», затем помощника.`,
+          'Шаг 3',
+        );
+        return false;
+      }
+      const leaderFootprint = footprintAt(
+        leader,
+        leader.position,
+        state.hexsonCenters,
+        leader.orientation,
+      );
+      if (minHexDistanceBetween(footprint, leaderFootprint) > 1) {
+        log(
+          `«${unit.name}» должна стоять в пределах 1 Гекса от Лидера связки.`,
+          'Шаг 3',
+        );
+        return false;
+      }
+    }
+
     const occupied = deployedUnits(state.units).some(item =>
       unitsOverlap(item, { ...unit, position: footprint.anchor }, state.hexsonCenters),
     );
@@ -12640,30 +12580,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
 
-    let units = state.units.map(item =>
+    const units = state.units.map(item =>
       item.id === unitId
         ? { ...item, position: footprint.anchor, orientation: footprint.orientation, deployed: true, reserve: false }
         : item,
     );
-
-    const placedLeader = units.find(item => item.id === unitId)!;
-    const linked = deployLinkedMembers({
-      state,
-      units,
-      leader: placedLeader,
-      leaderFootprint: footprintAt(
-        placedLeader,
-        placedLeader.position,
-        state.hexsonCenters,
-        placedLeader.orientation,
-      ),
-      zone,
-    });
-    if (linked.error) {
-      log(linked.error, 'Шаг 3');
-      return false;
-    }
-    units = linked.units;
 
     const nextPlayer = nextDeployingPlayer(units, unit.player);
     set({
@@ -12679,7 +12600,6 @@ export const useGameStore = create<GameState>((set, get) => ({
         text: `«${unit.name}» выставлена${nextPlayer ? '' : ' — все Миниатюры на поле'}.`,
         step: 'Шаг 3',
       },
-      ...linked.logs.map(text => ({ text, step: 'Шаг 3' })),
     ]);
 
     recordJournalEvent({
@@ -12693,7 +12613,6 @@ export const useGameStore = create<GameState>((set, get) => ({
         orientation: footprint.orientation,
         footprintHexes: footprint.hexes.length,
         nextPlayer,
-        linkedMembers: linked.logs.length,
         reserve: false,
       },
     });
@@ -14248,7 +14167,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (
       state.pendingActivationGroupId &&
       (linkedRequest ? activationGroupIdOf(linkedRequest) : null) !==
-        state.pendingActivationGroupId
+        state.pendingActivationGroupId &&
+      !(state.activation && canSwitchActivation(state))
     ) {
       log(
         'Сначала завершите Активацию общей группы: её участники активируются без передачи хода.',

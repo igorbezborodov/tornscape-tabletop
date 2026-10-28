@@ -1177,7 +1177,7 @@ const DOMAIN_MAP: Record<string, DomainSlug> = {
 const toDomainSlug = (slug: string | null | undefined): DomainSlug | undefined =>
   slug ? DOMAIN_MAP[slug] : undefined;
 
-const faithDomainsOf = (faith: string[] | undefined): DomainSlug[] =>
+export const faithDomainsOf = (faith: string[] | undefined): DomainSlug[] =>
   [...new Set((faith ?? []).map(item => DOMAIN_MAP[item]).filter((item): item is DomainSlug => Boolean(item)))];
 
 /** Арки Защиты распознанных машин. */

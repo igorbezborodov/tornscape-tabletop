@@ -360,4 +360,72 @@ if (
   throw new Error('Автоподбор не использовал приоры из прошлых партий');
 }
 
+// Карты Богов должны соответствовать приверженностям отряда: дорогая
+// карта при одном источнике Веры и карта чужого домена проигрывают
+// доступным дешёвым картам.
+const faithDetail = JSON.parse(
+  JSON.stringify(details.get('hero-bright')),
+) as HeroDetailDto;
+faithDetail.hero.faith = ['life'];
+faithDetail.units = faithDetail.units.map(unit => ({
+  ...unit,
+  faith: ['life'],
+}));
+const cheap = faithDetail.spells.slice(1, 11).map(spell => ({
+  ...spell,
+  domainSlug: 'life',
+  faithCost: 1,
+  rarity: null,
+  effectText: 'Дайте защиту.',
+}));
+const expensive = {
+  ...faithDetail.spells[0]!,
+  slug: 'hero-bright-expensive',
+  name: 'Дорогая карта',
+  domainSlug: 'life',
+  faithCost: 15,
+  rarity: 'legendary',
+  effectText: 'Нанесите урон.',
+};
+const foreign = {
+  ...faithDetail.spells[0]!,
+  slug: 'hero-bright-foreign',
+  name: 'Чужая карта',
+  domainSlug: 'death',
+  faithCost: 1,
+  effectText: 'Нанесите урон.',
+};
+faithDetail.spells = [expensive, foreign, ...cheap];
+const faithCatalog: AutoRosterCatalog = {
+  ...catalog,
+  loadHero: async heroSlug =>
+    heroSlug === 'hero-bright'
+      ? faithDetail
+      : catalog.loadHero(heroSlug),
+};
+const faithAware = await autoBuildRoster({
+  mode: 'auto',
+  formatPoints: 300,
+  catalog: faithCatalog,
+  domainSlug: 'life',
+  factionSlug: 'bright',
+  heroSlug: 'hero-bright',
+  seed: 1,
+});
+if (
+  faithAware.problems.length > 0 ||
+  selectionSpellCount(faithAware.selection) !== 10
+) {
+  throw new Error('Автоподбор с приверженностями не собрал Карты Богов');
+}
+const chosenSpells = faithAware.selection.spells.map(spell => spell.slug);
+if (
+  chosenSpells.includes('hero-bright-expensive') ||
+  chosenSpells.includes('hero-bright-foreign')
+) {
+  throw new Error(
+    'Автоподбор взял карту без достаточных источников Веры',
+  );
+}
+
 console.log('OK: автоподбор ростера и частичные ограничения');

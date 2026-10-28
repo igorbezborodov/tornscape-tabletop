@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { canReturnUnit, playerTitle, useGameStore } from '../store/gameStore';
+import { useAgentConfigStore } from '../agent/configStore';
 import { hasAbility } from '../lib/abilities';
 import { DOMAIN_LABEL } from '../types/game';
 import type { DomainSlug, GodCardInput } from '../types/game';
@@ -68,8 +69,10 @@ const GodHandPanel = () => {
     playGodCard,
     cancelGodCard,
   } = useGameStore();
+  const controllers = useAgentConfigStore(state => state.controllers);
   const actor = godPriority ?? currentPlayer;
   const hand = godHand[actor];
+  const hideHand = controllers[actor]?.kind === 'bot';
   const targets = useMemo(() => {
     if (!pendingGodCard) return [];
     const ally =
@@ -201,7 +204,8 @@ const GodHandPanel = () => {
           <b style={{ fontSize: 17 }}>Карты Богов</b>
           <span style={{ opacity: 0.65, fontSize: 12 }}>
             {godStack.length > 0 ? `ответ: ${playerTitle(actor)}` : `ход: ${playerTitle(actor)}`} ·
-            рука {hand.length} · колода {godDeck[actor].length}
+            {hideHand ? ' рука бота скрыта' : ` рука ${hand.length}`} · колода{' '}
+            {godDeck[actor].length}
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
@@ -432,9 +436,16 @@ const GodHandPanel = () => {
             gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
           }}
         >
-          {hand.length === 0 && <div style={{ opacity: 0.65 }}>Рука пуста.</div>}
+          {hideHand && (
+            <div style={{ opacity: 0.65, gridColumn: '1 / -1' }}>
+              Карты Богов на руке бота скрыты.
+            </div>
+          )}
+          {!hideHand && hand.length === 0 && (
+            <div style={{ opacity: 0.65 }}>Рука пуста.</div>
+          )}
 
-          {!pendingGodCard && hand.map(card => {
+          {!hideHand && !pendingGodCard && hand.map(card => {
             const status = godCardStatus(card.slug);
             return (
             <div

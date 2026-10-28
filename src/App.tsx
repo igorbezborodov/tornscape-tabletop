@@ -28,6 +28,8 @@ import OfficerActivationPanel from './components/OfficerActivationPanel';
 import MulLinkPanel from './components/MulLinkPanel';
 import AbilityChoicePanel from './components/AbilityChoicePanel';
 import AgentObserverPanel from './components/AgentObserverPanel';
+import { promptFor } from './agent/prompts';
+import { useAgentConfigStore } from './agent/configStore';
 import UnitBattleCard from './components/UnitBattleCard';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
@@ -128,6 +130,12 @@ function App() {
   }, [isGameStarted]);
 
   const state = useGameStore();
+  const controllers = useAgentConfigStore(s => s.controllers);
+  const agentPrompt = promptFor(state);
+  // Управлять партией может только человек. Если окно ввода принадлежит
+  // боту, все игровые панели блокируются оверлеем ниже.
+  const humanCanAct =
+    !agentPrompt || controllers[agentPrompt.player]?.kind === 'human';
   const {
     units,
     terrain,
@@ -709,24 +717,29 @@ function App() {
   const scenarioInfo = scenarioById(scenario);
 
   return (
-    <div style={{ padding: 20, paddingBottom: 'calc(42vh + 36px)', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', minHeight: '100vh', color: '#fff' }}>
-      {/* Шапка: заголовок слева, сценарий справа. */}
-      <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+    <div style={{ padding: '12px 20px 20px', paddingBottom: 'calc(42vh + 36px)', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', minHeight: '100vh', color: '#fff' }}>
+      <h1 style={{ marginTop: 0, marginBottom: 0, display: 'flex', alignItems: 'center', gap: 16, fontSize: 28, flexWrap: 'wrap' }}>
+        Tornscape — Прототип
+        <span style={{ fontSize: '20px', background: currentPlayer === 'player1' ? '#4a6a8a' : '#8a4a4a', padding: '6px 16px', borderRadius: '22px' }}>
+          Ход {turn}/6 · {playerTitle(currentPlayer)}
+        </span>
+        <span style={{ fontSize: 16, opacity: 0.85 }}>
+          {setupStage === 'complete'
+            ? TURN_PHASE_LABEL[phase]
+            : `Подготовка · ${SETUP_STAGE_LABEL[setupStage]}`}
+        </span>
+      </h1>
+
+      <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginTop: 10, alignItems: 'flex-start' }}>
+        {/* Левая колонка: активная миниатюра */}
+        {renderActiveUnitPanel()}
+
         <div style={{ flex: '1 1 560px', minWidth: 320 }}>
-          <h1 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 16, fontSize: 30, flexWrap: 'wrap' }}>
-            Tornscape — Прототип
-            <span style={{ fontSize: '20px', background: currentPlayer === 'player1' ? '#4a6a8a' : '#8a4a4a', padding: '6px 16px', borderRadius: '22px' }}>
-              Ход {turn}/6 · {playerTitle(currentPlayer)}
-            </span>
-            <span style={{ fontSize: 16, opacity: 0.85 }}>
-              {setupStage === 'complete'
-                ? TURN_PHASE_LABEL[phase]
-                : `Подготовка · ${SETUP_STAGE_LABEL[setupStage]}`}
-            </span>
-          </h1>
+          <HexGrid />
         </div>
 
-        {/* Сценарий: условия и текущие Победные Очки */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '400px', maxWidth: '100%' }}>
+          {/* Сценарий: условия и текущие Победные Очки */}
         <div style={{ ...panelStyle, width: 400, maxWidth: '100%', fontSize: 15 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <b>Сценарий {scenarioInfo.number}: {scenarioInfo.name}</b>
@@ -771,17 +784,7 @@ function App() {
             </span>
           </div>
         </div>
-      </div>
 
-      <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginTop: 16, alignItems: 'flex-start' }}>
-        {/* Левая колонка: активная миниатюра */}
-        {renderActiveUnitPanel()}
-
-        <div style={{ flex: '1 1 560px', minWidth: 320 }}>
-          <HexGrid />
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '400px', maxWidth: '100%' }}>
           {renderPhaseControls()}
 
           {/* Шаг 6: цель атаки — карточка, состояние и заявление Встречных Атак */}
@@ -1230,6 +1233,37 @@ function App() {
 
       {/* Карты Богов — нижняя часть экрана, на всю ширину */}
       <GodHandPanel />
+
+      {!humanCanAct && agentPrompt && !matchFinished && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 940,
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'center',
+            paddingTop: 90,
+            background: 'rgba(5, 9, 14, 0.18)',
+            cursor: 'wait',
+          }}
+          title="Сейчас ходит бот"
+        >
+          <div
+            style={{
+              padding: '8px 16px',
+              borderRadius: 999,
+              border: '1px solid #55708a',
+              background: 'rgba(34, 50, 68, 0.96)',
+              fontSize: 14,
+              fontWeight: 'bold',
+              pointerEvents: 'none',
+            }}
+          >
+            Ходит бот: {playerTitle(agentPrompt.player)}
+          </div>
+        </div>
+      )}
 
       {/* Плавающая панель кнопок над Картами Богов. */}
       <div

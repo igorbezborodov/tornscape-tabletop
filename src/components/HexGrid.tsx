@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { attackForecastFor, autoMovePathFor, movePathOptionsFor, reservePlacementAnchors, useGameStore } from '../store/gameStore';
 import { avangardLevel, hasAbility } from '../lib/abilities';
+import { promptFor } from '../agent/prompts';
+import { useAgentConfigStore } from '../agent/configStore';
 import { HEX_SIZE, HEXSON_DIRS, hexesOfHexson, hexKey, hexPath, hexToPixel, hexsonNeighbors, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
-import { footprintAt, isHexsonMover, orientationCount, unitFootprint } from '../lib/footprint';
+import {
+  footprintAt,
+  isHexsonMover,
+  minHexDistanceBetween,
+  orientationCount,
+  unitFootprint,
+} from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
 import {
   SCENARIO_MARKER_ICON,
@@ -165,7 +173,16 @@ const HexGrid = () => {
               !item.isItem &&
               !item.deployed &&
               !item.reserve &&
-              !item.ambushReady,
+              !item.ambushReady &&
+              (item.linkRole !== 'member' ||
+                Boolean(
+                  units.find(
+                    leader =>
+                      leader.linkGroupId === item.linkGroupId &&
+                      leader.linkRole === 'leader' &&
+                      leader.deployed,
+                  ),
+                )),
           )
         : [],
     [isDeployment, deployingPlayer, units],
@@ -206,28 +223,61 @@ const HexGrid = () => {
       const zone = deploymentZones.find(item => item.player === unit.player);
       if (!zone) return [] as HexCoord[];
       const avangard = avangardLevel(unit);
+      let options: HexCoord[];
       if (avangard <= 0) {
-        if (isHexsonMover(unit.size)) return zone.hexsons;
-        return Array.from(zoneHexKeys(zone)).map(key => {
-          const [q, r] = key.split(',').map(Number);
-          return { q, r };
+        options = isHexsonMover(unit.size)
+          ? zone.hexsons
+          : Array.from(zoneHexKeys(zone)).map(key => {
+              const [q, r] = key.split(',').map(Number);
+              return { q, r };
+            });
+      } else {
+        const centers = new Map<string, HexCoord>();
+        let frontier = zone.hexsons;
+        for (const center of frontier) centers.set(hexKey(center), center);
+        for (let step = 0; step < avangard; step += 1) {
+          frontier = frontier.flatMap(center => hexsonNeighbors(center));
+          for (const center of frontier) centers.set(hexKey(center), center);
+        }
+        if (isHexsonMover(unit.size)) {
+          options = [...centers.values()];
+        } else {
+          const hexes = new Map<string, HexCoord>();
+          for (const center of centers.values()) {
+            for (const hex of hexesOfHexson(center)) hexes.set(hexKey(hex), hex);
+          }
+          options = [...hexes.values()];
+        }
+      }
+
+      if (unit.linkRole === 'member') {
+        const leader = units.find(
+          item =>
+            item.linkGroupId === unit.linkGroupId &&
+            item.linkRole === 'leader' &&
+            item.deployed,
+        );
+        if (!leader) return [];
+        const leaderFootprint = footprintAt(
+          leader,
+          leader.position,
+          hexsonCenters,
+          leader.orientation,
+        );
+        options = options.filter(anchor => {
+          const footprint = footprintAt(
+            unit,
+            anchor,
+            hexsonCenters,
+            unit.orientation,
+          );
+          return minHexDistanceBetween(footprint, leaderFootprint) <= 1;
         });
       }
-      const centers = new Map<string, HexCoord>();
-      let frontier = zone.hexsons;
-      for (const center of frontier) centers.set(hexKey(center), center);
-      for (let step = 0; step < avangard; step += 1) {
-        frontier = frontier.flatMap(center => hexsonNeighbors(center));
-        for (const center of frontier) centers.set(hexKey(center), center);
-      }
-      if (isHexsonMover(unit.size)) return [...centers.values()];
-      const hexes = new Map<string, HexCoord>();
-      for (const center of centers.values()) {
-        for (const hex of hexesOfHexson(center)) hexes.set(hexKey(hex), hex);
-      }
-      return [...hexes.values()];
+
+      return options;
     },
-    [deploymentZones],
+    [deploymentZones, hexsonCenters, units],
   );
 
   useEffect(() => {
@@ -916,7 +966,13 @@ const HexGrid = () => {
   );
   const isAttackPending = targetSet.size > 0;
 
+  const controllers = useAgentConfigStore(state => state.controllers);
+  const agentPrompt = promptFor(gameState);
+  const humanCanAct =
+    !agentPrompt || controllers[agentPrompt.player]?.kind === 'human';
+
   const handleClick = (hex: HexCoord) => {
+    if (!humanCanAct) return;
     const key = hexKey(hex);
     const unitAt = unitsByHex.get(key);
 

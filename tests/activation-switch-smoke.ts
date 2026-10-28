@@ -157,4 +157,45 @@ if (!state.logs.some(entry => entry.text.includes('Сменить миниатю
   throw new Error('Нет сообщения о запрете смены после Действия');
 }
 
+// Групповая Активация: пока никто из группы не действовал, можно
+// переключиться на миниатюру вне группы.
+store.setState(current => ({
+  units: current.units.map(unit => {
+    if (unit.id === first.id || unit.id === second.id) {
+      return {
+        ...unit,
+        activated: false,
+        reactivations: 0,
+        coActivationGroupId: 'test-co-group',
+        timeMarkers: 0,
+      };
+    }
+    if (unit.id === third.id) {
+      return {
+        ...unit,
+        activated: false,
+        reactivations: 0,
+        coActivationGroupId: undefined,
+      };
+    }
+    return unit;
+  }),
+  activation: null,
+  activeUnitId: null,
+  pendingActivationGroupId: null,
+}));
+store.getState().beginActivation(first.id);
+state = store.getState();
+if (state.pendingActivationGroupId !== 'test-co-group') {
+  throw new Error('Совместная Активация не создала общую группу');
+}
+store.getState().beginActivation(third.id);
+state = store.getState();
+if (state.activation?.unitId !== third.id) {
+  throw new Error('Не удалось выйти из общей группы до первого Действия');
+}
+if (state.pendingActivationGroupId !== null) {
+  throw new Error('После выхода из группы её блокировка должна сниматься');
+}
+
 console.log('OK activation switch');
