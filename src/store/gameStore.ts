@@ -2601,6 +2601,8 @@ type GameState = {
     },
   ) => void;
   resetGame: () => void;
+  /** Восстановить партию из снимка localStorage; методы стора не заменяются. */
+  hydrateGame: (snapshot: Record<string, unknown>) => void;
   setScenario: (scenario: ScenarioId) => void;
 
   /** Шаг 2: бросок инициативы перед расстановкой. */
@@ -9841,6 +9843,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       setupInitiativeWinner: null,
       logs: [],
     }),
+
+  hydrateGame: snapshot => {
+    const current = get() as unknown as Record<string, unknown>;
+    const data: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(snapshot)) {
+      // Защита от сохранения/подмены методов стора в localStorage.
+      if (typeof current[key] !== 'function') data[key] = value;
+    }
+    // Снимок может быть сделан до первого Действия: откат Активации
+    // привязан к модульным переменным и после перезагрузки не восстанавливается.
+    activationStartSnapshot = null;
+    activationStartUnitId = null;
+    set(data as Partial<GameState>);
+  },
 
   setScenario: scenario => {
     const state = get();

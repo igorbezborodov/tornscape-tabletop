@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import HexGrid from './components/HexGrid';
 import SetupPanel from './components/SetupPanel';
 import ArmyBuilder, { type RosterMap } from './components/ArmyBuilder';
@@ -39,6 +39,14 @@ import {
 } from './types/game';
 import { hexKey } from './lib/hex';
 import { describeDice } from './lib/dice';
+import {
+  clearGameSave,
+  loadGameSave,
+  restoreGameSave,
+  saveGameNow,
+  savedGameSummary,
+  startAutoSave,
+} from './lib/persistence';
 
 // Краткая сводка по ростеру: лидер, число моделей и затраченные очки.
 const describeRoster = (selection: RosterSelection): string => {
@@ -47,6 +55,14 @@ const describeRoster = (selection: RosterSelection): string => {
   const points = selectionPoints(selection);
   return `${hero}, ${models} юн., ${points}/${selection.formatPoints} оч.`;
 };
+
+const formatSaveTime = (timestamp: number): string =>
+  new Date(timestamp).toLocaleString('ru-RU', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 
 const panelStyle = {
   padding: 16,
@@ -80,12 +96,31 @@ const phaseButtonStyle = {
   cursor: 'pointer',
 };
 
+const saveButtonStyle = {
+  padding: '5px 10px',
+  fontSize: 12,
+  borderRadius: 6,
+  border: '1px solid #55708a',
+  background: '#33506d',
+  color: '#fff',
+  cursor: 'pointer',
+} as const;
+
 function App() {
   const [isGameStarted, setIsGameStarted] = useState(false);
   // Ростеры держим в App, чтобы при возврате на экран сборки выбор не терялся.
   const [rosters, setRosters] = useState<RosterMap | undefined>(undefined);
   // Журнал партии открывается popup-ом из левого нижнего угла.
   const [logOpen, setLogOpen] = useState(false);
+  const [savedGame, setSavedGame] = useState(loadGameSave);
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(
+    savedGame?.savedAt ?? null,
+  );
+
+  useEffect(() => {
+    if (!isGameStarted) return;
+    return startAutoSave(setLastSavedAt);
+  }, [isGameStarted]);
 
   const state = useGameStore();
   const {
@@ -156,8 +191,31 @@ function App() {
 
   const backToBuilder = () => {
     resetGame();
+    clearGameSave();
+    setSavedGame(null);
+    setLastSavedAt(null);
     setIsGameStarted(false);
   };
+
+  const saveNow = () => {
+    const savedAt = saveGameNow();
+    if (savedAt !== null) setLastSavedAt(savedAt);
+  };
+
+  const resumeSavedGame = () => {
+    if (!savedGame || !restoreGameSave(savedGame)) return;
+    setLastSavedAt(savedGame.savedAt);
+    setSavedGame(null);
+    setIsGameStarted(true);
+  };
+
+  const discardSavedGame = () => {
+    clearGameSave();
+    setSavedGame(null);
+    setLastSavedAt(null);
+  };
+
+  const savedSummary = savedGame ? savedGameSummary(savedGame) : null;
 
   const playerChip = (player: PlayerId) => (
     <span
@@ -514,14 +572,61 @@ function App() {
 
   if (!isGameStarted) {
     return (
-      <ArmyBuilder
-        initialRosters={rosters}
-        initialScenario={scenario}
-        onStart={selectedRosters => {
-          setRosters(selectedRosters);
-          setIsGameStarted(true);
-        }}
-      />
+      <>
+        {savedSummary && (
+          <div
+            style={{
+              position: 'sticky',
+              top: 0,
+              zIndex: 20,
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              padding: '12px 20px',
+              background: '#1f2c3a',
+              borderBottom: '1px solid #c9a227',
+              fontSize: 14,
+            }}
+          >
+            <div>
+              <b>Найдена сохранённая партия</b>
+              <div style={{ fontSize: 13, opacity: 0.8 }}>
+                {scenarioById(savedSummary.scenario).name} ·{' '}
+                {savedSummary.setupStage === 'complete'
+                  ? `Ход ${savedSummary.turn}/6 · ${TURN_PHASE_LABEL[savedSummary.phase]}`
+                  : `Подготовка · ${SETUP_STAGE_LABEL[savedSummary.setupStage]}`}{' '}
+                · сохранено {formatSaveTime(savedSummary.savedAt)}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" onClick={resumeSavedGame} style={saveButtonStyle}>
+                Продолжить
+              </button>
+              <button
+                type="button"
+                onClick={discardSavedGame}
+                style={{ ...saveButtonStyle, background: 'transparent' }}
+              >
+                Удалить
+              </button>
+            </div>
+          </div>
+        )}
+        <ArmyBuilder
+          initialRosters={rosters}
+          initialScenario={scenario}
+          onStart={selectedRosters => {
+            // Старое автосохранение не должно пережить старт новой партии.
+            clearGameSave();
+            setSavedGame(null);
+            setLastSavedAt(null);
+            setRosters(selectedRosters);
+            setIsGameStarted(true);
+          }}
+        />
+      </>
     );
   }
 
@@ -603,6 +708,25 @@ function App() {
               {score.winner === 'draw' ? 'ничья' : `победа ${playerTitle(score.winner)}`}
             </div>
           )}
+
+          <div
+            style={{
+              marginTop: 10,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              fontSize: 12,
+              opacity: 0.85,
+            }}
+          >
+            <span title="Партия сохраняется в localStorage после каждого изменения">
+              💾 {lastSavedAt ? `Сохранено ${formatSaveTime(lastSavedAt)}` : 'Автосохранение включено'}
+            </span>
+            <button type="button" onClick={saveNow} style={saveButtonStyle}>
+              Сохранить
+            </button>
+          </div>
         </div>
       </div>
 
