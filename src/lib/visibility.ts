@@ -128,6 +128,56 @@ export type VisibilityResult = {
  *  - Большая: Слепая Зона — одна Линия Гексонов (узкий сектор);
  *  - Огромная: Укрытия не получает, её видят все.
  */
+const onSameHexsonLine = (a: HexCoord, b: HexCoord): boolean => {
+  const delta = { q: a.q - b.q, r: a.r - b.r };
+  return HEXSON_DIRS.some(
+    direction =>
+      delta.q * direction.r - delta.r * direction.q === 0 &&
+      delta.q * direction.q + delta.r * direction.r > 0,
+  );
+};
+
+/** Скрыт ли `other` от `observer` укрытием, за которым стоит сам observer. */
+const blindedByOwnCover = (
+  observer: Unit,
+  other: Unit,
+  covers: Set<string>,
+  hexsonCenters: Set<string>,
+): boolean => {
+  if (observer.size === 'huge') return false;
+  const observerCenter = hexsonOf(observer.position, hexsonCenters);
+  const otherCenter = hexsonOf(other.position, hexsonCenters);
+  if (
+    hexKey(observerCenter) === hexKey(otherCenter) ||
+    onSameHexsonLine(observerCenter, otherCenter)
+  ) {
+    return false;
+  }
+  const observerCovers = hexsonNeighbors(observerCenter).filter(neighbour =>
+    covers.has(hexKey(neighbour)),
+  );
+  if (observerCovers.length === 0) return false;
+
+  if (observer.size === 'big') {
+    return observerCovers.some(cover => {
+      const line = hexsonLine(observerCenter, cover);
+      const lineBeyond = line.concat(
+        line.map((hex, index) => {
+          const delta = { q: hex.q - cover.q, r: hex.r - cover.r };
+          return { q: hex.q + delta.q * index, r: hex.r + delta.r * index };
+        }),
+      );
+      return lineBeyond.some(
+        hex => hexKey(hex) === hexKey(otherCenter),
+      );
+    });
+  }
+
+  return observerCovers.some(cover =>
+    blindZone(observerCenter, cover).has(hexKey(otherCenter)),
+  );
+};
+
 export const canSee = (
   attacker: Unit,
   target: Unit,
@@ -141,63 +191,34 @@ export const canSee = (
   }
   const attackerCenter = hexsonOf(attacker.position, hexsonCenters);
   const targetCenter = hexsonOf(target.position, hexsonCenters);
-
-  if (target.size === 'huge') {
+  if (
+    hexKey(attackerCenter) === hexKey(targetCenter) ||
+    onSameHexsonLine(attackerCenter, targetCenter)
+  ) {
+    // В одном Гексоне или на одной Линии Гексонов укрытие не мешает.
     return { visible: true, hidden: false, inBlindZone: false };
   }
 
-  const targetCovers = hexsonNeighbors(targetCenter).filter(neighbour =>
-    covers.has(hexKey(neighbour)),
+  // Видимость взаимна: Слепая Зона как цели, так и самого стрелка
+  // может скрывать вторую миниатюру.
+  const targetHidden = blindedByOwnCover(
+    target,
+    attacker,
+    covers,
+    hexsonCenters,
   );
-  if (targetCovers.length === 0) {
-    return { visible: true, hidden: false, inBlindZone: false };
-  }
-
-  if (attackerCenter.q === targetCenter.q && attackerCenter.r === targetCenter.r) {
-    // В одном Гексоне укрытие не работает (миниатюры видят друг друга).
-    return { visible: true, hidden: false, inBlindZone: false };
-  }
-
-  // Правило: миниатюра на одной Линии Гексонов с целью видит её,
-  // даже если формально попадает в сектор Слепой Зоны.
-  const delta = {
-    q: attackerCenter.q - targetCenter.q,
-    r: attackerCenter.r - targetCenter.r,
+  const attackerHidden = blindedByOwnCover(
+    attacker,
+    target,
+    coverHexsons(terrain, hexsonCenters),
+    hexsonCenters,
+  );
+  const inBlind = targetHidden || attackerHidden;
+  return {
+    visible: !inBlind,
+    hidden: attackerHidden,
+    inBlindZone: inBlind,
   };
-  const sameHexsonLine = HEXSON_DIRS.some(
-    direction =>
-      delta.q * direction.r - delta.r * direction.q === 0 &&
-      delta.q * direction.q + delta.r * direction.r > 0,
-  );
-  if (sameHexsonLine) {
-    return { visible: true, hidden: false, inBlindZone: false };
-  }
-
-  if (target.size === 'big') {
-    // Большая миниатюра: Слепая Зона — Линия Гексонов к укрытию и дальше.
-    const inBlind = targetCovers.some(cover => {
-      const line = hexsonLine(targetCenter, cover);
-      const lineBeyond = line.concat(
-        line.map((hex, index) => {
-          const delta = { q: hex.q - cover.q, r: hex.r - cover.r };
-          return { q: hex.q + delta.q * index, r: hex.r + delta.r * index };
-        }),
-      );
-      return lineBeyond.some(
-        hex => hexKey(hex) === hexKey(attackerCenter),
-      );
-    });
-
-    // Преимущество: +1 Кубик Защиты вместо полной невидимости.
-    return { visible: !inBlind, hidden: false, inBlindZone: inBlind };
-  }
-
-  // У цели может быть несколько соседних укрытий — их Слепые Зоны
-  // объединяются. Атакующий скрыт, если попадает хотя бы в одну из них.
-  const inBlind = targetCovers.some(cover =>
-    blindZone(targetCenter, cover).has(hexKey(attackerCenter)),
-  );
-  return { visible: !inBlind, hidden: false, inBlindZone: inBlind };
 };
 
 /**

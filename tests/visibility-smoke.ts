@@ -44,6 +44,11 @@ if (canSee(behindCover, target, terrain, centers).visible) {
   throw new Error('Цель за укрытием должна быть скрыта со стороны Слепой Зоны');
 }
 
+// Если укрытие у самого стрелка, его Слепая Зона тоже скрывает цель.
+if (canSee(target, behindCover, terrain, centers).visible) {
+  throw new Error('Стрелок у укрытия не должен видеть цель в своей Слепой Зоне');
+}
+
 if (!canSee(sameLine, target, terrain, centers).visible) {
   throw new Error('Проверка линии видимости нестабильна');
 }
