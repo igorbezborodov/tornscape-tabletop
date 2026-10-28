@@ -49,14 +49,12 @@ import {
   clearGameSave,
   loadGameSave,
   restoreGameSave,
-  saveGameNow,
   savedGameSummary,
   startAutoSave,
 } from './lib/persistence';
 import {
-  downloadBattleJournal,
-  downloadBattleJournalHistory,
-} from './lib/battleJournal';
+  saveBattleJournalToServer,
+} from './lib/battleLogClient';
 
 const formatSaveTime = (timestamp: number): string =>
   new Date(timestamp).toLocaleString('ru-RU', {
@@ -65,16 +63,6 @@ const formatSaveTime = (timestamp: number): string =>
     hour: '2-digit',
     minute: '2-digit',
   });
-
-const smallLogButtonStyle = {
-  padding: '4px 7px',
-  borderRadius: 6,
-  border: '1px solid #55708a',
-  background: '#243243',
-  color: '#dbeafe',
-  cursor: 'pointer',
-  fontSize: 12,
-} as const;
 
 const panelStyle = {
   padding: 16,
@@ -129,6 +117,9 @@ function App() {
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(
     savedGame?.savedAt ?? null,
   );
+  const [logSaveStatus, setLogSaveStatus] = useState(
+    'Итоговый лог сохранится в logs/battle-journal при завершении партии',
+  );
 
   useEffect(() => {
     if (!isGameStarted) return;
@@ -182,6 +173,30 @@ function App() {
     resetGame,
   } = state;
 
+  // Итоговый лог отправляется на сервер только при завершении партии.
+  useEffect(() => {
+    if (!battleJournal.finishedAt) return;
+    let cancelled = false;
+    const journal = useGameStore.getState().battleJournal;
+    void (async () => {
+      try {
+        const saved = await saveBattleJournalToServer(journal);
+        if (cancelled) return;
+        setLogSaveStatus(`Итоговый лог сохранён: ${saved.folder}/${saved.base}.json`);
+      } catch (error) {
+        if (cancelled) return;
+        setLogSaveStatus(
+          error instanceof Error
+            ? `Итоговый лог не сохранён: ${error.message}`
+            : 'Итоговый лог не сохранён',
+        );
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [battleJournal.finishedAt]);
+
   const active = units.find(u => u.id === activeUnitId);
   // Реакции (Защита, Встречная Атака) заявляются в ход оппонента,
   // поэтому в списке Действий активной миниатюры не показываются.
@@ -223,11 +238,6 @@ function App() {
     setSavedGame(null);
     setLastSavedAt(null);
     setIsGameStarted(false);
-  };
-
-  const saveNow = () => {
-    const savedAt = saveGameNow();
-    if (savedAt !== null) setLastSavedAt(savedAt);
   };
 
   const resumeSavedGame = () => {
@@ -748,9 +758,12 @@ function App() {
             <span title="Партия сохраняется в localStorage после каждого изменения">
               💾 {lastSavedAt ? `Сохранено ${formatSaveTime(lastSavedAt)}` : 'Автосохранение включено'}
             </span>
-            <button type="button" onClick={saveNow} style={saveButtonStyle}>
-              Сохранить
-            </button>
+            <span
+              title={logSaveStatus}
+              style={{ fontSize: 11, opacity: 0.7, maxWidth: 220, textAlign: 'right' }}
+            >
+              {logSaveStatus}
+            </span>
           </div>
         </div>
       </div>
@@ -1347,30 +1360,6 @@ function App() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <button
                 type="button"
-                onClick={() => downloadBattleJournal(battleJournal, 'json')}
-                style={{ ...smallLogButtonStyle, borderColor: '#8a6a3a' }}
-                title="Скачать полный лог партии в JSON"
-              >
-                JSON
-              </button>
-              <button
-                type="button"
-                onClick={() => downloadBattleJournal(battleJournal, 'md')}
-                style={smallLogButtonStyle}
-                title="Скачать лог партии в Markdown"
-              >
-                Markdown
-              </button>
-              <button
-                type="button"
-                onClick={downloadBattleJournalHistory}
-                style={smallLogButtonStyle}
-                title="Скачать историю последних партий"
-              >
-                История
-              </button>
-              <button
-                type="button"
                 onClick={() => setLogOpen(false)}
                 aria-label="Закрыть журнал"
                 style={{
@@ -1389,10 +1378,13 @@ function App() {
               </button>
             </div>
           </div>
+          <div style={{ fontSize: 12, opacity: 0.72, marginBottom: 6 }}>
+            {logSaveStatus}
+          </div>
           {battleJournal.entries.length > logs.length && (
             <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 6 }}>
-              В окне — последние {logs.length} записей; полный лог доступен по
-              кнопкам «JSON» / «Markdown».
+              В окне — последние {logs.length} записей; полный лог сохраняется
+              на сервере при завершении партии.
             </div>
           )}
           <div style={{ overflowY: 'auto', fontSize: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>

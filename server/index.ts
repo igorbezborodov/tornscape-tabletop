@@ -4,16 +4,25 @@
 // заклинания и снаряжение с лимитами количества.
 import express from "express";
 import cors from "cors";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { prisma } from "./prisma.js";
 // Общий лимит ростера: клиент и сервер проверяют заклинания одинаково.
 import { SPELLS_PER_ROSTER } from "../src/lib/rosterLimits.js";
+import {
+  battleJournalFileBase,
+  battleJournalToJson,
+  battleJournalToMarkdown,
+  type BattleJournalFileData,
+} from "../src/lib/battleJournalFormat.js";
 
 const app = express();
 const PORT = Number(process.env["PORT"] ?? 3001); // Отдельный порт от Vite (5173)
+const BATTLE_LOG_DIR = path.resolve(process.cwd(), "logs", "battle-journal");
 
 // Middleware
 app.use(cors()); // Разрешаем запросы с фронтенда
-app.use(express.json()); // Учим сервер принимать JSON
+app.use(express.json({ limit: "20mb" })); // Журнал партии может быть большим
 
 // --- Карточные данные юнита ---
 // В SQLite JSON хранится строками (Prisma Json для SQLite не используем):
@@ -110,6 +119,7 @@ app.get("/", (_req, res) => {
     source: "https://armybuilder.torn-world.com",
     endpoints: [
       "GET /api/health",
+      "POST /api/battle-logs",
       "GET /api/catalog",
       "GET /api/formats",
       "GET /api/domains",
@@ -125,6 +135,44 @@ app.get("/", (_req, res) => {
 // 1. Проверка живости сервера
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
+});
+
+// 1б. Итоговый журнал партии: все файлы складываются в одну папку проекта.
+app.post("/api/battle-logs", async (req, res) => {
+  try {
+    const journal = req.body as BattleJournalFileData;
+    if (
+      !journal ||
+      journal.version !== 1 ||
+      typeof journal.id !== "string" ||
+      !Array.isArray(journal.entries)
+    ) {
+      res.status(400).json({ error: "Некорректный журнал партии" });
+      return;
+    }
+    const base = battleJournalFileBase(journal);
+    await fs.mkdir(BATTLE_LOG_DIR, { recursive: true });
+    await Promise.all([
+      fs.writeFile(
+        path.join(BATTLE_LOG_DIR, `${base}.json`),
+        battleJournalToJson(journal),
+        "utf8",
+      ),
+      fs.writeFile(
+        path.join(BATTLE_LOG_DIR, `${base}.md`),
+        battleJournalToMarkdown(journal),
+        "utf8",
+      ),
+    ]);
+    res.status(201).json({
+      saved: true,
+      base,
+      folder: "logs/battle-journal",
+    });
+  } catch (error) {
+    console.error("Не удалось сохранить журнал партии:", error);
+    res.status(500).json({ error: "Ошибка сохранения журнала партии" });
+  }
 });
 
 // 2. Размеры каталога и доступные форматы ростера

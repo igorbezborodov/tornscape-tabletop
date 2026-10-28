@@ -4,13 +4,19 @@ import type {
   PlayerId,
   RosterUnitInput,
   TurnPhase,
-} from '../types/game';
+} from '../types/game.js';
 import type {
   MatchScore,
   PlayerScenarioStats,
   ScenarioId,
-} from './scenarios';
-import type { HazardTerrainChoice } from './setup';
+} from './scenarios.js';
+import type { HazardTerrainChoice } from './setup.js';
+import {
+  battleJournalFileBase as formatFileBase,
+  battleJournalToJson as formatJson,
+  battleJournalToMarkdown as formatMarkdown,
+  type BattleJournalFileData,
+} from './battleJournalFormat';
 
 export const BATTLE_JOURNAL_HISTORY_KEY = 'tornscape:battle-journal-history';
 export const BATTLE_JOURNAL_HISTORY_LIMIT = 20;
@@ -226,90 +232,11 @@ export const archiveStoredBattleJournal = (): void => {
   }
 };
 
-const downloadText = (text: string, filename: string, mime: string): void => {
-  if (typeof document === 'undefined') return;
-  const blob = new Blob([text], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.style.display = 'none';
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
-};
-
 export const battleJournalToJson = (journal: BattleJournal): string =>
-  JSON.stringify(journal, null, 2);
+  formatJson(journal as unknown as BattleJournalFileData);
 
-export const battleJournalToMarkdown = (journal: BattleJournal): string => {
-  const lines: string[] = [];
-  lines.push(`# Лог партии ${journal.id}`);
-  lines.push('');
-  lines.push(`- Сценарий: ${journal.scenario}`);
-  lines.push(`- Опасный ландшафт: ${journal.hazard}`);
-  lines.push(`- Начало: ${new Date(journal.startedAt).toLocaleString('ru-RU')}`);
-  if (journal.finishedAt) {
-    lines.push(
-      `- Завершение: ${new Date(journal.finishedAt).toLocaleString('ru-RU')}`,
-    );
-  }
-  if (journal.score) {
-    lines.push(
-      `- Счёт: Игрок 1 — ${journal.score.player1}, Игрок 2 — ${journal.score.player2}, победитель — ${journal.score.winner}`,
-    );
-  }
-  for (const player of ['player1', 'player2'] as PlayerId[]) {
-    lines.push('');
-    lines.push(`## ${player === 'player1' ? 'Игрок 1' : 'Игрок 2'}`);
-    lines.push('');
-    lines.push('### Ростер');
-    for (const unit of journal.players[player].units) {
-      lines.push(
-        `- ${unit.name} (${unit.points} очк., ${unit.size})` +
-          (unit.isLeader ? ' — Лидер' : '') +
-          (unit.equipment.length > 0
-            ? `; снаряжение: ${unit.equipment.join(', ')}`
-            : ''),
-      );
-    }
-    if (journal.players[player].godCards.length > 0) {
-      lines.push('');
-      lines.push('### Карты Богов');
-      for (const card of journal.players[player].godCards) {
-        lines.push(`- ${card.name}`);
-      }
-    }
-  }
-  lines.push('');
-  lines.push('## Журнал');
-  lines.push('');
-  for (const entry of journal.entries) {
-    lines.push(
-      `- [Ход ${entry.turn} · ${entry.phase}]` +
-        (entry.step ? ` [${entry.step}]` : '') +
-        ` ${entry.text}`,
-    );
-  }
-  return lines.join('\n');
-};
+export const battleJournalToMarkdown = (journal: BattleJournal): string =>
+  formatMarkdown(journal as unknown as BattleJournalFileData);
 
-export const downloadBattleJournal = (
-  journal: BattleJournal,
-  format: 'json' | 'md' = 'json',
-): void => {
-  downloadText(
-    format === 'json' ? battleJournalToJson(journal) : battleJournalToMarkdown(journal),
-    `${journal.id}.${format}`,
-    format === 'json' ? 'application/json' : 'text/markdown',
-  );
-};
-
-export const downloadBattleJournalHistory = (): void => {
-  downloadText(
-    JSON.stringify(loadBattleJournalHistory(), null, 2),
-    'tornscape-battle-journals.json',
-    'application/json',
-  );
-};
+export const battleJournalFileBase = (journal: BattleJournal): string =>
+  formatFileBase(journal as unknown as BattleJournalFileData);

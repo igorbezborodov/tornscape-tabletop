@@ -5,6 +5,7 @@ import {
 } from '../src/lib/rosterRules';
 import {
   archiveBattleJournal,
+  battleJournalFileBase,
   battleJournalToJson,
   battleJournalToMarkdown,
   loadBattleJournalHistory,
@@ -99,6 +100,16 @@ const history = loadBattleJournalHistory();
 console.log('journal history', history.length);
 if (history.length !== 1 || history[0]?.id !== state.battleJournal.id) {
   throw new Error('История партии не сохранилась или задвоилась');
+}
+
+const base = battleJournalFileBase(state.battleJournal);
+if (
+  !base.startsWith('Tornscape_battle_') ||
+  !base.includes('meetingEngagement') ||
+  !base.includes('flame') ||
+  !base.includes('Летописец_p1_vs_Летописец_p2')
+) {
+  throw new Error(`Неверное типизированное имя лога: ${base}`);
 }
 
 console.log('OK battle journal');
