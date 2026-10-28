@@ -1,7 +1,8 @@
 import { activeActions, type GameState } from '../store/gameStore';
 import { scoreMatch } from '../lib/scenarios';
 import { hexKey } from '../lib/hex';
-import { unitDistance } from '../lib/footprint';
+import { attackDistance, unitDistance } from '../lib/footprint';
+import { canSee } from '../lib/visibility';
 import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
 import type {
   AgentDifficulty,
@@ -89,8 +90,24 @@ export const expectedAttackValue = (
   ) {
     return 0;
   }
-  const distance = unitDistance(attacker, target, state.hexsonCenters);
+  const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+  const distance = attackDistance(
+    attacker,
+    target,
+    state.hexsonCenters,
+    kind,
+  );
   if (distance > tile.range) return 0;
+  if (
+    !canSee(
+      attacker,
+      target,
+      state.terrain,
+      state.hexsonCenters,
+    ).visible
+  ) {
+    return 0;
+  }
   const damage = tile.damage ?? 1;
   const attackDice =
     (tile.pool?.attack ?? 0) + (tile.pool?.mastery ?? 0);
@@ -122,8 +139,12 @@ const bestAttackFrom = (
           return false;
         }
         return (
-          unitDistance(moved, enemy, state.hexsonCenters) <=
-          candidate.range
+          attackDistance(
+            moved,
+            enemy,
+            state.hexsonCenters,
+            candidate.kind === 'rangedAttack' ? 'ranged' : 'melee',
+          ) <= candidate.range
         );
       });
       return tile

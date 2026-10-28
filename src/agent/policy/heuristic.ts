@@ -1,7 +1,8 @@
 import type { GameState } from '../../store/gameStore';
 import { actionById } from '../../lib/actions';
 import { hexDistance, hexKey } from '../../lib/hex';
-import { unitDistance } from '../../lib/footprint';
+import { attackDistance, unitDistance } from '../../lib/footprint';
+import { canSee } from '../../lib/visibility';
 import type { HexCoord, PlayerId, TerrainType, Unit } from '../../types/game';
 import {
   priceAdjustedUnitPriorBonus,
@@ -89,8 +90,25 @@ const positionScore = (
   unit: Unit,
   hex: HexCoord,
 ): number => {
-  const enemyDistance = nearestEnemyDistance(state, player, hex);
-  const desired = isRangedUnit(unit) ? 3 : 1;
+  const moved = { ...unit, position: hex };
+  const enemyDistance = isRangedUnit(unit)
+    ? (() => {
+        const enemies = enemiesOf(state, player);
+        return enemies.length > 0
+          ? Math.min(
+              ...enemies.map(enemy =>
+                attackDistance(
+                  moved,
+                  enemy,
+                  state.hexsonCenters,
+                  'ranged',
+                ),
+              ),
+            )
+          : 0;
+      })()
+    : nearestEnemyDistance(state, player, hex);
+  const desired = isRangedUnit(unit) ? 2 : 1;
   const approach = -Math.abs(enemyDistance - desired) * 2.5;
   const objective = -nearestObjectiveDistance(state, hex) * 0.6;
   const onWhirlwind = state.whirlwinds.some(
@@ -120,10 +138,23 @@ const attackScore = (
     tile => tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
   );
   const best = tiles
-    .filter(
-      tile =>
-        unitDistance(attacker, target, state.hexsonCenters) <= tile.range,
-    )
+    .filter(tile => {
+      const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+      return (
+        attackDistance(
+          attacker,
+          target,
+          state.hexsonCenters,
+          kind,
+        ) <= tile.range &&
+        canSee(
+          attacker,
+          target,
+          state.terrain,
+          state.hexsonCenters,
+        ).visible
+      );
+    })
     .map(tile => {
       const damage = tile.damage ?? 1;
       const attackDice =
