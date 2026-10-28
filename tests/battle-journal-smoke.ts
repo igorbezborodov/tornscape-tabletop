@@ -9,6 +9,7 @@ import {
   battleJournalToJson,
   battleJournalToMarkdown,
   loadBattleJournalHistory,
+  normalizeBattleJournal,
 } from '../src/lib/battleJournal';
 import { useGameStore } from '../src/store/gameStore';
 
@@ -58,6 +59,10 @@ if (journal.players.player1.units[0]?.name !== 'Летописец p1') {
 if (journal.players.player2.units[0]?.name !== 'Летописец p2') {
   throw new Error('В журнал не попал ростер Игрока 2');
 }
+const startEvent = journal.events.find(event => event.type === 'battle_start');
+if (!startEvent || startEvent.data?.scenario !== 'meetingEngagement') {
+  throw new Error('В журнале нет структурированного события начала партии');
+}
 
 store.getState().finishMatch();
 state = store.getState();
@@ -73,15 +78,34 @@ if (state.battleJournal.entries.length === 0) {
 if (!state.battleJournal.entries.every(entry => entry.turn >= 1 && entry.phase)) {
   throw new Error('Записи журнала без хода или фазы');
 }
+if (
+  !state.battleJournal.events.some(event => event.type === 'match_end')
+) {
+  throw new Error('В журнале нет структурированного события конца партии');
+}
+if (
+  !state.battleJournal.events.every(
+    event =>
+      Boolean(event.id) &&
+      event.turn >= 1 &&
+      Boolean(event.phase) &&
+      Boolean(event.type),
+  )
+) {
+  throw new Error('Структурированные события без id, хода, фазы или типа');
+}
 const json = battleJournalToJson(state.battleJournal);
 const markdown = battleJournalToMarkdown(state.battleJournal);
 if (
   !json.includes('Летописец p1') ||
+  !json.includes('"events"') ||
+  !json.includes('"match_end"') ||
   !markdown.includes('## Ростер') ||
+  !markdown.includes('### Сводка событий') ||
   !markdown.includes('## Журнал') ||
   !markdown.includes('Счёт:')
 ) {
-  throw new Error('Экспорт журнала не содержит ростер, записи или счёт');
+  throw new Error('Экспорт журнала не содержит ростер, события, записи или счёт');
 }
 
 // История сохраняется в localStorage (в тестовом окружении подменяем storage).
@@ -100,6 +124,23 @@ const history = loadBattleJournalHistory();
 console.log('journal history', history.length);
 if (history.length !== 1 || history[0]?.id !== state.battleJournal.id) {
   throw new Error('История партии не сохранилась или задвоилась');
+}
+if (
+  history[0]?.version !== 2 ||
+  history[0]?.events.length !== state.battleJournal.events.length
+) {
+  throw new Error('История не сохранила структурированные события');
+}
+
+// Журнал старого формата без events переводится в версию 2.
+const legacy = {
+  ...state.battleJournal,
+  version: 1 as const,
+} as unknown as Parameters<typeof normalizeBattleJournal>[0];
+delete (legacy as { events?: unknown }).events;
+const normalized = normalizeBattleJournal(legacy);
+if (normalized.version !== 2 || normalized.events.length !== 0) {
+  throw new Error('Старый журнал не переведён в структурированный формат');
 }
 
 const base = battleJournalFileBase(state.battleJournal);

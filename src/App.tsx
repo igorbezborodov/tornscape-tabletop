@@ -1356,6 +1356,9 @@ function App() {
               {battleJournal.entries.length > 0
                 ? ` · ${battleJournal.entries.length}`
                 : ''}
+              {battleJournal.events.length > 0
+                ? ` · событий ${battleJournal.events.length}`
+                : ''}
             </h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <button

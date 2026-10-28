@@ -900,3 +900,63 @@ export type BattleLog = {
   /** Шаг правил, к которому относится запись (для обучающего лога). */
   step?: string;
 };
+
+/** Машиночитаемое событие журнала: кто, что, кем и с каким результатом. */
+export type BattleLogEventType =
+  | 'battle_start'
+  | 'setup'
+  | 'initiative'
+  | 'deployment'
+  | 'turn_start'
+  | 'phase'
+  | 'activation_start'
+  | 'activation_end'
+  | 'move'
+  | 'action'
+  | 'attack'
+  | 'reaction'
+  | 'damage'
+  | 'death'
+  | 'status'
+  | 'summon'
+  | 'god_card'
+  | 'ethereal'
+  | 'whirlwind'
+  | 'vp'
+  | 'match_end'
+  | 'system';
+
+export type BattleLogUnitRef = {
+  id: string;
+  name: string;
+  player: PlayerId;
+};
+
+export type BattleLogActionRef = {
+  id: string;
+  name: string;
+  kind?: string;
+  timeCost?: number;
+};
+
+/**
+ * Структурированная запись журнала. Хранится рядом с текстовыми записями и
+ * привязана к тому же Ходу/Фазе; `data` содержит детали конкретного события
+ * (броски, урон, путь, идентификаторы эффектов) в JSON-совместимом виде.
+ */
+export type BattleLogEvent = {
+  id: string;
+  timestamp: number;
+  turn: number;
+  phase: TurnPhase;
+  step?: string;
+  type: BattleLogEventType;
+  player?: PlayerId;
+  actor?: BattleLogUnitRef;
+  target?: BattleLogUnitRef;
+  action?: BattleLogActionRef;
+  from?: HexCoord;
+  to?: HexCoord;
+  amount?: number;
+  data?: Record<string, unknown>;
+};

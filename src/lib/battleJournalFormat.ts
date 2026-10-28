@@ -16,7 +16,7 @@ export type BattleJournalFilePlayer = {
 };
 
 export type BattleJournalFileData = {
-  version: 1;
+  version: 1 | 2;
   id: string;
   startedAt: number;
   finishedAt?: number;
@@ -29,6 +29,8 @@ export type BattleJournalFileData = {
     step?: string;
     text: string;
   }>;
+  /** Машиночитаемые события; JSON сохраняет их без изменений. */
+  events?: Array<Record<string, unknown>>;
   score?: {
     player1: number;
     player2: number;
@@ -38,6 +40,31 @@ export type BattleJournalFileData = {
 
 export const battleJournalToJson = (journal: BattleJournalFileData): string =>
   JSON.stringify(journal, null, 2);
+
+const EVENT_TYPE_LABEL: Record<string, string> = {
+  battle_start: 'Начало партии',
+  setup: 'Подготовка',
+  initiative: 'Инициатива',
+  deployment: 'Расстановка',
+  turn_start: 'Начало хода',
+  phase: 'Смена фазы',
+  activation_start: 'Начало активации',
+  activation_end: 'Конец активации',
+  move: 'Перемещение',
+  action: 'Действие',
+  attack: 'Атака',
+  reaction: 'Реакция',
+  damage: 'Урон',
+  death: 'Гибель',
+  status: 'Статус',
+  summon: 'Призыв',
+  god_card: 'Карта Бога',
+  ethereal: 'Эфирное явление',
+  whirlwind: 'Эфирный Вихрь',
+  vp: 'Победные очки',
+  match_end: 'Конец партии',
+  system: 'Система',
+};
 
 const fileNamePart = (value: string): string =>
   Array.from(value)
@@ -87,6 +114,9 @@ export const battleJournalToMarkdown = (
       `- Завершение: ${new Date(journal.finishedAt).toLocaleString('ru-RU')}`,
     );
   }
+  if (journal.events && journal.events.length > 0) {
+    lines.push(`- Структурированных событий: ${journal.events.length}`);
+  }
   if (journal.score) {
     lines.push(
       `- Счёт: Игрок 1 — ${journal.score.player1}, Игрок 2 — ${journal.score.player2}, победитель — ${journal.score.winner}`,
@@ -119,6 +149,21 @@ export const battleJournalToMarkdown = (
   lines.push('');
   lines.push('## Журнал');
   lines.push('');
+  const eventCounts = new Map<string, number>();
+  for (const event of journal.events ?? []) {
+    const type = typeof event.type === 'string' ? event.type : 'system';
+    eventCounts.set(type, (eventCounts.get(type) ?? 0) + 1);
+  }
+  if (eventCounts.size > 0) {
+    lines.push('### Сводка событий');
+    lines.push('');
+    for (const [type, count] of [...eventCounts].sort((a, b) =>
+      a[0].localeCompare(b[0]),
+    )) {
+      lines.push(`- ${EVENT_TYPE_LABEL[type] ?? type}: ${count}`);
+    }
+    lines.push('');
+  }
   for (const entry of journal.entries) {
     lines.push(
       `- [Ход ${entry.turn} · ${entry.phase}]` +

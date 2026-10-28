@@ -517,5 +517,16 @@ const steps = new Set(
 );
 console.log(`Шаги правил в журнале: ${[...steps].join(', ')}`);
 console.log(`Записей в журнале: ${state.logs.length}`);
+const eventTypes = new Set(
+  state.battleJournal.events.map(event => event.type),
+);
+console.log(
+  `Структурированных событий: ${state.battleJournal.events.length} (${[
+    ...eventTypes,
+  ].join(', ')})`,
+);
+if (eventTypes.size < 8) {
+  throw new Error('в структурированном журнале слишком мало типов событий');
+}
 
 console.log('\nOK: сквозной цикл правил прошёл без ошибок.');

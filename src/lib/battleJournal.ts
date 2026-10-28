@@ -1,5 +1,7 @@
 import type {
   BattleLog,
+  BattleLogEvent,
+  BattleLogEventType,
   GodCardInput,
   PlayerId,
   RosterUnitInput,
@@ -21,6 +23,10 @@ import {
 export const BATTLE_JOURNAL_HISTORY_KEY = 'tornscape:battle-journal-history';
 export const BATTLE_JOURNAL_HISTORY_LIMIT = 20;
 export const BATTLE_JOURNAL_ENTRY_LIMIT = 20_000;
+export const BATTLE_JOURNAL_EVENT_LIMIT = 20_000;
+
+export type BattleJournalEvent = BattleLogEvent;
+export type BattleJournalEventType = BattleLogEventType;
 
 export type BattleJournalRosterUnit = {
   id: string;
@@ -61,7 +67,7 @@ export type BattleJournalEntry = BattleLog & {
 };
 
 export type BattleJournal = {
-  version: 1;
+  version: 2;
   id: string;
   startedAt: number;
   finishedAt?: number;
@@ -72,9 +78,28 @@ export type BattleJournal = {
     godCards: BattleJournalGodCard[];
   }>;
   entries: BattleJournalEntry[];
+  /** Машиночитаемая история действий, бросков и изменений состояния. */
+  events: BattleJournalEvent[];
   score?: MatchScore | null;
   stats?: Record<PlayerId, PlayerScenarioStats> | null;
 };
+
+/** Журнал старого формата: без структурированных событий. */
+export type LegacyBattleJournal = Omit<BattleJournal, 'version' | 'events'> & {
+  version: 1;
+  events?: BattleJournalEvent[];
+};
+
+export const normalizeBattleJournal = (
+  journal: BattleJournal | LegacyBattleJournal,
+): BattleJournal =>
+  journal.version === 2 && Array.isArray(journal.events)
+    ? journal
+    : {
+        ...journal,
+        version: 2,
+        events: journal.events ?? [],
+      };
 
 const rosterUnit = (unit: RosterUnitInput): BattleJournalRosterUnit => ({
   id: unit.id,
@@ -110,7 +135,7 @@ const godCard = (card: GodCardInput): BattleJournalGodCard => ({
 });
 
 export const emptyBattleJournal = (): BattleJournal => ({
-  version: 1,
+  version: 2,
   id: 'battle-empty',
   startedAt: Date.now(),
   scenario: 'meetingEngagement',
@@ -120,6 +145,7 @@ export const emptyBattleJournal = (): BattleJournal => ({
     player2: { units: [], godCards: [] },
   },
   entries: [],
+  events: [],
   score: null,
   stats: null,
 });
@@ -131,7 +157,7 @@ export const createBattleJournal = (args: {
   player2Units: RosterUnitInput[];
   godCards?: Record<PlayerId, GodCardInput[]>;
 }): BattleJournal => ({
-  version: 1,
+  version: 2,
   id: `battle-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   startedAt: Date.now(),
   scenario: args.scenario ?? 'meetingEngagement',
@@ -147,6 +173,7 @@ export const createBattleJournal = (args: {
     },
   },
   entries: [],
+  events: [],
   score: null,
   stats: null,
 });
@@ -159,12 +186,28 @@ export const appendBattleJournalEntries = (
   entries: [...journal.entries, ...entries].slice(-BATTLE_JOURNAL_ENTRY_LIMIT),
 });
 
+export const appendBattleJournalEvents = (
+  journal: BattleJournal,
+  events: BattleJournalEvent[],
+): BattleJournal => ({
+  ...journal,
+  events: [...journal.events, ...events].slice(-BATTLE_JOURNAL_EVENT_LIMIT),
+});
+
 const storageAvailable = (): boolean => {
   try {
     return typeof localStorage !== 'undefined';
   } catch {
     return false;
   }
+};
+
+const isStoredBattleJournal = (
+  item: unknown,
+): item is BattleJournal | LegacyBattleJournal => {
+  if (!item || typeof item !== 'object') return false;
+  const version = (item as { version?: unknown }).version;
+  return version === 1 || version === 2;
 };
 
 const readHistory = (): BattleJournal[] => {
@@ -174,12 +217,7 @@ const readHistory = (): BattleJournal[] => {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed)
-      ? (parsed.filter(
-          item =>
-            item &&
-            typeof item === 'object' &&
-            (item as BattleJournal).version === 1,
-        ) as BattleJournal[])
+      ? parsed.filter(isStoredBattleJournal).map(normalizeBattleJournal)
       : [];
   } catch {
     return [];
@@ -188,13 +226,17 @@ const readHistory = (): BattleJournal[] => {
 
 /**
  * Сохраняет завершённую или покинутую партию в историю. Одинаковые id
- * заменяются, поэтому повторный вызов не создаёт дубль.
+ * заменяются, поэтому повторный вызов не создаёт дубль. Журналы старого
+ * формата переводятся в актуальную версию при сохранении.
  */
-export const archiveBattleJournal = (journal: BattleJournal): void => {
-  if (journal.id === 'battle-empty' || journal.entries.length === 0) return;
+export const archiveBattleJournal = (
+  journal: BattleJournal | LegacyBattleJournal,
+): void => {
+  const normalized = normalizeBattleJournal(journal);
+  if (normalized.id === 'battle-empty' || normalized.entries.length === 0) return;
   if (!storageAvailable()) return;
-  const history = readHistory().filter(item => item.id !== journal.id);
-  history.unshift(journal);
+  const history = readHistory().filter(item => item.id !== normalized.id);
+  history.unshift(normalized);
   const trimmed = history.slice(0, BATTLE_JOURNAL_HISTORY_LIMIT);
   // Если localStorage переполнен, сохраняем более свежие партии, отбрасывая
   // самые старые, а не теряем текущий лог целиком.
@@ -223,10 +265,12 @@ export const archiveStoredBattleJournal = (): void => {
     const raw = localStorage.getItem('tornscape:save');
     if (!raw) return;
     const parsed = JSON.parse(raw) as {
-      state?: { battleJournal?: BattleJournal };
+      state?: { battleJournal?: BattleJournal | LegacyBattleJournal };
     };
     const journal = parsed.state?.battleJournal;
-    if (journal && journal.version === 1) archiveBattleJournal(journal);
+    if (journal && (journal.version === 1 || journal.version === 2)) {
+      archiveBattleJournal(journal);
+    }
   } catch {
     // Повреждённый снимок не должен мешать начать новую партию.
   }

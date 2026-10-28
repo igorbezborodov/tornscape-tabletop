@@ -177,6 +177,17 @@ try {
 }
 let state = store.getState();
 console.log('smoke charge', state.smokeCharges);
+const attackEvent = state.battleJournal.events.find(
+  event => event.type === 'attack',
+);
+if (
+  !attackEvent ||
+  attackEvent.actor?.id !== attacker.id ||
+  attackEvent.target?.id !== target.id ||
+  typeof attackEvent.data?.damage !== 'number'
+) {
+  throw new Error('Атака не попала в структурированный журнал');
+}
 if (state.smokeCharges.length !== 1) {
   throw new Error('Дымовой заряд не создан');
 }

@@ -22,7 +22,7 @@ const BATTLE_LOG_DIR = path.resolve(process.cwd(), "logs", "battle-journal");
 
 // Middleware
 app.use(cors()); // Разрешаем запросы с фронтенда
-app.use(express.json({ limit: "20mb" })); // Журнал партии может быть большим
+app.use(express.json({ limit: "50mb" })); // Журнал с событиями может быть большим
 
 // --- Карточные данные юнита ---
 // В SQLite JSON хранится строками (Prisma Json для SQLite не используем):
@@ -143,7 +143,7 @@ app.post("/api/battle-logs", async (req, res) => {
     const journal = req.body as BattleJournalFileData;
     if (
       !journal ||
-      journal.version !== 1 ||
+      (journal.version !== 1 && journal.version !== 2) ||
       typeof journal.id !== "string" ||
       !Array.isArray(journal.entries)
     ) {

@@ -148,6 +148,26 @@ if (!unit.stateMarkers.includes('burning')) {
 if (!state.logs.some(entry => entry.text.includes('Проход через Опасный ландшафт'))) {
   throw new Error('В журнале нет прохода через Опасный ландшафт');
 }
+if (
+  !state.battleJournal.events.some(
+    event => event.type === 'activation_start' && event.actor?.id === active.id,
+  )
+) {
+  throw new Error('Начало Активации не попало в структурированный журнал');
+}
+const moveEvent = state.battleJournal.events.find(
+  event => event.type === 'move' && event.actor?.id === active.id,
+);
+if (
+  !moveEvent ||
+  !moveEvent.from ||
+  !moveEvent.to ||
+  hexKey(moveEvent.from) !== hexKey(pathA) ||
+  hexKey(moveEvent.to) !== hexKey(pathC) ||
+  moveEvent.action?.id !== 'step'
+) {
+  throw new Error('Перемещение не попало в структурированный журнал');
+}
 
 // 2. Альтернативный ручной маршрут обходит опасный Гекс.
 reset(new Map([[hexKey(pathB), { type: 'flame', coverBonus: 0 }]]));

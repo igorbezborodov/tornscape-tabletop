@@ -246,11 +246,15 @@ import {
 } from '../lib/scenarios';
 import {
   appendBattleJournalEntries,
+  appendBattleJournalEvents,
   archiveBattleJournal,
   archiveStoredBattleJournal,
   createBattleJournal,
   emptyBattleJournal,
+  normalizeBattleJournal,
   type BattleJournal,
+  type BattleJournalEvent,
+  type LegacyBattleJournal,
 } from '../lib/battleJournal';
 
 const ROWS = 7;
@@ -3587,6 +3591,45 @@ function addLogs(entries: Array<string | { text: string; step?: string }>): void
 }
 
 const log = (text: string, step?: string) => addLogs([{ text, step }]);
+
+/** Ссылка на миниатюру для машиночитаемого события журнала. */
+const journalUnitRef = (unit: Unit) => ({
+  id: unit.id,
+  name: unit.name,
+  player: unit.player,
+});
+
+/** Ссылка на Действие для машиночитаемого события журнала. */
+const journalActionRef = (tile: ActionTile) => ({
+  id: tile.id,
+  name: tile.name,
+  kind: tile.kind,
+  timeCost: tile.timeCost,
+});
+
+/**
+ * Дописывает структурированное событие в журнал. События идут отдельным
+ * потоком от текстовых записей: интерфейс показывает текст, а агент и
+ * аналитика читают `battleJournal.events`.
+ */
+const recordJournalEvent = (
+  event: Omit<BattleJournalEvent, 'id' | 'timestamp' | 'turn' | 'phase'>,
+): void => {
+  useGameStore.setState(state => ({
+    battleJournal: appendBattleJournalEvents(
+      state.battleJournal ?? emptyBattleJournal(),
+      [
+        {
+          ...event,
+          id: `event-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: Date.now(),
+          turn: state.turn,
+          phase: state.phase,
+        },
+      ],
+    ),
+  }));
+};
 
 /** Зона Плохой Видимости: Вихрь с соседними Гексонами и Гексоны с облаком. */
 const unitInPoorVisibilityZone = (
@@ -7978,6 +8021,20 @@ export const useGameStore = create<GameState>((set, get) => ({
         ),
       ],
     });
+
+    recordJournalEvent({
+      type: 'battle_start',
+      step: 'Шаг 1',
+      data: {
+        scenario,
+        hazard: options.hazard ?? 'none',
+        player1Units: army1.length,
+        player2Units: army2.length,
+        whirlwinds: field.whirlwinds.length,
+        scenarioMarkers: field.markers.length,
+        deploymentZones: field.zones.length,
+      },
+    });
   },
 
   setDefenseChoice: choice => set({ defenseChoice: choice }),
@@ -9881,6 +9938,22 @@ export const useGameStore = create<GameState>((set, get) => ({
     const current = get();
     const updated =
       current.whirlwinds.find(item => item.id === whirlwind.id) ?? whirlwind;
+    recordJournalEvent({
+      type: 'whirlwind',
+      step: 'Эфирные Явления',
+      player: context.player,
+      actor: senseUnit ? journalUnitRef(senseUnit) : undefined,
+      data: {
+        stage: 'hit',
+        whirlwindId: updated.id,
+        position: updated.position,
+        domain: updated.domain ?? null,
+        requestedDomain: domain ?? null,
+        stabilized,
+        allegiance: allegianceFor(updated, domain),
+        activeUnitId: context.activeUnitId ?? null,
+      },
+    });
     get().beginEtherealDraw(
       {
         ...context,
@@ -10084,6 +10157,19 @@ export const useGameStore = create<GameState>((set, get) => ({
         `«${card.name}» отправлена в «Ожидающие срабатывания». Приоритет ответа: ${playerTitle(otherPlayer(player))}.`,
         'Карты Богов',
       );
+      recordJournalEvent({
+        type: 'god_card',
+        step: 'Карты Богов',
+        player,
+        target: target ? journalUnitRef(target) : undefined,
+        data: {
+          slug: card.slug,
+          name: card.name,
+          stage: 'queued',
+          cost,
+          domains: card.domains,
+        },
+      });
       return;
     }
 
@@ -12073,6 +12159,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
     addLogs(entries.map(text => ({ text, step: 'Карты Богов' })));
+    recordJournalEvent({
+      type: 'god_card',
+      step: 'Карты Богов',
+      player,
+      target: target ? journalUnitRef(target) : undefined,
+      data: {
+        slug: card.slug,
+        name: card.name,
+        stage: 'resolved',
+        cost,
+        domains: card.domains,
+      },
+    });
     if (strikeShadowPlacement) {
       get().openSelection({
         kind: 'hex',
@@ -12242,7 +12341,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (source.poisonClouds === undefined) data.poisonClouds = [];
     if (source.smokeCharges === undefined) data.smokeCharges = [];
     // Старые снимки не содержат полного журнала партии.
-    if (source.battleJournal === undefined) data.battleJournal = emptyBattleJournal();
+    if (source.battleJournal === undefined || source.battleJournal === null) {
+      data.battleJournal = emptyBattleJournal();
+    } else {
+      data.battleJournal = normalizeBattleJournal(
+        source.battleJournal as BattleJournal | LegacyBattleJournal,
+      );
+    }
     // Снимок может быть сделан до первого Действия: откат Активации
     // привязан к модульным переменным и после перезагрузки не восстанавливается.
     activationStartSnapshot = null;
@@ -12375,6 +12480,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         step: 'Шаг 2',
       },
     ]);
+
+    recordJournalEvent({
+      type: 'initiative',
+      step: 'Шаг 2',
+      data: {
+        stage: 'setup',
+        rolls: rolls.map(roll => ({
+          player: roll.player,
+          dice: roll.dice,
+          criticals: roll.criticals,
+          successes: roll.successes,
+        })),
+        winner,
+        equal,
+      },
+    });
   },
 
   chooseAttacker: attacker => {
@@ -12389,6 +12510,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       `Атакующим Игроком становится ${playerTitle(attacker)}. Он выбирает Зону Расстановки.`,
       'Шаг 2',
     );
+    recordJournalEvent({
+      type: 'setup',
+      step: 'Шаг 2',
+      player: attacker,
+      data: { stage: 'attacker', attacker },
+    });
   },
 
   chooseDeploymentZone: zoneId => {
@@ -12422,6 +12549,20 @@ export const useGameStore = create<GameState>((set, get) => ({
         step: 'Шаг 3',
       },
     ]);
+
+    recordJournalEvent({
+      type: 'setup',
+      step: 'Шаг 3',
+      player: attacker,
+      data: {
+        stage: 'zone',
+        zoneId,
+        zones: deploymentZones.map(zone => ({
+          id: zone.id,
+          player: zone.player,
+        })),
+      },
+    });
   },
 
   deployUnit: (unitId, hex) => {
@@ -12525,6 +12666,22 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       ...linked.logs.map(text => ({ text, step: 'Шаг 3' })),
     ]);
+
+    recordJournalEvent({
+      type: 'deployment',
+      step: 'Шаг 3',
+      player: unit.player,
+      actor: journalUnitRef(unit),
+      to: footprint.anchor,
+      data: {
+        size: unit.size,
+        orientation: footprint.orientation,
+        footprintHexes: footprint.hexes.length,
+        nextPlayer,
+        linkedMembers: linked.logs.length,
+        reserve: false,
+      },
+    });
 
     if (!nextPlayer) {
       log('Все Миниатюры выставлены. Завершите расстановку.', 'Шаг 3');
@@ -12644,6 +12801,18 @@ export const useGameStore = create<GameState>((set, get) => ({
         : `«${unit.name}» отправлена в Резерв: в Зоне Расстановки не нашлось подходящего гекса.`,
       'Шаг 3',
     );
+
+    recordJournalEvent({
+      type: 'deployment',
+      step: 'Шаг 3',
+      player: unit.player,
+      actor: journalUnitRef(unit),
+      data: {
+        reserve: true,
+        linkedMembers: linkedMembers.length,
+        nextPlayer,
+      },
+    });
   },
 
   deployToFlank: unitId => {
@@ -13096,6 +13265,20 @@ export const useGameStore = create<GameState>((set, get) => ({
         step: 'Шаг 4',
       },
     ]);
+
+    recordJournalEvent({
+      type: 'deployment',
+      step: 'Шаг 3',
+      player: attacker,
+      data: {
+        stage: 'complete',
+        player1Deployed: deployed1,
+        player2Deployed: deployed2,
+        reserve: reserveCount,
+        attacker,
+        breakthroughCandidates: breakthroughCandidates.map(unit => unit.id),
+      },
+    });
 
     set(currentState => ({
       godCards: {
@@ -13579,6 +13762,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         set({ phase: 'drawGodCard', units });
         log(`Ход ${state.turn}. Фаза I: Начало хода.`, 'Фаза I');
         addLogs(logs);
+        recordJournalEvent({
+          type: 'turn_start',
+          step: 'Фаза I',
+          data: { turn: state.turn },
+        });
         get().dispatchGameEvent({
           type: 'turnStart',
           turn: state.turn,
@@ -13619,6 +13807,17 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
           log(`Фаза IV: Активация. Первым активируется ${playerTitle(opener)}.`, 'Фаза IV');
         }
+        recordJournalEvent({
+          type: 'phase',
+          step: 'Фаза II',
+          data: {
+            from: 'drawGodCard',
+            to: get().phase,
+            turn: get().turn,
+            player1Hand: get().godHand.player1.length,
+            player2Hand: get().godHand.player2.length,
+          },
+        });
         break;
       }
 
@@ -13635,6 +13834,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           `Фаза IV: Активация. Первым активируется ${playerTitle(state.initiativeWinner)}.`,
           'Фаза IV',
         );
+        recordJournalEvent({
+          type: 'phase',
+          step: 'Фаза III',
+          player: state.initiativeWinner,
+          data: { from: 'initiative', to: 'activation' },
+        });
         break;
 
       case 'activation':
@@ -13654,6 +13859,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           }),
         });
         log('Фаза IV завершена форсированно.', 'Фаза IV');
+        recordJournalEvent({
+          type: 'phase',
+          step: 'Фаза IV',
+          data: { from: 'activation', to: 'whirlwindMovement' },
+        });
         break;
 
       case 'whirlwindMovement':
@@ -13670,6 +13880,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
         set({ phase: 'endOfTurn', whirlwindMovement: null });
         log('Фаза V: Движение Вихрей завершено.', 'Фаза V');
+        recordJournalEvent({
+          type: 'phase',
+          step: 'Фаза V',
+          data: { from: 'whirlwindMovement', to: 'endOfTurn' },
+        });
         break;
 
       case 'endOfTurn': {
@@ -13776,6 +13991,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             temporaryActionTiles: [],
             aetherCompassUsed: false,
           })),
+        });
+        recordJournalEvent({
+          type: 'turn_start',
+          step: 'Фаза VI',
+          data: { turn: state.turn + 1 },
         });
         if (isSideWiped(unitsNext)) {
           get().finishMatch();
@@ -13889,6 +14109,21 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     addLogs(logs);
+    recordJournalEvent({
+      type: 'initiative',
+      step: 'Фаза III',
+      data: {
+        stage: 'turn',
+        rolls: rolls.map(roll => ({
+          player: roll.player,
+          dice: roll.dice,
+          criticals: roll.criticals,
+          successes: roll.successes,
+        })),
+        winner,
+        equal,
+      },
+    });
   },
 
   chooseInitiativeDie: index => {
@@ -13949,6 +14184,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         step: 'Фаза III',
       },
     ]);
+    recordJournalEvent({
+      type: 'initiative',
+      step: 'Фаза III',
+      player: pending.player,
+      data: {
+        stage: 'providence',
+        chosen,
+        rolls: [provRoll, oppRoll].map(roll => ({
+          player: roll.player,
+          dice: roll.dice,
+          criticals: roll.criticals,
+          successes: roll.successes,
+        })),
+        winner,
+      },
+    });
   },
 
   continueActionRoll: () => {
@@ -15144,6 +15395,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     addLogs(logs);
+    recordJournalEvent({
+      type: 'activation_start',
+      step: 'Шаг 1',
+      player: working.player,
+      actor: journalUnitRef(working),
+      from: { ...working.position },
+      data: {
+        timeMarkers: working.timeMarkers,
+        hazardsTriggered,
+        group: pendingActivationGroupId,
+        forcedTargetIds: hunterTargets.map(enemy => enemy.id),
+      },
+    });
     if (hunterTargets.length > 0) {
       get().openSelection({
         kind: 'unit',
@@ -16010,6 +16274,20 @@ export const useGameStore = create<GameState>((set, get) => ({
             : ''),
         'Снаряжение',
       );
+      recordJournalEvent({
+        type: 'action',
+        step: 'Шаг 6',
+        player: unit.player,
+        actor: journalUnitRef(unit),
+        action: journalActionRef(tile),
+        data: {
+          action: 'burrow',
+          position: unit.position,
+          lindwurmTail: Boolean(lindwurm),
+          releasedMarkers,
+          releasedItems,
+        },
+      });
       get().finishActivation();
       return;
     }
@@ -16138,6 +16416,18 @@ export const useGameStore = create<GameState>((set, get) => ({
         `Шаг 6: «${unit.name}» концентрируется (+1 Кубик Атаки к следующему Действию). Осталось Маркеров Времени: ${nextUnit.timeMarkers}.`,
         'Шаг 6',
       );
+      recordJournalEvent({
+        type: 'action',
+        step: 'Шаг 6',
+        player: unit.player,
+        actor: journalUnitRef(unit),
+        action: journalActionRef(tile),
+        data: {
+          action: 'concentrate',
+          timeMarkers: nextUnit.timeMarkers,
+          attackBonus: 1,
+        },
+      });
       return;
     }
 
@@ -16172,6 +16462,18 @@ export const useGameStore = create<GameState>((set, get) => ({
         `«${tile.name}»: рассеяно дымовых зарядов — ${clearedSmoke}, ядовитых облаков — ${clearedPoison}.`,
         'Шаг 6',
       );
+      recordJournalEvent({
+        type: 'action',
+        step: 'Шаг 6',
+        player: unit.player,
+        actor: journalUnitRef(unit),
+        action: journalActionRef(tile),
+        data: {
+          action: 'dispel',
+          clearedSmoke,
+          clearedPoison,
+        },
+      });
       return;
     }
 
@@ -16206,6 +16508,18 @@ export const useGameStore = create<GameState>((set, get) => ({
         `Шаг 6: «${unit.name}» перевязывает раны: Маркер «Кровотечение» снят за 2 Маркера Времени.`,
         'Шаг 6',
       );
+      recordJournalEvent({
+        type: 'action',
+        step: 'Шаг 6',
+        player: unit.player,
+        actor: journalUnitRef(unit),
+        action: journalActionRef(tile),
+        data: {
+          action: 'healWounds',
+          removedMarkers: ['bleeding'],
+          timeMarkers: nextUnit.timeMarkers,
+        },
+      });
       return;
     }
 
@@ -17195,6 +17509,29 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
         }
 
+        recordJournalEvent({
+          type: 'action',
+          step: 'Шаг 6',
+          player: unit.player,
+          actor: journalUnitRef(unit),
+          action: journalActionRef(tile),
+          data: {
+            action: 'investigate',
+            whirlwindId: whirlwind.id,
+            whirlwindPosition: whirlwind.position,
+            dice,
+            attackSuccesses,
+            masteryDoubled: doubled,
+            requestedCrystals: requested,
+            crystalsGained:
+              crystals[unit.player] - state.crystals[unit.player],
+            researchSucceeded,
+            stabilizedWhirlwindId,
+            depletedWhirlwindId,
+            domain: currentWhirlwind.domain ?? null,
+          },
+        });
+
         if (stabilizedWhirlwindId) {
           whirlwinds = whirlwinds.map(item =>
             item.id === stabilizedWhirlwindId
@@ -18031,6 +18368,22 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     addLogs(entries);
+    recordJournalEvent({
+      type: 'move',
+      step: 'Шаг 7',
+      player: unit.player,
+      actor: journalUnitRef(unit),
+      action: journalActionRef(tile),
+      from: { ...unit.position },
+      to: { q: to.q, r: to.r },
+      amount: Math.max(0, path.length - 1),
+      data: {
+        path: path.map(cell => ({ q: cell.q, r: cell.r })),
+        timeCost: tile.timeCost,
+        hazardsTriggered,
+        whirlwindHits: hitContexts.map(hit => hit.context.whirlwindId),
+      },
+    });
     get().dispatchGameEvent({
       type: 'moveEnd',
       turn: state.turn,
@@ -18950,6 +19303,40 @@ export const useGameStore = create<GameState>((set, get) => ({
         ),
       ]),
     ];
+
+    recordJournalEvent({
+      type: 'attack',
+      step: 'Шаг 6',
+      player: attacker.player,
+      actor: journalUnitRef(attacker),
+      target: journalUnitRef(target),
+      action: journalActionRef(tile),
+      to: { ...target.position },
+      amount: result.damageToDefender,
+      data: {
+        kind: tile.kind,
+        damageType: result.damageType,
+        attackDice: result.attackDice,
+        defenseDice: result.defenseDice,
+        defenseChoice: options.evasion ? 'evasion' : state.defenseChoice,
+        attackSucceeded: result.attackSucceeded,
+        immune: result.immune,
+        damage: result.damageToDefender,
+        damageToAttacker: result.damageToAttacker,
+        targetHpBefore: target.hp,
+        targetMaxHp: target.maxHp,
+        poorVisibility,
+        blindZone: visibility.inBlindZone,
+        stateMarker: result.stateMarker,
+        effectMarkers: result.effectMarkers,
+        effectStatuses: result.effectStatuses,
+        counters: counterResults.map(counter => ({
+          unit: journalUnitRef(counter.reactor),
+          action: journalActionRef(counter.tile),
+          damageToAttacker: counter.result.damageToDefender,
+        })),
+      },
+    });
 
     // Затраты Маркеров Времени и учёт использования Действий.
     const spentAttacker: Unit = {
@@ -20278,6 +20665,20 @@ export const useGameStore = create<GameState>((set, get) => ({
           ' Реакция расходует её Активацию.',
         'Шаг 6',
       );
+      recordJournalEvent({
+        type: 'reaction',
+        step: 'Шаг 6',
+        player: unit.player,
+        actor: journalUnitRef(unit),
+        target: journalUnitRef(active),
+        action: journalActionRef(defendTile),
+        data: {
+          kind: 'defend',
+          defenseBonus,
+          agilityBonus,
+          shieldWallBonus,
+        },
+      });
       return;
     }
 
@@ -20645,6 +21046,18 @@ export const useGameStore = create<GameState>((set, get) => ({
         activation: withoutUnitCounter(state.activation),
       });
       addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
+      recordJournalEvent({
+        type: 'reaction',
+        step: 'Шаг 6',
+        player: unit.player,
+        actor: journalUnitRef(unit),
+        target: journalUnitRef(active),
+        action: journalActionRef(actionTile),
+        data: {
+          kind: 'counterAttack',
+          timeCost: actionTile.timeCost,
+        },
+      });
 
       const activeAfter = units.find(item => item.id === active.id);
       if (activeAfter && (activeAfter.dead || activeAfter.hp <= 0)) {
@@ -20897,6 +21310,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
     set({ units, activation: withoutUnitCounter(state.activation) });
     addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
+    recordJournalEvent({
+      type: 'reaction',
+      step: 'Шаг 6',
+      player: unit.player,
+      actor: journalUnitRef(unit),
+      target: journalUnitRef(active),
+      action: journalActionRef(actionTile),
+      data: {
+        kind: 'action',
+        timeCost: actionTile.timeCost,
+      },
+    });
   },
 
   finishStep11: () => {
@@ -21081,6 +21506,23 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...state.logs,
       ].slice(0, 300),
     });
+    const killer = units.find(unit => unit.id === pending.attackerId);
+    for (const unitId of pending.dyingIds) {
+      const dead = units.find(unit => unit.id === unitId);
+      if (!dead || !isUnitDead(dead)) continue;
+      recordJournalEvent({
+        type: 'death',
+        step: 'Шаг 11',
+        player: dead.player,
+        actor: killer ? journalUnitRef(killer) : undefined,
+        target: journalUnitRef(dead),
+        data: {
+          kind: pending.kind,
+          damageType: pending.damageType,
+          attackSuccesses: pending.attackSuccesses,
+        },
+      });
+    }
     if (isSideWiped(units)) get().finishMatch();
   },
 
@@ -22379,6 +22821,23 @@ export const useGameStore = create<GameState>((set, get) => ({
         step: 'Эфирные Явления',
       },
     ]);
+    for (const draw of draws) {
+      const card = etherealCardFor(draw);
+      recordJournalEvent({
+        type: 'ethereal',
+        step: 'Эфирные Явления',
+        player: context.player,
+        actor: unit ? journalUnitRef(unit) : undefined,
+        data: {
+          slug: card.slug,
+          name: card.name,
+          side: draw.side,
+          allegiance,
+          whirlwindId: context.whirlwindId,
+          source: context.source,
+        },
+      });
+    }
     get().resolveNextEthereal();
   },
 
@@ -24810,6 +25269,23 @@ export const useGameStore = create<GameState>((set, get) => ({
           : [{ text: `Следующая активация: ${playerTitle(nextPlayer)}.`, step: 'Фаза IV' }]),
     ]);
 
+    recordJournalEvent({
+      type: 'activation_end',
+      step: 'Шаг 8',
+      player: activation.owner ?? state.currentPlayer,
+      actor: activeAtEnd ? journalUnitRef(activeAtEnd) : undefined,
+      data: {
+        actions: [...activation.usage.actionIds],
+        timeSpent: activation.usage.timeSpent,
+        attackUsed: activation.usage.attackUsed,
+        timeMarkers: activeAtEnd?.timeMarkers ?? 0,
+        activated: activeAtEnd?.activated ?? false,
+        groupPending,
+        bothDone,
+        nextPlayer: groupPending ? null : nextPlayer,
+      },
+    });
+
     if (isSideWiped(get().units)) {
       get().finishMatch();
       return;
@@ -24902,6 +25378,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       `Фаза V: первым двигает Вихри ${playerTitle(movement.activePlayer)}.`,
       'Фаза V',
     );
+    recordJournalEvent({
+      type: 'whirlwind',
+      step: 'Фаза V',
+      player: movement.activePlayer,
+      data: {
+        stage: 'movement_start',
+        remainingIds: [...movement.remainingIds],
+        activePlayer: movement.activePlayer,
+      },
+    });
   },
 
   selectWhirlwindForMovement: whirlwindId => {
@@ -24981,6 +25467,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       ...step.logs.map(text => ({ text, step: 'Фаза V' })),
     ]);
+    recordJournalEvent({
+      type: 'whirlwind',
+      step: 'Фаза V',
+      player: movement.activePlayer,
+      data: {
+        stage: 'move',
+        whirlwindId: whirlwind.id,
+        from: whirlwind.position,
+        to: step.whirlwind.position,
+        dice: step.dice,
+        pair: step.pair.label,
+        directionIndex: step.directionIndex,
+        blockedBy: step.blockedBy ?? null,
+      },
+    });
   },
 
   rotateWhirlwindAfterMove: orientation => {
@@ -25374,6 +25875,16 @@ export const useGameStore = create<GameState>((set, get) => ({
         step: 'Подсчёт VP',
       },
     ]);
+    recordJournalEvent({
+      type: 'match_end',
+      step: 'Подсчёт VP',
+      data: {
+        scenario: state.scenario,
+        score: finalScore,
+        chroniclerBonus,
+        trophyBonus,
+      },
+    });
     archiveBattleJournal(get().battleJournal);
   },
 }));
