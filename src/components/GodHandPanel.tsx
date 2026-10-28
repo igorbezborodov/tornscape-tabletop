@@ -190,7 +190,7 @@ const GodHandPanel = () => {
         padding: '12px 18px 14px',
         fontSize: 13,
         marginTop: 0,
-        maxHeight: '42vh',
+        maxHeight: '30vh',
         overflowY: 'auto',
         boxShadow: '0 -10px 30px rgba(0, 0, 0, 0.45)',
       }}

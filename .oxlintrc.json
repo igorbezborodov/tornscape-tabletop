@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "oxc"],
-  "ignorePatterns": ["tmp/**", "tests/**", "dist/**", "src/generated/**", "prisma/dev.db*"],
+  "ignorePatterns": ["tmp/**", "tests/**", "dist/**", "dist-play/**", "src/generated/**", "prisma/dev.db*"],
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }]

@@ -43,9 +43,8 @@ export const coverHexsons = (
 /**
  * «Слепая Зона» для Пехотной / Крупной Миниатюры, укрывшейся за ландшафтом.
  *
- * Берутся два соседних с укрытием направления «вперёд» (от ландшафта к
- * миниатюре и на один сектор в стороны), и все Гексоны внутри угла между
- * этими Линиями Гексонов считаются Слепой Зоной.
+ * Берутся два направления от миниатюры к укрытию и на один сектор в
+ * стороны, и все Гексоны внутри угла между ними считаются Слепой Зоной.
  *
  * Возвращает множество ключей Гексонов. Пустое множество — миниатюра не
  * в Укрытии.
@@ -55,12 +54,12 @@ export const blindZone = (
   coverCenter: HexCoord,
   limit = 8,
 ): Set<string> => {
-  const away = hexsonDirectionIndex(coverCenter, unitCenter);
-  if (away < 0) return new Set();
+  const towardCover = hexsonDirectionIndex(unitCenter, coverCenter);
+  if (towardCover < 0) return new Set();
 
-  // Линии идут от миниатюры: две соседние с направлением «от укрытия».
-  const sideA = HEXSON_DIRS[(away + 5) % 6];
-  const sideB = HEXSON_DIRS[(away + 1) % 6];
+  // Линии идут от миниатюры в сторону укрытия, касаясь его краёв.
+  const sideA = HEXSON_DIRS[(towardCover + 5) % 6];
+  const sideB = HEXSON_DIRS[(towardCover + 1) % 6];
 
   const zone = new Set<string>();
 
@@ -147,36 +146,57 @@ export const canSee = (
     return { visible: true, hidden: false, inBlindZone: false };
   }
 
-  const cover = coverSourceFor(target, hexsonCenters, covers);
-  if (!cover) return { visible: true, hidden: false, inBlindZone: false };
+  const targetCovers = hexsonNeighbors(targetCenter).filter(neighbour =>
+    covers.has(hexKey(neighbour)),
+  );
+  if (targetCovers.length === 0) {
+    return { visible: true, hidden: false, inBlindZone: false };
+  }
 
   if (attackerCenter.q === targetCenter.q && attackerCenter.r === targetCenter.r) {
     // В одном Гексоне укрытие не работает (миниатюры видят друг друга).
     return { visible: true, hidden: false, inBlindZone: false };
   }
 
+  // Правило: миниатюра на одной Линии Гексонов с целью видит её,
+  // даже если формально попадает в сектор Слепой Зоны.
+  const delta = {
+    q: attackerCenter.q - targetCenter.q,
+    r: attackerCenter.r - targetCenter.r,
+  };
+  const sameHexsonLine = HEXSON_DIRS.some(
+    direction =>
+      delta.q * direction.r - delta.r * direction.q === 0 &&
+      delta.q * direction.q + delta.r * direction.r > 0,
+  );
+  if (sameHexsonLine) {
+    return { visible: true, hidden: false, inBlindZone: false };
+  }
+
   if (target.size === 'big') {
     // Большая миниатюра: Слепая Зона — Линия Гексонов к укрытию и дальше.
-    const line = hexsonLine(targetCenter, cover);
-    const lineBeyond = line.concat(
-      line.map((hex, index) => {
-        const delta = { q: hex.q - cover.q, r: hex.r - cover.r };
-        return { q: hex.q + delta.q * index, r: hex.r + delta.r * index };
-      }),
-    );
-    const inBlind = lineBeyond.some(hex => hexKey(hex) === hexKey(attackerCenter));
+    const inBlind = targetCovers.some(cover => {
+      const line = hexsonLine(targetCenter, cover);
+      const lineBeyond = line.concat(
+        line.map((hex, index) => {
+          const delta = { q: hex.q - cover.q, r: hex.r - cover.r };
+          return { q: hex.q + delta.q * index, r: hex.r + delta.r * index };
+        }),
+      );
+      return lineBeyond.some(
+        hex => hexKey(hex) === hexKey(attackerCenter),
+      );
+    });
 
     // Преимущество: +1 Кубик Защиты вместо полной невидимости.
     return { visible: !inBlind, hidden: false, inBlindZone: inBlind };
   }
 
-  const zone = blindZone(targetCenter, cover);
-  // Сама укрывающаяся миниатюра не видит тех, кто рядом с её укрытием.
-  const nearCover = hexsonNeighbors(cover).some(
-    n => hexKey(n) === hexKey(attackerCenter),
+  // У цели может быть несколько соседних укрытий — их Слепые Зоны
+  // объединяются. Атакующий скрыт, если попадает хотя бы в одну из них.
+  const inBlind = targetCovers.some(cover =>
+    blindZone(targetCenter, cover).has(hexKey(attackerCenter)),
   );
-
-  const inBlind = nearCover || zone.has(hexKey(attackerCenter));
   return { visible: !inBlind, hidden: false, inBlindZone: inBlind };
 };
 

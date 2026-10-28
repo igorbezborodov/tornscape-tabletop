@@ -717,7 +717,7 @@ function App() {
   const scenarioInfo = scenarioById(scenario);
 
   return (
-    <div style={{ padding: '12px 20px 20px', paddingBottom: 'calc(42vh + 36px)', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', minHeight: '100vh', color: '#fff' }}>
+    <div style={{ padding: '12px 20px 20px', paddingBottom: 'calc(30vh + 36px)', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', minHeight: '100vh', color: '#fff' }}>
       <h1 style={{ marginTop: 0, marginBottom: 0, display: 'flex', alignItems: 'center', gap: 16, fontSize: 28, flexWrap: 'wrap' }}>
         Tornscape — Прототип
         <span style={{ fontSize: '20px', background: currentPlayer === 'player1' ? '#4a6a8a' : '#8a4a4a', padding: '6px 16px', borderRadius: '22px' }}>
@@ -1270,7 +1270,7 @@ function App() {
         style={{
           position: 'fixed',
           right: 20,
-          bottom: 'calc(42vh + 16px)',
+          bottom: 'calc(30vh + 16px)',
           zIndex: 950,
           display: 'flex',
           flexDirection: 'column',
@@ -1325,7 +1325,7 @@ function App() {
           style={{
             position: 'fixed',
             right: 20,
-            bottom: 'calc(42vh + 106px)',
+            bottom: 'calc(30vh + 106px)',
             zIndex: 960,
             width: 'min(360px, calc(100vw - 40px))',
             maxHeight: '55vh',
@@ -1376,13 +1376,14 @@ function App() {
         <div
           style={{
             position: 'fixed',
+            top: 80,
             right: 20,
-            bottom: 'calc(42vh + 106px)',
+            bottom: 'calc(30vh + 106px)',
             zIndex: 960,
             width: 'min(480px, calc(100vw - 40px))',
-            maxHeight: '55vh',
             display: 'flex',
             flexDirection: 'column',
+            overflow: 'hidden',
             padding: 14,
             background: '#2a3a4d',
             border: '1px solid #55708a',

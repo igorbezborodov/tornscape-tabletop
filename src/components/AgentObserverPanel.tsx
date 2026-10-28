@@ -25,6 +25,7 @@ const AgentObserverPanel = () => {
   const state = useGameStore();
   const controllers = useAgentConfigStore(state => state.controllers);
   const [running, setRunning] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [speed, setSpeed] = useState(250);
   const [lastDecision, setLastDecision] = useState('');
   const [priors, setPriors] = useState<AgentPriors | undefined>(undefined);
@@ -125,6 +126,37 @@ const AgentObserverPanel = () => {
     .filter(player => controllers[player].kind === 'bot')
     .map(player => (player === 'player1' ? 'Игрок 1' : 'Игрок 2'))
     .join(', ');
+  const status = running
+    ? waitingHuman
+      ? 'ждём человека'
+      : 'боты ходят'
+    : 'пауза';
+
+  if (collapsed) {
+    return (
+      <button
+        type="button"
+        onClick={() => setCollapsed(false)}
+        title="Развернуть наблюдателя агентов"
+        style={{
+          position: 'fixed',
+          top: 86,
+          left: 20,
+          zIndex: 950,
+          padding: '6px 12px',
+          borderRadius: 999,
+          border: '1px solid #55708a',
+          background: '#223244',
+          color: '#fff',
+          cursor: 'pointer',
+          fontSize: 12,
+          boxShadow: '0 6px 18px rgba(0, 0, 0, 0.35)',
+        }}
+      >
+        ▶ Наблюдатель · {status}
+      </button>
+    );
+  }
 
   return (
     <div
@@ -145,11 +177,28 @@ const AgentObserverPanel = () => {
         fontSize: 13,
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
         <b>Наблюдатель агентов</b>
-        <span style={{ opacity: 0.7, fontSize: 11 }}>
-          {running ? (waitingHuman ? 'ждём человека' : 'боты ходят') : 'пауза'}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ opacity: 0.7, fontSize: 11 }}>{status}</span>
+          <button
+            type="button"
+            onClick={() => setCollapsed(true)}
+            title="Свернуть наблюдателя"
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: 6,
+              border: '1px solid #55708a',
+              background: '#1a2634',
+              color: '#fff',
+              cursor: 'pointer',
+              lineHeight: 1,
+            }}
+          >
+            —
+          </button>
+        </div>
       </div>
       <div style={{ fontSize: 12, opacity: 0.75 }}>
         Боты: {botNames}
