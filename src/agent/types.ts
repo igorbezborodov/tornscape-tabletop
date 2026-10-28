@@ -146,7 +146,7 @@ export type AgentCommand =
   | { type: 'promptOption'; optionId: string }
   | { type: 'beginActivation'; unitId: string }
   | { type: 'activateFromReserve'; unitId: string; hex: HexCoord }
-  | { type: 'deployUnit'; unitId: string; hex: HexCoord }
+  | { type: 'deployUnit'; unitId: string; hex: HexCoord; orientation?: number }
   | { type: 'deployToReserve'; unitId: string }
   | { type: 'deployToFlank'; unitId: string }
   | { type: 'deployToAmbush'; unitId: string }

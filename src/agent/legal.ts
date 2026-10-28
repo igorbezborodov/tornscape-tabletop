@@ -1,13 +1,13 @@
 import {
   activeActions,
   autoMovePathFor,
+  fitsInDeploymentZone,
   useGameStore,
   type GameState,
 } from '../store/gameStore';
 import { footprintAt, footprintsOverlap, unitDistance, unitFootprint } from '../lib/footprint';
 import { checkActionLegality } from '../lib/actions';
 import { hexDistance, hexKey, hexNeighbors } from '../lib/hex';
-import { fitsInZone } from '../lib/setup';
 import type {
   DeploymentZoneId,
   DomainSlug,
@@ -189,11 +189,15 @@ export const commandsForPrompt = (
         })),
         ...fromReserve.flatMap(unit =>
           deploymentPlacements(state, unit)
+            .filter(
+              placement =>
+                placement.orientation === (unit.orientation ?? 0),
+            )
             .slice(0, 40)
-            .map(hex => ({
+            .map(placement => ({
               type: 'activateFromReserve' as const,
               unitId: unit.id,
-              hex,
+              hex: placement.hex,
             })),
         ),
       ];
@@ -310,27 +314,46 @@ export const commandsForPrompt = (
 const deploymentPlacements = (
   state: GameState,
   unit: GameState['units'][number],
-): HexCoord[] => {
+): Array<{ hex: HexCoord; orientation: number }> => {
   const zone = state.deploymentZones.find(item => item.player === unit.player);
   if (!zone) return [];
   const gridKeys = new Set(state.grid.map(hexKey));
   const occupied = state.units
     .filter(item => item.deployed && !item.dead && item.hp > 0)
     .map(item => unitFootprint(item, state.hexsonCenters));
-  const orientation = unit.orientation ?? 0;
-  return state.grid.filter(hex => {
-    if (!fitsInZone(zone, hex, unit.size, orientation)) return false;
-    const footprint = footprintAt(
-      unit,
-      hex,
-      state.hexsonCenters,
-      orientation,
-    );
-    if (!footprint.hexes.every(cell => gridKeys.has(hexKey(cell)))) {
-      return false;
+  const orientations =
+    unit.size === 'infantry'
+      ? [unit.orientation ?? 0]
+      : [0, 1, 2, 3, 4, 5];
+  const seen = new Set<string>();
+  const placements: Array<{ hex: HexCoord; orientation: number }> = [];
+  for (const hex of state.grid) {
+    for (const orientation of orientations) {
+      if (!fitsInDeploymentZone(state, zone, unit, hex, orientation)) {
+        continue;
+      }
+      const footprint = footprintAt(
+        unit,
+        hex,
+        state.hexsonCenters,
+        orientation,
+      );
+      if (!footprint.hexes.every(cell => gridKeys.has(hexKey(cell)))) {
+        continue;
+      }
+      if (occupied.some(item => footprintsOverlap(footprint, item))) {
+        continue;
+      }
+      const signature = `${hexKey(hex)}:${footprint.hexes
+        .map(hexKey)
+        .sort()
+        .join('|')}`;
+      if (seen.has(signature)) continue;
+      seen.add(signature);
+      placements.push({ hex, orientation });
     }
-    return !occupied.some(item => footprintsOverlap(footprint, item));
-  });
+  }
+  return placements;
 };
 
 const canActivateReserve = (
@@ -371,8 +394,13 @@ const commandsForDeployment = (
   const commands: AgentCommand[] = [];
   for (const unit of pendingUnits) {
     if (unit.linkRole === 'member') continue;
-    for (const hex of deploymentPlacements(state, unit)) {
-      commands.push({ type: 'deployUnit', unitId: unit.id, hex });
+    for (const placement of deploymentPlacements(state, unit)) {
+      commands.push({
+        type: 'deployUnit',
+        unitId: unit.id,
+        hex: placement.hex,
+        orientation: placement.orientation,
+      });
     }
     if (unitHasRuleText(unit, 'АТАКА С ФЛАНГА')) {
       commands.push({ type: 'deployToFlank', unitId: unit.id });
@@ -476,7 +504,11 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
     case 'activateFromReserve':
       return store.activateFromReserve(command.unitId, command.hex);
     case 'deployUnit':
-      return store.deployUnit(command.unitId, command.hex);
+      return store.deployUnit(
+        command.unitId,
+        command.hex,
+        command.orientation,
+      );
     case 'deployToReserve':
       store.deployToReserve(command.unitId);
       return true;

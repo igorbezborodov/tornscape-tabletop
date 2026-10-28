@@ -1,0 +1,290 @@
+import { activeActions, type GameState } from '../store/gameStore';
+import { scoreMatch } from '../lib/scenarios';
+import { hexKey } from '../lib/hex';
+import { unitDistance } from '../lib/footprint';
+import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
+import type {
+  AgentDifficulty,
+  AgentProfile,
+  AgentPrompt,
+  AgentCommand,
+} from './types';
+
+/** Оценка позиции для сценария и профиля агента. */
+export type PositionEvaluation = {
+  /** Текущие ПО сценария по живой статистике. */
+  vp: number;
+  /** Стоимость и здоровье своих миниатюр. */
+  material: number;
+  /** Потенциальная угроза врагов. */
+  threat: number;
+  /** Итоговая оценка; больше — лучше. */
+  total: number;
+};
+
+const alive = (unit: Unit): boolean =>
+  !unit.dead && unit.hp > 0 && unit.deployed && !unit.reserve;
+
+const unitMaterial = (unit: Unit): number =>
+  unit.points * Math.max(0.2, unit.hp / Math.max(1, unit.maxHp));
+
+const bestDamage = (unit: Unit): number =>
+  (unit.attackTiles ?? []).reduce(
+    (best, tile) =>
+      tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack'
+        ? Math.max(best, tile.damage ?? 1)
+        : best,
+    0,
+  );
+
+const attackRange = (unit: Unit): number =>
+  (unit.attackTiles ?? []).reduce(
+    (best, tile) =>
+      tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack'
+        ? Math.max(best, tile.range)
+        : best,
+    0,
+  );
+
+export const evaluatePosition = (
+  state: GameState,
+  player: PlayerId,
+  profile: AgentProfile = 'balanced',
+): PositionEvaluation => {
+  const score = scoreMatch(state.scenario, state.stats);
+  const own = state.units.filter(unit => unit.player === player && alive(unit));
+  const enemy = state.units.filter(
+    unit => unit.player !== player && alive(unit),
+  );
+  const material = own.reduce((sum, unit) => sum + unitMaterial(unit), 0);
+  const threat = enemy.reduce((sum, unit) => {
+    const nearest = own.length
+      ? Math.min(
+          ...own.map(item =>
+            unitDistance(unit, item, state.hexsonCenters),
+          ),
+        )
+      : 99;
+    return sum + bestDamage(unit) * (nearest <= attackRange(unit) ? 1 : 0.35);
+  }, 0);
+  const aggression =
+    profile === 'aggressive' ? 0.2 : profile === 'defensive' ? -0.15 : 0;
+  const total =
+    score[player] * 12 +
+    material * (1 + aggression) -
+    threat * (profile === 'defensive' ? 1.25 : 1);
+  return { vp: score[player], material, threat, total };
+};
+
+/** Ожидаемая ценность атаки: урон, вероятность добивания и стоимость цели. */
+export const expectedAttackValue = (
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+  tile: ActionTile,
+): number => {
+  if (
+    tile.kind !== 'meleeAttack' &&
+    tile.kind !== 'rangedAttack'
+  ) {
+    return 0;
+  }
+  const distance = unitDistance(attacker, target, state.hexsonCenters);
+  if (distance > tile.range) return 0;
+  const damage = tile.damage ?? 1;
+  const attackDice =
+    (tile.pool?.attack ?? 0) + (tile.pool?.mastery ?? 0);
+  const defense =
+    (target.defensePool?.defense ?? 0) + (target.defenseBonus ?? 0);
+  const expected = Math.max(
+    0.5,
+    damage * ((attackDice + 1) / 2 - defense * 0.3),
+  );
+  const kill = expected >= target.hp ? target.points * 0.8 : 0;
+  const wounded = target.hp * 2 <= target.maxHp ? 2 : 0;
+  return expected + kill + wounded;
+};
+
+const bestAttackFrom = (
+  state: GameState,
+  unit: Unit,
+  position: HexCoord,
+): number => {
+  const moved = { ...unit, position };
+  return state.units
+    .filter(enemy => enemy.player !== unit.player && alive(enemy))
+    .reduce((best, enemy) => {
+      const tile = (unit.attackTiles ?? []).find(candidate => {
+        if (
+          candidate.kind !== 'meleeAttack' &&
+          candidate.kind !== 'rangedAttack'
+        ) {
+          return false;
+        }
+        return (
+          unitDistance(moved, enemy, state.hexsonCenters) <=
+          candidate.range
+        );
+      });
+      return tile
+        ? Math.max(best, expectedAttackValue(state, moved, enemy, tile))
+        : best;
+    }, 0);
+};
+
+const nearestMarkerDistance = (
+  state: GameState,
+  player: PlayerId,
+  hex: HexCoord,
+): number => {
+  const markers = state.scenarioMarkers.filter(
+    marker => marker.owner !== player,
+  );
+  if (markers.length === 0) return 0;
+  return Math.min(
+    ...markers.map(marker => {
+      const [q, r] = hexKey(marker.position).split(',').map(Number);
+      return Math.max(Math.abs(q - hex.q), Math.abs(r - hex.r));
+    }),
+  );
+};
+
+/**
+ * Бонус сложного уровня: статический просмотр на один шаг.
+ * Мы не мутируем стор: для движения оцениваем лучшую атаку из новой позиции,
+ * для атаки — ожидаемый урон и добивание.
+ */
+export const lookaheadBonus = (
+  state: GameState,
+  _prompt: AgentPrompt,
+  command: AgentCommand,
+  difficulty: AgentDifficulty,
+  profile: AgentProfile,
+): number => {
+  if (difficulty !== 'hard') return 0;
+  const activation = state.activation;
+  const active = activation
+    ? state.units.find(unit => unit.id === activation.unitId)
+    : undefined;
+  let bonus = 0;
+  if (command.type === 'move' && active) {
+    const moveTile = activeActions(state).find(
+      tile => tile.id === activation?.selectedActionId,
+    );
+    const remaining = active.timeMarkers - (moveTile?.timeCost ?? 0);
+    if (remaining >= 1) {
+      bonus += bestAttackFrom(state, active, command.to) * 0.6;
+    }
+    const moved = { ...active, position: command.to };
+    const adjacentEnemies = state.units.filter(
+      enemy =>
+        enemy.player !== active.player &&
+        alive(enemy) &&
+        unitDistance(moved, enemy, state.hexsonCenters) <= 1,
+    ).length;
+    bonus -= adjacentEnemies * 0.3;
+  }
+  if (command.type === 'selectAttackTarget' && active) {
+    const target = state.units.find(unit => unit.id === command.targetId);
+    const tile = active.attackTiles.find(
+      item => item.id === activation?.selectedActionId,
+    );
+    if (target && tile) {
+      bonus += expectedAttackValue(state, active, target, tile) * 2;
+    }
+  }
+  if (command.type === 'promptOption') {
+    const purpose = _prompt.payload?.purpose;
+    if (purpose === 'attackTarget' && active) {
+      const target = state.units.find(
+        unit => unit.id === command.optionId,
+      );
+      const tile = active.attackTiles.find(
+        item => item.id === activation?.selectedActionId,
+      );
+      if (target && tile) {
+        bonus += expectedAttackValue(state, active, target, tile) * 2.2;
+        bonus +=
+          ((target.maxHp - target.hp) / Math.max(1, target.maxHp)) * 8;
+        if (target.hp <= 3) bonus += 4;
+      }
+    }
+    if (command.optionId.startsWith('target:') && active) {
+      const target = state.units.find(
+        unit => unit.id === command.optionId.slice('target:'.length),
+      );
+      if (target) {
+        bonus += (target.points / 100) * (target.hp <= 2 ? 1.5 : 0);
+      }
+    }
+    if (
+      profile === 'objective' &&
+      (command.optionId === 'takeItem' ||
+        command.optionId === 'investigate')
+    ) {
+      bonus += 1;
+    }
+  }
+  if (command.type === 'selectAction' && active) {
+    const tile = active.attackTiles.find(
+      item => item.id === command.actionId,
+    );
+    if (tile && (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack')) {
+      const best = state.units
+        .filter(enemy => enemy.player !== active.player && alive(enemy))
+        .reduce(
+          (value, enemy) =>
+            Math.max(
+              value,
+              expectedAttackValue(state, active, enemy, tile),
+            ),
+          0,
+        );
+      bonus += best * 1;
+    }
+  }
+  if (profile === 'objective' && active && command.type === 'move') {
+    const before = nearestMarkerDistance(
+      state,
+      active.player,
+      active.position,
+    );
+    const after = nearestMarkerDistance(
+      state,
+      active.player,
+      command.to,
+    );
+    bonus += (before - after) * 0.6;
+  }
+  return bonus;
+};
+
+/** Бонус характера к выбранной команде. */
+export const profileBonus = (
+  prompt: AgentPrompt,
+  command: AgentCommand,
+  profile: AgentProfile,
+): number => {
+  if (profile === 'balanced') return 0;
+  const actionId =
+    command.type === 'selectAction'
+      ? command.actionId
+      : command.type === 'promptOption'
+        ? command.optionId
+        : '';
+  if (profile === 'aggressive') {
+    if (command.type === 'selectAttackTarget') return 2;
+    if (command.type === 'selectAction' && /attack/i.test(actionId)) return 2;
+    if (command.type === 'move') return 0.5;
+    if (actionId === 'defend' || actionId === 'healWounds') return -1;
+  }
+  if (profile === 'defensive') {
+    if (actionId === 'defend' || actionId === 'healWounds') return 2;
+    if (command.type === 'selectAttackTarget') return -0.5;
+  }
+  if (profile === 'objective') {
+    if (actionId === 'investigate' || actionId === 'takeItem') return 2;
+    if (prompt.kind === 'movement') return 0.5;
+  }
+  return 0;
+};

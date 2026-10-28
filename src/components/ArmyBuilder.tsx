@@ -181,6 +181,8 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
   const controllers = useAgentConfigStore(state => state.controllers);
   const setBot = useAgentConfigStore(state => state.setBot);
   const setSeed = useAgentConfigStore(state => state.setSeed);
+  const setDifficulty = useAgentConfigStore(state => state.setDifficulty);
+  const setProfile = useAgentConfigStore(state => state.setProfile);
   const [autoLoading, setAutoLoading] = useState(false);
   const [autoReport, setAutoReport] = useState<{
     explanation: string[];
@@ -1859,17 +1861,54 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
                     Бот
                   </label>
                   {isBot && (
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
-                      Сид
-                      <input
-                        type="number"
-                        value={seed}
+                    <>
+                      <select
+                        value={controller.difficulty}
                         onChange={event =>
-                          setSeed(player, Number(event.target.value) || 1)
+                          setDifficulty(
+                            player,
+                            event.target.value as 'easy' | 'normal' | 'hard',
+                          )
                         }
-                        style={{ width: 64, padding: '2px 4px' }}
-                      />
-                    </label>
+                        title="Сложность"
+                        style={{ marginLeft: 'auto', padding: '2px 3px' }}
+                      >
+                        <option value="easy">лёгкий</option>
+                        <option value="normal">обычный</option>
+                        <option value="hard">сложный</option>
+                      </select>
+                      <select
+                        value={controller.profile}
+                        onChange={event =>
+                          setProfile(
+                            player,
+                            event.target.value as
+                              | 'balanced'
+                              | 'aggressive'
+                              | 'defensive'
+                              | 'objective',
+                          )
+                        }
+                        title="Характер"
+                        style={{ padding: '2px 3px' }}
+                      >
+                        <option value="balanced">ровный</option>
+                        <option value="aggressive">агрессивный</option>
+                        <option value="defensive">оборонительный</option>
+                        <option value="objective">на ПО</option>
+                      </select>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        Сид
+                        <input
+                          type="number"
+                          value={seed}
+                          onChange={event =>
+                            setSeed(player, Number(event.target.value) || 1)
+                          }
+                          style={{ width: 58, padding: '2px 4px' }}
+                        />
+                      </label>
+                    </>
                   )}
                   {!isBot && (
                     <span style={{ marginLeft: 'auto', fontSize: 11, opacity: 0.55 }}>

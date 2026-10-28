@@ -15,6 +15,7 @@
     "roster:audit": "tsx scripts/auto-roster-audit.ts",
     "agent:selfplay": "tsx scripts/agent-selfplay.ts",
     "agent:analytics": "tsx scripts/agent-analytics.ts",
+    "agent:regression": "tsx scripts/agent-regression.ts",
     "preview": "vite preview",
     "db:seed": "prisma db seed",
     "db:studio": "node scripts/prisma-studio.mjs",

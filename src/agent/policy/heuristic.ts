@@ -11,8 +11,11 @@ import {
 import type {
   AgentCommand,
   AgentDecision,
+  AgentDifficulty,
+  AgentProfile,
   AgentPrompt,
 } from '../types';
+import { lookaheadBonus, profileBonus } from '../evaluate';
 import {
   createSeededRandom,
   describeCommand,
@@ -413,13 +416,19 @@ const scoreCommand = (
 export const createHeuristicPolicy = (
   seed: number,
   priors?: AgentPriors,
+  difficulty: AgentDifficulty = 'normal',
+  profile: AgentProfile = 'balanced',
 ): AgentPolicy => {
   const random = createSeededRandom(seed);
   return ({ state, prompt, commands }: AgentPolicyInput): AgentDecision | null => {
     if (commands.length === 0) return null;
     const scored = commands.map(command => ({
       command,
-      score: scoreCommand(state, prompt, command, priors) + random() * 0.001,
+      score:
+        scoreCommand(state, prompt, command, priors) +
+        lookaheadBonus(state, prompt, command, difficulty, profile) +
+        profileBonus(prompt, command, profile) +
+        random() * 0.001,
     }));
     scored.sort((a, b) => b.score - a.score);
     const best = scored[0]!;

@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import type { PlayerId } from '../types/game';
-import type { ControllerConfig } from './types';
+import type {
+  AgentDifficulty,
+  AgentProfile,
+  ControllerConfig,
+} from './types';
 
 export type AgentControllers = Record<PlayerId, ControllerConfig>;
 
@@ -16,6 +20,8 @@ type AgentConfigState = {
   /** Включить или выключить бота, сохранив выбранный сид. */
   setBot: (player: PlayerId, enabled: boolean, seed?: number) => void;
   setSeed: (player: PlayerId, seed: number) => void;
+  setDifficulty: (player: PlayerId, difficulty: AgentDifficulty) => void;
+  setProfile: (player: PlayerId, profile: AgentProfile) => void;
   resetControllers: () => void;
 };
 
@@ -53,6 +59,32 @@ export const useAgentConfigStore = create<AgentConfigState>(set => ({
           [player]:
             controller.kind === 'bot'
               ? { ...controller, seed: Number.isFinite(seed) ? seed : 1 }
+              : controller,
+        },
+      };
+    }),
+  setDifficulty: (player, difficulty) =>
+    set(state => {
+      const controller = state.controllers[player];
+      return {
+        controllers: {
+          ...state.controllers,
+          [player]:
+            controller.kind === 'bot'
+              ? { ...controller, difficulty }
+              : controller,
+        },
+      };
+    }),
+  setProfile: (player, profile) =>
+    set(state => {
+      const controller = state.controllers[player];
+      return {
+        controllers: {
+          ...state.controllers,
+          [player]:
+            controller.kind === 'bot'
+              ? { ...controller, profile }
               : controller,
         },
       };

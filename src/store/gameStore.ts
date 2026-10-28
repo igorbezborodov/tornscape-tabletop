@@ -3445,7 +3445,7 @@ export type GameState = {
   /** Шаг 3: Атакующий Игрок выбирает зону расстановки. */
   chooseDeploymentZone: (zone: DeploymentZoneId) => void;
   /** Шаг 3: выставить миниатюру в свой гекс зоны. */
-  deployUnit: (unitId: string, hex: HexCoord) => boolean;
+  deployUnit: (unitId: string, hex: HexCoord, orientation?: number) => boolean;
   /** Повернуть линию Крупной Пехоты/Огромной при расстановке. */
   rotateUnit: (unitId: string) => void;
   /** Шаг 3: отправить миниатюру в Резерв. */
@@ -3880,7 +3880,7 @@ const autoDeployItemUnits = (
 };
 
 /** Зона Расстановки с учётом «Авангарда»: N Гексонов за её пределами. */
-const fitsInDeploymentZone = (
+export const fitsInDeploymentZone = (
   state: GameState,
   zone: DeploymentZone,
   unit: Unit,
@@ -12575,7 +12575,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
   },
 
-  deployUnit: (unitId, hex) => {
+  deployUnit: (unitId, hex, orientation) => {
     const state = get();
     if (state.setupStage !== 'deployment') return false;
 
@@ -12605,7 +12605,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const zone = state.deploymentZones.find(item => item.player === unit.player);
-    const footprint = footprintAt(unit, hex, state.hexsonCenters);
+    const footprint = footprintAt(
+      unit,
+      hex,
+      state.hexsonCenters,
+      orientation,
+    );
     if (!footprint.hexes.every(inBounds)) {
       log('След Миниатюры выходит за пределы поля.', 'Шаг 3');
       return false;

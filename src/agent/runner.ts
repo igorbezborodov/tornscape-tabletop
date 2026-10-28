@@ -62,7 +62,12 @@ export class AgentRunner {
       }
       return controller.difficulty === 'easy'
         ? createRandomPolicy(controller.seed)
-        : createHeuristicPolicy(controller.seed, config.priors);
+        : createHeuristicPolicy(
+            controller.seed,
+            config.priors,
+            controller.difficulty,
+            controller.profile,
+          );
     };
     this.policies = {
       player1: policyFor('player1'),
