@@ -5,7 +5,8 @@ import {
   type RosterSelection,
 } from '../src/lib/rosterRules';
 import { emptyEtherealState } from '../src/lib/etherealPhenomena';
-import { hexKey, hexsonNeighbors } from '../src/lib/hex';
+import { hexKey, hexsonDirectionIndex, hexsonNeighbors } from '../src/lib/hex';
+import { bigMiniatureDefenseBonus } from '../src/lib/visibility';
 import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, Unit } from '../src/types/game';
 
@@ -182,6 +183,39 @@ if (state.smokeCharges.length !== 1) {
 const smoke = state.smokeCharges[0]!;
 if (hexKey(smoke.position) !== hexKey(targetCenter)) {
   throw new Error('Дымовой заряд поставлен не в Гексоне цели');
+}
+
+// Дым считается Укрывающим Ландшафтом для бонуса Больших миниатюр.
+const smokeCover = hexsonNeighbors(center).find(next =>
+  centers.has(hexKey(next)),
+)!;
+const smokeDirection = hexsonDirectionIndex(center, smokeCover);
+const enemyHex = hexsonNeighbors(center).find(next => {
+  if (!centers.has(hexKey(next))) return false;
+  const direction = hexsonDirectionIndex(center, next);
+  if (direction < 0) return false;
+  const diff = Math.abs(smokeDirection - direction);
+  return Math.min(diff, 6 - diff) <= 1;
+})!;
+const bigDefender = { ...attacker, position: center, size: 'big' as const };
+const enemy = { ...target, position: enemyHex };
+const defenseWithoutSmoke = bigMiniatureDefenseBonus(
+  bigDefender,
+  enemy,
+  new Map(),
+  centers,
+);
+const defenseWithSmoke = bigMiniatureDefenseBonus(
+  bigDefender,
+  enemy,
+  new Map(),
+  centers,
+  new Set([hexKey(smokeCover)]),
+);
+if (defenseWithoutSmoke !== 0 || defenseWithSmoke !== 1) {
+  throw new Error(
+    `Дым не даёт Укрытие Большой миниатюре: ${defenseWithoutSmoke}/${defenseWithSmoke}`,
+  );
 }
 
 // Крылья Ветра рассеивают и дым, и Ядовитое облако.

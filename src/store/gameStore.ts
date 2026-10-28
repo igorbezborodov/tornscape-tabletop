@@ -1486,7 +1486,13 @@ const resolveFreeAttack = (
     target.defenseBonus +
     statusDefenseBonus(target) +
     typedDefenseBonus(target, tile.damageType) +
-    bigMiniatureDefenseBonus(target, freeAttacker, state.terrain, state.hexsonCenters);
+    bigMiniatureDefenseBonus(
+      target,
+      freeAttacker,
+      state.terrain,
+      state.hexsonCenters,
+      smokeCoverHexsons(state),
+    );
   const defenseArc = defenseArcFor(target, freeAttacker, state.hexsonCenters);
   const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
   const freeMirage = miragePenaltyFor(target);
@@ -1741,7 +1747,13 @@ const resolveEtherealMelee = (
     target.defenseBonus +
     statusDefenseBonus(target) +
     typedDefenseBonus(target, tile.damageType) +
-    bigMiniatureDefenseBonus(target, attacker, state.terrain, state.hexsonCenters);
+    bigMiniatureDefenseBonus(
+      target,
+      attacker,
+      state.terrain,
+      state.hexsonCenters,
+      smokeCoverHexsons(state),
+    );
   const targetMelee = target.attackTiles.find(item => item.kind === 'meleeAttack');
   const defenseArc = defenseArcFor(target, attacker, state.hexsonCenters);
   const result = resolveAttack(
@@ -3596,6 +3608,12 @@ const unitInPoorVisibilityZone = (
   );
 };
 
+/** Гексоны дымовых зарядов считаются Укрывающим Ландшафтом до конца хода. */
+const smokeCoverHexsons = (
+  state: Pick<GameState, 'smokeCharges'>,
+): Set<string> =>
+  new Set(state.smokeCharges.map(charge => hexKey(charge.position)));
+
 /** «Чутьё Эфира»: проход через обычный Вихрь не вызывает эффектов. */
 const ignoresWhirlwindEffects = (
   unit: Unit,
@@ -4317,6 +4335,7 @@ const resolveChargedWeapon = (
       condenser,
       state.terrain,
       state.hexsonCenters,
+      smokeCoverHexsons(state),
     );
   const defenseArc = defenseArcFor(target, condenser, state.hexsonCenters);
   const result = resolveAttack(
@@ -4824,6 +4843,7 @@ const onUnitDeath = (
               finaleAttacker,
               state.terrain,
               state.hexsonCenters,
+              smokeCoverHexsons(state),
             ),
           defender: {
             name: target.name,
@@ -6172,6 +6192,7 @@ const buildAttackContextFor = (
       attacker,
       state.terrain,
       state.hexsonCenters,
+      smokeCoverHexsons(state),
     ) +
     (rangedTarget
       ? defensiveLinkBonus(target, state.units, state.hexsonCenters) +
@@ -10485,6 +10506,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                   defenderUnit,
                   state.terrain,
                   state.hexsonCenters,
+                  smokeCoverHexsons(state),
                 ),
               defender: {
                 name: attackerUnit.name,
@@ -11659,6 +11681,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                   target,
                   state.terrain,
                   state.hexsonCenters,
+                  smokeCoverHexsons(state),
                 ),
               defender: {
                 name: killer.name,
@@ -18818,7 +18841,13 @@ export const useGameStore = create<GameState>((set, get) => ({
             attacker.defenseBonus +
             statusDefenseBonus(attacker) +
             typedDefenseBonus(attacker, counterTile.damageType) +
-            bigMiniatureDefenseBonus(attacker, reactor, state.terrain, state.hexsonCenters),
+            bigMiniatureDefenseBonus(
+              attacker,
+              reactor,
+              state.terrain,
+              state.hexsonCenters,
+              smokeCoverHexsons(state),
+            ),
           defender: {
             name: attacker.name,
             size: attacker.size,
@@ -19190,6 +19219,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               attacker,
               state.terrain,
               state.hexsonCenters,
+              smokeCoverHexsons(state),
             ),
           defender: {
             name: current.name,
@@ -21657,7 +21687,13 @@ export const useGameStore = create<GameState>((set, get) => ({
           victim.defenseBonus +
           statusDefenseBonus(victim) +
           typedDefenseBonus(victim, melee.damageType) +
-          bigMiniatureDefenseBonus(victim, actor, state.terrain, state.hexsonCenters),
+          bigMiniatureDefenseBonus(
+            victim,
+            actor,
+            state.terrain,
+            state.hexsonCenters,
+            smokeCoverHexsons(state),
+          ),
         defender: {
           name: victim.name,
           size: victim.size,
@@ -25547,7 +25583,13 @@ const resolveGroupAttack = (
     second.defenseBonus +
     statusDefenseBonus(second) +
     typedDefenseBonus(second, tile.damageType) +
-    bigMiniatureDefenseBonus(second, attacker, state.terrain, state.hexsonCenters);
+    bigMiniatureDefenseBonus(
+      second,
+      attacker,
+      state.terrain,
+      state.hexsonCenters,
+      smokeCoverHexsons(state),
+    );
   const groupDefenseArc = defenseArcFor(second, attacker, state.hexsonCenters);
   const meleeTile = second.attackTiles.find(item => item.kind === 'meleeAttack');
   const groupDice = blanks.map(rerollDie);
