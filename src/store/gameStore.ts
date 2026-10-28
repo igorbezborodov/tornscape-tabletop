@@ -243,6 +243,14 @@ import {
   type PlayerScenarioStats,
   type ScenarioId,
 } from '../lib/scenarios';
+import {
+  appendBattleJournalEntries,
+  archiveBattleJournal,
+  archiveStoredBattleJournal,
+  createBattleJournal,
+  emptyBattleJournal,
+  type BattleJournal,
+} from '../lib/battleJournal';
 
 const ROWS = 7;
 const { hexes: initialHexes, hexsonCenters: initialHexsonCenters } = generateHexsonGrid(ROWS);
@@ -3071,6 +3079,8 @@ type GameState = {
   reachable: HexCoord[];
   currentPlayer: PlayerId;
   logs: BattleLog[];
+  /** Полный журнал партии: ростеры, все записи, счёт и итоговая статистика. */
+  battleJournal: BattleJournal;
 
   scenario: ScenarioId;
   turn: number;
@@ -3538,14 +3548,22 @@ const createNewLog = (text: string, step?: string): BattleLog => ({
 /** Дописывает запись в журнал (новые записи сверху). */
 function addLogs(entries: Array<string | { text: string; step?: string }>): void {
   if (entries.length === 0) return;
-  useGameStore.setState(state => ({
-    logs: [
-      ...entries.map(entry =>
-        typeof entry === 'string' ? createNewLog(entry) : createNewLog(entry.text, entry.step),
+  useGameStore.setState(state => {
+    const created = entries.map(entry =>
+      typeof entry === 'string' ? createNewLog(entry) : createNewLog(entry.text, entry.step),
+    );
+    return {
+      logs: [...created, ...state.logs].slice(0, 300),
+      battleJournal: appendBattleJournalEntries(
+        state.battleJournal ?? emptyBattleJournal(),
+        created.map(entry => ({
+          ...entry,
+          turn: state.turn,
+          phase: state.phase,
+        })),
       ),
-      ...state.logs,
-    ].slice(0, 300),
-  }));
+    };
+  });
 }
 
 const log = (text: string, step?: string) => addLogs([{ text, step }]);
@@ -7590,6 +7608,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   reachable: [],
   currentPlayer: 'player1',
   logs: [],
+  battleJournal: emptyBattleJournal(),
 
   scenario: 'meetingEngagement',
   turn: 1,
@@ -7663,6 +7682,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   setupInitiativeWinner: null,
 
   startGameWithRosters: (p1Units, p2Units, options = {}) => {
+    archiveStoredBattleJournal();
+    archiveBattleJournal(get().battleJournal);
     const grantDeploymentAbilities = (army: Unit[]): Unit[] => {
       let result = [...army];
       for (const guide of army.filter(unit =>
@@ -7800,6 +7821,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       whirlwinds: field.whirlwinds,
       poisonClouds: [],
       scenarioMarkers: field.markers,
+      battleJournal: createBattleJournal({
+        scenario,
+        hazard: options.hazard ?? 'none',
+        player1Units: p1Units,
+        player2Units: p2Units,
+        godCards: options.godCards,
+      }),
       relicDeck: scenario === 'lostRelic' ? createRelicDeck() : [],
       deploymentZones: field.zones,
       scenario,
@@ -12040,7 +12068,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     }));
   },
 
-  resetGame: () =>
+  resetGame: () => {
+    archiveBattleJournal(get().battleJournal);
     set({
       units: [],
       whirlwinds: [],
@@ -12117,7 +12146,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       deployingPlayer: null,
       setupInitiativeWinner: null,
       logs: [],
-    }),
+      battleJournal: emptyBattleJournal(),
+    });
+  },
 
   hydrateGame: snapshot => {
     const current = get() as unknown as Record<string, unknown>;
@@ -12138,6 +12169,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     // Снимки до появления Ядовитых Облаков не содержат поле.
     if (source.poisonClouds === undefined) data.poisonClouds = [];
+    // Старые снимки не содержат полного журнала партии.
+    if (source.battleJournal === undefined) data.battleJournal = emptyBattleJournal();
     // Снимок может быть сделан до первого Действия: откат Активации
     // привязан к модульным переменным и после перезагрузки не восстанавливается.
     activationStartSnapshot = null;
@@ -25180,6 +25213,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeUnitId: null,
       activation: null,
       reachable: [],
+      battleJournal: {
+        ...(state.battleJournal ?? emptyBattleJournal()),
+        score: finalScore,
+        stats,
+        finishedAt: Date.now(),
+      },
     });
 
     addLogs([
@@ -25201,6 +25240,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         step: 'Подсчёт VP',
       },
     ]);
+    archiveBattleJournal(get().battleJournal);
   },
 }));
 

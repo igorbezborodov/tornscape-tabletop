@@ -53,6 +53,10 @@ import {
   savedGameSummary,
   startAutoSave,
 } from './lib/persistence';
+import {
+  downloadBattleJournal,
+  downloadBattleJournalHistory,
+} from './lib/battleJournal';
 
 const formatSaveTime = (timestamp: number): string =>
   new Date(timestamp).toLocaleString('ru-RU', {
@@ -61,6 +65,16 @@ const formatSaveTime = (timestamp: number): string =>
     hour: '2-digit',
     minute: '2-digit',
   });
+
+const smallLogButtonStyle = {
+  padding: '4px 7px',
+  borderRadius: 6,
+  border: '1px solid #55708a',
+  background: '#243243',
+  color: '#dbeafe',
+  cursor: 'pointer',
+  fontSize: 12,
+} as const;
 
 const panelStyle = {
   padding: 16,
@@ -149,6 +163,7 @@ function App() {
     score,
     matchFinished,
     logs,
+    battleJournal,
     advancePhase,
     rollInitiative,
     selectAction,
@@ -1322,27 +1337,64 @@ function App() {
             boxShadow: '0 12px 34px rgba(0, 0, 0, 0.55)',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <h3 style={{ margin: 0, fontSize: 17 }}>Журнал партии</h3>
-            <button
-              type="button"
-              onClick={() => setLogOpen(false)}
-              aria-label="Закрыть журнал"
-              style={{
-                width: 28,
-                height: 28,
-                border: 'none',
-                borderRadius: 6,
-                background: '#3a4a5d',
-                color: '#fff',
-                fontSize: 16,
-                lineHeight: 1,
-                cursor: 'pointer',
-              }}
-            >
-              ×
-            </button>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
+            <h3 style={{ margin: 0, fontSize: 17 }}>
+              Журнал партии
+              {battleJournal.entries.length > 0
+                ? ` · ${battleJournal.entries.length}`
+                : ''}
+            </h3>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => downloadBattleJournal(battleJournal, 'json')}
+                style={{ ...smallLogButtonStyle, borderColor: '#8a6a3a' }}
+                title="Скачать полный лог партии в JSON"
+              >
+                JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadBattleJournal(battleJournal, 'md')}
+                style={smallLogButtonStyle}
+                title="Скачать лог партии в Markdown"
+              >
+                Markdown
+              </button>
+              <button
+                type="button"
+                onClick={downloadBattleJournalHistory}
+                style={smallLogButtonStyle}
+                title="Скачать историю последних партий"
+              >
+                История
+              </button>
+              <button
+                type="button"
+                onClick={() => setLogOpen(false)}
+                aria-label="Закрыть журнал"
+                style={{
+                  width: 28,
+                  height: 28,
+                  border: 'none',
+                  borderRadius: 6,
+                  background: '#3a4a5d',
+                  color: '#fff',
+                  fontSize: 16,
+                  lineHeight: 1,
+                  cursor: 'pointer',
+                }}
+              >
+                ×
+              </button>
+            </div>
           </div>
+          {battleJournal.entries.length > logs.length && (
+            <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 6 }}>
+              В окне — последние {logs.length} записей; полный лог доступен по
+              кнопкам «JSON» / «Markdown».
+            </div>
+          )}
           <div style={{ overflowY: 'auto', fontSize: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
             {logs.map(entry => (
               <div key={entry.id} style={{ borderBottom: '1px solid #3a4a5d', paddingBottom: 4 }}>
