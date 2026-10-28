@@ -955,6 +955,7 @@ const standardKindOf = (name: string): ActionKind | null => {
   if (lower.includes('открыть') && lower.includes('врата')) return 'summon';
   // «ПРИЗЫВ» Великого Аэнта и «ПРИЗЫВ АЛЬРАУНА» Брам'мна.
   if (lower === 'призыв' || lower.includes('призыв альрауна')) return 'summon';
+  if (lower.includes('крылья ветра')) return 'dispel';
   return null;
 };
 
@@ -1045,6 +1046,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
       ? 2
       : 1
     : undefined;
+  const smokeCharge = kind !== 'dispel' && /Дымовой\s+заряд/i.test(description);
+  const dispelClouds = kind === 'dispel';
   const summon =
     kind === 'summon' && summonKind
       ? {
@@ -1104,6 +1107,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     summon,
     targetNoStepRunUntilTurn: vineCall || undefined,
     poisonCloud: poisonCloudLevel,
+    smokeCharge: smokeCharge || undefined,
+    dispelClouds: dispelClouds || undefined,
     description: description || undefined,
   };
 };

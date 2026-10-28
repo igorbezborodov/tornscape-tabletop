@@ -33,6 +33,7 @@ import type {
   ScenarioArtifactId,
   ScenarioMarker,
   SetupStage,
+  SmokeCharge,
   StateMarker,
   TerrainData,
   TerrainType,
@@ -1947,14 +1948,19 @@ const abilityCoverHexsonsFor = (state: GameState, target: Unit): Set<string> => 
   return covers;
 };
 
-const canSeeInState = (state: GameState, attacker: Unit, target: Unit) =>
-  canSee(
+const canSeeInState = (state: GameState, attacker: Unit, target: Unit) => {
+  const extraCovers = abilityCoverHexsonsFor(state, target);
+  for (const charge of state.smokeCharges) {
+    extraCovers.add(hexKey(charge.position));
+  }
+  return canSee(
     attacker,
     target,
     state.terrain,
     state.hexsonCenters,
-    abilityCoverHexsonsFor(state, target),
+    extraCovers,
   );
+};
 
 /** «Боевое Безумие»: есть ли доступная цель для обязательной Атаки Ближнего Боя. */
 const battleMadnessForced = (state: GameState, unit: Unit): boolean =>
@@ -3071,6 +3077,8 @@ type GameState = {
   whirlwinds: Whirlwind[];
   /** «Ядовитые облака» на Гексонах до начала Фазы V. */
   poisonClouds: PoisonCloud[];
+  /** «Дымовые заряды» на Гексонах до начала Фазы V. */
+  smokeCharges: SmokeCharge[];
   scenarioMarkers: ScenarioMarker[];
   /** Колода «Утерянной Реликвии»: четыре домена, один из них — Торгвар. */
   relicDeck: DomainSlug[];
@@ -3579,6 +3587,9 @@ const unitInPoorVisibilityZone = (
   }
   for (const cloud of state.poisonClouds) {
     zones.add(hexKey(cloud.position));
+  }
+  for (const charge of state.smokeCharges) {
+    zones.add(hexKey(charge.position));
   }
   return unitFootprint(unit, state.hexsonCenters).hexsons.some(center =>
     zones.has(hexKey(center)),
@@ -5707,6 +5718,39 @@ const applyPoisonCloud = (
   return { units: nextUnits, stats: nextStats, poisonClouds, logs };
 };
 
+/**
+ * «Дымовой заряд»: успешная атака ставит жетон в Гексон цели. Жетон даёт
+ * Укрытие и Плохую Видимость до начала Фазы V, но не занимает места.
+ */
+const applySmokeCharge = (
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+): { smokeCharges: SmokeCharge[]; logs: string[] } => {
+  const center = hexsonOf(target.position, state.hexsonCenters);
+  const centerKey = hexKey(center);
+  const previous = state.smokeCharges.find(
+    charge => hexKey(charge.position) === centerKey,
+  );
+  return {
+    smokeCharges: [
+      ...state.smokeCharges.filter(
+        charge => hexKey(charge.position) !== centerKey,
+      ),
+      {
+        id: previous?.id ?? `smoke-charge-${centerKey}-${state.turn}`,
+        position: center,
+        owner: attacker.player,
+        sourceUnitId: attacker.id,
+        createdTurn: state.turn,
+      },
+    ],
+    logs: [
+      `«${attacker.name}»: «Дымовой заряд» накрыл Гексон ${centerKey}.`,
+    ],
+  };
+};
+
 /** Был ли в итоговом уроне Критический Успех Атаки. */
 const dealtCriticalDamage = (result: AttackResult): boolean =>
   result.remainingAttack.some(
@@ -7601,6 +7645,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   units: [],
   whirlwinds: [],
   poisonClouds: [],
+  smokeCharges: [],
   scenarioMarkers: [],
   relicDeck: [],
 
@@ -7820,6 +7865,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       units: [...army1, ...army2],
       whirlwinds: field.whirlwinds,
       poisonClouds: [],
+      smokeCharges: [],
       scenarioMarkers: field.markers,
       battleJournal: createBattleJournal({
         scenario,
@@ -12146,6 +12192,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       deployingPlayer: null,
       setupInitiativeWinner: null,
       logs: [],
+      poisonClouds: [],
+      smokeCharges: [],
       battleJournal: emptyBattleJournal(),
     });
   },
@@ -12169,6 +12217,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     // Снимки до появления Ядовитых Облаков не содержат поле.
     if (source.poisonClouds === undefined) data.poisonClouds = [];
+    if (source.smokeCharges === undefined) data.smokeCharges = [];
     // Старые снимки не содержат полного журнала партии.
     if (source.battleJournal === undefined) data.battleJournal = emptyBattleJournal();
     // Снимок может быть сделан до первого Действия: откат Активации
@@ -12207,6 +12256,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       terrain: field.terrain,
       whirlwinds: field.whirlwinds,
       poisonClouds: [],
+      smokeCharges: [],
       scenarioMarkers: field.markers,
       relicDeck: scenario === 'lostRelic' ? createRelicDeck() : [],
       deploymentZones: field.zones,
@@ -13570,6 +13620,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           activeUnitId: null,
           activation: null,
           poisonClouds: [],
+          smokeCharges: [],
           reachable: [],
           whirlwindMovement: createWhirlwindMovementState({
             whirlwinds: state.whirlwinds,
@@ -16062,6 +16113,40 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
       log(
         `Шаг 6: «${unit.name}» концентрируется (+1 Кубик Атаки к следующему Действию). Осталось Маркеров Времени: ${nextUnit.timeMarkers}.`,
+        'Шаг 6',
+      );
+      return;
+    }
+
+    if (tile.kind === 'dispel') {
+      const clearedSmoke = state.smokeCharges.length;
+      const clearedPoison = state.poisonClouds.length;
+      const nextUnit: Unit = {
+        ...unit,
+        timeMarkers: unit.timeMarkers - tile.timeCost,
+      };
+      set({
+        units: state.units.map(item => (item.id === unit.id ? nextUnit : item)),
+        smokeCharges: [],
+        poisonClouds: [],
+        activation: {
+          ...activation,
+          usage: {
+            actionIds: [...activation.usage.actionIds, tile.id],
+            attackUsed: activation.usage.attackUsed,
+            timeSpent: activation.usage.timeSpent + tile.timeCost,
+          },
+          selectedActionId: null,
+          reachable: [],
+          targetIds: [],
+          selectedTargetId: null,
+          counterOptions: [],
+          pendingCounters: [],
+        },
+        reachable: [],
+      });
+      log(
+        `«${tile.name}»: рассеяно дымовых зарядов — ${clearedSmoke}, ядовитых облаков — ${clearedPoison}.`,
         'Шаг 6',
       );
       return;
@@ -18849,6 +18934,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
     let stats = state.stats;
     let poisonClouds = state.poisonClouds;
+    let smokeCharges = state.smokeCharges;
     let faithMarkers: Record<PlayerId, number> = { ...state.faithMarkers };
     let faithByDomain = { ...state.faithByDomain };
     if (blessingDomain) {
@@ -19560,6 +19646,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
     }
 
+    // «Дымовой заряд»: успешная атака оставляет дымовой жетон в Гексоне цели.
+    if (tile.smokeCharge && result.attackSucceeded && !result.immune) {
+      const smoke = applySmokeCharge(state, attacker, target);
+      smokeCharges = smoke.smokeCharges;
+      entries.push(
+        ...smoke.logs.map(text => createNewLog(text, 'Шаг 11')),
+      );
+    }
+
     // Смерть откладывается до окна «в момент смерти»: миниатюра уже с 0 Жизней,
     // но ещё не считается убитой, поэтому карта может её спасти.
     const dyingIds = units
@@ -19585,6 +19680,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         units,
         stats,
         poisonClouds,
+        smokeCharges,
         faithMarkers,
         faithByDomain,
         pendingAttack: {
@@ -20035,6 +20131,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       units,
       stats,
       poisonClouds,
+      smokeCharges,
       faithMarkers,
       faithByDomain,
       pendingAttack: {
@@ -24638,6 +24735,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       currentPlayer: bothDone ? current : nextPlayer,
       phase: bothDone ? 'whirlwindMovement' : 'activation',
       poisonClouds: bothDone ? [] : state.poisonClouds,
+      smokeCharges: bothDone ? [] : state.smokeCharges,
       whirlwindMovement: bothDone
         ? createWhirlwindMovementState({
             whirlwinds: state.whirlwinds,
@@ -24759,11 +24857,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       currentPlayer: state.currentPlayer,
     });
     if (!movement) {
-      set({ phase: 'endOfTurn', whirlwindMovement: null, poisonClouds: [] });
+      set({ phase: 'endOfTurn', whirlwindMovement: null, poisonClouds: [], smokeCharges: [] });
       log('Фаза V: на поле нет Вихрей, которые могут двигаться.', 'Фаза V');
       return;
     }
-    set({ whirlwindMovement: movement, poisonClouds: [] });
+    set({ whirlwindMovement: movement, poisonClouds: [], smokeCharges: [] });
     log(
       `Фаза V: первым двигает Вихри ${playerTitle(movement.activePlayer)}.`,
       'Фаза V',

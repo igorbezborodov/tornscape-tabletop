@@ -184,7 +184,8 @@ export type ActionKind =
   | 'itemAction'
   | 'burrow'
   | 'surface'
-  | 'summon';
+  | 'summon'
+  | 'dispel';
 
 export const ACTION_LABEL: Record<ActionKind, string> = {
   step: 'Шаг',
@@ -203,6 +204,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   burrow: 'Уйти под землю',
   surface: 'Выйти на поверхность',
   summon: 'Призыв',
+  dispel: 'Развеять облака',
 };
 
 /**
@@ -280,6 +282,10 @@ export type ActionTile = {
   targetNoStepRunUntilTurn?: boolean;
   /** Атака с правилом «Ядовитое облако»: уровень 1 или 2. */
   poisonCloud?: 1 | 2;
+  /** Атака с правилом «Дымовой заряд». */
+  smokeCharge?: boolean;
+  /** «Крылья Ветра»: рассеять все дымовые и ядовитые облака. */
+  dispelClouds?: boolean;
   description?: string;
 };
 
@@ -843,6 +849,15 @@ export type PoisonCloud = {
   id: string;
   position: HexCoord;
   level: 1 | 2;
+  owner: PlayerId;
+  sourceUnitId?: string;
+  createdTurn: number;
+};
+
+/** «Дымовой заряд»: жетон на Гексоне, дающий Укрытие и Плохую Видимость. */
+export type SmokeCharge = {
+  id: string;
+  position: HexCoord;
   owner: PlayerId;
   sourceUnitId?: string;
   createdTurn: number;

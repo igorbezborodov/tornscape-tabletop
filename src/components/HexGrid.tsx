@@ -104,6 +104,7 @@ const HexGrid = () => {
     units,
     whirlwinds,
     poisonClouds,
+    smokeCharges,
     scenarioMarkers,
     activeUnitId,
     activation,
@@ -699,6 +700,18 @@ const HexGrid = () => {
         }),
     );
   }, [grid, poisonClouds]);
+
+  const smokeChargeCells = useMemo(() => {
+    const present = new Set(grid.map(hexKey));
+    return smokeCharges.flatMap(charge =>
+      hexesOfHexson(charge.position)
+        .filter(hex => present.has(hexKey(hex)))
+        .map(hex => {
+          const { x, y } = hexToPixel(hex);
+          return { key: `${charge.id}:${hexKey(hex)}`, x, y };
+        }),
+    );
+  }, [grid, smokeCharges]);
 
   const coverHexsons = useMemo(() => {
     const present = new Set(grid.map(hexKey));
@@ -1740,6 +1753,30 @@ const HexGrid = () => {
                   transform={`rotate(${ICON_COUNTER_ROTATION} ${cell.x} ${cell.y + HEX_SIZE * 0.06})`}
                 >
                   ☠️
+                </text>
+              </g>
+            ))}
+          </g>
+
+          {/* СЛОЙ 6: Дымовые заряды — облачко в каждом Гексе Гексона. */}
+          <g style={{ pointerEvents: 'none' }}>
+            {smokeChargeCells.map(cell => (
+              <g key={cell.key}>
+                <title>Дымовой заряд</title>
+                <path
+                  d={hexPath(cell.x, cell.y, HEX_SIZE - HEX_INSET)}
+                  fill="rgba(180, 190, 200, 0.22)"
+                />
+                <text
+                  x={cell.x}
+                  y={cell.y + HEX_SIZE * 0.06}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fontSize={HEX_SIZE * 0.82}
+                  opacity={0.9}
+                  transform={`rotate(${ICON_COUNTER_ROTATION} ${cell.x} ${cell.y + HEX_SIZE * 0.06})`}
+                >
+                  💨
                 </text>
               </g>
             ))}
