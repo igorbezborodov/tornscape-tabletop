@@ -32,6 +32,7 @@ import { promptFor } from './agent/prompts';
 import { useAgentConfigStore } from './agent/configStore';
 import UnitBattleCard from './components/UnitBattleCard';
 import DicePool from './components/DicePool';
+import BattleReviewPanel from './components/BattleReviewPanel';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, secondaryTargetCandidates, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
 import { scenarioById, scoreMatch } from './lib/scenarios';
@@ -117,6 +118,7 @@ function App() {
   // Журнал и легенда открываются popup-ами над панелью Карт Богов.
   const [logOpen, setLogOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [savedGame, setSavedGame] = useState(loadGameSave);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(
     savedGame?.savedAt ?? null,
@@ -127,6 +129,7 @@ function App() {
   const [secondaryDefense, setSecondaryDefense] = useState<
     Record<string, 'defend' | 'evasion'>
   >({});
+  const [secondaryStep, setSecondaryStep] = useState(0);
 
   useEffect(() => {
     if (!isGameStarted) return;
@@ -240,6 +243,11 @@ function App() {
         !secondaryCandidates.area.some(areaUnit => areaUnit.id === unit.id),
     ),
   ];
+  const secondaryStepIndex = Math.min(
+    secondaryStep,
+    Math.max(0, secondaryTargets.length - 1),
+  );
+  const secondaryPlanTarget = secondaryTargets[secondaryStepIndex];
 
   // Реакции и Встречные Атаки в окне цели показывает только сама цель.
   const targetCounterOptions = pendingTargetId
@@ -1031,7 +1039,8 @@ function App() {
                     Вторичные цели определяются до броска. Для каждой человеческой
                     цели можно заранее выбрать способ Защиты и Реакцию.
                   </div>
-                  {secondaryTargets.map((unit, index) => {
+                  {secondaryPlanTarget && (() => {
+                    const unit = secondaryPlanTarget;
                     const defenderIsBot =
                       controllers[unit.player]?.kind === 'bot';
                     const plan = secondaryDefense[unit.id] ?? 'defend';
@@ -1048,9 +1057,49 @@ function App() {
                           border: '1px solid #3a5068',
                         }}
                       >
-                        <div style={{ fontSize: 13, fontWeight: 'bold' }}>
-                          {index + 1}. «{unit.name}» ·{' '}
-                          {playerTitle(unit.player)}
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 8,
+                            fontSize: 13,
+                            fontWeight: 'bold',
+                          }}
+                        >
+                          <span>
+                            Цель {secondaryStepIndex + 1}/{secondaryTargets.length}: «
+                            {unit.name}» · {playerTitle(unit.player)}
+                          </span>
+                          <span style={{ display: 'flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              disabled={secondaryStepIndex === 0}
+                              onClick={() =>
+                                setSecondaryStep(Math.max(0, secondaryStepIndex - 1))
+                              }
+                              style={{ padding: '2px 7px', borderRadius: 4, cursor: 'pointer' }}
+                            >
+                              ←
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                secondaryStepIndex >= secondaryTargets.length - 1
+                              }
+                              onClick={() =>
+                                setSecondaryStep(
+                                  Math.min(
+                                    secondaryTargets.length - 1,
+                                    secondaryStepIndex + 1,
+                                  ),
+                                )
+                              }
+                              style={{ padding: '2px 7px', borderRadius: 4, cursor: 'pointer' }}
+                            >
+                              →
+                            </button>
+                          </span>
                         </div>
                         {defenderIsBot ? (
                           <div style={{ fontSize: 12, opacity: 0.7 }}>
@@ -1127,7 +1176,7 @@ function App() {
                         )}
                       </div>
                     );
-                  })}
+                  })()}
                 </div>
               )}
               <button
@@ -1497,6 +1546,30 @@ function App() {
         >
           📜 Журнал партии{logs.length > 0 ? ` · ${logs.length}` : ''}
         </button>
+        {matchFinished && (
+          <button
+            type="button"
+            onClick={() => {
+              setReviewOpen(true);
+              setLogOpen(false);
+              setLegendOpen(false);
+            }}
+            title="Пост-игровой разбор и экспорт отчёта"
+            style={{
+              padding: '10px 16px',
+              borderRadius: 10,
+              border: '1px solid #8a6a3a',
+              background: '#3a2f1f',
+              color: '#f5e6b8',
+              fontSize: 14,
+              fontWeight: 'bold',
+              cursor: 'pointer',
+              boxShadow: '0 6px 18px rgba(0, 0, 0, 0.45)',
+            }}
+          >
+            📊 Разбор партии
+          </button>
+        )}
       </div>
 
       {legendOpen && (
@@ -1633,6 +1706,13 @@ function App() {
             {logs.length === 0 && <div style={{ opacity: 0.6 }}>Журнал пуст</div>}
           </div>
         </div>
+      )}
+
+      {reviewOpen && (
+        <BattleReviewPanel
+          journal={battleJournal}
+          onClose={() => setReviewOpen(false)}
+        />
       )}
     </div>
   );
