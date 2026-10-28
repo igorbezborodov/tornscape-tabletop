@@ -996,8 +996,10 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     kind = /Кубик\S*\s+(Защиты|Ловкости)/i.test(description)
       ? 'defend'
       : 'reaction';
+  } else if (/исследова/i.test(action.name) || /исследова/i.test(description)) {
+    kind = 'investigate';
   } else {
-    kind = (action.damage ?? 0) > 0 ? 'meleeAttack' : 'investigate';
+    kind = (action.damage ?? 0) > 0 ? 'meleeAttack' : 'special';
   }
   const damage = action.damage ?? 0;
   const isAttack = kind === 'meleeAttack' || kind === 'rangedAttack';

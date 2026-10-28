@@ -185,7 +185,9 @@ export type ActionKind =
   | 'burrow'
   | 'surface'
   | 'summon'
-  | 'dispel';
+  | 'dispel'
+  /** Особая плитка карты без отдельного автоматизированного вида. */
+  | 'special';
 
 export const ACTION_LABEL: Record<ActionKind, string> = {
   step: 'Шаг',
@@ -205,6 +207,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   surface: 'Выйти на поверхность',
   summon: 'Призыв',
   dispel: 'Развеять облака',
+  special: 'Особое действие',
 };
 
 /**

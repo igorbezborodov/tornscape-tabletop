@@ -1734,6 +1734,80 @@ const performFreeAttacks = (
  * Единичная Атака Ближнего Боя для Кристального Двойника. Копия не имеет
  * снаряжения и маркеров, поэтому вызывающий передаёт отдельную «миниатюру».
  */
+const etherealAttackTileFor = (
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+): ActionTile | undefined =>
+  attacker.attackTiles
+    .filter(
+      tile =>
+        tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
+    )
+    .filter(tile => {
+      const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+      return (
+        attackDistance(
+          attacker,
+          target,
+          state.hexsonCenters,
+          kind,
+        ) <= tile.range &&
+        canSee(
+          attacker,
+          target,
+          state.terrain,
+          state.hexsonCenters,
+        ).visible
+      );
+    })
+    .sort(
+      (a, b) =>
+        (b.damage ?? 0) - (a.damage ?? 0) ||
+        (b.pool?.attack ?? 0) - (a.pool?.attack ?? 0),
+    )[0];
+
+const etherealCopySpawnPositions = (
+  state: GameState,
+  whirlwindPosition: HexCoord | null | undefined,
+): HexCoord[] => {
+  if (!whirlwindPosition) return [];
+  return hexsonNeighbors(whirlwindPosition).filter(center =>
+    state.hexsonCenters.has(hexKey(center)),
+  );
+};
+
+const etherealCopyPosition = (
+  state: GameState,
+  unit: Unit,
+  target: Unit,
+  whirlwindPosition: HexCoord | null | undefined,
+): HexCoord => {
+  const positions = etherealCopySpawnPositions(state, whirlwindPosition);
+  const ranked = positions
+    .map(position => ({
+      position,
+      distance: unitDistance(
+        { ...unit, position },
+        target,
+        state.hexsonCenters,
+      ),
+      canAttack: Boolean(
+        etherealAttackTileFor(
+          state,
+          { ...unit, position },
+          target,
+        ),
+      ),
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.canAttack) - Number(a.canAttack) ||
+        a.distance - b.distance,
+    );
+  return ranked[0]?.position ?? unit.position;
+};
+
 const resolveEtherealMelee = (
   state: GameState,
   attacker: Unit,
@@ -1744,9 +1818,10 @@ const resolveEtherealMelee = (
 ): CombatOutcome | null => {
   const target = state.units.find(item => item.id === targetId);
   if (!target || target.hp <= 0 || target.dead) return null;
-  const tile = attacker.attackTiles.find(item => item.kind === 'meleeAttack');
+  const tile = etherealAttackTileFor(state, attacker, target);
   if (!tile) return null;
-  if (unitDistance(attacker, target, state.hexsonCenters) > tile.range) return null;
+  const attackKind =
+    tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
 
   const defenseBonus =
     target.defenseBonus +
@@ -1765,8 +1840,11 @@ const resolveEtherealMelee = (
   const result = resolveAttack(
     {
       action: tile,
-      kind: 'melee',
+      kind: attackKind,
       evasion: options.evasion,
+      poorVisibility:
+        unitInPoorVisibilityZone(state, attacker) ||
+        unitInPoorVisibilityZone(state, target),
       defenseBonus,
       attackerEffects: attacker.effects,
       defenderEffects: target.effects,
@@ -16074,6 +16152,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(`Действие «${actionId}» недоступно этой миниатюре.`, 'Шаг 5');
       return;
     }
+    if (tile.kind === 'special') {
+      log(
+        `«${tile.name}» — особое действие карты: выполните его по тексту способности.`,
+        'Шаг 5',
+      );
+      return;
+    }
     if (tile.ether && etherActionBlockedByAura(unit, state.units, state.hexsonCenters)) {
       log(
         `«Отрицатель Эфира»: «${unit.name}» не может совершать Эфирные действия рядом с врагом.`,
@@ -23517,6 +23602,12 @@ export const useGameStore = create<GameState>((set, get) => ({
             statuses: [],
             timeMarkers: 0,
             freeAttacksUsed: [],
+            position: etherealCopyPosition(
+              state,
+              unit,
+              unit,
+              whirlwindPosition,
+            ),
           };
           set({
             ethereal: {
@@ -23534,13 +23625,26 @@ export const useGameStore = create<GameState>((set, get) => ({
           addLogs(logs.map(text => ({ text, step: 'Эфирные Явления' })));
           break;
         }
+        const copyPositions = etherealCopySpawnPositions(
+          state,
+          whirlwindPosition,
+        );
+        const positions =
+          copyPositions.length > 0 ? copyPositions : [unit.position];
         const targets = deployedUnits(units).filter(
           item =>
             item.player !== unit.player &&
             item.hp > 0 &&
             !item.dead &&
-            whirlwindPosition &&
-            etherealFootprintWithin(state, item, whirlwindPosition, 1),
+            positions.some(position =>
+              Boolean(
+                etherealAttackTileFor(
+                  state,
+                  { ...unit, position },
+                  item,
+                ),
+              ),
+            ),
         );
         openChoice(
           'doppelgangerTarget',
@@ -24375,7 +24479,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         statuses: [],
         timeMarkers: 0,
         freeAttacksUsed: [],
-        position: target.position,
+        position: etherealCopyPosition(
+          state,
+          unit,
+          target,
+          state.ethereal.context?.whirlwindPosition,
+        ),
       };
       set({
         ethereal: {
