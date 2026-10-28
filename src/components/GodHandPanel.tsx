@@ -72,7 +72,12 @@ const GodHandPanel = () => {
   const controllers = useAgentConfigStore(state => state.controllers);
   const actor = godPriority ?? currentPlayer;
   const hand = godHand[actor];
-  const hideHand = controllers[actor]?.kind === 'bot';
+  const observerMode =
+    controllers.player1.kind === 'bot' &&
+    controllers.player2.kind === 'bot';
+  // В «человек против бота» рука бота скрыта. В режиме наблюдателя
+  // (оба игрока — боты) обе руки открыты для разбора партии.
+  const hideHand = !observerMode && controllers[actor]?.kind === 'bot';
   const targets = useMemo(() => {
     if (!pendingGodCard) return [];
     const ally =
@@ -204,7 +209,11 @@ const GodHandPanel = () => {
           <b style={{ fontSize: 17 }}>Карты Богов</b>
           <span style={{ opacity: 0.65, fontSize: 12 }}>
             {godStack.length > 0 ? `ответ: ${playerTitle(actor)}` : `ход: ${playerTitle(actor)}`} ·
-            {hideHand ? ' рука бота скрыта' : ` рука ${hand.length}`} · колода{' '}
+            {hideHand
+              ? ' рука бота скрыта'
+              : observerMode
+                ? ' руки обоих ботов открыты'
+                : ` рука ${hand.length}`} · колода{' '}
             {godDeck[actor].length}
           </span>
         </div>
@@ -427,67 +436,125 @@ const GodHandPanel = () => {
           )}
         </div>
 
-        {/* Рука действующего игрока */}
-        <div
-          style={{
-            flex: '3 1 560px',
-            display: 'grid',
-            gap: 8,
-            gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
-          }}
-        >
-          {hideHand && (
-            <div style={{ opacity: 0.65, gridColumn: '1 / -1' }}>
-              Карты Богов на руке бота скрыты.
-            </div>
-          )}
-          {!hideHand && hand.length === 0 && (
-            <div style={{ opacity: 0.65 }}>Рука пуста.</div>
-          )}
-
-          {!hideHand && !pendingGodCard && hand.map(card => {
-            const status = godCardStatus(card.slug);
-            return (
-            <div
-              key={card.slug}
-              style={{
-                padding: 8,
-                borderRadius: 6,
-                background: '#26384a',
-                border: '1px solid #3a5068',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                <b>{card.name}</b>
-                <span style={{ color: '#c9a227' }}>{costLabel(card)}</span>
-              </div>
-              <div style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>
-                {card.conditionText || 'Условие не указано'} · {card.tags.join(', ')}
-              </div>
-              <div style={{ fontSize: 12, opacity: 0.9, marginTop: 4 }}>{card.effectText}</div>
-              <button
-                type="button"
-                onClick={() => prepareGodCard(card.slug)}
-                disabled={!status.allowed}
+        {/* Рука действующего игрока. В режиме наблюдателя открыты обе руки. */}
+        {observerMode ? (
+          <div
+            style={{
+              flex: '3 1 560px',
+              display: 'grid',
+              gap: 12,
+              gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+            }}
+          >
+            {(['player1', 'player2'] as const).map(player => (
+              <div
+                key={player}
                 style={{
-                  marginTop: 6,
-                  padding: '5px 10px',
-                  borderRadius: 5,
-                  border: '1px solid #55708a',
-                  background: '#33506d',
-                  color: '#fff',
-                  cursor: status.allowed ? 'pointer' : 'not-allowed',
-                  opacity: status.allowed ? 1 : 0.5,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  padding: 8,
+                  borderRadius: 8,
+                  border: '1px solid #3a5068',
+                  background: 'rgba(20, 32, 45, 0.6)',
                 }}
               >
-                Разыграть
-              </button>
-              {!status.allowed && status.reason && (
-                <div style={{ marginTop: 4, fontSize: 11, color: '#e0a0a0' }}>{status.reason}</div>
-              )}
-            </div>
-          );})}
-        </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <b>{playerTitle(player)}</b>
+                  <span style={{ opacity: 0.65, fontSize: 12 }}>
+                    рука {godHand[player].length} · колода {godDeck[player].length}
+                  </span>
+                </div>
+                {godHand[player].length === 0 && (
+                  <div style={{ opacity: 0.6, fontSize: 12 }}>Рука пуста.</div>
+                )}
+                {godHand[player].map(card => (
+                  <div
+                    key={`${player}:${card.slug}`}
+                    style={{
+                      padding: 8,
+                      borderRadius: 6,
+                      background: '#26384a',
+                      border: '1px solid #3a5068',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <b>{card.name}</b>
+                      <span style={{ color: '#c9a227' }}>{costLabel(card)}</span>
+                    </div>
+                    <div style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>
+                      {card.conditionText || 'Условие не указано'} · {card.tags.join(', ')}
+                    </div>
+                    <div style={{ fontSize: 12, opacity: 0.9, marginTop: 4 }}>
+                      {card.effectText}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div
+            style={{
+              flex: '3 1 560px',
+              display: 'grid',
+              gap: 8,
+              gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
+            }}
+          >
+            {hideHand && (
+              <div style={{ opacity: 0.65, gridColumn: '1 / -1' }}>
+                Карты Богов на руке бота скрыты.
+              </div>
+            )}
+            {!hideHand && hand.length === 0 && (
+              <div style={{ opacity: 0.65 }}>Рука пуста.</div>
+            )}
+
+            {!hideHand && !pendingGodCard && hand.map(card => {
+              const status = godCardStatus(card.slug);
+              return (
+              <div
+                key={card.slug}
+                style={{
+                  padding: 8,
+                  borderRadius: 6,
+                  background: '#26384a',
+                  border: '1px solid #3a5068',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <b>{card.name}</b>
+                  <span style={{ color: '#c9a227' }}>{costLabel(card)}</span>
+                </div>
+                <div style={{ fontSize: 11, opacity: 0.7, marginTop: 2 }}>
+                  {card.conditionText || 'Условие не указано'} · {card.tags.join(', ')}
+                </div>
+                <div style={{ fontSize: 12, opacity: 0.9, marginTop: 4 }}>{card.effectText}</div>
+                <button
+                  type="button"
+                  onClick={() => prepareGodCard(card.slug)}
+                  disabled={!status.allowed}
+                  style={{
+                    marginTop: 6,
+                    padding: '5px 10px',
+                    borderRadius: 5,
+                    border: '1px solid #55708a',
+                    background: '#33506d',
+                    color: '#fff',
+                    cursor: status.allowed ? 'pointer' : 'not-allowed',
+                    opacity: status.allowed ? 1 : 0.5,
+                  }}
+                >
+                  Разыграть
+                </button>
+                {!status.allowed && status.reason && (
+                  <div style={{ marginTop: 4, fontSize: 11, color: '#e0a0a0' }}>{status.reason}</div>
+                )}
+              </div>
+            );})}
+          </div>
+        )}
       </div>
     </div>
   );
