@@ -1037,6 +1037,14 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     summonKind === 'alraune' || /зел[её]н/i.test(description)
       ? 'rouna'
       : 'otraaks';
+  const poisonCloudMatch = description.match(
+    /Ядовитое\s+облако(?:\s*:\s*Ур\.?\s*(\d+))?/i,
+  );
+  const poisonCloudLevel: 1 | 2 | undefined = poisonCloudMatch
+    ? Number(poisonCloudMatch[1] ?? 1) >= 2
+      ? 2
+      : 1
+    : undefined;
   const summon =
     kind === 'summon' && summonKind
       ? {
@@ -1095,6 +1103,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
           : undefined,
     summon,
     targetNoStepRunUntilTurn: vineCall || undefined,
+    poisonCloud: poisonCloudLevel,
     description: description || undefined,
   };
 };

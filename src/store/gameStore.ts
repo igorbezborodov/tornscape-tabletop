@@ -28,6 +28,7 @@ import type {
   MiniStatus,
   PendingFaithChoice,
   PlayerId,
+  PoisonCloud,
   RosterUnitInput,
   ScenarioArtifactId,
   ScenarioMarker,
@@ -2191,6 +2192,18 @@ const unitInWhirlwind = (state: GameState, unit: Unit): boolean =>
     footprintInWhirlwind(state, unit, unit.position, whirlwind),
   );
 
+/** Облако под указанным якорем следа. */
+const poisonCloudUnderFootprint = (
+  state: GameState,
+  unit: Unit,
+  anchor: HexCoord,
+): PoisonCloud | undefined => {
+  const hexsons = footprintAt(unit, anchor, state.hexsonCenters).hexsons;
+  return state.poisonClouds.find(cloud =>
+    hexsons.some(center => hexKey(center) === hexKey(cloud.position)),
+  );
+};
+
 /** Выполняются ли для следа условия срабатывания Глубокой Воды. */
 const deepWaterAppliesToFootprint = (
   state: GameState,
@@ -3048,6 +3061,8 @@ type GameState = {
   terrain: Map<string, TerrainData>;
   units: Unit[];
   whirlwinds: Whirlwind[];
+  /** «Ядовитые облака» на Гексонах до начала Фазы V. */
+  poisonClouds: PoisonCloud[];
   scenarioMarkers: ScenarioMarker[];
   /** Колода «Утерянной Реликвии»: четыре домена, один из них — Торгвар. */
   relicDeck: DomainSlug[];
@@ -3535,17 +3550,19 @@ function addLogs(entries: Array<string | { text: string; step?: string }>): void
 
 const log = (text: string, step?: string) => addLogs([{ text, step }]);
 
-/** Зона Плохой Видимости: сам Вихрь и соседние с ним Гексоны. */
+/** Зона Плохой Видимости: Вихрь с соседними Гексонами и Гексоны с облаком. */
 const unitInPoorVisibilityZone = (
-  whirlwinds: GameState['whirlwinds'],
+  state: GameState,
   unit: Unit,
-  centers: Set<string>,
 ): boolean => {
   const zones = new Set<string>();
-  for (const whirlwind of whirlwinds) {
+  for (const whirlwind of state.whirlwinds) {
     for (const hexson of poorVisibilityHexsons(whirlwind)) zones.add(hexson);
   }
-  return unitFootprint(unit, centers).hexsons.some(center =>
+  for (const cloud of state.poisonClouds) {
+    zones.add(hexKey(cloud.position));
+  }
+  return unitFootprint(unit, state.hexsonCenters).hexsons.some(center =>
     zones.has(hexKey(center)),
   );
 };
@@ -5588,6 +5605,90 @@ const damageUnit = (
   );
 };
 
+/**
+ * «Ядовитое облако»: размещает маркер в Гексоне цели и сразу применяет
+ * эффект ко всем миниатюрам в этом Гексоне.
+ */
+const applyPoisonCloud = (
+  state: GameState,
+  units: Unit[],
+  stats: Record<PlayerId, PlayerScenarioStats>,
+  attacker: Unit,
+  target: Unit,
+  level: 1 | 2,
+): {
+  units: Unit[];
+  stats: Record<PlayerId, PlayerScenarioStats>;
+  poisonClouds: PoisonCloud[];
+  logs: string[];
+} => {
+  const center = hexsonOf(target.position, state.hexsonCenters);
+  const centerKey = hexKey(center);
+  const previous = state.poisonClouds.find(
+    cloud => hexKey(cloud.position) === centerKey,
+  );
+  const poisonClouds: PoisonCloud[] = [
+    ...state.poisonClouds.filter(
+      cloud => hexKey(cloud.position) !== centerKey,
+    ),
+    {
+      id: previous?.id ?? `poison-cloud-${centerKey}-${state.turn}`,
+      position: center,
+      level,
+      owner: attacker.player,
+      sourceUnitId: attacker.id,
+      createdTurn: state.turn,
+    },
+  ];
+  const logs = [
+    `«${attacker.name}»: «Ядовитое Облако» Ур.${level} накрыло Гексон ${centerKey}.`,
+  ];
+  const affectedIds = deployedUnits(units)
+    .filter(
+      mini =>
+        !mini.isItem &&
+        unitFootprint(mini, state.hexsonCenters).hexsons.some(
+          hexson => hexKey(hexson) === centerKey,
+        ),
+    )
+    .map(mini => mini.id);
+  let nextUnits = units;
+  let nextStats = stats;
+  for (const unitId of affectedIds) {
+    const current = nextUnits.find(unit => unit.id === unitId);
+    if (!current || current.hp <= 0 || current.dead || current.isItem) continue;
+    if (hasAbility(current, 'ЗАЩИТНАЯ МАСКА')) {
+      logs.push(`«${current.name}»: «Защитная Маска» игнорирует Ядовитое Облако.`);
+      continue;
+    }
+    const damaged = damageUnit(
+      { ...state, units: nextUnits, stats: nextStats },
+      unitId,
+      level,
+      { deferDeath: true, killer: attacker },
+    );
+    nextUnits = damaged.units;
+    nextStats = damaged.stats;
+    logs.push(...damaged.logs);
+    const after = nextUnits.find(unit => unit.id === unitId);
+    if (!after || after.hp <= 0 || after.dead) continue;
+    const marked = addStateMarker(
+      after,
+      'poisoned',
+      attacker.size === 'huge',
+    );
+    nextUnits = nextUnits.map(unit =>
+      unit.id === unitId ? marked.unit : unit,
+    );
+    if (marked.applied) {
+      logs.push(`«${after.name}» получает Маркер «Отравление» от Ядовитого Облака.`);
+    } else if (marked.reason) {
+      logs.push(marked.reason);
+    }
+  }
+  return { units: nextUnits, stats: nextStats, poisonClouds, logs };
+};
+
 /** Был ли в итоговом уроне Критический Успех Атаки. */
 const dealtCriticalDamage = (result: AttackResult): boolean =>
   result.remainingAttack.some(
@@ -5992,16 +6093,8 @@ const buildAttackContextFor = (
 } => {
   const poorVisibility =
     !hasOculars(attacker) &&
-    (unitInPoorVisibilityZone(
-      state.whirlwinds,
-      attacker,
-      state.hexsonCenters,
-    ) ||
-      unitInPoorVisibilityZone(
-        state.whirlwinds,
-        target,
-        state.hexsonCenters,
-      ));
+    (unitInPoorVisibilityZone(state, attacker) ||
+      unitInPoorVisibilityZone(state, target));
   const nearEtherCrystals =
     state.terrain.get(hexKey(attacker.position))?.type === 'etherCrystals' ||
     hexNeighbors(attacker.position).some(
@@ -7489,6 +7582,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   }),
   units: [],
   whirlwinds: [],
+  poisonClouds: [],
   scenarioMarkers: [],
   relicDeck: [],
 
@@ -7704,6 +7798,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       terrain: field.terrain,
       units: [...army1, ...army2],
       whirlwinds: field.whirlwinds,
+      poisonClouds: [],
       scenarioMarkers: field.markers,
       relicDeck: scenario === 'lostRelic' ? createRelicDeck() : [],
       deploymentZones: field.zones,
@@ -12041,6 +12136,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       // Защита от сохранения/подмены методов стора в localStorage.
       if (typeof current[key] !== 'function') data[key] = value;
     }
+    // Снимки до появления Ядовитых Облаков не содержат поле.
+    if (source.poisonClouds === undefined) data.poisonClouds = [];
     // Снимок может быть сделан до первого Действия: откат Активации
     // привязан к модульным переменным и после перезагрузки не восстанавливается.
     activationStartSnapshot = null;
@@ -12076,6 +12173,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       scenario,
       terrain: field.terrain,
       whirlwinds: field.whirlwinds,
+      poisonClouds: [],
       scenarioMarkers: field.markers,
       relicDeck: scenario === 'lostRelic' ? createRelicDeck() : [],
       deploymentZones: field.zones,
@@ -13438,6 +13536,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           phase: 'whirlwindMovement',
           activeUnitId: null,
           activation: null,
+          poisonClouds: [],
           reachable: [],
           whirlwindMovement: createWhirlwindMovementState({
             whirlwinds: state.whirlwinds,
@@ -14325,6 +14424,20 @@ export const useGameStore = create<GameState>((set, get) => ({
           coveredStartHazard
             ? 'Шаг 2: Опасный Ландшафт под Эфирным Вихрем — его свойства игнорируются.'
             : 'Шаг 2: ландшафт не оказывает эффекта.',
+        step: 'Шаг 2',
+      });
+    }
+
+    // «Ядовитое Облако»: начало Активации в Гексоне с облаком сразу даёт
+    // Маркер «Отравление».
+    const startCloud = poisonCloudUnderFootprint(state, working, working.position);
+    if (startCloud) {
+      const applied = addStateMarker(working, 'poisoned');
+      working = applied.unit;
+      logs.push({
+        text: applied.applied
+          ? `«Ядовитое Облако»: «${working.name}» получает Маркер «Отравление».`
+          : (applied.reason ?? '«Ядовитое Облако»: Маркер не применён.'),
         step: 'Шаг 2',
       });
     }
@@ -17704,6 +17817,27 @@ export const useGameStore = create<GameState>((set, get) => ({
         return true;
       }
     }
+
+    // «Ядовитое Облако»: вход/выход или завершение движения в облаке.
+    const touchedCloud = path.some(anchor =>
+      poisonCloudUnderFootprint(state, unit, anchor),
+    );
+    if (touchedCloud) {
+      const moving = units.find(item => item.id === unit.id);
+      if (moving && moving.hp > 0 && !moving.dead) {
+        const applied = addStateMarker(moving, 'poisoned');
+        units = units.map(item =>
+          item.id === moving.id ? applied.unit : item,
+        );
+        entries.push({
+          text: applied.applied
+            ? `«Ядовитое Облако»: «${moving.name}» получает Маркер «Отравление».`
+            : (applied.reason ?? '«Ядовитое Облако»: Маркер не применён.'),
+          step: 'Шаг 7',
+        });
+      }
+    }
+
     for (const entry of hitEntries) {
       get().dispatchGameEvent({
         type: 'whirlwindEntered',
@@ -18497,16 +18631,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const counterResults = declaredCounters.map(
       ({ reactor, tile: counterTile, spearWallBonus, firstStrike }) => {
       const counterPoorVisibility =
-        unitInPoorVisibilityZone(
-          state.whirlwinds,
-          reactor,
-          state.hexsonCenters,
-        ) ||
-        unitInPoorVisibilityZone(
-          state.whirlwinds,
-          attacker,
-          state.hexsonCenters,
-        );
+        unitInPoorVisibilityZone(state, reactor) ||
+        unitInPoorVisibilityZone(state, attacker);
       const effectiveCounterTile =
         counterTile.kind === 'rangedAttack' &&
         !counterTile.effectOnCritical &&
@@ -18689,6 +18815,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       item.id === attacker.id ? spentAttacker : item,
     );
     let stats = state.stats;
+    let poisonClouds = state.poisonClouds;
     let faithMarkers: Record<PlayerId, number> = { ...state.faithMarkers };
     let faithByDomain = { ...state.faithByDomain };
     if (blessingDomain) {
@@ -19381,6 +19508,25 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingCounters: [],
     };
 
+    // «Ядовитое Облако»: успешная атака с правилом оставляет облако
+    // в Гексоне цели и сразу накладывает эффект на всех, кто в нём.
+    if (tile.poisonCloud && result.attackSucceeded && !result.immune) {
+      const cloud = applyPoisonCloud(
+        state,
+        units,
+        stats,
+        attacker,
+        target,
+        tile.poisonCloud,
+      );
+      units = cloud.units;
+      stats = cloud.stats;
+      poisonClouds = cloud.poisonClouds;
+      entries.push(
+        ...cloud.logs.map(text => createNewLog(text, 'Шаг 11')),
+      );
+    }
+
     // Смерть откладывается до окна «в момент смерти»: миниатюра уже с 0 Жизней,
     // но ещё не считается убитой, поэтому карта может её спасти.
     const dyingIds = units
@@ -19405,6 +19551,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({
         units,
         stats,
+        poisonClouds,
         faithMarkers,
         faithByDomain,
         pendingAttack: {
@@ -19854,6 +20001,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       units,
       stats,
+      poisonClouds,
       faithMarkers,
       faithByDomain,
       pendingAttack: {
@@ -24071,6 +24219,34 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    // «Ядовитое Облако»: завершение Активации в Гексоне с облаком.
+    const cloudAtEnd = units.find(
+      item => item.id === activation.unitId,
+    );
+    if (
+      cloudAtEnd &&
+      cloudAtEnd.hp > 0 &&
+      !cloudAtEnd.dead &&
+      !cloudAtEnd.underground
+    ) {
+      const cloud = poisonCloudUnderFootprint(
+        state,
+        cloudAtEnd,
+        cloudAtEnd.position,
+      );
+      if (cloud) {
+        const applied = addStateMarker(cloudAtEnd, 'poisoned');
+        units = units.map(item =>
+          item.id === cloudAtEnd.id ? applied.unit : item,
+        );
+        hazardLogs.push(
+          applied.applied
+            ? `«Ядовитое Облако»: «${cloudAtEnd.name}» получает Маркер «Отравление».`
+            : (applied.reason ?? '«Ядовитое Облако»: Маркер не применён.'),
+        );
+      }
+    }
+
     const endEffectLogs: string[] = [];
     const unitAtEnd = units.find(item => item.id === activation.unitId);
     if (unitAtEnd && unitAtEnd.hp > 0 && !unitAtEnd.dead && !unitAtEnd.underground) {
@@ -24428,6 +24604,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       cardEffects,
       currentPlayer: bothDone ? current : nextPlayer,
       phase: bothDone ? 'whirlwindMovement' : 'activation',
+      poisonClouds: bothDone ? [] : state.poisonClouds,
       whirlwindMovement: bothDone
         ? createWhirlwindMovementState({
             whirlwinds: state.whirlwinds,
@@ -24549,11 +24726,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       currentPlayer: state.currentPlayer,
     });
     if (!movement) {
-      set({ phase: 'endOfTurn', whirlwindMovement: null });
+      set({ phase: 'endOfTurn', whirlwindMovement: null, poisonClouds: [] });
       log('Фаза V: на поле нет Вихрей, которые могут двигаться.', 'Фаза V');
       return;
     }
-    set({ whirlwindMovement: movement });
+    set({ whirlwindMovement: movement, poisonClouds: [] });
     log(
       `Фаза V: первым двигает Вихри ${playerTitle(movement.activePlayer)}.`,
       'Фаза V',

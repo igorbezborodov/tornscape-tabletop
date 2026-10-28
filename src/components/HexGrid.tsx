@@ -48,7 +48,7 @@ const HAZARD_IMAGES: Partial<Record<TerrainType, string>> = {
 /** Точные размеры Гексона (7 pointy-top гексов) для PNG-подложек. */
 const HEXSON_IMAGE_WIDTH = 3 * Math.sqrt(3) * HEX_SIZE;
 const HEXSON_IMAGE_HEIGHT = 5 * HEX_SIZE;
-const MARKER_FONT = HEX_SIZE * 0.3;
+const MARKER_FONT = HEX_SIZE * 0.45;
 const WHIRLWIND_RADIUS = HEX_SIZE * 2.1;
 
 /** Цвета Приверженности — как жетоны Веры на карточках миниатюр. */
@@ -103,6 +103,7 @@ const HexGrid = () => {
     terrain,
     units,
     whirlwinds,
+    poisonClouds,
     scenarioMarkers,
     activeUnitId,
     activation,
@@ -681,6 +682,23 @@ const HexGrid = () => {
     });
     return result;
   }, [grid, hexsonCenters, terrain]);
+
+  const poisonCloudCells = useMemo(() => {
+    const present = new Set(grid.map(hexKey));
+    return poisonClouds.flatMap(cloud =>
+      hexesOfHexson(cloud.position)
+        .filter(hex => present.has(hexKey(hex)))
+        .map(hex => {
+          const { x, y } = hexToPixel(hex);
+          return {
+            key: `${cloud.id}:${hexKey(hex)}`,
+            x,
+            y,
+            level: cloud.level,
+          };
+        }),
+    );
+  }, [grid, poisonClouds]);
 
   const coverHexsons = useMemo(() => {
     const present = new Set(grid.map(hexKey));
@@ -1393,7 +1411,7 @@ const HexGrid = () => {
                       <circle
                         cx={x}
                         cy={y - UNIT_RADIUS * 0.85}
-                        r={HEX_SIZE * 0.4}
+                        r={HEX_SIZE * 0.52}
                         fill="none"
                         stroke="#ffd166"
                         strokeWidth={HEX_SIZE * 0.05}
@@ -1402,7 +1420,7 @@ const HexGrid = () => {
                     <circle
                       cx={x}
                       cy={y - UNIT_RADIUS * 0.85}
-                      r={HEX_SIZE * 0.3}
+                      r={HEX_SIZE * 0.42}
                       fill={
                         markerHere.owner === 'player2'
                           ? '#8a4a4a'
@@ -1415,10 +1433,10 @@ const HexGrid = () => {
                     />
                     <text
                       x={x}
-                      y={y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.11}
+                      y={y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.13}
                       textAnchor="middle"
-                      fontSize={HEX_SIZE * 0.3}
-                      transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.11})`}
+                      fontSize={HEX_SIZE * 0.5}
+                      transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.13})`}
                     >
                       {markerHere.isCharge
                         ? '💣'
@@ -1551,16 +1569,16 @@ const HexGrid = () => {
                           <circle
                             cx={centerX - iconRadius * 0.75}
                             cy={centerY - iconRadius * 0.75}
-                            r={HEX_SIZE * 0.26}
+                            r={HEX_SIZE * 0.36}
                             fill={markerOnUnit.owner === 'player2' ? '#8a4a4a' : '#4a6a8a'}
                             stroke="#0a1220"
                             strokeWidth={HEX_SIZE * 0.03}
                           />
                           <text
                             x={centerX - iconRadius * 0.75}
-                            y={centerY - iconRadius * 0.75 + HEX_SIZE * 0.1}
+                            y={centerY - iconRadius * 0.75 + HEX_SIZE * 0.13}
                             textAnchor="middle"
-                            fontSize={HEX_SIZE * 0.26}
+                            fontSize={HEX_SIZE * 0.4}
                           >
                             {markerOnUnit.isCharge
                               ? '💣'
@@ -1701,6 +1719,30 @@ const HexGrid = () => {
                 </g>
               );
             })}
+          </g>
+
+          {/* СЛОЙ 5: Ядовитые облака — ☠️ в каждом Гексе Гексона. */}
+          <g style={{ pointerEvents: 'none' }}>
+            {poisonCloudCells.map(cell => (
+              <g key={cell.key}>
+                <title>{`Ядовитое облако Ур.${cell.level}`}</title>
+                <path
+                  d={hexPath(cell.x, cell.y, HEX_SIZE - HEX_INSET)}
+                  fill="rgba(72, 160, 92, 0.18)"
+                />
+                <text
+                  x={cell.x}
+                  y={cell.y + HEX_SIZE * 0.06}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fontSize={HEX_SIZE * 0.82}
+                  opacity={0.92}
+                  transform={`rotate(${ICON_COUNTER_ROTATION} ${cell.x} ${cell.y + HEX_SIZE * 0.06})`}
+                >
+                  ☠️
+                </text>
+              </g>
+            ))}
           </g>
 
         </g>

@@ -278,6 +278,8 @@ export type ActionTile = {
   };
   /** «Призыв Лиан»: цель не может совершать Шаг и Бег до конца Хода. */
   targetNoStepRunUntilTurn?: boolean;
+  /** Атака с правилом «Ядовитое облако»: уровень 1 или 2. */
+  poisonCloud?: 1 | 2;
   description?: string;
 };
 
@@ -831,6 +833,19 @@ export type ScenarioMarker = {
   maxHp?: number;
   /** Накопленный урон по Эфирной Нежити (для распределения ПО). */
   damageBy?: Partial<Record<PlayerId, number>>;
+};
+
+/**
+ * «Ядовитое облако»: маркер на Гексоне (вся область «цветка»), который
+ * держится до начала Фазы V. `position` — центр Гексона.
+ */
+export type PoisonCloud = {
+  id: string;
+  position: HexCoord;
+  level: 1 | 2;
+  owner: PlayerId;
+  sourceUnitId?: string;
+  createdTurn: number;
 };
 
 /** Фазы Хода (Фазы I–VI). */
