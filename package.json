@@ -12,6 +12,7 @@
     "test": "node scripts/run-tests.mjs",
     "test:smoke": "node scripts/run-tests.mjs",
     "rules:sim": "tsx scripts/rules-sim.ts",
+    "roster:audit": "tsx scripts/auto-roster-audit.ts",
     "agent:selfplay": "tsx scripts/agent-selfplay.ts",
     "preview": "vite preview",
     "db:seed": "prisma db seed",

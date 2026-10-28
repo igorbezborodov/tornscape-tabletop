@@ -1,0 +1,485 @@
+import {
+  SPELLS_PER_ROSTER,
+  addCompanion,
+  addEquipment,
+  addSpell,
+  addUnit,
+  assignEquipmentBearer,
+  canAddCompanion,
+  canAddEquipment,
+  canAddSpell,
+  canAddUnit,
+  createEmptySelection,
+  eligibleBearersFor,
+  selectionPoints,
+  selectionProblems,
+  selectionSpellCount,
+  selectionUnitCount,
+  type RosterCompanionOption,
+  type RosterEquipmentOption,
+  type RosterHeroCard,
+  type RosterSelection,
+  type RosterSpellOption,
+  type RosterUnitOption,
+} from './rosterRules';
+import type {
+  DomainDto,
+  FactionDto,
+  HeroDetailDto,
+  HeroDetailHeroDto,
+  HeroSummaryDto,
+} from './api';
+import type { ScenarioId } from './scenarios';
+import type { HazardTerrainChoice } from './setup';
+
+export type AutoRosterMode = 'fill' | 'auto';
+
+export type AutoRosterCatalog = {
+  listDomains: () => Promise<DomainDto[]>;
+  listFactions: (domainSlug?: string) => Promise<FactionDto[]>;
+  listHeroes: (factionSlug?: string) => Promise<HeroSummaryDto[]>;
+  loadHero: (heroSlug: string) => Promise<HeroDetailDto>;
+};
+
+export type AutoRosterOptions = {
+  mode: AutoRosterMode;
+  formatPoints: number;
+  catalog: AutoRosterCatalog;
+  /** Текущий ростер: в fill-режиме его лидер, юниты и Карты Богов — замки. */
+  base?: RosterSelection;
+  /** Ограничить выбор домена/фракции/лидера, если они уже выбраны. */
+  domainSlug?: string | null;
+  factionSlug?: string | null;
+  heroSlug?: string | null;
+  scenario?: ScenarioId;
+  hazard?: HazardTerrainChoice;
+  /** Сид для воспроизводимого выбора среди равных кандидатов. */
+  seed?: number;
+};
+
+export type AutoRosterResult = {
+  selection: RosterSelection;
+  explanation: string[];
+  problems: string[];
+};
+
+const heroCard = (hero: HeroDetailHeroDto): RosterHeroCard => ({
+  cardName: hero.cardName,
+  health: hero.health,
+  defenseDice: hero.defenseDice,
+  agilityDice: hero.agilityDice,
+  moveStep: hero.moveStep,
+  moveRun: hero.moveRun,
+  size: hero.size,
+  faith: [...(hero.faith ?? [])],
+  actions: [...(hero.actions ?? [])],
+  abilities: [...(hero.abilities ?? [])],
+  keywords: [...(hero.keywords ?? [])],
+});
+
+const selectionForHero = (
+  detail: HeroDetailDto,
+  formatPoints: number,
+  domain: DomainDto | undefined,
+  faction: FactionDto | undefined,
+): RosterSelection => {
+  const hero = detail.hero;
+  return {
+    ...createEmptySelection(formatPoints),
+    domainSlug: domain?.slug ?? hero.domainSlug ?? null,
+    domainName: domain?.name ?? null,
+    factionSlug: faction?.slug ?? hero.factionSlug,
+    factionName: faction?.name ?? hero.factionName,
+    heroSlug: hero.slug,
+    heroName: hero.name,
+    heroPoints: hero.points,
+    heroImageUrl: hero.imageUrl,
+    heroCardImageUrl: hero.cardImageUrl,
+    heroCardBackImageUrl: hero.cardBackImageUrl,
+    heroCard: heroCard(hero),
+  };
+};
+
+const heroSummaryScore = (hero: HeroSummaryDto): number =>
+  hero.spellCount * 2 +
+  hero.unitCount * 0.8 +
+  hero.equipmentCount * 0.3 -
+  Math.abs(hero.points - 100) * 0.15;
+
+const unitRole = (
+  unit: RosterUnitOption | RosterCompanionOption,
+): 'melee' | 'ranged' | 'support' | 'durable' => {
+  const actions = unit.actions ?? [];
+  if (actions.some(action => action.kind === 'rangedAttack')) return 'ranged';
+  if (actions.some(action => action.kind === 'meleeAttack')) return 'melee';
+  const text = [
+    ...(unit.abilities ?? []).map(ability => `${ability.name} ${ability.text}`),
+    ...(unit.keywords ?? []),
+  ]
+    .join(' ')
+    .toLowerCase();
+  if (/леч|исцел|поддерж|аур|команд|защит/.test(text)) return 'support';
+  if ((unit.health ?? 0) >= 6 || unit.size === 'big' || unit.size === 'huge') {
+    return 'durable';
+  }
+  return 'melee';
+};
+
+const unitSituationBonus = (
+  unit: RosterUnitOption | RosterCompanionOption,
+  options: AutoRosterOptions,
+): number => {
+  const text = [
+    ...(unit.abilities ?? []).map(ability => `${ability.name} ${ability.text}`),
+    ...(unit.keywords ?? []),
+    ...(unit.actions ?? []).map(action => action.name),
+  ]
+    .join(' ')
+    .toLowerCase();
+  let bonus = 0;
+  switch (options.scenario) {
+    case 'lostRelic':
+    case 'rescue':
+      if (/шаг|бег|движ|перемещ/.test(text)) bonus += 2;
+      if (/взять|предмет|нести|спасти|вынести/.test(text)) bonus += 2;
+      break;
+    case 'sabotage':
+      if (/взять|заряд|предмет|диверс/.test(text)) bonus += 3;
+      if (/шаг|бег|движ/.test(text)) bonus += 1;
+      break;
+    case 'whirlwindHunter':
+      if (/эфир|вихр|кристалл|исслед/.test(text)) bonus += 3;
+      break;
+    default:
+      break;
+  }
+  switch (options.hazard) {
+    case 'flame':
+      if (/огн|пожар|горен|жар|сопротивл/.test(text)) bonus += 2;
+      break;
+    case 'swamp':
+      if (/болот|яд|кислот|сопротивл|выносл/.test(text)) bonus += 2;
+      break;
+    case 'quicksand':
+      if (/песок|зыбуч|движ|перемещ|полет|лета/.test(text)) bonus += 2;
+      break;
+    case 'none':
+    default:
+      break;
+  }
+  return bonus;
+};
+
+const unitValue = (
+  unit: RosterUnitOption | RosterCompanionOption,
+  options: AutoRosterOptions,
+): number => {
+  const actions = unit.actions ?? [];
+  const bestDamage = actions.reduce(
+    (best, action) => Math.max(best, action.damage ?? 0),
+    0,
+  );
+  const bestPool = actions.reduce(
+    (best, action) =>
+      Math.max(best, (action.pool?.attack ?? 0) + (action.pool?.mastery ?? 0)),
+    0,
+  );
+  const health = unit.health ?? Math.max(2, Math.round(unit.points / 15));
+  const ranged = actions.some(action => action.kind === 'rangedAttack') ? 4 : 0;
+  const support = unitRole(unit) === 'support' ? 3 : 0;
+  const durable = unit.size === 'big' || unit.size === 'huge' ? 3 : 0;
+  return (
+    health * 0.8 +
+    bestDamage * 2 +
+    bestPool * 1.2 +
+    ranged +
+    support +
+    durable +
+    unitSituationBonus(unit, options)
+  );
+};
+
+const roleCoverage = (selection: RosterSelection): number => {
+  const roles = new Set<string>();
+  for (const unit of selection.units) roles.add(unitRole(unit));
+  for (const companion of selection.companions) roles.add(unitRole(companion));
+  return roles.size;
+};
+
+const unitsValue = (
+  selection: RosterSelection,
+  options: AutoRosterOptions,
+): number =>
+  selection.units.reduce(
+    (sum, unit) => sum + unitValue(unit, options) * unit.quantity,
+    0,
+  ) +
+  selection.companions.reduce(
+    (sum, companion) => sum + unitValue(companion, options) * companion.quantity,
+    0,
+  );
+
+const selectionScore = (
+  selection: RosterSelection,
+  options: AutoRosterOptions,
+): number =>
+  selectionPoints(selection) * 0.2 +
+  unitsValue(selection, options) +
+  roleCoverage(selection) * 8 +
+  selectionUnitCount(selection) * 3;
+
+const signature = (selection: RosterSelection): string =>
+  [
+    ...selection.units
+      .map(unit => `${unit.slug}:${unit.quantity}`)
+      .sort(),
+    ...selection.companions
+      .map(companion => `c:${companion.slug}:${companion.quantity}`)
+      .sort(),
+  ].join('|');
+
+const spellValue = (spell: RosterSpellOption): number => {
+  const text = `${spell.name} ${spell.effectText ?? ''} ${spell.conditionText ?? ''}`;
+  let value = 1;
+  if (/леч|исцел|жизн/i.test(text)) value += 3;
+  if (/урон|атак|смерт|огн|молни/i.test(text)) value += 2;
+  if (/защит|уклон|сниж/i.test(text)) value += 2;
+  if (/движ|шаг|бег|перемещ/i.test(text)) value += 1;
+  if (spell.rarity === 'legendary') value += 2;
+  else if (spell.rarity === 'epic') value += 1.5;
+  else if (spell.rarity === 'rare') value += 1;
+  return value;
+};
+
+const equipmentValue = (item: RosterEquipmentOption): number => {
+  const text = `${item.name} ${item.effectText ?? ''}`;
+  let value = Math.max(0.5, item.points * 0.08);
+  if (/защит|кубик\S*\s*Защиты/i.test(text)) value += 2;
+  if (/жизн|леч|исцел/i.test(text)) value += 2;
+  if (/атак|урон|кубик\S*\s*Атаки/i.test(text)) value += 2;
+  if (/движ|шаг|бег/i.test(text)) value += 1;
+  return value;
+};
+
+const chooseHero = async (
+  options: AutoRosterOptions,
+): Promise<{
+  detail: HeroDetailDto;
+  domain: DomainDto | undefined;
+  faction: FactionDto | undefined;
+}> => {
+  const domains = await options.catalog.listDomains();
+  const heroSlug = options.heroSlug ?? options.base?.heroSlug ?? null;
+  if (heroSlug) {
+    const detail = await options.catalog.loadHero(heroSlug);
+    const domain =
+      domains.find(item => item.slug === detail.hero.domainSlug) ??
+      domains.find(item => item.slug === options.domainSlug) ??
+      domains[0];
+    const factions = await options.catalog.listFactions(domain?.slug);
+    const faction =
+      factions.find(item => item.slug === detail.hero.factionSlug) ??
+      factions.find(item => item.slug === options.factionSlug) ??
+      factions[0];
+    return { detail, domain, faction };
+  }
+
+  const domain =
+    domains.find(item => item.slug === (options.domainSlug ?? options.base?.domainSlug)) ??
+    domains[0];
+  if (!domain) throw new Error('Каталог не вернул ни одного домена.');
+
+  const factions = await options.catalog.listFactions(domain.slug);
+  const faction =
+    factions.find(item => item.slug === (options.factionSlug ?? options.base?.factionSlug)) ??
+    factions[0];
+  if (!faction) throw new Error(`У домена «${domain.name}» нет фракций.`);
+
+  const heroes = await options.catalog.listHeroes(faction.slug);
+  if (heroes.length === 0) {
+    throw new Error(`У фракции «${faction.name}» нет лидеров.`);
+  }
+  const chosen = [...heroes].sort(
+    (a, b) =>
+      heroSummaryScore(b) - heroSummaryScore(a) ||
+      a.slug.localeCompare(b.slug),
+  )[0]!;
+  const detail = await options.catalog.loadHero(chosen.slug);
+  return { detail, domain, faction };
+};
+
+const fillUnits = (
+  selection: RosterSelection,
+  detail: HeroDetailDto,
+  options: AutoRosterOptions,
+): RosterSelection => {
+  const candidates: RosterUnitOption[] = detail.units.map(unit => ({
+    ...unit,
+    actions: unit.actions ?? [],
+    abilities: unit.abilities ?? [],
+    keywords: unit.keywords ?? [],
+  }));
+  const companions: RosterCompanionOption[] = detail.companions.map(companion => ({
+    ...companion,
+    actions: companion.actions ?? [],
+    abilities: companion.abilities ?? [],
+    keywords: companion.keywords ?? [],
+  }));
+
+  let beam: RosterSelection[] = [selection];
+  let best = selection;
+  let bestScore = selectionUnitCount(selection) > 0 ? selectionScore(selection, options) : -Infinity;
+
+  for (let depth = 0; depth < 24; depth += 1) {
+    const next = new Map<string, RosterSelection>();
+    for (const state of beam) {
+      for (const unit of candidates) {
+        if (!canAddUnit(state, unit).allowed) continue;
+        const added = addUnit(state, unit);
+        next.set(signature(added), added);
+      }
+      for (const companion of companions) {
+        if (!canAddCompanion(state, companion).allowed) continue;
+        const added = addCompanion(state, companion);
+        next.set(signature(added), added);
+      }
+    }
+    if (next.size === 0) break;
+    beam = [...next.values()]
+      .sort(
+        (a, b) =>
+          selectionScore(b, options) - selectionScore(a, options) ||
+          signature(a).localeCompare(signature(b)),
+      )
+      .slice(0, 48);
+    for (const state of beam) {
+      const score = selectionScore(state, options);
+      if (
+        selectionUnitCount(state) > 0 &&
+        score > bestScore
+      ) {
+        best = state;
+        bestScore = score;
+      }
+    }
+  }
+
+  if (selectionUnitCount(best) === 0) {
+    const cheapest = [...candidates].sort(
+      (a, b) => a.points - b.points || a.slug.localeCompare(b.slug),
+    )[0];
+    if (cheapest && canAddUnit(best, cheapest).allowed) {
+      best = addUnit(best, cheapest);
+    }
+  }
+  return best;
+};
+
+const fillSpells = (
+  selection: RosterSelection,
+  detail: HeroDetailDto,
+): RosterSelection => {
+  let next = selection;
+  const candidates = [...detail.spells].sort(
+    (a, b) =>
+      spellValue(b) - spellValue(a) ||
+      a.weight - b.weight ||
+      a.slug.localeCompare(b.slug),
+  );
+  for (const spell of candidates) {
+    if (selectionSpellCount(next) >= SPELLS_PER_ROSTER) break;
+    if (!canAddSpell(next, spell).allowed) continue;
+    next = addSpell(next, spell);
+  }
+  return next;
+};
+
+const fillEquipment = (
+  selection: RosterSelection,
+  detail: HeroDetailDto,
+): RosterSelection => {
+  let next = selection;
+  const candidates = [...detail.equipment].sort(
+    (a, b) =>
+      equipmentValue(b) - equipmentValue(a) ||
+      b.points - a.points ||
+      a.slug.localeCompare(b.slug),
+  );
+  for (const item of candidates) {
+    if (!canAddEquipment(next, item).allowed) continue;
+    const eligible = eligibleBearersFor(next, item);
+    if (eligible.length === 0) continue;
+    if (next.equipment.some(entry => entry.slug === item.slug)) continue;
+    const added = addEquipment(next, item);
+    next = assignEquipmentBearer(added, item.slug, eligible[0]!.slug);
+  }
+  return next;
+};
+
+/**
+ * Автоподбор ростера.
+ *
+ * `fill` сохраняет лидера и уже выбранные элементы, добирая остальное.
+ * `auto` начинает с выбранного лидера (если он есть), иначе выбирает
+ * домен, фракцию и лидера по каталогу.
+ */
+export const autoBuildRoster = async (
+  options: AutoRosterOptions,
+): Promise<AutoRosterResult> => {
+  const formatPoints = Math.max(50, options.formatPoints);
+  const chosen = await chooseHero({ ...options, formatPoints });
+  const base =
+    options.mode === 'fill' ? options.base : undefined;
+  const baseHeroMatches =
+    base?.heroSlug === chosen.detail.hero.slug;
+  let selection = baseHeroMatches && base
+    ? {
+        ...base,
+        formatPoints,
+        domainSlug: chosen.domain?.slug ?? base.domainSlug,
+        domainName: chosen.domain?.name ?? base.domainName,
+        factionSlug: chosen.faction?.slug ?? base.factionSlug,
+        factionName: chosen.faction?.name ?? base.factionName,
+        heroCard: base.heroCard ?? heroCard(chosen.detail.hero),
+      }
+    : selectionForHero(
+        chosen.detail,
+        formatPoints,
+        chosen.domain,
+        chosen.faction,
+      );
+
+  selection = fillUnits(selection, chosen.detail, options);
+  selection = fillSpells(selection, chosen.detail);
+  selection = fillEquipment(selection, chosen.detail);
+
+  const problems = selectionProblems(selection);
+  const explanation = [
+    `Лидер: ${selection.heroName ?? '—'} (${selection.heroPoints} очк.).`,
+    `Юниты (${selectionUnitCount(selection)}): ${
+      selection.units
+        .map(unit => `${unit.name} ×${unit.quantity}`)
+        .join(', ') || '—'
+    }.`,
+    selection.companions.length > 0
+      ? `Спутники: ${selection.companions
+          .map(companion => `${companion.name} ×${companion.quantity}`)
+          .join(', ')}.`
+      : 'Спутники не добавлены.',
+    `Карты Богов: ${selectionSpellCount(selection)}/${SPELLS_PER_ROSTER}.`,
+    selection.equipment.length > 0
+      ? `Снаряжение: ${selection.equipment
+          .map(item => item.name)
+          .join(', ')}.`
+      : 'Снаряжение не добавлено.',
+    `Бюджет: ${selectionPoints(selection)}/${formatPoints} очк., остаток ${
+      formatPoints - selectionPoints(selection)
+    }.`,
+    `Роли: ${[...new Set(selection.units.map(unit => unitRole(unit)))].join(', ') || '—'}.`,
+  ];
+  if (options.scenario || options.hazard) {
+    explanation.push('При выборе ролей учтены сценарий и опасный ландшафт.');
+  }
+
+  return { selection, explanation, problems };
+};

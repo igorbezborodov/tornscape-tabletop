@@ -53,6 +53,7 @@ import {
 } from '../lib/rosterRules';
 import { useGameStore } from '../store/gameStore';
 import { useAgentConfigStore } from '../agent/configStore';
+import { autoBuildRoster, type AutoRosterCatalog } from '../lib/autoRoster';
 import { SCENARIO_LIST, scenarioById, type ScenarioId } from '../lib/scenarios';
 import type { HazardTerrainChoice } from '../lib/setup';
 import type { DomainSlug, PlayerId } from '../types/game';
@@ -179,6 +180,12 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
   const controllers = useAgentConfigStore(state => state.controllers);
   const setBot = useAgentConfigStore(state => state.setBot);
   const setSeed = useAgentConfigStore(state => state.setSeed);
+  const [autoLoading, setAutoLoading] = useState(false);
+  const [autoReport, setAutoReport] = useState<{
+    explanation: string[];
+    problems: string[];
+  } | null>(null);
+  const [autoError, setAutoError] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -625,6 +632,46 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       FIELD_OPTIONS[Math.floor(Math.random() * FIELD_OPTIONS.length)];
     if (scenarioEntry) setScenario(scenarioEntry.id);
     if (fieldEntry) setHazardField(fieldEntry.id);
+  };
+
+  const runAutoRoster = async (mode: 'fill' | 'auto') => {
+    if (autoLoading) return;
+    setAutoLoading(true);
+    setAutoError(null);
+    setAutoReport(null);
+    const catalog: AutoRosterCatalog = {
+      listDomains: () => fetchDomains(),
+      listFactions: domainSlug => fetchFactions(domainSlug),
+      listHeroes: factionSlug => fetchHeroes(factionSlug),
+      loadHero: heroSlug => fetchHeroDetail(heroSlug),
+    };
+    try {
+      const result = await autoBuildRoster({
+        mode,
+        formatPoints: selection.formatPoints,
+        catalog,
+        base: selection,
+        domainSlug: selection.domainSlug,
+        factionSlug: selection.factionSlug,
+        heroSlug: selection.heroSlug,
+        scenario,
+        hazard: hazardField,
+      });
+      setRosters(previous => ({
+        ...previous,
+        [activePlayer]: result.selection,
+      }));
+      setAutoReport({
+        explanation: result.explanation,
+        problems: result.problems,
+      });
+    } catch (error) {
+      setAutoError(
+        error instanceof Error ? error.message : 'Не удалось собрать ростер.',
+      );
+    } finally {
+      setAutoLoading(false);
+    }
   };
 
   const startGame = () => {
@@ -1833,6 +1880,76 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
               Бот использует выбранный вручную ростер. После старта партии
               запуск, пауза и шаг доступны в панели наблюдателя.
             </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 7,
+              padding: 10,
+              borderRadius: 8,
+              border: '1px solid #3a4a5d',
+              background: '#243243',
+            }}
+          >
+            <b style={{ fontSize: 14 }}>
+              Автоподбор — {PLAYER_META[activePlayer].title}
+            </b>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                disabled={autoLoading}
+                onClick={() => void runAutoRoster('fill')}
+                style={{ ...smallButtonStyle, opacity: autoLoading ? 0.5 : 1 }}
+              >
+                Заполнить до бюджета
+              </button>
+              <button
+                type="button"
+                disabled={autoLoading}
+                onClick={() => void runAutoRoster('auto')}
+                style={{ ...smallButtonStyle, opacity: autoLoading ? 0.5 : 1 }}
+              >
+                Собрать с нуля
+              </button>
+            </div>
+            <div style={{ fontSize: 11, opacity: 0.55 }}>
+              «Заполнить» сохраняет лидера и уже выбранных юнитов.
+              «С нуля» оставляет выбранных домен, фракцию и лидера, но
+              пересобирает состав. Без выбранного лидера бот выберет его сам.
+            </div>
+            {autoLoading && (
+              <div style={{ fontSize: 12, opacity: 0.75 }}>
+                Подбираю ростер…
+              </div>
+            )}
+            {autoError && (
+              <div style={{ fontSize: 12, color: '#ffb0b0' }}>{autoError}</div>
+            )}
+            {autoReport && (
+              <div
+                style={{
+                  fontSize: 12,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  maxHeight: 180,
+                  overflowY: 'auto',
+                }}
+              >
+                {autoReport.explanation.map(line => (
+                  <div key={line} style={{ opacity: line.startsWith('Проблемы') ? 0.9 : 0.8 }}>
+                    {line}
+                  </div>
+                ))}
+                {autoReport.problems.length > 0 && (
+                  <div style={{ color: '#ffb0b0' }}>
+                    Нужна ручная правка: {autoReport.problems.join(' ')}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <button
