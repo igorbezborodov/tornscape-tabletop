@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "generatedAt": "2026-10-28T19:28:27.866Z",
+  "version": 2,
+  "generatedAt": "2026-10-28T19:41:59.480Z",
   "source": {
     "folder": "D:\\Projects\\tornscape-tabletop\\logs\\battle-journal",
     "battles": 50,
@@ -156,55 +156,75 @@
     }
   },
   "units": {
-    "selfplay-p1:Лидер p1": {
+    "selfplay-p1:p1-leader": {
       "battles": 50,
       "wins": 16,
       "winRate": 0.32,
       "shrunkWinRate": 0.3333333333333333,
       "confidence": 1,
+      "name": "Лидер p1",
+      "factionSlug": "selfplay-p1",
+      "unitId": "p1-leader",
+      "points": 120,
+      "pointsSamples": 50,
       "damageDealt": 162,
       "damageTaken": 216,
-      "kills": 0,
-      "deaths": 0,
+      "kills": 14,
+      "deaths": 22,
       "actions": 63,
       "moves": 94
     },
-    "selfplay-p2:Боец p2": {
+    "selfplay-p2:p2-soldier": {
       "battles": 50,
       "wins": 29,
       "winRate": 0.58,
       "shrunkWinRate": 0.5740740740740741,
       "confidence": 1,
+      "name": "Боец p2",
+      "factionSlug": "selfplay-p2",
+      "unitId": "p2-soldier",
+      "points": 80,
+      "pointsSamples": 50,
       "damageDealt": 204,
       "damageTaken": 142,
-      "kills": 0,
-      "deaths": 0,
+      "kills": 20,
+      "deaths": 11,
       "actions": 68,
       "moves": 98
     },
-    "selfplay-p1:Боец p1": {
+    "selfplay-p1:p1-soldier": {
       "battles": 50,
       "wins": 16,
       "winRate": 0.32,
       "shrunkWinRate": 0.3333333333333333,
       "confidence": 1,
+      "name": "Боец p1",
+      "factionSlug": "selfplay-p1",
+      "unitId": "p1-soldier",
+      "points": 80,
+      "pointsSamples": 50,
       "damageDealt": 148,
       "damageTaken": 164,
-      "kills": 0,
-      "deaths": 0,
+      "kills": 13,
+      "deaths": 14,
       "actions": 63,
       "moves": 101
     },
-    "selfplay-p2:Лидер p2": {
+    "selfplay-p2:p2-leader": {
       "battles": 50,
       "wins": 29,
       "winRate": 0.58,
       "shrunkWinRate": 0.5740740740740741,
       "confidence": 1,
+      "name": "Лидер p2",
+      "factionSlug": "selfplay-p2",
+      "unitId": "p2-leader",
+      "points": 120,
+      "pointsSamples": 50,
       "damageDealt": 176,
       "damageTaken": 168,
-      "kills": 0,
-      "deaths": 0,
+      "kills": 16,
+      "deaths": 16,
       "actions": 65,
       "moves": 102
     }
@@ -243,5 +263,9 @@
     "action": 259,
     "attack": 333,
     "match_end": 50
+  },
+  "catalog": {
+    "fingerprint": "ef535363",
+    "capturedAt": "2026-10-28T19:41:59.488Z"
   }
 }

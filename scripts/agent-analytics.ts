@@ -13,6 +13,7 @@ import {
   emptyAgentPriors,
   emptyBattleStats,
   emptyRatePrior,
+  priceFingerprint,
   shrinkWinRate,
   type AgentPriors,
   type BattleStats,
@@ -22,8 +23,11 @@ import {
 } from '../src/lib/agentPriors';
 
 type JournalUnit = {
+  id?: string;
+  slug?: string;
   name?: string;
   factionSlug?: string;
+  points?: number;
 };
 
 type JournalActor = {
@@ -108,14 +112,36 @@ const factionForPlayer = (journal: JournalLike, player: string): string => {
 const unitKey = (name: string, faction: string | undefined): string =>
   `${faction ?? 'unknown'}:${name}`;
 
+type UnitMeta = {
+  name: string;
+  faction?: string;
+  slug?: string;
+  unitId?: string;
+};
+
 const ensureUnit = (
   priors: AgentPriors,
   key: string,
+  meta?: UnitMeta,
 ): UnitPrior => {
   const existing = priors.units[key];
-  if (existing) return existing;
+  if (existing) {
+    if (meta) {
+      existing.name = meta.name || existing.name;
+      existing.factionSlug = meta.faction ?? existing.factionSlug;
+      existing.slug = meta.slug ?? existing.slug;
+      existing.unitId = meta.unitId ?? existing.unitId;
+    }
+    return existing;
+  }
   const created: UnitPrior = {
     ...emptyRatePrior(),
+    name: meta?.name ?? key,
+    factionSlug: meta?.faction ?? null,
+    slug: meta?.slug,
+    unitId: meta?.unitId,
+    points: 0,
+    pointsSamples: 0,
     damageDealt: 0,
     damageTaken: 0,
     kills: 0,
@@ -215,48 +241,58 @@ const processBattle = (priors: AgentPriors, journal: JournalLike): void => {
     else priors.firstPlayer.defenderWins += 1;
   }
 
-  const rosterUnits = new Map<
-    string,
-    { player: string; faction: string | undefined }
-  >();
-  const rosterByName = new Map<
-    string,
-    { player: string; faction: string | undefined }
-  >();
+  type UnitBattleInfo = {
+    player: string;
+    faction: string | undefined;
+    key: string;
+    meta: UnitMeta;
+    points?: number;
+  };
+  const rosterUnits = new Map<string, UnitBattleInfo>();
+  const rosterByName = new Map<string, UnitBattleInfo>();
   for (const player of ['player1', 'player2'] as const) {
     for (const unit of journal.players?.[player]?.units ?? []) {
       if (!unit.name) continue;
-      const key = unitKey(unit.name, unit.factionSlug);
-      if (!rosterUnits.has(key)) {
-        rosterUnits.set(key, {
-          player,
-          faction: unit.factionSlug,
-        });
-      }
-      rosterByName.set(`${player}:${unit.name}`, {
+      const stable = unit.slug ?? unit.id ?? unit.name;
+      const key = unitKey(stable, unit.factionSlug);
+      const info: UnitBattleInfo = {
         player,
         faction: unit.factionSlug,
-      });
+        key,
+        meta: {
+          name: unit.name,
+          faction: unit.factionSlug,
+          slug: unit.slug,
+          unitId: unit.id,
+        },
+        points:
+          typeof unit.points === 'number' ? unit.points : undefined,
+      };
+      if (!rosterUnits.has(key)) rosterUnits.set(key, info);
+      rosterByName.set(`${player}:${unit.name}`, info);
     }
   }
 
-  const eventUnits = new Map<
-    string,
-    { player: string; faction: string | undefined }
-  >();
+  const eventUnits = new Map<string, UnitBattleInfo>();
   const registerActor = (actor: JournalActor | undefined): string | null => {
     if (!actor?.name || !actor.player) return null;
-    const info = rosterByName.get(`${actor.player}:${actor.name}`);
-    const key = unitKey(actor.name, info?.faction);
+    const known = rosterByName.get(`${actor.player}:${actor.name}`);
+    const key = known?.key ?? unitKey(actor.name, undefined);
     if (!eventUnits.has(key)) {
-      eventUnits.set(key, {
-        player: actor.player,
-        faction: info?.faction,
-      });
+      eventUnits.set(
+        key,
+        known ?? {
+          player: actor.player,
+          faction: undefined,
+          key,
+          meta: { name: actor.name },
+        },
+      );
     }
     return key;
   };
 
+  const killTargets = new Set<string>();
   for (const event of events) {
     if (event.type) {
       priors.eventCounts[event.type] =
@@ -264,18 +300,39 @@ const processBattle = (priors: AgentPriors, journal: JournalLike): void => {
     }
     const actorKey = registerActor(event.actor);
     const targetKey = registerActor(event.target);
+    const actorInfo = actorKey ? eventUnits.get(actorKey) : undefined;
+    const targetInfo = targetKey ? eventUnits.get(targetKey) : undefined;
     if (event.type === 'attack') {
       const damage =
         typeof event.data?.damage === 'number' ? event.data.damage : 0;
-      if (actorKey) ensureUnit(priors, actorKey).damageDealt += damage;
-      if (targetKey) ensureUnit(priors, targetKey).damageTaken += damage;
+      if (actorKey) {
+        ensureUnit(priors, actorKey, actorInfo?.meta).damageDealt += damage;
+      }
+      if (targetKey) {
+        ensureUnit(priors, targetKey, targetInfo?.meta).damageTaken += damage;
+      }
+      const hpBefore = event.data?.targetHpBefore;
+      if (
+        actorKey &&
+        targetKey &&
+        typeof hpBefore === 'number' &&
+        damage >= hpBefore &&
+        !killTargets.has(targetKey)
+      ) {
+        ensureUnit(priors, actorKey, actorInfo?.meta).kills += 1;
+        ensureUnit(priors, targetKey, targetInfo?.meta).deaths += 1;
+        killTargets.add(targetKey);
+      }
     } else if (event.type === 'death') {
-      if (actorKey) ensureUnit(priors, actorKey).kills += 1;
-      if (targetKey) ensureUnit(priors, targetKey).deaths += 1;
+      if (actorKey && targetKey && !killTargets.has(targetKey)) {
+        ensureUnit(priors, actorKey, actorInfo?.meta).kills += 1;
+        ensureUnit(priors, targetKey, targetInfo?.meta).deaths += 1;
+        killTargets.add(targetKey);
+      }
     } else if (event.type === 'action') {
-      if (actorKey) ensureUnit(priors, actorKey).actions += 1;
+      if (actorKey) ensureUnit(priors, actorKey, actorInfo?.meta).actions += 1;
     } else if (event.type === 'move') {
-      if (actorKey) ensureUnit(priors, actorKey).moves += 1;
+      if (actorKey) ensureUnit(priors, actorKey, actorInfo?.meta).moves += 1;
     }
   }
 
@@ -284,9 +341,13 @@ const processBattle = (priors: AgentPriors, journal: JournalLike): void => {
     if (!participating.has(key)) participating.set(key, value);
   }
   for (const [key, value] of participating) {
-    const unit = ensureUnit(priors, key);
+    const unit = ensureUnit(priors, key, value.meta);
     unit.battles += 1;
     if (score.winner === value.player) unit.wins += 1;
+    if (typeof value.points === 'number' && value.points > 0) {
+      unit.points += value.points;
+      unit.pointsSamples += 1;
+    }
   }
 };
 
@@ -304,7 +365,21 @@ export const analyzeJournals = (
     journal => !Array.isArray(journal.events) || journal.events.length === 0,
   ).length;
   for (const prior of Object.values(priors.factions)) finalizeRate(prior);
-  for (const prior of Object.values(priors.units)) finalizeRate(prior);
+  for (const prior of Object.values(priors.units)) {
+    if (prior.pointsSamples > 0) {
+      prior.points = prior.points / prior.pointsSamples;
+    }
+    finalizeRate(prior);
+  }
+  const priceEntries = Object.entries(priors.units)
+    .filter(([, prior]) => prior.pointsSamples > 0)
+    .map(([key, prior]) => `${key}=${prior.points.toFixed(2)}`)
+    .sort();
+  priors.catalog = {
+    fingerprint:
+      priceEntries.length > 0 ? priceFingerprint(priceEntries) : null,
+    capturedAt: new Date().toISOString(),
+  };
   const globalBattles = priors.global.battles;
   priors.global.winRatePlayer1 =
     globalBattles > 0 ? priors.global.player1Wins / globalBattles : 0;

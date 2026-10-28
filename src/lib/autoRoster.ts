@@ -33,7 +33,7 @@ import type { ScenarioId } from './scenarios';
 import type { HazardTerrainChoice } from './setup';
 import {
   factionPriorFor,
-  unitPriorBonus,
+  priceAdjustedUnitPriorBonus,
   unitPriorFor,
   type AgentPriors,
 } from './agentPriors';
@@ -199,6 +199,9 @@ const unitValue = (
   const prior = unitPriorFor(
     options.priors,
     unit.name,
+    undefined,
+    'slug' in unit ? unit.slug : undefined,
+    'unitId' in unit ? unit.unitId : undefined,
   );
   return (
     health * 0.8 +
@@ -208,7 +211,8 @@ const unitValue = (
     support +
     durable +
     unitSituationBonus(unit, options) +
-    unitPriorBonus(prior)
+    priceAdjustedUnitPriorBonus(prior, unit.points) *
+      (options.priors?.catalog.stale ? 0.5 : 1)
   );
 };
 
@@ -307,7 +311,7 @@ const heroDetailScore = (
     roles * 4 +
     spellBonus +
     equipmentBonus +
-    factionBonus
+    factionBonus * (options.priors?.catalog.stale ? 0.5 : 1)
   );
 };
 

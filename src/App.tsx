@@ -665,6 +665,10 @@ function App() {
                   : `Подготовка · ${SETUP_STAGE_LABEL[savedSummary.setupStage]}`}{' '}
                 · сохранено {formatSaveTime(savedSummary.savedAt)}
               </div>
+              <div style={{ fontSize: 11, opacity: 0.6, marginTop: 2 }}>
+                Цены и состав сохранены на момент партии; новая партия
+                собирается по текущему каталогу.
+              </div>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" onClick={resumeSavedGame} style={saveButtonStyle}>

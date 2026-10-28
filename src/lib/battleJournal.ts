@@ -30,6 +30,7 @@ export type BattleJournalEventType = BattleLogEventType;
 
 export type BattleJournalRosterUnit = {
   id: string;
+  slug?: string;
   name: string;
   points: number;
   size: string;
@@ -103,6 +104,7 @@ export const normalizeBattleJournal = (
 
 const rosterUnit = (unit: RosterUnitInput): BattleJournalRosterUnit => ({
   id: unit.id,
+  slug: unit.slug,
   name: unit.name,
   points: unit.points,
   size: unit.size,

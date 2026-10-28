@@ -619,6 +619,8 @@ export type EquipmentCardInput = {
  */
 export type RosterUnitInput = {
   id: string;
+  /** Стабильный слаг карточки: используется в аналитике после ребаланса. */
+  slug?: string;
   name: string;
   factionSlug?: string;
   /** Портрет юнита (image_path из каталога armybuilder). */

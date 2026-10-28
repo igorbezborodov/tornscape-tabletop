@@ -6,7 +6,11 @@ import {
   readJournals,
   type JournalLike,
 } from '../scripts/agent-analytics';
-import { unitPriorFor } from '../src/lib/agentPriors';
+import {
+  priceAdjustedUnitPriorBonus,
+  unitPriorBonus,
+  unitPriorFor,
+} from '../src/lib/agentPriors';
 
 const journal = (
   id: string,
@@ -20,10 +24,26 @@ const journal = (
   hazard: 'flame',
   players: {
     player1: {
-      units: [{ name: 'Лидер Жизни', factionSlug: 'life' }],
+      units: [
+        {
+          id: 'life-hero',
+          slug: 'life-hero',
+          name: 'Лидер Жизни',
+          factionSlug: 'life',
+          points: 100,
+        },
+      ],
     },
     player2: {
-      units: [{ name: 'Лидер Смерти', factionSlug: 'death' }],
+      units: [
+        {
+          id: 'death-hero',
+          slug: 'death-hero',
+          name: 'Лидер Смерти',
+          factionSlug: 'death',
+          points: 90,
+        },
+      ],
     },
   },
   score: {
@@ -113,19 +133,35 @@ if (
 ) {
   throw new Error('Не посчитаны фракции');
 }
-const lifeUnit = unitPriorFor(priors, 'Лидер Жизни', 'life');
+const lifeUnit = unitPriorFor(
+  priors,
+  'Лидер Жизни',
+  'life',
+  'life-hero',
+  'life-hero',
+);
 if (
   !lifeUnit ||
   lifeUnit.battles !== 3 ||
   lifeUnit.damageDealt !== 3 ||
   lifeUnit.kills !== 1 ||
   lifeUnit.actions !== 1 ||
-  lifeUnit.moves !== 1
+  lifeUnit.moves !== 1 ||
+  lifeUnit.points !== 100 ||
+  lifeUnit.pointsSamples !== 3
 ) {
   throw new Error(`Неверная статистика юнита: ${JSON.stringify(lifeUnit)}`);
 }
 if (lifeUnit.winRate < 0 || lifeUnit.winRate > 1 || lifeUnit.confidence < 0) {
   throw new Error('Винрейт или уверенность вне диапазона');
+}
+if (!priors.catalog.fingerprint) {
+  throw new Error('Не построен отпечаток цен каталога');
+}
+const baseBonus = unitPriorBonus(lifeUnit);
+const rebalancedBonus = priceAdjustedUnitPriorBonus(lifeUnit, 200);
+if (Math.abs(rebalancedBonus) >= Math.abs(baseBonus)) {
+  throw new Error('Подорожание юнита не снизило приор');
 }
 if (priors.firstPlayer.knownBattles !== 2) {
   throw new Error('Не посчитано преимущество первого игрока');

@@ -14,7 +14,7 @@
 *   `src/store/gameStore.ts` — Глобальное состояние (Zustand). Хранит юнитов, текущего игрока, лог боя, террейн. Точка входа партии — `startGameWithRosters()`, сброс — `resetGame()`, расстановка — `pickSpawnHexes()`.
 *   `src/lib/persistence.ts` — Автосохранение партии в `localStorage` (`tornscape:save`), сериализация `Map`/`Set` и восстановление снимка через `hydrateGame()`.
 *   `src/lib/autoRoster.ts` — Автоподбор ростера по каталогу: роли, beam search, Карты Богов, снаряжение, сценарий и ландшафт; используется кнопками «Заполнить до бюджета» и «Собрать с нуля» в конструкторе.
-*   `src/lib/agentPriors.ts` — Схема приоров и безопасные запасные значения; `scripts/agent-analytics.ts` строит приоры из `logs/battle-journal` в `data/agent-priors.json`.
+*   `src/lib/agentPriors.ts` — Схема приоров и безопасные запасные значения; `scripts/agent-analytics.ts` строит приоры из `logs/battle-journal` в `data/agent-priors.json`, включая средние цены, отпечаток каталога и поправку на ребаланс; сервер помечает устаревшие приоры через `catalog.stale`.
 *   `src/components/HexGrid.tsx` — Основной компонент визуализации поля.
 *   `src/components/ArmyBuilder.tsx` — Экран сборки ростеров (каталог из БД, лимит очков), вызывает `startGameWithRosters()` и `onStart`.
 *   `src/App.tsx` — Переключение экранов «сборка / игра», панель юнита, журнал боя, кубики, предложение продолжить сохранённую партию.

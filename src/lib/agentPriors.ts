@@ -18,6 +18,13 @@ export type RatePrior = {
 };
 
 export type UnitPrior = RatePrior & {
+  name: string;
+  factionSlug: string | null;
+  slug?: string;
+  unitId?: string;
+  /** Средняя цена юнита в сыгранных партиях. */
+  points: number;
+  pointsSamples: number;
   damageDealt: number;
   damageTaken: number;
   kills: number;
@@ -32,7 +39,7 @@ export type MatchupPrior = BattleStats & {
 };
 
 export type AgentPriors = {
-  version: 1;
+  version: 2;
   generatedAt: string;
   source: {
     folder: string;
@@ -58,6 +65,14 @@ export type AgentPriors = {
     shrunkAttackerWinRate: number;
   };
   eventCounts: Record<string, number>;
+  catalog: {
+    /** Хеш цен из журналов, по которым построены приоры. */
+    fingerprint: string | null;
+    capturedAt: string | null;
+    /** Сервер выставляет true, если текущие цены каталога отличаются. */
+    stale?: boolean;
+    currentFingerprint?: string | null;
+  };
 };
 
 export const emptyBattleStats = (): BattleStats => ({
@@ -76,7 +91,7 @@ export const emptyRatePrior = (): RatePrior => ({
 });
 
 export const emptyAgentPriors = (): AgentPriors => ({
-  version: 1,
+  version: 2,
   generatedAt: new Date(0).toISOString(),
   source: { folder: '', battles: 0, legacy: 0, skipped: 0 },
   global: {
@@ -98,7 +113,17 @@ export const emptyAgentPriors = (): AgentPriors => ({
     shrunkAttackerWinRate: 0.5,
   },
   eventCounts: {},
+  catalog: { fingerprint: null, capturedAt: null },
 });
+
+export const priceFingerprint = (entries: string[]): string => {
+  let hash = 0x811c9dc5;
+  for (const char of entries.join('|')) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+};
 
 /** Сжатие винрейта к 0.5: 4 «виртуальные» партии со средним результатом. */
 export const shrinkWinRate = (wins: number, battles: number): number =>
@@ -108,26 +133,33 @@ export const confidenceFor = (battles: number): number =>
   Math.min(1, battles / 20);
 
 /**
- * Приор юнита по имени. Ключи в файле — `фракция:имя`, но поиск по имени
- * остаётся запасным вариантом для журналов без фракции.
+ * Приор юнита по стабильному slug/unitId или имени. Ключи в файле —
+ * `фракция:идентификатор`, но поиск по имени остаётся запасным вариантом.
  */
 export const unitPriorFor = (
   priors: AgentPriors | null | undefined,
   name: string,
   factionSlug?: string | null,
+  slug?: string | null,
+  unitId?: string | null,
 ): UnitPrior | null => {
   if (!priors) return null;
-  if (factionSlug) {
-    const scoped = priors.units[`${factionSlug}:${name}`];
-    if (scoped) return scoped;
-  }
-  return (
-    priors.units[name] ??
-    Object.entries(priors.units).find(([key]) =>
-      key.endsWith(`:${name}`),
-    )?.[1] ??
-    null
+  const identifiers = [slug, unitId, name].filter(
+    (value): value is string => Boolean(value),
   );
+  for (const identifier of identifiers) {
+    if (factionSlug) {
+      const scoped = priors.units[`${factionSlug}:${identifier}`];
+      if (scoped) return scoped;
+    }
+    const direct = priors.units[identifier];
+    if (direct) return direct;
+    const suffix = Object.entries(priors.units).find(([key]) =>
+      key.endsWith(`:${identifier}`),
+    )?.[1];
+    if (suffix) return suffix;
+  }
+  return null;
 };
 
 export const factionPriorFor = (
@@ -145,3 +177,21 @@ export const unitPriorBonus = (
   prior
     ? (prior.shrunkWinRate - 0.5) * weight * prior.confidence
     : 0;
+
+/**
+ * Бонус с поправкой на ребаланс: если юнит подорожал относительно средней
+ * цены из журналов, его старый винрейт даёт меньший бонус.
+ */
+export const priceAdjustedUnitPriorBonus = (
+  prior: UnitPrior | null,
+  currentPoints: number,
+  weight = 10,
+): number => {
+  const base = unitPriorBonus(prior, weight);
+  if (!prior || base === 0) return base;
+  if (prior.points <= 0 || currentPoints <= 0) return base;
+  const ratio = prior.points / currentPoints;
+  const factor = Math.max(0.5, Math.min(1.5, ratio));
+  const stable = ratio >= 0.75 && ratio <= 1.33 ? 1 : 0.5;
+  return base * factor * stable;
+};

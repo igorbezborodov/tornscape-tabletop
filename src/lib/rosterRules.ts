@@ -1595,6 +1595,7 @@ export const expandUnitsForBattle = (
       const defenseArcs = DEFENSE_ARCS[unit.slug];
       return {
         id: unit.unitId,
+        slug: unit.slug,
         name: unit.name,
         factionSlug: selection.factionSlug ?? undefined,
         domain: toDomainSlug(selection.domainSlug),

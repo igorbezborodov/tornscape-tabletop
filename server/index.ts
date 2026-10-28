@@ -15,7 +15,11 @@ import {
   battleJournalToMarkdown,
   type BattleJournalFileData,
 } from "../src/lib/battleJournalFormat.js";
-import { emptyAgentPriors } from "../src/lib/agentPriors.js";
+import {
+  emptyAgentPriors,
+  priceFingerprint,
+  type AgentPriors,
+} from "../src/lib/agentPriors.js";
 
 const app = express();
 const PORT = Number(process.env["PORT"] ?? 3001); // Отдельный порт от Vite (5173)
@@ -181,12 +185,52 @@ app.post("/api/battle-logs", async (req, res) => {
 app.get("/api/agent-priors", async (_req, res) => {
   try {
     const raw = await fs.readFile(AGENT_PRIORS_PATH, "utf8");
-    const parsed = JSON.parse(raw) as { version?: number };
-    if (parsed?.version !== 1) {
+    const parsed = JSON.parse(raw) as AgentPriors;
+    if (parsed?.version !== 2) {
       res.json(emptyAgentPriors());
       return;
     }
-    res.json(parsed);
+
+    // Сверяем средние цены из журналов с текущим каталогом. Если цена
+    // изменилась, UI получает stale=true и снижает доверие к приорам.
+    const [units, heroes] = await Promise.all([
+      prisma.unit.findMany({
+        select: { slug: true, name: true, points: true },
+      }),
+      prisma.hero.findMany({
+        select: { slug: true, name: true, points: true },
+      }),
+    ]);
+    const currentPrices = new Map<string, number>();
+    for (const item of [...units, ...heroes]) {
+      currentPrices.set(item.slug, item.points);
+      currentPrices.set(item.name, item.points);
+    }
+    const entries = Object.entries(parsed.units ?? {})
+      .filter(([, prior]) => (prior.pointsSamples ?? 0) > 0)
+      .map(([key, prior]) => {
+        const current =
+          (prior.slug ? currentPrices.get(prior.slug) : undefined) ??
+          (prior.unitId ? currentPrices.get(prior.unitId) : undefined) ??
+          currentPrices.get(prior.name) ??
+          prior.points;
+        return `${key}=${Number(current).toFixed(2)}`;
+      })
+      .sort();
+    const currentFingerprint =
+      entries.length > 0 ? priceFingerprint(entries) : null;
+    res.json({
+      ...parsed,
+      catalog: {
+        ...parsed.catalog,
+        stale: Boolean(
+          parsed.catalog?.fingerprint &&
+            currentFingerprint &&
+            parsed.catalog.fingerprint !== currentFingerprint,
+        ),
+        currentFingerprint,
+      },
+    });
   } catch {
     res.json(emptyAgentPriors());
   }

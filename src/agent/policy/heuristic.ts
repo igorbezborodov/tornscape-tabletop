@@ -4,7 +4,7 @@ import { hexDistance, hexKey } from '../../lib/hex';
 import { unitDistance } from '../../lib/footprint';
 import type { HexCoord, PlayerId, TerrainType, Unit } from '../../types/game';
 import {
-  unitPriorBonus,
+  priceAdjustedUnitPriorBonus,
   unitPriorFor,
   type AgentPriors,
 } from '../../lib/agentPriors';
@@ -156,7 +156,11 @@ const scoreActivation = (
   const health = (unit.hp / Math.max(1, unit.maxHp)) * 2;
   const distance = nearestEnemyDistance(state, player, unit.position);
   const alreadyActivated = unit.activated ? -2 : 0;
-  const prior = unitPriorBonus(unitPriorFor(priors, unit.name));
+  const prior =
+    priceAdjustedUnitPriorBonus(
+      unitPriorFor(priors, unit.name, undefined, undefined, unit.id),
+      unit.points,
+    ) * (priors?.catalog.stale ? 0.5 : 1);
   return (
     attackValue +
     carrier +
@@ -216,7 +220,12 @@ const scoreTarget = (
   if (!attacker || !target) return 0;
   return (
     attackScore(state, attacker, target) +
-    unitPriorBonus(unitPriorFor(priors, target.name), 6)
+    priceAdjustedUnitPriorBonus(
+      unitPriorFor(priors, target.name, undefined, undefined, target.id),
+      target.points,
+      6,
+    ) *
+      (priors?.catalog.stale ? 0.5 : 1)
   );
 };
 
