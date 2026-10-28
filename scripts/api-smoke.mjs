@@ -42,6 +42,11 @@ const main = async () => {
     JSON.stringify((catalog.payload?.formats ?? []).map((f) => f.points).sort()) ===
       "[200,300,400]",
   );
+  check(
+    "в каталоге 94 настоящие Карты Богов",
+    catalog.payload?.spells === 94,
+    `${catalog.payload?.spells}`,
+  );
 
   const domains = await getJson("/api/domains");
   check("GET /api/domains", domains.status === 200 && domains.payload.length === 4);
@@ -55,6 +60,30 @@ const main = async () => {
 
   const heroes = await getJson("/api/heroes?factionSlug=engeln");
   check("GET /api/heroes?factionSlug=engeln", heroes.status === 200, heroes.payload.length);
+
+  const allHeroes = await getJson("/api/heroes");
+  const allHeroDetails = await Promise.all(
+    (allHeroes.payload ?? []).map(async (hero) => ({
+      hero,
+      detail: await getJson(`/api/heroes/${hero.slug}`),
+    })),
+  );
+  const rawSpellNames = allHeroDetails.flatMap(({ hero, detail }) =>
+    (detail.payload?.spells ?? [])
+      .filter((spell) => !spell.name || spell.name === spell.slug)
+      .map((spell) => `${hero.slug}/${spell.slug}`),
+  );
+  check(
+    "у всех Карт Богов локализованные названия",
+    rawSpellNames.length === 0,
+    rawSpellNames.slice(0, 6).join(", "),
+  );
+  const abgorrSpells =
+    allHeroDetails.find(({ hero }) => hero.slug === "abgorr")?.detail.payload?.spells ?? [];
+  check(
+    "юнит «Бойд» не попадает в Карты Богов",
+    !abgorrSpells.some((spell) => spell.slug === "boyd"),
+  );
 
   const detail = await getJson("/api/heroes/richard");
   const heroDetail = detail.payload;

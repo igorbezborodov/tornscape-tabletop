@@ -31,10 +31,9 @@ export const isPanicImmune = (unit: Unit): boolean =>
 
 /** «Полёт»: 1 или 2 уровень; движение игнорирует эффекты ландшафта. */
 export const flightLevel = (unit: Unit): number => {
-  if ((unit.flightLevel ?? 0) >= 2) return 2;
-  if (hasAbility(unit, 'ПОЛЁТ - УРОВЕНЬ 2')) return 2;
-  if ((unit.flightLevel ?? 0) >= 1) return 1;
-  if (hasAbility(unit, 'ПОЛЁТ - УРОВЕНЬ 1')) return 1;
+  const parsed = unitProperties(unit).flightLevel ?? 0;
+  if ((unit.flightLevel ?? 0) >= 2 || parsed >= 2) return 2;
+  if ((unit.flightLevel ?? 0) >= 1 || parsed >= 1) return 1;
   if (
     unit.scenarioArtifact === 'skyWings' ||
     unit.scenarioArtifact === 'stoneRouna'
@@ -46,8 +45,9 @@ export const flightLevel = (unit: Unit): number => {
 
 /** «Регенерация»: 0, 1 или 2 кубика лечения в начале Активации. */
 export const regenerationLevel = (unit: Unit): number => {
-  if (hasAbility(unit, 'РЕГЕНЕРАЦИЯ - УРОВЕНЬ 2')) return 2;
-  if (hasAbility(unit, 'РЕГЕНЕРАЦИЯ - УРОВЕНЬ 1')) return 1;
+  const parsed = unitProperties(unit).regenerationLevel ?? 0;
+  if (parsed >= 2) return 2;
+  if (parsed >= 1) return 1;
   if (unit.scenarioArtifact === 'stoneRouna') return 1;
   return 0;
 };

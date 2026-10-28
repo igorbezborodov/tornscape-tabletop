@@ -34,6 +34,14 @@ const optionCards = JSON.parse(readFileSync(optionCardsPath, "utf8")) as OptionC
 const optionCardBySlug = new Map(optionCards.map((card) => [card.slug, card]));
 
 /**
+ * Каталог армибилдера для части карт отдаёт в `name` технический slug.
+ * Локализованное название лежит в распознанной карточке опции.
+ */
+function localizedCardName(slug: string, fallback: string): string {
+  return optionCardBySlug.get(slug)?.name?.trim() || fallback || slug;
+}
+
+/**
  * `DATABASE_URL="file:./prisma/dev.db"` is relative to the project root, which is
  * also where the Prisma CLI resolves it. `better-sqlite3` would resolve it against
  * `process.cwd()` instead, so make `file:` URLs absolute here.
@@ -291,14 +299,29 @@ function collectSpells(catalog: Catalog) {
     { externalId: number; name: string; limit: number; domains: string[]; weight: number; imageUrl: string | null }
   >();
 
+  // В API Абгорра юнит «Бойд Великолепный» продублирован как заклинание.
+  // Настоящих Карт Богов ровно 94, и все они есть в option-cards.json.
+  const unitSlugs = new Set<string>();
+  for (const domain of catalog.domains) {
+    for (const faction of domain.factions) {
+      for (const hero of faction.heroes) {
+        for (const unit of hero.units) {
+          unitSlugs.add(unit.techName);
+          for (const requirement of unit.requires) unitSlugs.add(requirement.techName);
+        }
+      }
+    }
+  }
+
   for (const domain of catalog.domains) {
     for (const faction of domain.factions) {
       for (const hero of faction.heroes) {
         for (const spell of hero.spells) {
+          if (unitSlugs.has(spell.techName)) continue;
           if (!spells.has(spell.techName)) {
             spells.set(spell.techName, {
               externalId: spell.id,
-              name: spell.name,
+              name: localizedCardName(spell.techName, spell.name),
               limit: spell.limit,
               domains: spell.domains,
               weight: spell.weight ?? 0,
@@ -326,7 +349,7 @@ function collectEquipment(catalog: Catalog) {
           if (!equipment.has(item.techName)) {
             equipment.set(item.techName, {
               externalId: item.id,
-              name: item.name,
+              name: localizedCardName(item.techName, item.name),
               points: item.pointCost,
               limit: item.limit,
               weight: item.weight ?? 0,

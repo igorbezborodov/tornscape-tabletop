@@ -41,11 +41,22 @@ const levelFromText = (text: string): number => {
   return match ? Number(match[1]) : 1;
 };
 
+const numericLevelFromText = (text: string, fallback = 1): number => {
+  const match = text.match(/(\d+)/);
+  return match ? Number(match[1]) : fallback;
+};
+
 /** Разбирает ключевые слова карты в Уязвимости, Защиты и Иммунитеты. */
 export const parseUnitProperties = (keywords: string[] = []): UnitProperties => {
   const defenses: DamageDefense[] = [];
   const vulnerabilities: DamageVulnerability[] = [];
   const immunities: AttackSource[] = [];
+  let regenerationLevel = 0;
+  let deathConduitLevel = 0;
+  let lifeConduitLevel = 0;
+  let flightLevel = 0;
+  let godCardTargetImmune = false;
+  let chainImmuneElectric = false;
 
   for (const raw of keywords) {
     const keyword = normalizeKeyword(raw);
@@ -86,15 +97,70 @@ export const parseUnitProperties = (keywords: string[] = []): UnitProperties => 
           marker: MARKER_BY_SOURCE[source] ?? null,
         });
       }
+      continue;
+    }
+
+    if (keyword.startsWith('РЕГЕНЕРАЦИЯ')) {
+      regenerationLevel = Math.max(
+        regenerationLevel,
+        numericLevelFromText(keyword),
+      );
+      continue;
+    }
+
+    if (keyword.startsWith('ПРОВОДНИК СМЕРТИ')) {
+      deathConduitLevel = Math.max(
+        deathConduitLevel,
+        numericLevelFromText(keyword),
+      );
+      continue;
+    }
+
+    if (keyword.startsWith('ПРОВОДНИК ЖИЗНИ')) {
+      lifeConduitLevel = Math.max(
+        lifeConduitLevel,
+        numericLevelFromText(keyword),
+      );
+      continue;
+    }
+
+    if (keyword.startsWith('ПОЛЕТ')) {
+      flightLevel = Math.max(flightLevel, numericLevelFromText(keyword));
+      continue;
+    }
+
+    if (keyword.startsWith('ЛЮБИМЕЦ БОГОВ')) {
+      godCardTargetImmune = true;
+      continue;
+    }
+
+    if (keyword.startsWith('ДОСПЕХ МОЛНИИ')) {
+      chainImmuneElectric = true;
     }
   }
 
-  return { defenses, vulnerabilities, immunities };
+  return {
+    defenses,
+    vulnerabilities,
+    immunities,
+    ...(regenerationLevel > 0 ? { regenerationLevel } : {}),
+    ...(deathConduitLevel > 0 ? { deathConduitLevel } : {}),
+    ...(lifeConduitLevel > 0 ? { lifeConduitLevel } : {}),
+    ...(flightLevel > 0 ? { flightLevel } : {}),
+    ...(godCardTargetImmune ? { godCardTargetImmune } : {}),
+    ...(chainImmuneElectric ? { chainImmuneElectric } : {}),
+  };
 };
 
-/** Свойства Миниатюры: кэш из карточки или разбор ключевых слов. */
+/** Свойства Миниатюры: разбор текущих ключевых слов и имён способностей. */
 export const unitProperties = (unit: Unit): UnitProperties => {
-  const base = unit.properties ?? parseUnitProperties(unit.keywords ?? []);
+  const base =
+    unit.properties && (unit.keywords?.length ?? 0) === 0 && (unit.abilities?.length ?? 0) === 0
+      ? unit.properties
+      : parseUnitProperties([
+          ...(unit.keywords ?? []),
+          ...(unit.abilities ?? []).map(ability => ability.name),
+        ]);
   if (!unit.technique) return base;
   return {
     ...base,
@@ -188,6 +254,22 @@ export const describeUnitProperties = (properties: UnitProperties): string[] => 
       vulnerability => `Уязвимость к ${labels[vulnerability.source]} — ур. ${vulnerability.level}`,
     ),
     ...properties.immunities.map(source => `Иммунитет к ${labels[source]}`),
+    ...(properties.regenerationLevel
+      ? [`Регенерация — ур. ${properties.regenerationLevel}`]
+      : []),
+    ...(properties.deathConduitLevel
+      ? [`Проводник Смерти — ур. ${properties.deathConduitLevel}`]
+      : []),
+    ...(properties.lifeConduitLevel
+      ? [`Проводник Жизни — ур. ${properties.lifeConduitLevel}`]
+      : []),
+    ...(properties.flightLevel
+      ? [`Полёт — ур. ${properties.flightLevel}`]
+      : []),
+    ...(properties.godCardTargetImmune ? ['Любимец Богов'] : []),
+    ...(properties.chainImmuneElectric
+      ? ['Доспех Молнии: иммунитет к электрической цепи']
+      : []),
   ];
 };
 

@@ -42,6 +42,7 @@ import type {
 import {
   DOMAIN_LABEL,
   HOSTILE_DOMAINS,
+  MINI_STATUS_LABEL,
   STATE_MARKER_LABEL,
   STATE_MARKER_ORDER,
   TERRAIN_LABEL,
@@ -467,6 +468,35 @@ const freeAdjacentHex = (state: GameState, source: Unit): HexCoord | null => {
   );
 };
 
+/** Свободный Гекс в радиусе указанного числа Гексов от источника. */
+const freeHexWithinRange = (
+  state: GameState,
+  source: Unit,
+  range: number,
+): HexCoord | null => {
+  const occupied = occupiedHexKeys(
+    deployedUnits(state.units),
+    state.hexsonCenters,
+  );
+  return (
+    state.grid
+      .filter(hex => {
+        const distance = hexDistance(source.position, hex);
+        return (
+          distance > 0 &&
+          distance <= range &&
+          inBounds(hex) &&
+          !occupied.has(hexKey(hex)) &&
+          !isCoverCell(state.terrain, hex)
+        );
+      })
+      .sort(
+        (a, b) =>
+          hexDistance(source.position, a) - hexDistance(source.position, b),
+      )[0] ?? null
+  );
+};
+
 /** Свободный Гекс в пределах одного Гексона от источника призыва. */
 const freeHexWithinOneHexson = (
   state: GameState,
@@ -749,7 +779,8 @@ const deathConduitLevel = (unit: Unit): number => {
     (unit.deathConduitLevel ?? 0) > 0
       ? unit.deathConduitLevel!
       : -1;
-  const baseLevel = Math.max(stateLevel, ...values, -1);
+  const parsedLevel = unitProperties(unit).deathConduitLevel ?? -1;
+  const baseLevel = Math.max(stateLevel, parsedLevel, ...values, -1);
   return baseLevel > 0
     ? baseLevel + (unit.deathConduitBonus ?? 0)
     : baseLevel;
@@ -769,7 +800,11 @@ const lifeConduitLevel = (unit: Unit): number => {
     .map(text => /ПРОВОДНИК\s+ЖИЗНИ[^0-9]*(\d)/i.exec(text)?.[1])
     .filter((value): value is string => Boolean(value))
     .map(Number);
-  return Math.max(...values, -1);
+  return Math.max(
+    unitProperties(unit).lifeConduitLevel ?? -1,
+    ...values,
+    -1,
+  );
 };
 
 /** После лечения Проводник Жизни может передать часть Жизней союзнику. */
@@ -2706,6 +2741,16 @@ const isCoverCell = (terrain: Map<string, TerrainData>, hex: HexCoord): boolean 
   return cell ? cell.type === 'ruins' || cell.type === 'etherCrystals' : false;
 };
 
+/** Хватает ли Веры выбранного Домена на оплату Действия. */
+const hasActionFaith = (
+  state: GameState,
+  unit: Unit,
+  tile: ActionTile,
+): boolean =>
+  !tile.faithCost ||
+  (state.faithByDomain[unit.player][tile.faithCost.domain] ?? 0) >=
+    tile.faithCost.amount;
+
 /**
  * Начальное состояние Фазы V. Первым двигает игрок, завершивший Активации
  * первым; у Эфирного Смерча — победитель Инициативы, затем его оппонент.
@@ -4593,6 +4638,10 @@ const resolveChainFollowUps = (
           candidate.player !== attacker.player &&
           candidate.id !== attacker.id &&
           candidate.id !== previous.id &&
+          !(
+            tile.damageType === 'electric' &&
+            unitProperties(candidate).chainImmuneElectric
+          ) &&
           distanceTo(previous, candidate) <= limit,
       )
       .map(candidate => ({
@@ -7543,6 +7592,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     if (
+      target &&
+      target.player !== player &&
+      unitProperties(target).godCardTargetImmune
+    ) {
+      log(
+        `«${target.name}» имеет правило «Любимец Богов» и не может быть целью Карт Богов оппонента.`,
+        'Карты Богов',
+      );
+      return;
+    }
+    if (
       card.slug === 'strike_from_the_shadows' &&
       target &&
       (!target.reserve || !hasAbility(target, 'ЛЕСНАЯ ЗАСАДА'))
@@ -7704,6 +7764,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       | null = null;
     let strikeShadowPlacement:
       | { unitId: string; player: PlayerId; options: HexCoord[] }
+      | null = null;
+    let godHexChoice:
+      | {
+          title: string;
+          options: Array<{ id: string; label: string }>;
+          hexKind: string;
+          targetId?: string;
+        }
       | null = null;
     const entries = ['«' + card.name + '» разыграна за ' + cost + ' Веры.'];
     const applyDamage = (id: string, amount: number) => {
@@ -7876,13 +7944,326 @@ export const useGameStore = create<GameState>((set, get) => ({
           });
           continue;
         }
-        if (operation.target === 'allUnits') {
+        if (operation.op === 'counterattackStage') {
+          const stage = state.pendingAttackStage;
+          if (!stage) {
+            entries.push('«Контрудар»: нет активной атаки.');
+            continue;
+          }
+          const ctx = { ...stage.ctx, defenseSuccessesAsCriticals: true };
+          set({
+            pendingAttackStage: {
+              ...stage,
+              ctx,
+              staged: { ...stage.staged, ctx },
+            },
+          });
+          entries.push(
+            'Успехи Кубиков Защиты будут считаться Критическими для ответного урона.',
+          );
+          continue;
+        }
+        if (operation.op === 'rerollAttackDice') {
+          const stage = state.pendingAttackStage;
+          if (!stage) {
+            entries.push(`«${card.name}»: нет активной атаки.`);
+            continue;
+          }
+          const attackDice = stage.attackDice.map(die => {
+            if (die.type !== 'attack') return die;
+            const successful = die.face === 'success' || die.face === 'critical';
+            return successful === operation.successful ? rerollDie(die) : die;
+          });
+          const steps = [
+            ...stage.steps,
+            {
+              step: 2,
+              title: card.name,
+              detail: `${operation.successful ? 'Переброшены все успешные' : 'Переброшены все неуспешные'} Кубики Атаки → ${describeDice(attackDice)}`,
+            },
+          ];
+          set({
+            pendingAttackStage: {
+              ...stage,
+              attackDice,
+              steps,
+              staged: { ...stage.staged, attackDice, steps },
+            },
+          });
+          entries.push(
+            `${operation.successful ? 'Перебрасываются все успешные' : 'Перебрасываются все неуспешные'} Кубики Атаки.`,
+          );
+          continue;
+        }
+        if (operation.op === 'blackthornWrath') {
+          let boosted = 0;
+          units = units.map(unit => {
+            if (
+              unit.hp <= 0 ||
+              unit.dead ||
+              !unit.deployed ||
+              deathConduitLevel(unit) <= 0
+            ) {
+              return unit;
+            }
+            boosted += 1;
+            return {
+              ...unit,
+              deathConduitBonus: (unit.deathConduitBonus ?? 0) + 1,
+            };
+          });
+          let changedWhirlwinds = 0;
+          whirlwinds = whirlwinds.map(whirlwind => {
+            if (!whirlwind.domain) return whirlwind;
+            changedWhirlwinds += 1;
+            return { ...whirlwind, domain: 'rouna' as DomainSlug };
+          });
+          entries.push(
+            `Проводники Смерти усилены: ${boosted}. Приверженность Вихрей изменена на Жизнь: ${changedWhirlwinds}.`,
+          );
+          continue;
+        }
+        if (operation.op === 'initiativeBonus') {
+          set({
+            initiativeBonus: {
+              ...state.initiativeBonus,
+              [player]: (state.initiativeBonus[player] ?? 0) + operation.amount,
+            },
+          });
+          entries.push(
+            `«${card.name}»: +${operation.amount} Кубика к следующему Броску Инициативы.`,
+          );
+          continue;
+        }
+        if (operation.op === 'denyCard') {
+          const eligible = state.godStack.filter(
+            entry => entry.card.limit !== 1,
+          );
+          if (eligible.length === 0) {
+            entries.push(
+              '«Отказ»: в стеке нет карт Обычной или Необычной уникальности.',
+            );
+          } else {
+            get().openSelection({
+              kind: 'card',
+              title: 'Отказ: выберите карту для отмены',
+              required: true,
+              options: eligible.map(entry => ({
+                id: entry.id,
+                label: `${entry.card.name} — X = ${godCardCost(entry.card)}`,
+              })),
+              payload: { purpose: 'denialTarget', player },
+            });
+            entries.push('«Отказ»: выберите карту в стеке.');
+          }
+          continue;
+        }
+        if (operation.op === 'punishment') {
+          const stage = state.pendingAttackStage;
+          if (stage && stage.ctx.kind === 'melee') {
+            const ctx = { ...stage.ctx, redirectDamageToAttacker: true };
+            set({
+              pendingAttackStage: {
+                ...stage,
+                ctx,
+                staged: { ...stage.staged, ctx },
+              },
+            });
+            entries.push(
+              'Весь урон Атаки Ближнего Боя будет нанесён атакующему.',
+            );
+          } else {
+            entries.push('«Наказание»: нет подходящей Атаки Ближнего Боя.');
+          }
+          continue;
+        }
+        if (operation.op === 'unlifeWindow') {
+          entries.push(
+            '«Не-Жизнь» разыгрывается в окне после провального броска «Зомби» или «Сыворотки Не-Жизни».',
+          );
+          continue;
+        }
+        if (operation.op === 'shieldOfFire') {
+          const stage = state.pendingAttackStage;
+          const defenderUnit = stage
+            ? units.find(unit => unit.id === stage.targetId)
+            : undefined;
+          const attackerUnit = stage
+            ? units.find(unit => unit.id === stage.attackerId)
+            : undefined;
+          const successes = stage
+            ? stage.attackDice.filter(
+                die =>
+                  die.type === 'attack' &&
+                  (die.face === 'success' || die.face === 'critical'),
+              ).length
+            : 0;
+          if (
+            !stage ||
+            !defenderUnit ||
+            !attackerUnit ||
+            successes <= 0
+          ) {
+            entries.push('«Щит Огня»: нет подходящей атаки для ответа.');
+            continue;
+          }
+          const shieldTile: ActionTile = {
+            id: 'shield_of_fire',
+            name: 'Щит Огня',
+            kind: 'meleeAttack',
+            timeCost: 0,
+            range: 1,
+            damage: successes,
+            pool: { attack: 2, agility: 0, mastery: 0 },
+          };
+          const shieldResult = resolveAttack(
+            {
+              action: shieldTile,
+              kind: 'melee',
+              godCardAttack: true,
+              rerollSuccessfulAttackDice: symbolOfFaithProtects(
+                state,
+                attackerUnit,
+              ),
+              attackerEffects: defenderUnit.effects,
+              defenderEffects: attackerUnit.effects,
+              defenderKeywords: attackerUnit.keywords,
+              defenderWounded: attackerUnit.hp < attackerUnit.maxHp,
+              defenderStatuses: attackerUnit.statuses,
+              defenseBonus:
+                attackerUnit.defenseBonus +
+                statusDefenseBonus(attackerUnit) +
+                typedDefenseBonus(attackerUnit, 'physical') +
+                bigMiniatureDefenseBonus(
+                  attackerUnit,
+                  defenderUnit,
+                  state.terrain,
+                  state.hexsonCenters,
+                ),
+              defender: {
+                name: attackerUnit.name,
+                size: attackerUnit.size,
+                defensePool: scenarioDefensePool(attackerUnit),
+                maxHp: attackerUnit.maxHp,
+                properties: unitProperties(attackerUnit),
+                ignoreArmorRules: attackerUnit.ignoreArmorRules,
+                ignoreArmorPiercing: attackerUnit.ignoreArmorPiercing,
+                equipmentBonuses: attackerUnit.equipmentBonuses,
+              },
+            },
+            attackerUnit.name,
+          );
+          entries.push(
+            `«Щит Огня»: ${defenderUnit.name} отвечает по ${attackerUnit.name} с уроном ${successes}.`,
+          );
+          if (shieldResult.damageToDefender > 0) {
+            const applied = damageUnit(
+              { ...state, units, stats },
+              attackerUnit.id,
+              shieldResult.damageToDefender,
+            );
+            units = applied.units;
+            stats = applied.stats;
+            entries.push(...applied.logs);
+          }
+          entries.push(shieldResult.summary);
+          continue;
+        }
+        if (operation.op === 'spoilage') {
+          const opponent = otherPlayer(player);
+          const handOpponent = state.godHand[opponent];
+          if (handOpponent.length === 0) {
+            entries.push('У противника нет Карт Богов в руке.');
+            continue;
+          }
+          set({
+            pendingSpoilage: {
+              player,
+              opponent,
+              cards: [...handOpponent],
+            },
+          });
+          get().openSelection({
+            kind: 'option',
+            title: `${card.name}: выберите карту из руки противника`,
+            required: true,
+            options: handOpponent.map((item, index) => ({
+              id: `card-${index}`,
+              label: item.name,
+            })),
+            payload: {
+              purpose: 'godChoice',
+              choiceKind: 'spoilage',
+              player,
+              cards: handOpponent,
+            },
+          });
+          entries.push(
+            `«Порча»: противник показывает руку — ${handOpponent
+              .map(item => `«${item.name}»`)
+              .join(', ')}. Выберите карту для сброса.`,
+          );
+          continue;
+        }
+        if (operation.op === 'foretell') {
+          const topGod = state.godDeck[player][0] ?? null;
+          const topEthereal = state.ethereal.deck[0] ?? null;
+          if (!topGod && !topEthereal) {
+            entries.push('«Предсказать»: обе колоды пусты.');
+            continue;
+          }
+          set({
+            pendingForetell: {
+              player,
+              godCard: topGod,
+              etherealCard: topEthereal,
+            },
+          });
+          entries.push(
+            `«Предсказать»: верх колоды Богов — ${
+              topGod ? `«${topGod.name}»` : 'пусто'
+            }; верх колоды Эфирных Явлений — ${
+              topEthereal
+                ? `«${ETHEREAL_PHENOMENA[topEthereal].name}»`
+                : 'пусто'
+            }.`,
+          );
+          continue;
+        }
+        if (operation.op === 'reconnaissance') {
+          const opponent = otherPlayer(player);
+          cardEffects = [
+            ...cardEffects,
+            {
+              id: makeCardEffectId(),
+              cardSlug: card.slug,
+              cardName: card.name,
+              player,
+              trigger: 'activationEnd',
+              duration: 'activation',
+              data: { action: 'returnActivationPriority' },
+            },
+          ];
+          entries.push(
+            `Разведка: рука оппонента — ${
+              state.godHand[opponent].map(item => item.name).join(', ') ||
+              'пуста'
+            }.`,
+          );
+          if (state.activation && state.activation.owner === opponent) {
+            entries.push(
+              `Очередь Активации после этой Активации снова перейдёт к ${playerTitle(opponent)}.`,
+            );
+          }
+          continue;
+        }
+        if ('target' in operation && operation.target === 'allUnits') {
           for (const unit of deployedUnits(units)) {
             if (operation.op === 'damage') applyDamage(unit.id, operation.amount);
           }
           continue;
         }
-        if (operation.target === 'allAllies') {
+        if ('target' in operation && operation.target === 'allAllies') {
           for (const unit of deployedUnits(units).filter(
             item => item.player === player,
           )) {
@@ -7890,7 +8271,1121 @@ export const useGameStore = create<GameState>((set, get) => ({
           }
           continue;
         }
+        if (operation.op === 'openGodHexChoice') {
+          const centerHexes = Array.from(state.hexsonCenters).flatMap(
+            centerKey => {
+              const [q, r] = centerKey.split(',').map(Number);
+              return hexesOfHexson({ q, r });
+            },
+          );
+          let options = centerHexes.map(hex => ({
+            id: hexKey(hex),
+            label: `${hex.q},${hex.r}`,
+          }));
+          let title = `${card.name}: выберите Гекс`;
+          let targetId: string | undefined;
+          if (operation.kind === 'rift' || operation.kind === 'decay') {
+            title = `${card.name}: выберите элемент ландшафта`;
+            options = [
+              ...[...state.terrain.entries()]
+                .filter(([, terrain]) =>
+                  isDestructibleLandscape(terrain.type),
+                )
+                .map(([key]) => ({
+                  id: key,
+                  label: `Ландшафт ${key}`,
+                })),
+              ...state.whirlwinds.map(whirlwind => ({
+                id: `whirlwind:${whirlwind.id}`,
+                label: `Эфирный Вихрь ${hexKey(whirlwind.position)}`,
+              })),
+            ];
+          } else if (operation.kind === 'callAether') {
+            options = Array.from(state.hexsonCenters).flatMap(centerKey => {
+              const [q, r] = centerKey.split(',').map(Number);
+              const center = { q, r };
+              const cells = hexesOfHexson(center);
+              const blocked = cells.some(
+                hex =>
+                  isCoverCell(state.terrain, hex) ||
+                  state.whirlwinds.some(
+                    item => hexKey(item.position) === hexKey(hex),
+                  ),
+              );
+              const enemyInside = deployedUnits(state.units).some(
+                unit =>
+                  unit.player !== player &&
+                  hexKey(hexsonOf(unit.position, state.hexsonCenters)) ===
+                    centerKey,
+              );
+              return blocked || enemyInside
+                ? []
+                : cells.map(hex => ({
+                    id: hexKey(hex),
+                    label: `${hex.q},${hex.r}`,
+                  }));
+            });
+          } else if (operation.kind === 'teleport') {
+            if (!target) {
+              entries.push('«Телепорт»: не выбрана союзная миниатюра.');
+              continue;
+            }
+            targetId = target.id;
+            const occupied = occupiedHexKeys(
+              deployedUnits(state.units),
+              state.hexsonCenters,
+            );
+            options = hexNeighbors(target.position)
+              .filter(
+                hex =>
+                  inBounds(hex) &&
+                  !occupied.has(hexKey(hex)) &&
+                  !isCoverCell(state.terrain, hex),
+              )
+              .map(hex => ({
+                id: hexKey(hex),
+                label: `${hex.q},${hex.r}`,
+              }));
+          }
+          if (options.length === 0) {
+            entries.push(`«${card.name}»: нет подходящих целей.`);
+            continue;
+          }
+          godHexChoice = {
+            title,
+            options,
+            hexKind: operation.kind,
+            targetId,
+          };
+          entries.push(`${title}.`);
+          continue;
+        }
         if (!target) continue;
+        if (operation.op === 'returnUnit') {
+          const returned = units.find(unit => unit.id === target.id);
+          const zone = state.deploymentZones.find(
+            item => item.player === player,
+          );
+          if (!returned || !zone || !canReturnUnit(returned, player, state.turn)) {
+            entries.push('«Возвращение»: цель нельзя вернуть в игру.');
+            continue;
+          }
+          const occupied = occupiedHexKeys(
+            deployedUnits(units),
+            state.hexsonCenters,
+          );
+          const options = state.grid.filter(hex => {
+            const footprint = footprintAt(
+              returned,
+              hex,
+              state.hexsonCenters,
+            );
+            return (
+              footprint.hexes.every(inBounds) &&
+              fitsInZone(
+                zone,
+                footprint.anchor,
+                returned.size,
+                footprint.orientation,
+              ) &&
+              !footprint.hexes.some(cell => occupied.has(hexKey(cell))) &&
+              !footprint.hexes.some(cell =>
+                isCoverCell(state.terrain, cell),
+              ) &&
+              !footprint.hexes.some(cell =>
+                state.scenarioMarkers.some(
+                  marker =>
+                    hexKey(marker.position) === hexKey(cell) &&
+                    marker.kind !== 'portable',
+                ),
+              )
+            );
+          });
+          if (options.length === 0) {
+            entries.push(
+              '«Возвращение»: в Зоне Расстановки нет свободного Гекса.',
+            );
+            continue;
+          }
+          get().openSelection({
+            kind: 'hex',
+            title: `Возвращение: выставьте «${returned.name}»`,
+            required: true,
+            options: options.map(hex => ({
+              id: hexKey(hex),
+              label: `${hex.q},${hex.r}`,
+            })),
+            payload: {
+              purpose: 'returnHex',
+              unitId: returned.id,
+              player,
+            },
+          });
+          entries.push(
+            `«${returned.name}» возвращается в игру: выберите Гекс в своей Зоне Расстановки.`,
+          );
+          continue;
+        }
+        if (operation.op === 'restlessness') {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  name: 'Возвратившийся Мод.1',
+                  hp: 1,
+                  dead: false,
+                  diedTurn: undefined,
+                  transformed: true,
+                  timeMarkers: 0,
+                  activated: true,
+                }
+              : item,
+          );
+          if (state.pendingStep11) {
+            set({
+              pendingStep11: {
+                ...state.pendingStep11,
+                dyingIds: state.pendingStep11.dyingIds.filter(
+                  id => id !== target.id,
+                ),
+              },
+            });
+          }
+          entries.push(
+            `«${target.name}» не погибает, а Трансформируется в «Возвратившийся Мод.1» с 1 Жизнью.`,
+          );
+          continue;
+        }
+        if (operation.op === 'flamingEarth') {
+          const move = state.lastMove;
+          if (!move || move.unitId !== target.id || move.hexes <= 0) {
+            entries.push(
+              '«Пламенная Земля»: цель не совершала Шаг или Бег.',
+            );
+            continue;
+          }
+          const dice = rollPool({
+            attack: 0,
+            agility: 0,
+            mastery: 0,
+            defense: move.hexes,
+          });
+          const failed = dice.filter(
+            die => die.face !== 'success' && die.face !== 'critical',
+          ).length;
+          entries.push(
+            `«Пламенная Земля»: ${describeDice(dice)} — провалов ${failed}.`,
+          );
+          if (failed > 0) applyDamage(target.id, failed);
+          continue;
+        }
+        if (operation.op === 'revelryBreakthrough') {
+          const targetDomains = unitFaithDomainsForInteraction(target);
+          const targetDomain =
+            targetDomains.length > 0 ? targetDomains[0] : target.domain;
+          const virtualWhirlwind: Whirlwind = {
+            id: `virtual-revelry-${target.id}`,
+            position: target.position,
+            etherCrystals: 0,
+            allegiance: null,
+            domain: 'otraaks',
+          };
+          etherealAfterCard = {
+            context: {
+              unitId: target.id,
+              player: target.player,
+              whirlwindId: virtualWhirlwind.id,
+              whirlwindPosition: target.position,
+              source: 'vortexHit',
+              domain: targetDomain,
+              startPosition: state.activation?.startPosition,
+              startOrientation: state.activation?.startOrientation,
+            },
+            allegiance: allegianceFor(virtualWhirlwind, targetDomain),
+          };
+          entries.push(
+            `«${target.name}» считается исследователем, попавшим в Вихрь с приверженностью Разрушение. Немедленно отыгрываются эффекты Попадания в Вихрь.`,
+          );
+          continue;
+        }
+        if (operation.op === 'attackNearest') {
+          const enemy = deployedUnits(units)
+            .filter(
+              unit =>
+                unit.player !== player &&
+                unitDistance(target, unit, state.hexsonCenters) <=
+                  operation.maxDistance,
+            )
+            .sort(
+              (a, b) =>
+                unitDistance(target, a, state.hexsonCenters) -
+                unitDistance(target, b, state.hexsonCenters),
+            )[0];
+          const melee = target.attackTiles.find(
+            tile => tile.kind === 'meleeAttack',
+          );
+          if (melee && enemy) {
+            const sudden = resolveAttack(
+              {
+                action: melee,
+                kind: 'melee',
+                attackerEffects: target.effects,
+                defenderEffects: enemy.effects,
+                defenderKeywords: enemy.keywords,
+                defenderWounded: enemy.hp < enemy.maxHp,
+                defenderStatuses: enemy.statuses,
+                defender: {
+                  name: enemy.name,
+                  size: enemy.size,
+                  defensePool: scenarioDefensePool(enemy),
+                  maxHp: enemy.maxHp,
+                  properties: unitProperties(enemy),
+                  ignoreArmorRules: enemy.ignoreArmorRules,
+                  ignoreArmorPiercing: enemy.ignoreArmorPiercing,
+                  equipmentBonuses: enemy.equipmentBonuses,
+                },
+              },
+              enemy.name,
+            );
+            if (sudden.damageToDefender > 0) {
+              applyDamage(enemy.id, sudden.damageToDefender);
+            }
+            entries.push(`Внезапная Атака: ${sudden.summary}`);
+          } else {
+            entries.push(
+              '«Внезапная Атака»: нет цели в пределах указанной дистанции.',
+            );
+          }
+          continue;
+        }
+        if (operation.op === 'mastersWord') {
+          const hasController =
+            target.abilities?.some(ability =>
+              /Оптический Контролёр/i.test(
+                `${ability.name} ${ability.text}`,
+              ),
+            ) ||
+            target.keywords?.some(keyword =>
+              /Оптический Контролёр/i.test(keyword),
+            );
+          if (!hasController) {
+            entries.push(
+              '«Слово Хозяина»: цель не имеет правила Оптический Контролёр.',
+            );
+            continue;
+          }
+          if (
+            target.size !== 'infantry' &&
+            target.size !== 'largeInfantry'
+          ) {
+            entries.push(
+              '«Слово Хозяина»: целью должен быть Пехотный или Крупный Пехотный союзник.',
+            );
+            continue;
+          }
+          if (!target.deployed || target.underground) {
+            entries.push(
+              '«Слово Хозяина»: цель должна находиться на поле.',
+            );
+            continue;
+          }
+          if (!state.activation || state.activation.owner !== player) {
+            entries.push(
+              '«Слово Хозяина»: карта играется в конце Активации союзной Миниатюры.',
+            );
+            continue;
+          }
+          pendingEtherealReactivation = target.id;
+          entries.push(
+            `«${target.name}» реактивируется с 1 Маркером Времени после завершения текущей Активации.`,
+          );
+          continue;
+        }
+        if (operation.op === 'spur') {
+          if (target.keywords?.some(keyword => /Персонаж/i.test(keyword))) {
+            entries.push('«Подстегнуть»: цель не может быть Персонажем.');
+            continue;
+          }
+          if (
+            !state.activation ||
+            state.activation.unitId !== target.id ||
+            state.activation.owner !== player
+          ) {
+            entries.push(
+              '«Подстегнуть»: карта играется в конце Активации выбранной союзной Миниатюры.',
+            );
+            continue;
+          }
+          const dice = rollPool({ attack: 4, agility: 0, mastery: 0 });
+          const successes = countAnySuccess(dice);
+          entries.push(
+            `«Подстегнуть»: ${describeDice(dice)} — успехов ${successes}.`,
+          );
+          if (successes > 0) applyDamage(target.id, successes);
+          const after = units.find(unit => unit.id === target.id);
+          if (after && after.hp > 0 && !after.dead) {
+            pendingEtherealReactivation = target.id;
+            entries.push(
+              `«${target.name}» реактивируется с 1 Маркером Времени после завершения текущей Активации.`,
+            );
+          }
+          continue;
+        }
+        if (operation.op === 'feast') {
+          const brugmar = target.keywords?.some(keyword =>
+            /Брумгар/i.test(keyword),
+          );
+          if (!brugmar) {
+            entries.push('«Пир»: цель должна быть Брумгаром.');
+            continue;
+          }
+          if (!target.statuses.includes('rampage')) {
+            const gained = gainStatus(target, 'rampage');
+            units = units.map(unit =>
+              unit.id === target.id ? gained.unit : unit,
+            );
+            entries.push(gained.log);
+          }
+          const updatedTarget =
+            units.find(unit => unit.id === target.id) ?? target;
+          const allies = units
+            .filter(
+              unit =>
+                unit.id !== target.id &&
+                unit.player === target.player &&
+                unit.hp > 0 &&
+                !unit.dead &&
+                unit.deployed &&
+                unitDistance(unit, target, state.hexsonCenters) <= 3,
+            )
+            .map(unit => ({ id: unit.id, name: unit.name }));
+          if (
+            updatedTarget.stateMarkers.length > 0 &&
+            allies.length > 0
+          ) {
+            set({
+              pendingFeast: {
+                player,
+                sourceUnitId: target.id,
+                sourceName: target.name,
+                markers: [...updatedTarget.stateMarkers],
+                allies,
+              },
+            });
+            entries.push(
+              '«Пир»: выберите Маркер Состояния и союзника для переноса или откажитесь.',
+            );
+          } else if (updatedTarget.stateMarkers.length === 0) {
+            entries.push(
+              '«Пир»: у цели нет Маркеров Состояния для переноса.',
+            );
+          } else {
+            entries.push(
+              '«Пир»: в пределах 3 Гексов нет союзника для переноса Маркера.',
+            );
+          }
+          continue;
+        }
+        if (operation.op === 'randomMarkers') {
+          const rolled = Array.from({ length: operation.count }, () =>
+            STATE_MARKER_ORDER[
+              Math.floor(Math.random() * STATE_MARKER_ORDER.length)
+            ],
+          );
+          addMarkers(target.id, rolled);
+          entries.push(
+            `«${card.name}»: выпали «${rolled
+              .map(marker => STATE_MARKER_LABEL[marker])
+              .join('», «')}».`,
+          );
+          continue;
+        }
+        if (operation.op === 'chaosRay') {
+          const marker =
+            STATE_MARKER_ORDER[
+              Math.floor(Math.random() * STATE_MARKER_ORDER.length)
+            ];
+          addMarkers(target.id, [marker]);
+          const damageType: DamageType =
+            marker === 'burning'
+              ? 'fire'
+              : marker === 'poisoned'
+                ? 'poison'
+                : 'physical';
+          const ray: ActionTile = {
+            id: 'ray_of_chaos',
+            name: 'Луч Хаоса',
+            kind: 'rangedAttack',
+            timeCost: 0,
+            range: 1,
+            damage: 2,
+            damageType,
+            pool: { attack: 1, agility: 0, mastery: 0 },
+          };
+          const rayResult = resolveAttack(
+            {
+              action: ray,
+              kind: 'ranged',
+              godCardAttack: true,
+              defenderEffects: target.effects,
+              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, target),
+              defenderKeywords: target.keywords,
+              defenderWounded: target.hp < target.maxHp,
+              defenderStatuses: target.statuses,
+              defenseBonus:
+                target.defenseBonus +
+                statusDefenseBonus(target) +
+                typedDefenseBonus(target, damageType),
+              defender: {
+                name: target.name,
+                size: target.size,
+                defensePool: scenarioDefensePool(target),
+                maxHp: target.maxHp,
+                properties: unitProperties(target),
+                ignoreArmorRules: target.ignoreArmorRules,
+                ignoreArmorPiercing: target.ignoreArmorPiercing,
+                equipmentBonuses: target.equipmentBonuses,
+              },
+            },
+            target.name,
+          );
+          if (rayResult.damageToDefender > 0) {
+            applyDamage(target.id, rayResult.damageToDefender);
+          }
+          entries.push(rayResult.summary);
+          continue;
+        }
+        if (operation.op === 'godAttack') {
+          if (operation.markerBefore) {
+            addMarkers(target.id, operation.markerBefore);
+          }
+          const struck = units.find(unit => unit.id === target.id) ?? target;
+          const attack: ActionTile = {
+            ...operation.action,
+            id: `${card.slug}-attack`,
+          };
+          const result = resolveAttack(
+            {
+              action: attack,
+              kind: attack.kind === 'rangedAttack' ? 'ranged' : 'melee',
+              godCardAttack: true,
+              defenderEffects: struck.effects,
+              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, struck),
+              defenderKeywords: struck.keywords,
+              defenderWounded: struck.hp < struck.maxHp,
+              defenderStatuses: struck.statuses,
+              defenseBonus:
+                struck.defenseBonus +
+                statusDefenseBonus(struck) +
+                (attack.damageType
+                  ? typedDefenseBonus(struck, attack.damageType)
+                  : 0),
+              defender: {
+                name: struck.name,
+                size: struck.size,
+                defensePool: scenarioDefensePool(struck),
+                maxHp: struck.maxHp,
+                properties: unitProperties(struck),
+                ignoreArmorRules: struck.ignoreArmorRules,
+                ignoreArmorPiercing: struck.ignoreArmorPiercing,
+                equipmentBonuses: struck.equipmentBonuses,
+              },
+            },
+            struck.name,
+          );
+          if (result.damageToDefender > 0) {
+            applyDamage(struck.id, result.damageToDefender);
+          }
+          entries.push(result.summary);
+          if (operation.blindNearby) {
+            const nearby = units.filter(
+              unit =>
+                unit.id !== struck.id &&
+                unit.player !== player &&
+                unit.hp > 0 &&
+                !unit.dead &&
+                hexDistance(unit.position, struck.position) <=
+                  operation.blindNearby!,
+            );
+            for (const enemy of nearby) {
+              const evasion = rollPool({
+                attack: 0,
+                agility: 1,
+                mastery: 0,
+              });
+              if (countAnySuccess(evasion) === 0) {
+                units = units.map(unit =>
+                  unit.id === enemy.id
+                    ? {
+                        ...unit,
+                        statuses: [
+                          ...new Set([...unit.statuses, 'blinded' as const]),
+                        ],
+                      }
+                    : unit,
+                );
+                entries.push(`«${enemy.name}» ослеплён «${card.name}».`);
+              }
+            }
+          }
+          if (operation.burningIfFlammable) {
+            const after = units.find(unit => unit.id === struck.id);
+            if (
+              after &&
+              after.hp > 0 &&
+              after.statuses.includes('flammable')
+            ) {
+              addMarkers(struck.id, ['burning']);
+            }
+          }
+          continue;
+        }
+        if (operation.op === 'backToNature') {
+          const enemy = units.find(unit => unit.id === target.id);
+          if (!enemy) {
+            entries.push('«Назад к Природе»: цель не найдена.');
+            continue;
+          }
+          const hasEquipment = (enemy.equipment ?? []).some(
+            item => !item.discarded,
+          );
+          const isMachine = enemy.keywords?.some(keyword =>
+            /Машина/i.test(keyword),
+          );
+          const options: Array<{ id: string; label: string }> = [];
+          if (hasEquipment) {
+            options.push({
+              id: 'destroy-equipment',
+              label: 'Уничтожить снаряжение',
+            });
+          }
+          if (isMachine) {
+            options.push({ id: 'damage-machine', label: '2 урона Машине' });
+          }
+          if (options.length === 0) {
+            entries.push(
+              '«Назад к Природе»: у цели нет снаряжения или правила Машина.',
+            );
+            continue;
+          }
+          get().openSelection({
+            kind: 'option',
+            title: `${card.name}: выберите один эффект`,
+            required: true,
+            options,
+            payload: {
+              purpose: 'godChoice',
+              choiceKind: 'nature',
+              player,
+              targetId: enemy.id,
+            },
+          });
+          entries.push('Выберите один эффект «Назад к Природе».');
+          continue;
+        }
+        if (operation.op === 'takeControl') {
+          const currentTarget =
+            units.find(item => item.id === target.id) ?? target;
+          if (
+            !state.activation ||
+            state.activation.unitId !== currentTarget.id ||
+            currentTarget.player === player
+          ) {
+            entries.push(
+              '«Слово Власти»: цель должна быть активной вражеской миниатюрой.',
+            );
+            continue;
+          }
+          units = units.map(item =>
+            item.id === currentTarget.id
+              ? {
+                  ...item,
+                  player,
+                  originalPlayer: item.originalPlayer ?? item.player,
+                }
+              : item,
+          );
+          set({
+            currentPlayer: player,
+            activation: {
+              ...state.activation,
+              owner: currentTarget.player,
+              controller: player,
+            },
+          });
+          entries.push(
+            `«Слово Власти»: ${playerTitle(player)} контролирует активацию «${currentTarget.name}» до её конца.`,
+          );
+          continue;
+        }
+        if (operation.op === 'forcedMeleeAttack') {
+          const currentTarget =
+            units.find(item => item.id === target.id) ?? target;
+          const melee = currentTarget.attackTiles.find(
+            tile => tile.kind === 'meleeAttack',
+          );
+          if (state.activation?.unitId !== currentTarget.id || !melee) {
+            entries.push(
+              '«Безумие»: цель должна быть активной миниатюрой с Атакой Ближнего Боя.',
+            );
+            continue;
+          }
+          const near = deployedUnits(units)
+            .filter(unit => unit.id !== currentTarget.id)
+            .map(unit => ({
+              unit,
+              distance: unitDistance(
+                currentTarget,
+                unit,
+                state.hexsonCenters,
+              ),
+            }))
+            .filter(entry => entry.distance <= melee.range);
+          if (near.length === 0) {
+            entries.push('«Безумие»: в пределах Атаки Ближнего Боя нет целей.');
+            continue;
+          }
+          const closest = Math.min(...near.map(entry => entry.distance));
+          const candidates = near
+            .filter(entry => entry.distance === closest)
+            .map(entry => entry.unit);
+          set({
+            activation: {
+              ...state.activation,
+              forcedAction: {
+                kind: 'meleeAttack',
+                candidateIds: candidates.map(unit => unit.id),
+              },
+            },
+          });
+          get().openSelection({
+            kind: 'unit',
+            title: 'Безумие: выберите цель вынужденной атаки',
+            required: true,
+            options: candidates.map(unit => ({
+              id: unit.id,
+              label: `${unit.name} (${unit.hp}/${unit.maxHp})`,
+            })),
+            payload: {
+              purpose: 'madnessTarget',
+              unitId: currentTarget.id,
+              player: currentTarget.player,
+            },
+          });
+          entries.push(
+            '«Безумие»: выберите ближайшую миниатюру для вынужденной атаки.',
+          );
+          continue;
+        }
+        if (operation.op === 'summonTwin') {
+          const currentTarget =
+            units.find(item => item.id === target.id) ?? target;
+          if (
+            operation.requiresSize &&
+            !operation.requiresSize.includes(currentTarget.size)
+          ) {
+            entries.push(`«${card.name}»: цель неподходящего размера.`);
+            continue;
+          }
+          if (operation.requiresKeyword) {
+            const keywordMatcher = new RegExp(
+              operation.requiresKeyword,
+              'i',
+            );
+            if (
+              !currentTarget.keywords?.some(keyword =>
+                keywordMatcher.test(keyword),
+              )
+            ) {
+              entries.push(
+                `«${card.name}»: цель должна иметь ключевое слово «${operation.requiresKeyword}».`,
+              );
+              continue;
+            }
+          }
+          if (
+            operation.requiresStatus &&
+            !currentTarget.statuses.includes(operation.requiresStatus)
+          ) {
+            entries.push(
+              `«${card.name}»: цель должна иметь статус «${MINI_STATUS_LABEL[operation.requiresStatus]}».`,
+            );
+            continue;
+          }
+          const slot =
+            operation.placement === 'adjacent'
+              ? freeAdjacentHex({ ...state, units }, currentTarget)
+              : freeHexWithinRange(
+                  { ...state, units },
+                  currentTarget,
+                  operation.maxHexDistance ?? 3,
+                );
+          if (!slot) {
+            entries.push(`«${card.name}»: нет свободного Гекса для копии.`);
+            continue;
+          }
+          const twin: Unit = {
+            ...currentTarget,
+            id: `summon-${operation.variant}-${Date.now()}`,
+            name:
+              operation.variant === 'woody'
+                ? 'Древесный Двойник'
+                : 'Голодный Близнец',
+            position: slot,
+            deployed: true,
+            reserve: false,
+            activated: true,
+            timeMarkers: 0,
+            freeAttacksUsed: [],
+            summoned: {
+              kind:
+                operation.variant === 'woody'
+                  ? 'woody_twin'
+                  : 'hungry_twin',
+              sourceUnitId: currentTarget.id,
+              sourceName: currentTarget.name,
+              ...(operation.upkeep
+                ? {
+                    upkeepDomain: operation.upkeep.domain,
+                    upkeepAmount: operation.upkeep.amount,
+                  }
+                : {}),
+            },
+          };
+          if (operation.variant === 'woody') {
+            twin.hp = currentTarget.maxHp;
+            twin.maxHp = currentTarget.maxHp;
+            twin.stateMarkers = [];
+            twin.statuses = [];
+            units = [...units, twin];
+            entries.push(`Призван «Древесный Двойник» в ${hexKey(slot)}.`);
+            continue;
+          }
+          twin.statuses = [
+            ...new Set([...currentTarget.statuses, 'hunger' as const]),
+          ];
+          units = [...units, twin];
+          if (operation.attackNearest) {
+            const melee = twin.attackTiles.find(
+              tile => tile.kind === 'meleeAttack',
+            );
+            const enemy = deployedUnits(units)
+              .filter(unit => unit.player !== player)
+              .sort(
+                (a, b) =>
+                  unitDistance(twin, a, state.hexsonCenters) -
+                  unitDistance(twin, b, state.hexsonCenters),
+              )[0];
+            if (
+              melee &&
+              enemy &&
+              unitDistance(twin, enemy, state.hexsonCenters) <= melee.range
+            ) {
+              const attack = resolveAttack(
+                {
+                  action: melee,
+                  kind: 'melee',
+                  attackerEffects: twin.effects,
+                  defenderEffects: enemy.effects,
+                  defenderKeywords: enemy.keywords,
+                  defenderWounded: enemy.hp < enemy.maxHp,
+                  defenderStatuses: enemy.statuses,
+                  defender: {
+                    name: enemy.name,
+                    size: enemy.size,
+                    defensePool: scenarioDefensePool(enemy),
+                    maxHp: enemy.maxHp,
+                    properties: unitProperties(enemy),
+                    ignoreArmorRules: enemy.ignoreArmorRules,
+                    ignoreArmorPiercing: enemy.ignoreArmorPiercing,
+                    equipmentBonuses: enemy.equipmentBonuses,
+                  },
+                },
+                enemy.name,
+              );
+              if (attack.damageToDefender > 0) {
+                applyDamage(enemy.id, attack.damageToDefender);
+              }
+              entries.push(attack.summary);
+            }
+          }
+          units = units.filter(unit => unit.id !== twin.id);
+          entries.push('Голодный Близнец исчез.');
+          continue;
+        }
+        if (operation.op === 'summonAlraun') {
+          if (
+            activeSummonsOf(units, player, 'alraune').length >= operation.limit
+          ) {
+            entries.push(
+              `«${card.name}»: лимит призванных Альраунов уже достигнут.`,
+            );
+            continue;
+          }
+          const slot = freeAdjacentHex({ ...state, units }, target);
+          if (!slot) {
+            entries.push(`«${card.name}»: нет свободного смежного Гекса.`);
+            continue;
+          }
+          units = [
+            ...units,
+            makeSummonedUnit(
+              summonTemplates.alraune,
+              player,
+              slot,
+              summonTemplates.alraune.name,
+              {
+                kind: 'alraune',
+                sourceUnitId: target.id,
+                sourceName: target.name,
+              },
+            ),
+          ];
+          entries.push(
+            `Призван «${summonTemplates.alraune.name}» в ${hexKey(slot)}.`,
+          );
+          continue;
+        }
+        if (operation.op === 'summonUntoten') {
+          const occupied = new Set(
+            occupiedHexKeys(deployedUnits(units), state.hexsonCenters),
+          );
+          let summoned = 0;
+          for (const slot of hexNeighbors(target.position)) {
+            if (
+              summoned >= operation.count ||
+              !inBounds(slot) ||
+              occupied.has(hexKey(slot)) ||
+              isCoverCell(state.terrain, slot)
+            ) {
+              continue;
+            }
+            units = [
+              ...units,
+              makeSummonedUnit(
+                summonTemplates.untoten,
+                player,
+                slot,
+                summonTemplates.untoten.name,
+                {
+                  kind: 'untoten',
+                  sourceUnitId: target.id,
+                  sourceName: target.name,
+                },
+              ),
+            ];
+            occupied.add(hexKey(slot));
+            summoned += 1;
+          }
+          entries.push(`Марш Смерти: призвано миниатюр — ${summoned}.`);
+          continue;
+        }
+        if (operation.op === 'meleeModifier') {
+          const currentTarget =
+            units.find(item => item.id === target.id) ?? target;
+          if (
+            operation.requiresStatus &&
+            !currentTarget.statuses.includes(operation.requiresStatus)
+          ) {
+            entries.push(
+              `«${card.name}»: цель должна иметь статус «${MINI_STATUS_LABEL[operation.requiresStatus]}».`,
+            );
+            continue;
+          }
+          if (
+            operation.requiresDeathConduit &&
+            deathConduitLevel(currentTarget) <= 0
+          ) {
+            entries.push(
+              `«${card.name}»: цель должна иметь правило Проводник Смерти.`,
+            );
+            continue;
+          }
+          const stepBonus =
+            operation.stepBonus &&
+            operation.stepBonus.sizes.includes(currentTarget.size)
+              ? operation.stepBonus.amount
+              : 0;
+          units = units.map(item =>
+            item.id === currentTarget.id
+              ? {
+                  ...item,
+                  meleeAttackBonusUntilActivation:
+                    (item.meleeAttackBonusUntilActivation ?? 0) +
+                    (operation.attack ?? 0),
+                  meleeMasteryBonusUntilActivation:
+                    (item.meleeMasteryBonusUntilActivation ?? 0) +
+                    (operation.mastery ?? 0),
+                  meleeAgilityBonusUntilActivation:
+                    (item.meleeAgilityBonusUntilActivation ?? 0) +
+                    (operation.agility ?? 0),
+                  ...(operation.lifeDrain
+                    ? { meleeLifeDrainUntilActivation: true }
+                    : {}),
+                  ...(operation.deathConduitBonus
+                    ? {
+                        deathConduitBonus:
+                          (item.deathConduitBonus ?? 0) +
+                          operation.deathConduitBonus,
+                      }
+                    : {}),
+                  movement: item.movement + stepBonus,
+                  movementBonus: (item.movementBonus ?? 0) + stepBonus,
+                }
+              : item,
+          );
+          if (operation.onKill === 'rampage') {
+            cardEffects = [
+              ...cardEffects,
+              {
+                id: makeCardEffectId(),
+                cardSlug: card.slug,
+                cardName: card.name,
+                player,
+                trigger: 'unitKilled',
+                duration: 'activation',
+                targetUnitId: currentTarget.id,
+                data: { action: 'rampageOnKill' },
+              },
+            ];
+          }
+          const parts: string[] = [];
+          if (operation.attack) {
+            parts.push(`+${operation.attack} Кубик Атаки`);
+          }
+          if (operation.mastery) {
+            parts.push(`+${operation.mastery} Кубик Мастерства`);
+          }
+          if (operation.agility) {
+            parts.push(`+${operation.agility} Кубик Ловкости`);
+          }
+          if (operation.lifeDrain) {
+            parts.push('Вытягивание Жизни');
+          }
+          if (operation.deathConduitBonus) {
+            parts.push(
+              `+${operation.deathConduitBonus} уровень Проводника Смерти`,
+            );
+          }
+          if (stepBonus) {
+            parts.push(`+${stepBonus} Гекс к Шагу`);
+          }
+          entries.push(
+            `«${currentTarget.name}» получает ${parts.join(', ')} до конца Активации.`,
+          );
+          continue;
+        }
+        if (operation.op === 'vengeanceOfThorns') {
+          const pending = state.pendingStep11;
+          const killer = pending
+            ? units.find(item => item.id === pending.attackerId)
+            : undefined;
+          const meleeTile = target.attackTiles.find(
+            item => item.kind === 'meleeAttack',
+          );
+          if (
+            !pending ||
+            pending.kind !== 'melee' ||
+            target.size !== 'infantry' ||
+            !killer ||
+            !meleeTile
+          ) {
+            entries.push(
+              '«Месть Шипов»: нет подходящей погибающей Пехоты или убийцы.',
+            );
+            continue;
+          }
+          const vengeance = resolveAttack(
+            {
+              action: meleeTile,
+              kind: 'melee',
+              attackerEffects: target.effects,
+              defenderEffects: killer.effects,
+              defenderKeywords: killer.keywords,
+              defenderWounded: killer.hp < killer.maxHp,
+              defenderStatuses: killer.statuses,
+              defenseBonus:
+                killer.defenseBonus +
+                statusDefenseBonus(killer) +
+                typedDefenseBonus(killer, meleeTile.damageType) +
+                bigMiniatureDefenseBonus(
+                  killer,
+                  target,
+                  state.terrain,
+                  state.hexsonCenters,
+                ),
+              defender: {
+                name: killer.name,
+                size: killer.size,
+                defensePool: scenarioDefensePool(killer),
+                meleeAction: killer.attackTiles.find(
+                  item => item.kind === 'meleeAttack',
+                ),
+                maxHp: killer.maxHp,
+                properties: unitProperties(killer),
+                ignoreArmorRules: killer.ignoreArmorRules,
+                ignoreArmorPiercing: killer.ignoreArmorPiercing,
+                equipmentBonuses: killer.equipmentBonuses,
+              },
+            },
+            killer.name,
+          );
+          entries.push(
+            `«${target.name}» перед смертью совершает Атаку Ближнего Боя по «${killer.name}».`,
+          );
+          if (vengeance.damageToDefender > 0) {
+            const applied = damageUnit(
+              { ...state, units, stats },
+              killer.id,
+              vengeance.damageToDefender,
+            );
+            units = applied.units;
+            stats = applied.stats;
+            entries.push(...applied.logs);
+          }
+          entries.push(`Итог: ${vengeance.summary}.`);
+          continue;
+        }
+        if (operation.op === 'seedsOfDeath') {
+          applyDamage(target.id, 1);
+          cardEffects = [
+            ...cardEffects,
+            {
+              id: makeCardEffectId(),
+              cardSlug: card.slug,
+              cardName: card.name,
+              player,
+              trigger: 'activationEnd',
+              duration: 'activation',
+              data: {
+                action: 'summonAlraunAtActivationEnd',
+                targetUnitId: target.id,
+              },
+            },
+          ];
+          entries.push(
+            'Семена Смерти: если цель погибнет до конца Активации, будет призван Альраун.',
+          );
+          continue;
+        }
+        if (operation.op === 'strikeFromShadows') {
+          const options = strikeShadowHexes({ ...state, units }, target);
+          if (options.length === 0) {
+            entries.push(
+              '«Удар из Тени»: нет свободного Гекса, смежного с Объёмным Ландшафтом.',
+            );
+            continue;
+          }
+          strikeShadowPlacement = {
+            unitId: target.id,
+            player,
+            options,
+          };
+          entries.push(
+            `«${target.name}» выходит из Лесной Засады: выберите свободный Гекс рядом с Объёмным Ландшафтом.`,
+          );
+          continue;
+        }
         if (operation.op === 'grantAction') {
           const action: ActionTile = {
             ...operation.action,
@@ -8124,1356 +9619,6 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
         }
       }
-    } else switch (card.slug) {
-      case 'healing': if (target) heal(target.id, 1); break;
-      case 'flesh_into_light':
-        if (target) {
-          units = units.map(item =>
-            item.id === target.id
-              ? {
-                  ...item,
-                  damageImmunities: [
-                    ...new Set([...(item.damageImmunities ?? []), 'physical' as const]),
-                  ],
-                }
-              : item,
-          );
-          entries.push('«' + target.name + '» получает Иммунитет к Физическим источникам до конца Активации.');
-        }
-        break;
-      case 'shield_of_faith':
-        if (target) {
-          units = units.map(item =>
-            item.id === target.id
-              ? {
-                  ...item,
-                  damageImmunities: [
-                    ...new Set([
-                      ...(item.damageImmunities ?? []),
-                      'fire' as const,
-                      'cold' as const,
-                      'electric' as const,
-                      'poison' as const,
-                    ]),
-                  ],
-                }
-              : item,
-          );
-          entries.push('«' + target.name + '» получает Иммунитет к Огню, Холоду, Электричеству и Яду до конца Активации.');
-        }
-        break;
-      case 'punishment':
-        entries.push('Весь урон Атаки Ближнего Боя будет нанесён атакующему.');
-        break;
-      case 'return':
-        if (target) {
-          entries.push(
-            `«${target.name}» возвращается в игру: выберите Гекс в своей Зоне Расстановки.`,
-          );
-        }
-        break;
-      case 'restlessness':
-        if (target) {
-          units = units.map(item =>
-            item.id === target.id
-              ? {
-                  ...item,
-                  name: 'Возвратившийся Мод.1',
-                  hp: 1,
-                  dead: false,
-                  diedTurn: undefined,
-                  transformed: true,
-                  timeMarkers: 0,
-                  activated: true,
-                }
-              : item,
-          );
-          entries.push(
-            `«${target.name}» не погибает, а Трансформируется в «Возвратившийся Мод.1» с 1 Жизнью.`,
-          );
-        }
-        break;
-      case 'vengeance_of_thorns': {
-        const pending = state.pendingStep11;
-        const killer = pending
-          ? units.find(item => item.id === pending.attackerId)
-          : undefined;
-        const meleeTile = target?.attackTiles.find(
-          item => item.kind === 'meleeAttack',
-        );
-        if (
-          !target ||
-          !pending ||
-          pending.kind !== 'melee' ||
-          target.size !== 'infantry' ||
-          !killer ||
-          !meleeTile
-        ) {
-          entries.push('«Месть Шипов»: нет подходящей погибающей Пехоты или убийцы.');
-          break;
-        }
-        const vengeance = resolveAttack(
-          {
-            action: meleeTile,
-            kind: 'melee',
-            attackerEffects: target.effects,
-            defenderEffects: killer.effects,
-            defenderKeywords: killer.keywords,
-            defenderWounded: killer.hp < killer.maxHp,
-            defenderStatuses: killer.statuses,
-            defenseBonus:
-              killer.defenseBonus +
-              statusDefenseBonus(killer) +
-              typedDefenseBonus(killer, meleeTile.damageType) +
-              bigMiniatureDefenseBonus(killer, target, state.terrain, state.hexsonCenters),
-            defender: {
-              name: killer.name,
-              size: killer.size,
-              defensePool: scenarioDefensePool(killer),
-              meleeAction: killer.attackTiles.find(
-                item => item.kind === 'meleeAttack',
-              ),
-              maxHp: killer.maxHp,
-              properties: unitProperties(killer),
-        ignoreArmorRules: killer.ignoreArmorRules,
-        ignoreArmorPiercing: killer.ignoreArmorPiercing,
-        equipmentBonuses: killer.equipmentBonuses,
-            },
-          },
-          killer.name,
-        );
-        entries.push(
-          `«${target.name}» перед смертью совершает Атаку Ближнего Боя по «${killer.name}».`,
-        );
-        if (vengeance.damageToDefender > 0) {
-          const applied = damageUnit(
-            { ...state, units, stats },
-            killer.id,
-            vengeance.damageToDefender,
-          );
-          units = applied.units;
-          stats = applied.stats;
-          entries.push(...applied.logs);
-        }
-        entries.push(`Итог: ${vengeance.summary}.`);
-        break;
-      }
-      case 'recovery': if (target) heal(target.id, 2); break;
-      case 'wave_of_life':
-        for (const unit of deployedUnits(units).filter(unit => unit.player === player)) heal(unit.id, 1);
-        break;
-      case 'growth_of_faith':
-        faith = { ...faith, [player]: faith[player] + 3 };
-        entries.push('Получено 3 Маркера Веры.');
-        break;
-      case 'lightning':
-        if (target) { addMarkers(target.id, ['stunned']); applyDamage(target.id, 1); }
-        break;
-      case 'disease': if (target) addMarkers(target.id, ['poisoned', 'stunned', 'slowed']); break;
-      case 'ignition': if (target) addMarkers(target.id, ['burning']); break;
-      case 'poison_vine':
-        if (target) { addMarkers(target.id, ['poisoned']); units = units.map(unit => unit.id === target.id ? { ...unit, slowPenalty: 2 } : unit); }
-        break;
-      case 'slow_down':
-        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, slowPenalty: 2 } : unit);
-        break;
-      case 'blindness':
-        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, statuses: [...new Set([...unit.statuses, 'blinded' as const])] } : unit);
-        break;
-      case 'thorn': if (target) { addMarkers(target.id, ['poisoned']); applyDamage(target.id, 1); } break;
-      case 'despair': if (target) applyDamage(target.id, 5); break;
-      case 'hellfire': if (target) applyDamage(target.id, 4); break;
-      case 'sphere_of_fire': if (target) applyDamage(target.id, 3); break;
-      case 'chain_lightning': if (target) applyDamage(target.id, 3); break;
-      case 'blackthorn_embrace': if (target) applyDamage(target.id, 6); break;
-      case 'fire_rain': for (const unit of deployedUnits(units)) applyDamage(unit.id, 6); break;
-      case 'inspiration':
-        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, concentration: unit.concentration + 2, defenseBonus: unit.defenseBonus + 2 } : unit);
-        break;
-      case 'battle_rage':
-      case 'champion_of_death':
-      case 'accuracy':
-        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, concentration: unit.concentration + 1 } : unit);
-        break;
-      case 'enchant_weapon':
-        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, concentration: unit.concentration + 2 } : unit);
-        break;
-      case 'will_of_light':
-        if (target) {
-          units = units.map(unit =>
-            unit.id === target.id
-              ? {
-                  ...unit,
-                  defenseBonusVsType: {
-                    ...unit.defenseBonusVsType,
-                    fire: (unit.defenseBonusVsType?.fire ?? 0) + 2,
-                    cold: (unit.defenseBonusVsType?.cold ?? 0) + 2,
-                    electric: (unit.defenseBonusVsType?.electric ?? 0) + 2,
-                    poison: (unit.defenseBonusVsType?.poison ?? 0) + 2,
-                  },
-                }
-              : unit,
-          );
-        }
-        break;
-      case 'strengthen_the_armor':
-        if (target) {
-          units = units.map(unit =>
-            unit.id === target.id
-              ? {
-                  ...unit,
-                  defenseBonusVsType: {
-                    ...unit.defenseBonusVsType,
-                    physical: (unit.defenseBonusVsType?.physical ?? 0) + 2,
-                  },
-                }
-              : unit,
-          );
-        }
-        break;
-      case 'break_the_armor':
-        if (target) {
-          units = units.map(unit =>
-            unit.id === target.id
-              ? { ...unit, noShieldDiceUntilActivation: true }
-              : unit,
-          );
-          entries.push(
-            `«${target.name}» до конца Активации не использует Кубики Защиты.`,
-          );
-        }
-        break;
-      case 'sun_mark':
-        if (target) {
-          units = units.map(unit =>
-            unit.id === target.id
-              ? {
-                  ...unit,
-                  rangedDamageBonus: (unit.rangedDamageBonus ?? 0) + 1,
-                }
-              : unit,
-          );
-          entries.push(
-            `«${target.name}»: +1 к урону Дистанционных Атак до конца Активации.`,
-          );
-        }
-        break;
-      case 'counterattack':
-        entries.push('Успехи Кубиков Защиты будут считаться Критическими для ответного урона.');
-        break;
-      case 'interference':
-      case 'luck':
-        entries.push(
-          card.slug === 'interference'
-            ? 'Перебрасываются все успешные Кубики Атаки.'
-            : 'Перебрасываются все неуспешные Кубики Атаки.',
-        );
-        break;
-      case 'flaming_earth': {
-        if (target) {
-          const move = state.lastMove;
-          if (!move || move.unitId !== target.id || move.hexes <= 0) {
-            entries.push('«Пламенная Земля»: цель не совершала Шаг или Бег.');
-            break;
-          }
-          const dice = rollPool({
-            attack: 0,
-            agility: 0,
-            mastery: 0,
-            defense: move.hexes,
-          });
-          const failed = dice.filter(
-            die => die.face !== 'success' && die.face !== 'critical',
-          ).length;
-          entries.push(
-            `«Пламенная Земля»: ${describeDice(dice)} — провалов ${failed}.`,
-          );
-          if (failed > 0) applyDamage(target.id, failed);
-        }
-        break;
-      }
-      case 'revelry_breakthrough':
-        if (target) {
-          const targetDomains = unitFaithDomainsForInteraction(target);
-          const targetDomain =
-            targetDomains.length > 0 ? targetDomains[0] : target.domain;
-          const virtualWhirlwind: Whirlwind = {
-            id: `virtual-revelry-${target.id}`,
-            position: target.position,
-            etherCrystals: 0,
-            allegiance: null,
-            domain: 'otraaks',
-          };
-          etherealAfterCard = {
-            context: {
-              unitId: target.id,
-              player: target.player,
-              whirlwindId: virtualWhirlwind.id,
-              whirlwindPosition: target.position,
-              source: 'vortexHit',
-              domain: targetDomain,
-              startPosition: state.activation?.startPosition,
-              startOrientation: state.activation?.startOrientation,
-            },
-            allegiance: allegianceFor(virtualWhirlwind, targetDomain),
-          };
-          entries.push(
-            `«${target.name}» считается исследователем, попавшим в Вихрь с приверженностью Разрушение. Немедленно отыгрываются эффекты Попадания в Вихрь.`,
-          );
-        }
-        break;
-      case 'unlife':
-        entries.push(
-          '«Не-Жизнь» разыгрывается в окне после провального броска «Зомби» или «Сыворотки Не-Жизни».',
-        );
-        break;
-      case 'flight':
-        if (target) {
-          units = units.map(unit =>
-            unit.id === target.id
-              ? {
-                  ...unit,
-                  flightLevel: 2,
-                  movement: unit.movement + 1,
-                  runMovement:
-                    unit.runMovement !== undefined
-                      ? unit.runMovement + 1
-                      : undefined,
-                  movementBonus: (unit.movementBonus ?? 0) + 1,
-                  runBonus:
-                    unit.runMovement !== undefined
-                      ? (unit.runBonus ?? 0) + 1
-                      : unit.runBonus,
-                }
-              : unit,
-          );
-          entries.push(`«${target.name}» получает Полёт-Уровень 2 и +1 к движению.`);
-        }
-        break;
-      case 'blurred_appearance':
-        if (target) {
-          units = units.map(unit =>
-            unit.id === target.id
-              ? { ...unit, untargetableByRangedUntilActivation: true }
-              : unit,
-          );
-          entries.push(`«${target.name}» не может быть целью Дистанционных Атак.`);
-        }
-        break;
-      case 'gift_of_life':
-        if (target) {
-          if (target.keywords?.some(keyword => /Нежить/i.test(keyword))) {
-            applyDamage(target.id, 1);
-            entries.push(`Дар Жизни: «${target.name}» получает 1 урон.`);
-          } else {
-            heal(target.id, 1);
-            entries.push(`Дар Жизни: «${target.name}» восстанавливает 1 Жизнь.`);
-          }
-        }
-        break;
-      case 'thick_skin':
-        units = units.map(unit =>
-          unit.player === player &&
-          unit.keywords?.some(keyword => /Зурбаг/i.test(keyword))
-            ? { ...unit, ignoreArmorRules: true }
-            : unit,
-        );
-        entries.push('Союзники Зурбаг игнорируют Бронебойность, Пробивание и Сокрушительный Урон.');
-        break;
-      case 'vargat_gift':
-        if (target) {
-          if (!target.statuses.includes('hunger')) {
-            entries.push(
-              '«Дар Варгата»: цель должна иметь статус «Голод».',
-            );
-            break;
-          }
-          const stepBonus =
-            target.size === 'infantry' || target.size === 'largeInfantry';
-          units = units.map(unit =>
-            unit.id === target.id
-              ? {
-                  ...unit,
-                  meleeAttackBonusUntilActivation:
-                    (unit.meleeAttackBonusUntilActivation ?? 0) + 1,
-                  meleeMasteryBonusUntilActivation:
-                    (unit.meleeMasteryBonusUntilActivation ?? 0) + 1,
-                  meleeAgilityBonusUntilActivation:
-                    (unit.meleeAgilityBonusUntilActivation ?? 0) + 1,
-                  movement: stepBonus ? unit.movement + 1 : unit.movement,
-                  movementBonus: stepBonus
-                    ? (unit.movementBonus ?? 0) + 1
-                    : unit.movementBonus,
-                }
-              : unit,
-          );
-          cardEffects = [
-            ...cardEffects,
-            {
-              id: makeCardEffectId(),
-              cardSlug: card.slug,
-              cardName: card.name,
-              player,
-              trigger: 'unitKilled',
-              duration: 'activation',
-              targetUnitId: target.id,
-              data: { source: 'vargat_gift' },
-            },
-          ];
-          entries.push(
-            `«${target.name}» получает +1 Кубик Атаки, Мастерства и Ловкости к Атаке Ближнего Боя${stepBonus ? ', +1 Гекс к Шагу' : ''} до конца Активации.`,
-          );
-        }
-        break;
-      case 'blackthorn_champion':
-        if (target) {
-          if (deathConduitLevel(target) <= 0) {
-            entries.push(
-              '«Чемпион Терновника»: цель должна иметь правило Проводник Смерти.',
-            );
-            break;
-          }
-          units = units.map(unit =>
-            unit.id === target.id
-              ? {
-                  ...unit,
-                  meleeAttackBonusUntilActivation:
-                    (unit.meleeAttackBonusUntilActivation ?? 0) + 1,
-                  deathConduitBonus: (unit.deathConduitBonus ?? 0) + 1,
-                  meleeLifeDrainUntilActivation: true,
-                }
-              : unit,
-          );
-          entries.push(
-            `«${target.name}» получает +1 Кубик Атаки, Вытягивание Жизни и +1 уровень Проводника Смерти до конца Активации.`,
-          );
-        }
-        break;
-      case 'wrath_of_blackthorn': {
-        let boosted = 0;
-        units = units.map(unit => {
-          if (
-            unit.hp <= 0 ||
-            unit.dead ||
-            !unit.deployed ||
-            deathConduitLevel(unit) <= 0
-          ) {
-            return unit;
-          }
-          boosted += 1;
-          return {
-            ...unit,
-            deathConduitBonus: (unit.deathConduitBonus ?? 0) + 1,
-          };
-        });
-        let changedWhirlwinds = 0;
-        whirlwinds = whirlwinds.map(whirlwind => {
-          if (!whirlwind.domain) return whirlwind;
-          changedWhirlwinds += 1;
-          return { ...whirlwind, domain: 'rouna' as DomainSlug };
-        });
-        entries.push(
-          `Проводники Смерти усилены: ${boosted}. Приверженность Вихрей изменена на Жизнь: ${changedWhirlwinds}.`,
-        );
-        break;
-      }
-      case 'seeds_of_death':
-        if (target) {
-          applyDamage(target.id, 1);
-          cardEffects = [
-            ...cardEffects,
-            {
-              id: makeCardEffectId(),
-              cardSlug: card.slug,
-              cardName: card.name,
-              player,
-              trigger: 'activationEnd',
-              duration: 'activation',
-              data: {
-                source: 'seeds_of_death',
-                targetUnitId: target.id,
-              },
-            },
-          ];
-          entries.push('Семена Смерти: если цель погибнет до конца Активации, будет призван Альраун.');
-        }
-        break;
-      case 'strike_from_the_shadows':
-        if (target) {
-          const options = strikeShadowHexes({ ...state, units }, target);
-          if (options.length === 0) {
-            entries.push(
-              '«Удар из Тени»: нет свободного Гекса, смежного с Объёмным Ландшафтом.',
-            );
-            break;
-          }
-          strikeShadowPlacement = {
-            unitId: target.id,
-            player,
-            options,
-          };
-          entries.push(
-            `«${target.name}» выходит из Лесной Засады: выберите свободный Гекс рядом с Объёмным Ландшафтом.`,
-          );
-        }
-        break;
-      case 'tornado':
-      case 'teleport':
-      case 'belly_emptying':
-      case 'ghost_gate':
-        entries.push('Выберите Гексон/Гекс на поле.');
-        break;
-      case 'power_of_hooves':
-        if (target) {
-          const bonus = target.size === 'infantry' || target.size === 'largeInfantry' ? 1 : 0;
-          units = units.map(unit =>
-            unit.id === target.id
-              ? {
-                  ...unit,
-                  movement: unit.movement + bonus,
-                  runMovement:
-                    unit.runMovement !== undefined
-                      ? unit.runMovement + bonus
-                      : undefined,
-                  movementBonus: (unit.movementBonus ?? 0) + bonus,
-                  runBonus:
-                    unit.runMovement !== undefined
-                      ? (unit.runBonus ?? 0) + bonus
-                      : unit.runBonus,
-                }
-              : unit,
-          );
-          entries.push(
-            `«${target.name}» может Бегать даже в Разгуле; +${bonus} к Движению и Бегу.`,
-          );
-        }
-        break;
-      case 'sudden_attack': {
-        if (target) {
-          const enemy = deployedUnits(units)
-            .filter(
-              unit =>
-                unit.player !== player &&
-                unitDistance(target, unit, state.hexsonCenters) <= 3,
-            )
-            .sort(
-              (a, b) =>
-                unitDistance(target, a, state.hexsonCenters) -
-                unitDistance(target, b, state.hexsonCenters),
-            )[0];
-          const melee = target.attackTiles.find(tile => tile.kind === 'meleeAttack');
-          if (melee && enemy) {
-            const sudden = resolveAttack(
-              {
-                action: melee,
-                kind: 'melee',
-                attackerEffects: target.effects,
-                defenderEffects: enemy.effects,
-                defenderKeywords: enemy.keywords,
-                defenderWounded: enemy.hp < enemy.maxHp,
-                defenderStatuses: enemy.statuses,
-                defender: {
-                  name: enemy.name,
-                  size: enemy.size,
-                  defensePool: scenarioDefensePool(enemy),
-                  maxHp: enemy.maxHp,
-                  properties: unitProperties(enemy),
-        ignoreArmorRules: enemy.ignoreArmorRules,
-        ignoreArmorPiercing: enemy.ignoreArmorPiercing,
-        equipmentBonuses: enemy.equipmentBonuses,
-                },
-              },
-              enemy.name,
-            );
-            if (sudden.damageToDefender > 0) applyDamage(enemy.id, sudden.damageToDefender);
-            entries.push(`Внезапная Атака: ${sudden.summary}`);
-          } else {
-            entries.push('«Внезапная Атака»: нет цели в пределах 3 Гексов.');
-          }
-        }
-        break;
-      }
-      case 'word_of_power':
-        if (target && state.activation?.unitId === target.id) {
-          // На время Активации миниатюра считается союзником контролёра
-          // и врагом своего исходного владельца.
-          units = units.map(item =>
-            item.id === target.id
-              ? {
-                  ...item,
-                  player,
-                  originalPlayer: item.originalPlayer ?? item.player,
-                }
-              : item,
-          );
-          set({
-            currentPlayer: player,
-            activation: {
-              ...state.activation,
-              owner: target.player,
-              controller: player,
-            },
-          });
-          entries.push(
-            `«Слово Власти»: ${playerTitle(player)} контролирует активацию «${target.name}» до её конца.`,
-          );
-        }
-        break;
-      case 'madness':
-        entries.push('«Безумие»: выберите ближайшую миниатюру для вынужденной атаки.');
-        break;
-      case 'providence':
-        entries.push(
-          `«Провидение»: ${playerTitle(player)} получает +3 кубика к следующему броску инициативы.`,
-        );
-        break;
-      case 'denial':
-        entries.push('«Отказ»: выберите карту в стеке.');
-        break;
-      case 'woody_twin': {
-        if (target) {
-          const slot = freeAdjacentHex({ ...state, units }, target);
-          if (!slot) {
-            entries.push('«Древесный Двойник»: нет свободного смежного Гекса.');
-            break;
-          }
-          const twin: Unit = {
-            ...target,
-            id: `summon-woody-${Date.now()}`,
-            name: 'Древесный Двойник',
-            position: slot,
-            hp: target.maxHp,
-            maxHp: target.maxHp,
-            deployed: true,
-            reserve: false,
-            activated: true,
-            timeMarkers: 0,
-            stateMarkers: [],
-            statuses: [],
-            freeAttacksUsed: [],
-            summoned: {
-              kind: 'woody_twin',
-              sourceUnitId: target.id,
-              sourceName: target.name,
-              upkeepDomain: 'rouna',
-              upkeepAmount: 1,
-            },
-          };
-          units = [...units, twin];
-          entries.push(`Призван «Древесный Двойник» в ${hexKey(slot)}.`);
-        }
-        break;
-      }
-      case 'plant_a_seed': {
-        if (target) {
-          if (activeSummonsOf(units, player, 'alraune').length >= 2) {
-            entries.push(
-              '«Посадить Семя»: лимит 2 призванных Альраунов уже достигнут.',
-            );
-            break;
-          }
-          const slot = freeAdjacentHex({ ...state, units }, target);
-          if (!slot) {
-            entries.push('«Посадить Семя»: нет свободного смежного Гекса.');
-            break;
-          }
-          units = [
-            ...units,
-            makeSummonedUnit(
-              summonTemplates.alraune,
-              player,
-              slot,
-              summonTemplates.alraune.name,
-              {
-                kind: 'alraune',
-                sourceUnitId: target.id,
-                sourceName: target.name,
-              },
-            ),
-          ];
-          entries.push(`Призван «Альраун, Семя Аэнта» в ${hexKey(slot)}.`);
-        }
-        break;
-      }
-      case 'death_march': {
-        if (target) {
-          const occupied = new Set(
-            occupiedHexKeys(deployedUnits(units), state.hexsonCenters),
-          );
-          let summoned = 0;
-          for (const slot of hexNeighbors(target.position)) {
-            if (
-              summoned >= 3 ||
-              !inBounds(slot) ||
-              occupied.has(hexKey(slot)) ||
-              isCoverCell(state.terrain, slot)
-            ) {
-              continue;
-            }
-            units = [
-              ...units,
-              makeSummonedUnit(
-                summonTemplates.untoten,
-                player,
-                slot,
-                summonTemplates.untoten.name,
-                {
-                  kind: 'untoten',
-                  sourceUnitId: target.id,
-                  sourceName: target.name,
-                },
-              ),
-            ];
-            occupied.add(hexKey(slot));
-            summoned += 1;
-          }
-          entries.push(`Марш Смерти: призвано миниатюр — ${summoned}.`);
-        }
-        break;
-      }
-      case 'hungry_twin': {
-        if (target) {
-          if (!target.statuses.includes('hunger')) {
-            entries.push('«Голодный Близнец»: цель должна иметь статус Голод.');
-            break;
-          }
-          const slot = freeAdjacentHex({ ...state, units }, target);
-          if (!slot) {
-            entries.push('«Голодный Близнец»: нет свободного смежного Гекса.');
-            break;
-          }
-          const twin: Unit = {
-            ...target,
-            id: `summon-hungry-${Date.now()}`,
-            name: 'Голодный Близнец',
-            position: slot,
-            deployed: true,
-            reserve: false,
-            activated: true,
-            statuses: [...new Set([...target.statuses, 'hunger' as const])],
-            timeMarkers: 0,
-            freeAttacksUsed: [],
-            summoned: {
-              kind: 'hungry_twin',
-              sourceUnitId: target.id,
-              sourceName: target.name,
-            },
-          };
-          units = [...units, twin];
-          const melee = twin.attackTiles.find(tile => tile.kind === 'meleeAttack');
-          const enemy = deployedUnits(units)
-            .filter(unit => unit.player !== player)
-            .sort(
-              (a, b) =>
-                unitDistance(twin, a, state.hexsonCenters) -
-                unitDistance(twin, b, state.hexsonCenters),
-            )[0];
-          if (melee && enemy && unitDistance(twin, enemy, state.hexsonCenters) <= melee.range) {
-            const attack = resolveAttack(
-              {
-                action: melee,
-                kind: 'melee',
-                attackerEffects: twin.effects,
-                defenderEffects: enemy.effects,
-                defenderKeywords: enemy.keywords,
-                defenderWounded: enemy.hp < enemy.maxHp,
-                defenderStatuses: enemy.statuses,
-                defender: {
-                  name: enemy.name,
-                  size: enemy.size,
-                  defensePool: scenarioDefensePool(enemy),
-                  maxHp: enemy.maxHp,
-                  properties: unitProperties(enemy),
-        ignoreArmorRules: enemy.ignoreArmorRules,
-        ignoreArmorPiercing: enemy.ignoreArmorPiercing,
-        equipmentBonuses: enemy.equipmentBonuses,
-                },
-              },
-              enemy.name,
-            );
-            if (attack.damageToDefender > 0) {
-              applyDamage(enemy.id, attack.damageToDefender);
-            }
-            entries.push(attack.summary);
-          }
-          units = units.filter(unit => unit.id !== twin.id);
-          entries.push('Голодный Близнец исчез.');
-        }
-        break;
-      }
-      case 'quicksand':
-      case 'light_mirage':
-      case 'rift':
-      case 'decay':
-      case 'dust_fist':
-      case 'call_of_the_aether':
-      case 'ritual_of_pain':
-        entries.push('Выберите Гексон/элемент ландшафта на поле.');
-        break;
-      case 'current_of_chaos': {
-        if (target) {
-          const rolled = [0, 1].map(
-            () => STATE_MARKER_ORDER[Math.floor(Math.random() * STATE_MARKER_ORDER.length)],
-          );
-          addMarkers(target.id, rolled);
-          entries.push(
-            `Течение Хаоса: выпали «${rolled
-              .map(marker => STATE_MARKER_LABEL[marker])
-              .join('», «')}».`,
-          );
-        }
-        break;
-      }
-      case 'ray_of_chaos': {
-        if (target) {
-          const marker =
-            STATE_MARKER_ORDER[Math.floor(Math.random() * STATE_MARKER_ORDER.length)];
-          addMarkers(target.id, [marker]);
-          const rayDamageType: DamageType =
-            marker === 'burning'
-              ? 'fire'
-              : marker === 'poisoned'
-                ? 'poison'
-                : 'physical';
-          const rayTile: ActionTile = {
-            id: 'ray_of_chaos',
-            name: 'Луч Хаоса',
-            kind: 'rangedAttack',
-            timeCost: 0,
-            range: 1,
-            damage: 2,
-            damageType: rayDamageType,
-            pool: { attack: 1, agility: 0, mastery: 0 },
-          };
-          const rayResult = resolveAttack(
-            {
-              action: rayTile,
-              kind: 'ranged',
-              defenderEffects: target.effects,
-              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, target),
-              defenderKeywords: target.keywords,
-              defenderWounded: target.hp < target.maxHp,
-              defenderStatuses: target.statuses,
-              defenseBonus:
-                target.defenseBonus +
-                statusDefenseBonus(target) +
-                typedDefenseBonus(target, rayDamageType),
-              defender: {
-                name: target.name,
-                size: target.size,
-                defensePool: scenarioDefensePool(target),
-                maxHp: target.maxHp,
-                properties: unitProperties(target),
-        ignoreArmorRules: target.ignoreArmorRules,
-        ignoreArmorPiercing: target.ignoreArmorPiercing,
-        equipmentBonuses: target.equipmentBonuses,
-              },
-            },
-            target.name,
-          );
-          if (rayResult.damageToDefender > 0) {
-            applyDamage(target.id, rayResult.damageToDefender);
-          }
-          entries.push(rayResult.summary);
-        }
-        break;
-      }
-      case 'masters_word':
-        if (target) {
-          const hasController =
-            target.abilities?.some(ability =>
-              /Оптический Контролёр/i.test(`${ability.name} ${ability.text}`),
-            ) ||
-            target.keywords?.some(keyword => /Оптический Контролёр/i.test(keyword));
-          if (!hasController) {
-            entries.push('«Слово Хозяина»: цель не имеет правила Оптический Контролёр.');
-            break;
-          }
-          if (target.size !== 'infantry' && target.size !== 'largeInfantry') {
-            entries.push(
-              '«Слово Хозяина»: целью должен быть Пехотный или Крупный Пехотный союзник.',
-            );
-            break;
-          }
-          if (!target.deployed || target.underground) {
-            entries.push('«Слово Хозяина»: цель должна находиться на поле.');
-            break;
-          }
-          if (!state.activation || state.activation.owner !== player) {
-            entries.push(
-              '«Слово Хозяина»: карта играется в конце Активации союзной Миниатюры.',
-            );
-            break;
-          }
-          pendingEtherealReactivation = target.id;
-          entries.push(
-            `«${target.name}» реактивируется с 1 Маркером Времени после завершения текущей Активации.`,
-          );
-        }
-        break;
-      case 'spur':
-        if (target) {
-          if (target.keywords?.some(keyword => /Персонаж/i.test(keyword))) {
-            entries.push('«Подстегнуть»: цель не может быть Персонажем.');
-            break;
-          }
-          if (
-            !state.activation ||
-            state.activation.unitId !== target.id ||
-            state.activation.owner !== player
-          ) {
-            entries.push(
-              '«Подстегнуть»: карта играется в конце Активации выбранной союзной Миниатюры.',
-            );
-            break;
-          }
-          const dice = rollPool({ attack: 4, agility: 0, mastery: 0 });
-          const successes = countAnySuccess(dice);
-          entries.push(`«Подстегнуть»: ${describeDice(dice)} — успехов ${successes}.`);
-          if (successes > 0) applyDamage(target.id, successes);
-          const after = units.find(unit => unit.id === target.id);
-          if (after && after.hp > 0 && !after.dead) {
-            pendingEtherealReactivation = target.id;
-            entries.push(
-              `«${target.name}» с 1 Маркером Времени после завершения текущей Активации.`,
-            );
-          }
-        }
-        break;
-      case 'feast':
-        if (target) {
-          const brugmar = target.keywords?.some(keyword => /Брумгар/i.test(keyword));
-          if (!brugmar) {
-            entries.push('«Пир»: цель должна быть Брумгаром.');
-            break;
-          }
-          if (!target.statuses.includes('rampage')) {
-            const gained = gainStatus(target, 'rampage');
-            units = units.map(unit =>
-              unit.id === target.id ? gained.unit : unit,
-            );
-            entries.push(gained.log);
-          }
-          const updatedTarget = units.find(unit => unit.id === target.id) ?? target;
-          const allies = units
-            .filter(
-              unit =>
-                unit.id !== target.id &&
-                unit.player === target.player &&
-                unit.hp > 0 &&
-                !unit.dead &&
-                unit.deployed &&
-                unitDistance(unit, target, state.hexsonCenters) <= 3,
-            )
-            .map(unit => ({ id: unit.id, name: unit.name }));
-          if (updatedTarget.stateMarkers.length > 0 && allies.length > 0) {
-            set({
-              pendingFeast: {
-                player,
-                sourceUnitId: target.id,
-                sourceName: target.name,
-                markers: [...updatedTarget.stateMarkers],
-                allies,
-              },
-            });
-            entries.push(
-              '«Пир»: выберите Маркер Состояния и союзника для переноса или откажитесь.',
-            );
-          } else if (updatedTarget.stateMarkers.length === 0) {
-            entries.push('«Пир»: у цели нет Маркеров Состояния для переноса.');
-          } else {
-            entries.push(
-              '«Пир»: в пределах 3 Гексов нет союзника для переноса Маркера.',
-            );
-          }
-        }
-        break;
-      case 'reconnaissance': {
-        const opponent = otherPlayer(player);
-        cardEffects = [
-          ...cardEffects,
-          {
-            id: makeCardEffectId(),
-            cardSlug: card.slug,
-            cardName: card.name,
-            player,
-            trigger: 'activationEnd',
-            duration: 'activation',
-            data: { source: 'reconnaissance' },
-          },
-        ];
-        entries.push(
-          `Разведка: рука оппонента — ${
-            state.godHand[opponent].map(item => item.name).join(', ') || 'пуста'
-          }.`,
-        );
-        if (state.activation && state.activation.owner === opponent) {
-          entries.push(
-            `Очередь Активации после этой Активации снова перейдёт к ${playerTitle(opponent)}.`,
-          );
-        }
-        break;
-      }
-      case 'blades_of_flame': {
-        if (target) {
-          addMarkers(target.id, ['burning']);
-          const bladeTile: ActionTile = {
-            id: 'blades_of_flame',
-            name: 'Клинки Пламени',
-            kind: 'meleeAttack',
-            timeCost: 0,
-            range: 1,
-            damage: 5,
-            damageType: 'fire',
-            pool: { attack: 1, agility: 0, mastery: 0 },
-          };
-          const bladeResult = resolveAttack(
-            {
-              action: bladeTile,
-              kind: 'melee',
-              defenderEffects: target.effects,
-              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, target),
-              defenderKeywords: target.keywords,
-              defenderWounded: target.hp < target.maxHp,
-              defenderStatuses: target.statuses,
-              defenseBonus:
-                target.defenseBonus +
-                statusDefenseBonus(target) +
-                typedDefenseBonus(target, 'fire'),
-              defender: {
-                name: target.name,
-                size: target.size,
-                defensePool: scenarioDefensePool(target),
-                maxHp: target.maxHp,
-                properties: unitProperties(target),
-        ignoreArmorRules: target.ignoreArmorRules,
-        ignoreArmorPiercing: target.ignoreArmorPiercing,
-        equipmentBonuses: target.equipmentBonuses,
-              },
-            },
-            target.name,
-          );
-          if (bladeResult.damageToDefender > 0) {
-            applyDamage(target.id, bladeResult.damageToDefender);
-          }
-          entries.push(bladeResult.summary);
-        }
-        break;
-      }
-      case 'searing_beam': {
-        if (target) {
-          const beamTile: ActionTile = {
-            id: 'searing_beam',
-            name: 'Опаляющий Луч',
-            kind: 'rangedAttack',
-            timeCost: 0,
-            range: 3,
-            damage: 2,
-            damageType: 'fire',
-            pool: { attack: 3, agility: 0, mastery: 0 },
-          };
-          const beamResult = resolveAttack(
-            {
-              action: beamTile,
-              kind: 'ranged',
-              defenderEffects: target.effects,
-              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, target),
-              defenderKeywords: target.keywords,
-              defenderWounded: target.hp < target.maxHp,
-              defenderStatuses: target.statuses,
-              defenseBonus:
-                target.defenseBonus +
-                statusDefenseBonus(target) +
-                typedDefenseBonus(target, 'fire'),
-              defender: {
-                name: target.name,
-                size: target.size,
-                defensePool: scenarioDefensePool(target),
-                maxHp: target.maxHp,
-                properties: unitProperties(target),
-        ignoreArmorRules: target.ignoreArmorRules,
-        ignoreArmorPiercing: target.ignoreArmorPiercing,
-        equipmentBonuses: target.equipmentBonuses,
-              },
-            },
-            target.name,
-          );
-          if (beamResult.damageToDefender > 0) {
-            applyDamage(target.id, beamResult.damageToDefender);
-          }
-          entries.push(beamResult.summary);
-          const nearby = units.filter(
-            unit =>
-              unit.id !== target.id &&
-              unit.player !== player &&
-              unit.hp > 0 &&
-              !unit.dead &&
-              hexDistance(unit.position, target.position) <= 3,
-          );
-          for (const enemy of nearby) {
-            const evasion = rollPool({ attack: 0, agility: 1, mastery: 0 });
-            if (countAnySuccess(evasion) === 0) {
-              units = units.map(unit =>
-                unit.id === enemy.id
-                  ? {
-                      ...unit,
-                      statuses: [...new Set([...unit.statuses, 'blinded' as const])],
-                    }
-                  : unit,
-              );
-              entries.push(`«${enemy.name}» ослеплён Опаляющим Лучом.`);
-            }
-          }
-        }
-        break;
-      }
-      case 'shield_of_fire': {
-        const attackStage = state.pendingAttackStage;
-        const defenderUnit = attackStage
-          ? units.find(unit => unit.id === attackStage.targetId)
-          : undefined;
-        const attackerUnit = attackStage
-          ? units.find(unit => unit.id === attackStage.attackerId)
-          : undefined;
-        const successes = attackStage
-          ? attackStage.attackDice.filter(
-              die =>
-                die.type === 'attack' &&
-                (die.face === 'success' || die.face === 'critical'),
-            ).length
-          : 0;
-        if (!attackStage || !defenderUnit || !attackerUnit || successes <= 0) {
-          entries.push('«Щит Огня»: нет подходящей атаки для ответа.');
-          break;
-        }
-        const shieldTile: ActionTile = {
-          id: 'shield_of_fire',
-          name: 'Щит Огня',
-          kind: 'meleeAttack',
-          timeCost: 0,
-          range: 1,
-          damage: successes,
-          pool: { attack: 2, agility: 0, mastery: 0 },
-        };
-        const shieldResult = resolveAttack(
-          {
-            action: shieldTile,
-            kind: 'melee',
-            rerollSuccessfulAttackDice: symbolOfFaithProtects(state, attackerUnit),
-            attackerEffects: defenderUnit.effects,
-            defenderEffects: attackerUnit.effects,
-            defenderKeywords: attackerUnit.keywords,
-            defenderWounded: attackerUnit.hp < attackerUnit.maxHp,
-            defenderStatuses: attackerUnit.statuses,
-            defenseBonus:
-              attackerUnit.defenseBonus +
-              statusDefenseBonus(attackerUnit) +
-              typedDefenseBonus(attackerUnit, 'physical') +
-              bigMiniatureDefenseBonus(
-                attackerUnit,
-                defenderUnit,
-                state.terrain,
-                state.hexsonCenters,
-              ),
-            defender: {
-              name: attackerUnit.name,
-              size: attackerUnit.size,
-              defensePool: scenarioDefensePool(attackerUnit),
-              maxHp: attackerUnit.maxHp,
-              properties: unitProperties(attackerUnit),
-        ignoreArmorRules: attackerUnit.ignoreArmorRules,
-        ignoreArmorPiercing: attackerUnit.ignoreArmorPiercing,
-        equipmentBonuses: attackerUnit.equipmentBonuses,
-            },
-          },
-          attackerUnit.name,
-        );
-        entries.push(
-          `«Щит Огня»: ${defenderUnit.name} отвечает по ${attackerUnit.name} с уроном ${successes}.`,
-        );
-        if (shieldResult.damageToDefender > 0) {
-          const applied = damageUnit(
-            { ...state, units, stats },
-            attackerUnit.id,
-            shieldResult.damageToDefender,
-          );
-          units = applied.units;
-          stats = applied.stats;
-          entries.push(...applied.logs);
-        }
-        entries.push(shieldResult.summary);
-        break;
-      }
-      case 'agility':
-        if (target) units = units.map(unit => unit.id === target.id ? { ...unit, defenseBonus: unit.defenseBonus + 3 } : unit);
-        break;
-      case 'word_of_death':
-        if (
-          target &&
-          (target.size === 'infantry' || target.size === 'big') &&
-          target.keywords?.some(k => /Живой/i.test(k))
-        ) {
-          applyDamage(target.id, target.hp);
-        }
-        break;
-      case 'breath_of_death':
-        if (target && target.size === 'infantry' && target.keywords?.some(k => /Живой/i.test(k))) applyDamage(target.id, target.hp);
-        break;
-      case 'approach_of_doom':
-        if (target && target.size === 'infantry' && target.hp * 2 <= target.maxHp && target.keywords?.some(k => /Живой/i.test(k))) applyDamage(target.id, target.hp);
-        break;
-      case 'extinction':
-        if (target) applyDamage(target.id, 1 + state.godDiscard[player].filter(item => item.slug === 'extinction').length);
-        break;
-      case 'roasting_ritual':
-        if (target) {
-          const ritual: ActionTile = {
-            id: 'roasting_ritual',
-            name: 'Обряд Жаровен',
-            kind: 'meleeAttack',
-            timeCost: 0,
-            range: 1,
-            damage: 3,
-            pool: { attack: 1, agility: 0, mastery: 0 },
-          };
-          const ritualResult = resolveAttack(
-            {
-              action: ritual,
-              kind: 'melee',
-              defenderEffects: target.effects,
-              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, target),
-              defenderKeywords: target.keywords,
-              defenderWounded: target.hp < target.maxHp,
-              defenderStatuses: target.statuses,
-              defenseBonus:
-                target.defenseBonus + statusDefenseBonus(target),
-              defender: {
-                name: target.name,
-                size: target.size,
-                defensePool: scenarioDefensePool(target),
-                maxHp: target.maxHp,
-                properties: unitProperties(target),
-        ignoreArmorRules: target.ignoreArmorRules,
-        ignoreArmorPiercing: target.ignoreArmorPiercing,
-        equipmentBonuses: target.equipmentBonuses,
-              },
-            },
-            target.name,
-          );
-          if (ritualResult.damageToDefender > 0) {
-            applyDamage(target.id, ritualResult.damageToDefender);
-          }
-          const after = units.find(item => item.id === target.id);
-          if (after && after.hp > 0 && after.statuses.includes('flammable')) {
-            addMarkers(target.id, ['burning']);
-          }
-          entries.push(ritualResult.summary);
-        }
-        break;
-      case 'dictates_of_life':
-        units = units.map(item => {
-          if (item.hp <= 0 || item.dead || !item.deployed) return item;
-          if (!item.keywords?.some(keyword => /Живой/i.test(keyword))) return item;
-          const gain = item.size === 'big' || item.size === 'huge' ? 3 : 2;
-          return { ...item, hp: item.hp + gain, maxHp: item.maxHp + gain };
-        });
-        entries.push(
-          'Все Пехотные [Живой] получают +2 Жизни, Большие и Огромные [Живой] — +3 Жизни.',
-        );
-        break;
-      case 'feast_of_zurbags':
-        for (const unit of deployedUnits(units).filter(unit => unit.player === player && unit.keywords?.some(k => /Зурбаг/i.test(k)))) {
-          const gained = gainStatus(unit, 'rampage');
-          units = units.map(item => item.id === unit.id ? gained.unit : item);
-          entries.push(gained.log);
-        }
-        break;
-      case 'word_of_war':
-        units = units.map(item =>
-          item.hp > 0 && !item.dead && item.deployed
-            ? {
-                ...item,
-                meleeAttackBonus: (item.meleeAttackBonus ?? 0) + 2,
-                rangedAttackBonus: (item.rangedAttackBonus ?? 0) + 1,
-              }
-            : item,
-        );
-        entries.push(
-          'До конца Хода все миниатюры получают +2 к Атакам Ближнего Боя и +1 к Дистанционным Атакам.',
-        );
-        break;
-      case 'acceleration':
-        if (target) {
-          const bonus = target.size === 'big' || target.size === 'huge' ? 1 : 3;
-          units = units.map(item =>
-            item.id === target.id
-              ? {
-                  ...item,
-                  movement: item.movement + bonus,
-                  runMovement:
-                    item.runMovement !== undefined
-                      ? item.runMovement + bonus
-                      : undefined,
-                  movementBonus: (item.movementBonus ?? 0) + bonus,
-                  runBonus:
-                    item.runMovement !== undefined
-                      ? (item.runBonus ?? 0) + bonus
-                      : item.runBonus,
-                }
-              : item,
-          );
-          entries.push(
-            `«${target.name}» получает +${bonus} к Шагу${target.runMovement !== undefined ? ' и Бегу' : ''} до конца Активации.`,
-          );
-        }
-        break;
-      case 'back_to_nature':
-        if (target) {
-          entries.push('Выберите один эффект «Назад к Природе».');
-        }
-        break;
-      case 'spoilage': {
-        const opponent = otherPlayer(player);
-        const handOpponent = state.godHand[opponent];
-        if (handOpponent.length > 0) {
-          set({
-            pendingSpoilage: {
-              player,
-              opponent,
-              cards: [...handOpponent],
-            },
-          });
-          entries.push(
-            `«Порча»: противник показывает руку — ${handOpponent.map(item => `«${item.name}»`).join(', ')}. Выберите карту для сброса.`,
-          );
-        } else {
-          entries.push('У противника нет Карт Богов в руке.');
-        }
-        break;
-      }
-      case 'shackles_of_light':
-        if (target) units = units.map(item => item.id === target.id ? { ...item, activated: true, timeMarkers: 0 } : item);
-        break;
-      case 'foretell': {
-        const topGod = state.godDeck[player][0] ?? null;
-        const topEthereal = state.ethereal.deck[0] ?? null;
-        if (!topGod && !topEthereal) {
-          entries.push('«Предсказать»: обе колоды пусты.');
-          break;
-        }
-        set({
-          pendingForetell: {
-            player,
-            godCard: topGod,
-            etherealCard: topEthereal,
-          },
-        });
-        entries.push(
-          `«Предсказать»: верх колоды Богов — ${topGod ? `«${topGod.name}»` : 'пусто'}; верх колоды Эфирных Явлений — ${topEthereal ? `«${ETHEREAL_PHENOMENA[topEthereal].name}»` : 'пусто'}.`,
-        );
-        break;
-      }
-      default: entries.push(card.effectText ?? ''); break;
     }
 
     set({
@@ -9498,253 +9643,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingGodCard: null,
       resolvingGodCardPlayer: null,
     });
-    if (card.slug === 'punishment') {
-      const current = get();
-      const attackStage = current.pendingAttackStage;
-      if (attackStage && attackStage.ctx.kind === 'melee') {
-        const ctx = { ...attackStage.ctx, redirectDamageToAttacker: true };
-        set({
-          pendingAttackStage: {
-            ...attackStage,
-            ctx,
-            staged: { ...attackStage.staged, ctx },
-          },
-        });
-      }
-    }
-    if (card.slug === 'counterattack') {
-      const current = get();
-      const attackStage = current.pendingAttackStage;
-      if (attackStage) {
-        const ctx = { ...attackStage.ctx, defenseSuccessesAsCriticals: true };
-        set({
-          pendingAttackStage: {
-            ...attackStage,
-            ctx,
-            staged: { ...attackStage.staged, ctx },
-          },
-        });
-      }
-    }
-    if (card.slug === 'interference' || card.slug === 'luck') {
-      const current = get();
-      const attackStage = current.pendingAttackStage;
-      if (attackStage) {
-        const rerollSuccess = card.slug === 'interference';
-        const attackDice = attackStage.attackDice.map(die => {
-          if (die.type !== 'attack') return die;
-          const successful = die.face === 'success' || die.face === 'critical';
-          return successful === rerollSuccess ? rerollDie(die) : die;
-        });
-        const steps = [
-          ...attackStage.steps,
-          {
-            step: 2,
-            title: card.name,
-            detail: `${rerollSuccess ? 'Переброшены все успешные' : 'Переброшены все неуспешные'} Кубики Атаки → ${describeDice(attackDice)}`,
-          },
-        ];
-        const staged = { ...attackStage.staged, attackDice, steps };
-        set({
-          pendingAttackStage: {
-            ...attackStage,
-            attackDice,
-            steps,
-            staged,
-          },
-        });
-      }
-    }
-    if (
-      [
-        'quicksand',
-        'light_mirage',
-        'rift',
-        'decay',
-        'dust_fist',
-        'call_of_the_aether',
-        'ritual_of_pain',
-        'tornado',
-        'teleport',
-        'belly_emptying',
-        'ghost_gate',
-      ].includes(card.slug)
-    ) {
-      const current = get();
-      const centerHexes = Array.from(current.hexsonCenters).flatMap(centerKey => {
-        const [q, r] = centerKey.split(',').map(Number);
-        return hexesOfHexson({ q, r });
-      });
-      let options = centerHexes.map(hex => ({
-        id: hexKey(hex),
-        label: `${hex.q},${hex.r}`,
-      }));
-      if (card.slug === 'rift' || card.slug === 'decay') {
-        options = [
-          ...[...current.terrain.entries()]
-            .filter(([, terrain]) => isDestructibleLandscape(terrain.type))
-            .map(([key]) => ({ id: key, label: `Ландшафт ${key}` })),
-          ...current.whirlwinds.map(whirlwind => ({
-            id: `whirlwind:${whirlwind.id}`,
-            label: `Эфирный Вихрь ${hexKey(whirlwind.position)}`,
-          })),
-        ];
-      }
-      if (card.slug === 'call_of_the_aether') {
-        options = Array.from(current.hexsonCenters).flatMap(centerKey => {
-          const [q, r] = centerKey.split(',').map(Number);
-          const center = { q, r };
-          const cells = hexesOfHexson(center);
-          const blocked = cells.some(
-            hex =>
-              isCoverCell(current.terrain, hex) ||
-              current.whirlwinds.some(item => hexKey(item.position) === hexKey(hex)),
-          );
-          const enemyInside = deployedUnits(current.units).some(
-            unit =>
-              unit.player !== player &&
-              hexKey(hexsonOf(unit.position, current.hexsonCenters)) === centerKey,
-          );
-          return blocked || enemyInside
-            ? []
-            : cells.map(hex => ({ id: hexKey(hex), label: `${hex.q},${hex.r}` }));
-        });
-      }
-      if (card.slug === 'teleport' && target) {
-        const occupied = occupiedHexKeys(deployedUnits(current.units), current.hexsonCenters);
-        options = hexNeighbors(target.position)
-          .filter(
-            hex =>
-              inBounds(hex) &&
-              !occupied.has(hexKey(hex)) &&
-              !isCoverCell(current.terrain, hex),
-          )
-          .map(hex => ({ id: hexKey(hex), label: `${hex.q},${hex.r}` }));
-      }
-      if (options.length > 0) {
-        current.openSelection({
-          kind: 'hex',
-          title:
-            card.slug === 'rift' || card.slug === 'decay'
-              ? `${card.name}: выберите элемент ландшафта`
-              : `${card.name}: выберите Гекс`,
-          required: true,
-          options,
-          payload: {
-            purpose: 'godHex',
-            player,
-            cardName: card.name,
-            hexKind:
-              card.slug === 'light_mirage'
-                ? 'lightMirage'
-                : card.slug === 'dust_fist'
-                  ? 'dustFist'
-                  : card.slug === 'call_of_the_aether'
-                    ? 'callAether'
-                    : card.slug === 'ritual_of_pain'
-                      ? 'ritualPain'
-                      : card.slug === 'tornado'
-                        ? 'tornado'
-                        : card.slug === 'teleport'
-                          ? 'teleport'
-                          : card.slug === 'belly_emptying'
-                            ? 'bellyEmptying'
-                            : card.slug === 'ghost_gate'
-                              ? 'ghostGate'
-                              : card.slug,
-            targetId: card.slug === 'teleport' ? target?.id : undefined,
-          },
-        });
-      }
-    }
-    if (card.slug === 'wrath_of_blackthorn') {
-      const current = get();
-      set({
-        whirlwinds: current.whirlwinds.map(whirlwind =>
-          whirlwind.domain ? { ...whirlwind, domain: 'rouna' as const } : whirlwind,
-        ),
-      });
-    }
-    if (card.slug === 'madness' && target) {
-      const current = get();
-      const melee = target.attackTiles.find(tile => tile.kind === 'meleeAttack');
-      if (current.activation?.unitId === target.id && melee) {
-        const near = deployedUnits(current.units)
-          .filter(unit => unit.id !== target.id)
-          .map(unit => ({
-            unit,
-            distance: unitDistance(target, unit, current.hexsonCenters),
-          }))
-          .filter(entry => entry.distance <= melee.range);
-        if (near.length > 0) {
-          const closest = Math.min(...near.map(entry => entry.distance));
-          const candidates = near
-            .filter(entry => entry.distance === closest)
-            .map(entry => entry.unit);
-          set({
-            activation: {
-              ...current.activation,
-              forcedAction: {
-                kind: 'meleeAttack',
-                candidateIds: candidates.map(unit => unit.id),
-              },
-            },
-          });
-          current.openSelection({
-            kind: 'unit',
-            title: 'Безумие: выберите цель вынужденной атаки',
-            required: true,
-            options: candidates.map(unit => ({
-              id: unit.id,
-              label: `${unit.name} (${unit.hp}/${unit.maxHp})`,
-            })),
-            payload: {
-              purpose: 'madnessTarget',
-              unitId: target.id,
-              player: target.player,
-            },
-          });
-        } else {
-          addLogs([
-            {
-              text: '«Безумие»: в пределах Атаки Ближнего Боя нет целей.',
-              step: 'Карты Богов',
-            },
-          ]);
-        }
-      }
-    }
-    if (card.slug === 'denial') {
-      const current = get();
-      const eligible = current.godStack.filter(
-        entry => entry.card.limit !== 1,
-      );
-      if (eligible.length === 0) {
-        addLogs([
-          {
-            text: '«Отказ»: в стеке нет карт Обычной или Необычной уникальности.',
-            step: 'Карты Богов',
-          },
-        ]);
-      } else {
-        current.openSelection({
-          kind: 'card',
-          title: 'Отказ: выберите карту для отмены',
-          required: true,
-          options: eligible.map(entry => ({
-            id: entry.id,
-            label: `${entry.card.name} — X = ${godCardCost(entry.card)}`,
-          })),
-          payload: { purpose: 'denialTarget', player },
-        });
-      }
-    }
-    if (card.slug === 'providence') {
-      const current = get();
-      set({
-        initiativeBonus: {
-          ...current.initiativeBonus,
-          [player]: (current.initiativeBonus[player] ?? 0) + 3,
+    if (godHexChoice) {
+      get().openSelection({
+        kind: 'hex',
+        title: godHexChoice.title,
+        required: true,
+        options: godHexChoice.options,
+        payload: {
+          purpose: 'godHex',
+          player,
+          cardName: card.name,
+          hexKind: godHexChoice.hexKind,
+          targetId: godHexChoice.targetId,
         },
       });
     }
@@ -9785,124 +9695,6 @@ export const useGameStore = create<GameState>((set, get) => ({
             staged: { ...attackStage.staged, ctx },
           },
         });
-      }
-    }
-    if (card.slug === 'restlessness' && target) {
-      const current = get();
-      const pending = current.pendingStep11;
-      if (pending) {
-        set({
-          pendingStep11: {
-            ...pending,
-            dyingIds: pending.dyingIds.filter(id => id !== target.id),
-          },
-        });
-      }
-    }
-    if (card.slug === 'return' && target) {
-      const current = get();
-      const returned = current.units.find(unit => unit.id === target.id);
-      const zone = current.deploymentZones.find(item => item.player === player);
-      if (returned && zone && canReturnUnit(returned, player, current.turn)) {
-        const occupied = occupiedHexKeys(
-          deployedUnits(current.units),
-          current.hexsonCenters,
-        );
-        const options = current.grid.filter(hex => {
-          const footprint = footprintAt(returned, hex, current.hexsonCenters);
-          return (
-            footprint.hexes.every(inBounds) &&
-            fitsInZone(
-              zone,
-              footprint.anchor,
-              returned.size,
-              footprint.orientation,
-            ) &&
-            !footprint.hexes.some(cell => occupied.has(hexKey(cell))) &&
-            !footprint.hexes.some(cell => isCoverCell(current.terrain, cell)) &&
-            !footprint.hexes.some(cell =>
-              current.scenarioMarkers.some(
-                marker =>
-                  hexKey(marker.position) === hexKey(cell) &&
-                  marker.kind !== 'portable',
-              ),
-            )
-          );
-        });
-        if (options.length > 0) {
-          current.openSelection({
-            kind: 'hex',
-            title: `Возвращение: выставьте «${returned.name}»`,
-            required: true,
-            options: options.map(hex => ({
-              id: hexKey(hex),
-              label: `${hex.q},${hex.r}`,
-            })),
-            payload: {
-              purpose: 'returnHex',
-              unitId: returned.id,
-              player,
-            },
-          });
-        } else {
-          addLogs([
-            {
-              text: '«Возвращение»: в Зоне Расстановки нет свободного Гекса.',
-              step: 'Возвращение',
-            },
-          ]);
-        }
-      }
-    }
-    if (card.slug === 'spoilage') {
-      const current = get();
-      const opponent = otherPlayer(player);
-      const hand = current.godHand[opponent];
-      if (hand.length > 0) {
-        current.openSelection({
-          kind: 'option',
-          title: `${card.name}: выберите карту из руки противника`,
-          required: true,
-          options: hand.map((item, index) => ({
-            id: `card-${index}`,
-            label: item.name,
-          })),
-          payload: {
-            purpose: 'godChoice',
-            choiceKind: 'spoilage',
-            player,
-            cards: hand,
-          },
-        });
-      }
-    }
-    if (card.slug === 'back_to_nature' && target) {
-      const current = get();
-      const enemy = current.units.find(unit => unit.id === target.id);
-      if (enemy) {
-        const hasEquipment = (enemy.equipment ?? []).some(item => !item.discarded);
-        const isMachine = enemy.keywords?.some(keyword => /Машина/i.test(keyword));
-        const options: Array<{ id: string; label: string }> = [];
-        if (hasEquipment) {
-          options.push({ id: 'destroy-equipment', label: 'Уничтожить снаряжение' });
-        }
-        if (isMachine) {
-          options.push({ id: 'damage-machine', label: '2 урона Машине' });
-        }
-        if (options.length > 0) {
-          current.openSelection({
-            kind: 'option',
-            title: `${card.name}: выберите один эффект`,
-            required: true,
-            options,
-            payload: {
-              purpose: 'godChoice',
-              choiceKind: 'nature',
-              player,
-              targetId: enemy.id,
-            },
-          });
-        }
       }
     }
     if (card.slug === 'shackles_of_light' && target) {
@@ -12166,6 +11958,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     const tile = actionById(unit, actionId, terrain);
     if (!tile) {
       log(`Действие «${actionId}» недоступно этой миниатюре.`, 'Шаг 5');
+      return;
+    }
+    if (!hasActionFaith(state, unit, tile)) {
+      log(
+        `«${tile.name}»: нужно ${tile.faithCost?.amount} Маркер(а) Веры «${
+          tile.faithCost ? DOMAIN_LABEL[tile.faithCost.domain] : ''
+        }».`,
+        'Шаг 5',
+      );
       return;
     }
 
@@ -17473,7 +17274,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const logs: string[] = [];
     for (const effect of matching) {
       if (
-        effect.cardSlug === 'vargat_gift' &&
+        (effect.data?.action === 'rampageOnKill' ||
+          effect.cardSlug === 'vargat_gift') &&
         effect.targetUnitId === event.unitId
       ) {
         units = units.map(unit =>
@@ -17485,10 +17287,13 @@ export const useGameStore = create<GameState>((set, get) => ({
           '«Дар Варгата»: за убийство миниатюра получит статус «Разгул» в конце Активации.',
         );
       } else if (
-        effect.cardSlug === 'seeds_of_death' &&
+        (effect.data?.action === 'summonAlraunAtActivationEnd' ||
+          effect.cardSlug === 'seeds_of_death') &&
         event.type === 'activationEnd'
       ) {
-        const targetId = String(effect.data?.targetUnitId ?? '');
+        const targetId = String(
+          effect.targetUnitId ?? effect.data?.targetUnitId ?? '',
+        );
         const target = units.find(unit => unit.id === targetId);
         if (!target || target.hp > 0) continue;
         if (activeSummonsOf(units, effect.player, 'alraune').length >= 2) {

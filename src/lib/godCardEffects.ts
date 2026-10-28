@@ -1,6 +1,7 @@
 import type {
   ActionTile,
   DamageType,
+  DomainSlug,
   MiniSize,
   MiniStatus,
   StateMarker,
@@ -58,7 +59,84 @@ export type SimpleGodCardOperation =
       action: Omit<ActionTile, 'id'>;
       target: 'target';
     }
-  | { op: 'panicAll' };
+  | { op: 'panicAll' }
+  | { op: 'counterattackStage' }
+  | { op: 'rerollAttackDice'; successful: boolean }
+  | { op: 'blackthornWrath' }
+  | {
+      op: 'meleeModifier';
+      target: 'target';
+      attack?: number;
+      mastery?: number;
+      agility?: number;
+      lifeDrain?: boolean;
+      deathConduitBonus?: number;
+      stepBonus?: { sizes: MiniSize[]; amount: number };
+      requiresStatus?: MiniStatus;
+      requiresDeathConduit?: boolean;
+      onKill?: 'rampage';
+    }
+  | { op: 'vengeanceOfThorns'; target: 'target' }
+  | { op: 'seedsOfDeath'; target: 'target' }
+  | { op: 'strikeFromShadows'; target: 'target' }
+  | {
+      op: 'summonTwin';
+      variant: 'woody' | 'hungry';
+      target: 'target';
+      placement: 'adjacent' | 'withinHexes';
+      maxHexDistance?: number;
+      requiresStatus?: MiniStatus;
+      requiresSize?: MiniSize[];
+      requiresKeyword?: string;
+      upkeep?: { domain: DomainSlug; amount: number };
+      attackNearest?: boolean;
+    }
+  | { op: 'summonAlraun'; target: 'target'; limit: number }
+  | { op: 'summonUntoten'; target: 'target'; count: number }
+  | { op: 'takeControl'; target: 'target' }
+  | { op: 'forcedMeleeAttack'; target: 'target' }
+  | { op: 'initiativeBonus'; amount: number }
+  | { op: 'denyCard' }
+  | {
+      op: 'openGodHexChoice';
+      kind:
+        | 'quicksand'
+        | 'lightMirage'
+        | 'rift'
+        | 'decay'
+        | 'dustFist'
+        | 'callAether'
+        | 'ritualPain'
+        | 'tornado'
+        | 'teleport'
+        | 'bellyEmptying'
+        | 'ghostGate';
+    }
+  | { op: 'backToNature'; target: 'target' }
+  | { op: 'spoilage' }
+  | { op: 'foretell' }
+  | { op: 'reconnaissance' }
+  | { op: 'randomMarkers'; count: number; target: 'target' }
+  | { op: 'chaosRay'; target: 'target' }
+  | {
+      op: 'godAttack';
+      target: 'target';
+      action: Omit<ActionTile, 'id'>;
+      markerBefore?: StateMarker[];
+      blindNearby?: number;
+      burningIfFlammable?: boolean;
+    }
+  | { op: 'punishment' }
+  | { op: 'returnUnit'; target: 'target' }
+  | { op: 'restlessness'; target: 'target' }
+  | { op: 'flamingEarth'; target: 'target' }
+  | { op: 'revelryBreakthrough'; target: 'target' }
+  | { op: 'unlifeWindow' }
+  | { op: 'attackNearest'; target: 'target'; maxDistance: number }
+  | { op: 'mastersWord'; target: 'target' }
+  | { op: 'spur'; target: 'target' }
+  | { op: 'feast'; target: 'target' }
+  | { op: 'shieldOfFire' };
 
 /**
  * Простые эффекты Карт Богов без выбора Гекса и особых окон.
@@ -212,4 +290,151 @@ export const SIMPLE_GOD_CARD_EFFECTS: Record<
       },
     },
   ],
+  counterattack: [{ op: 'counterattackStage' }],
+  interference: [{ op: 'rerollAttackDice', successful: true }],
+  luck: [{ op: 'rerollAttackDice', successful: false }],
+  vargat_gift: [
+    {
+      op: 'meleeModifier',
+      attack: 1,
+      mastery: 1,
+      agility: 1,
+      stepBonus: { sizes: ['infantry', 'largeInfantry'], amount: 1 },
+      requiresStatus: 'hunger',
+      onKill: 'rampage',
+      target: 'target',
+    },
+  ],
+  blackthorn_champion: [
+    {
+      op: 'meleeModifier',
+      attack: 1,
+      lifeDrain: true,
+      deathConduitBonus: 1,
+      requiresDeathConduit: true,
+      target: 'target',
+    },
+  ],
+  wrath_of_blackthorn: [{ op: 'blackthornWrath' }],
+  seeds_of_death: [{ op: 'seedsOfDeath', target: 'target' }],
+  strike_from_the_shadows: [
+    { op: 'strikeFromShadows', target: 'target' },
+  ],
+  vengeance_of_thorns: [
+    { op: 'vengeanceOfThorns', target: 'target' },
+  ],
+  woody_twin: [
+    {
+      op: 'summonTwin',
+      variant: 'woody',
+      target: 'target',
+      placement: 'adjacent',
+      requiresSize: ['infantry'],
+      requiresKeyword: 'Древесный',
+      upkeep: { domain: 'rouna', amount: 1 },
+    },
+  ],
+  hungry_twin: [
+    {
+      op: 'summonTwin',
+      variant: 'hungry',
+      target: 'target',
+      placement: 'withinHexes',
+      maxHexDistance: 3,
+      requiresStatus: 'hunger',
+      requiresKeyword: 'Брумгар',
+      attackNearest: true,
+    },
+  ],
+  plant_a_seed: [
+    { op: 'summonAlraun', target: 'target', limit: 2 },
+  ],
+  death_march: [
+    { op: 'summonUntoten', target: 'target', count: 3 },
+  ],
+  word_of_power: [{ op: 'takeControl', target: 'target' }],
+  madness: [{ op: 'forcedMeleeAttack', target: 'target' }],
+  providence: [{ op: 'initiativeBonus', amount: 3 }],
+  denial: [{ op: 'denyCard' }],
+  quicksand: [{ op: 'openGodHexChoice', kind: 'quicksand' }],
+  light_mirage: [{ op: 'openGodHexChoice', kind: 'lightMirage' }],
+  rift: [{ op: 'openGodHexChoice', kind: 'rift' }],
+  decay: [{ op: 'openGodHexChoice', kind: 'decay' }],
+  dust_fist: [{ op: 'openGodHexChoice', kind: 'dustFist' }],
+  call_of_the_aether: [{ op: 'openGodHexChoice', kind: 'callAether' }],
+  ritual_of_pain: [{ op: 'openGodHexChoice', kind: 'ritualPain' }],
+  tornado: [{ op: 'openGodHexChoice', kind: 'tornado' }],
+  teleport: [{ op: 'openGodHexChoice', kind: 'teleport' }],
+  belly_emptying: [{ op: 'openGodHexChoice', kind: 'bellyEmptying' }],
+  ghost_gate: [{ op: 'openGodHexChoice', kind: 'ghostGate' }],
+  back_to_nature: [{ op: 'backToNature', target: 'target' }],
+  spoilage: [{ op: 'spoilage' }],
+  foretell: [{ op: 'foretell' }],
+  reconnaissance: [{ op: 'reconnaissance' }],
+  current_of_chaos: [
+    { op: 'randomMarkers', count: 2, target: 'target' },
+  ],
+  ray_of_chaos: [{ op: 'chaosRay', target: 'target' }],
+  blades_of_flame: [
+    {
+      op: 'godAttack',
+      target: 'target',
+      markerBefore: ['burning'],
+      action: {
+        name: 'Клинки Пламени',
+        kind: 'meleeAttack',
+        timeCost: 0,
+        range: 1,
+        damage: 5,
+        damageType: 'fire',
+        pool: { attack: 1, agility: 0, mastery: 0 },
+      },
+    },
+  ],
+  searing_beam: [
+    {
+      op: 'godAttack',
+      target: 'target',
+      blindNearby: 3,
+      action: {
+        name: 'Опаляющий Луч',
+        kind: 'rangedAttack',
+        timeCost: 0,
+        range: 3,
+        damage: 2,
+        damageType: 'fire',
+        pool: { attack: 3, agility: 0, mastery: 0 },
+      },
+    },
+  ],
+  roasting_ritual: [
+    {
+      op: 'godAttack',
+      target: 'target',
+      burningIfFlammable: true,
+      action: {
+        name: 'Обряд Жаровен',
+        kind: 'meleeAttack',
+        timeCost: 0,
+        range: 1,
+        damage: 3,
+        pool: { attack: 1, agility: 0, mastery: 0 },
+      },
+    },
+  ],
+  punishment: [{ op: 'punishment' }],
+  return: [{ op: 'returnUnit', target: 'target' }],
+  restlessness: [{ op: 'restlessness', target: 'target' }],
+  flaming_earth: [{ op: 'flamingEarth', target: 'target' }],
+  revelry_breakthrough: [
+    { op: 'revelryBreakthrough', target: 'target' },
+  ],
+  unlife: [{ op: 'unlifeWindow' }],
+  sudden_attack: [
+    { op: 'attackNearest', target: 'target', maxDistance: 3 },
+  ],
+  masters_word: [{ op: 'mastersWord', target: 'target' }],
+  spur: [{ op: 'spur', target: 'target' }],
+  feast: [{ op: 'feast', target: 'target' }],
+  shield_of_fire: [{ op: 'shieldOfFire' }],
 };

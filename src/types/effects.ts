@@ -24,6 +24,18 @@ export type UnitProperties = {
   immunities: AttackSource[];
   /** «Техника»: машина с особыми защитными правилами. */
   technique?: boolean;
+  /** «Регенерация» — уровень 1–2. */
+  regenerationLevel?: number;
+  /** «Проводник Смерти» — уровень способности. */
+  deathConduitLevel?: number;
+  /** «Проводник Жизни» — уровень способности. */
+  lifeConduitLevel?: number;
+  /** «Полёт» — уровень 1–2. */
+  flightLevel?: number;
+  /** «Любимец Богов»: нельзя выбирать целью Карт Богов оппонента. */
+  godCardTargetImmune?: boolean;
+  /** «Доспех Молнии»: нельзя выбирать вторичной целью электрической цепи. */
+  chainImmuneElectric?: boolean;
 };
 
 /**

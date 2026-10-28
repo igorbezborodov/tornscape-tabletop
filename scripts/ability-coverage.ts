@@ -64,7 +64,15 @@ for (const card of cards) {
       compiled.length > 0 ||
       properties.defenses.length > 0 ||
       properties.vulnerabilities.length > 0 ||
-      properties.immunities.length > 0;
+      properties.immunities.length > 0 ||
+      Boolean(
+        properties.regenerationLevel ||
+          properties.deathConduitLevel ||
+          properties.lifeConduitLevel ||
+          properties.flightLevel ||
+          properties.godCardTargetImmune ||
+          properties.chainImmuneElectric,
+      );
     seen.set(key, recognized);
     if (!recognized) examples.push(`${ability.name} :: ${ability.text ?? ''}`);
   }

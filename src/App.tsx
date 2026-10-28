@@ -28,6 +28,7 @@ import { type RosterSelection, selectionPoints, selectionUnitCount } from './lib
 import { scenarioById } from './lib/scenarios';
 import {
   ACTION_LABEL,
+  DOMAIN_LABEL,
   MINI_STATUS_LABEL,
   SETUP_STAGE_LABEL,
   STATE_MARKER_ICON,
@@ -110,6 +111,7 @@ function App() {
     scenario,
     stats,
     faithMarkers,
+    faithByDomain,
     crystals,
     score,
     matchFinished,
@@ -453,7 +455,12 @@ function App() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {tiles.map(tile => {
                   const isSelected = activation?.selectedActionId === tile.id;
-                  const affordable = active.timeMarkers >= tile.timeCost;
+                  const faithAffordable =
+                    !tile.faithCost ||
+                    (faithByDomain[currentPlayer]?.[tile.faithCost.domain] ?? 0) >=
+                      tile.faithCost.amount;
+                  const affordable =
+                    active.timeMarkers >= tile.timeCost && faithAffordable;
                   return (
                     <button
                       key={tile.id}
@@ -464,12 +471,19 @@ function App() {
                         ...actionButtonStyle(affordable),
                         borderColor: isSelected ? '#c9a227' : '#55708a',
                       }}
-                      title={tile.description ?? ACTION_LABEL[tile.kind]}
+                      title={
+                        !faithAffordable
+                          ? `Недостаточно Веры: нужно ${tile.faithCost?.amount} ${tile.faithCost ? DOMAIN_LABEL[tile.faithCost.domain] : ''}`
+                          : (tile.description ?? ACTION_LABEL[tile.kind])
+                      }
                     >
                       <b>{tile.name}</b> · {ACTION_LABEL[tile.kind]}
                       <span style={{ opacity: 0.8 }}>
                         {' '}
                         · ◆{tile.timeCost}
+                        {tile.faithCost
+                          ? ` · Вера ${DOMAIN_LABEL[tile.faithCost.domain]}: ${tile.faithCost.amount}`
+                          : ''}
                         {tile.range > 0 ? ` · дист. ${tile.range}` : ''}
                         {tile.damage ? ` · урон ${tile.damage}` : ''}
                       </span>
