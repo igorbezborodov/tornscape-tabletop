@@ -1205,7 +1205,7 @@ const HexGrid = () => {
     const headerY = padding + headerFont;
     const lineStart = headerY + 14 * scale + fontSize;
     const lines = [
-      `Кубики атакующего: ${attackForecast.attack.attack}⚔ ${attackForecast.attack.agility}🌀 ${attackForecast.attack.mastery}✴`,
+      `Кубики атакующего: Атака ${attackForecast.attack.attack} · Ловкость ${attackForecast.attack.agility} · Мастерство ${attackForecast.attack.mastery}`,
       `Урон: ${attackForecast.damage} · ${
         attackForecast.kind === 'melee' ? 'Ближний бой' : 'Дистанционная'
       } · ${DAMAGE_TYPE_LABEL[attackForecast.damageType]}` +
@@ -1215,8 +1215,8 @@ const HexGrid = () => {
         (attackForecast.breaching ? ' · Пробивание' : ''),
       attackForecast.mustEvade
         ? 'Защита цели: недоступна (Сокрушительный Урон)'
-        : `Защита цели: ${attackForecast.defense}🛡 ${attackForecast.agility}🌀`,
-      `Уклонение: ${attackForecast.evasionAgility}🌀` +
+        : `Защита цели: Защита ${attackForecast.defense} · Ловкость ${attackForecast.agility}`,
+      `Уклонение: Ловкость ${attackForecast.evasionAgility}` +
         (attackForecast.mustEvade ? ' (обязательно)' : ''),
     ];
     const height =

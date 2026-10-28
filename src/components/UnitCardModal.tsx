@@ -8,7 +8,8 @@
 // Данные карты загружаются из data/unit-cards.json в БД и приходят через API.
 // Если для юнита карта ещё не размечена, показываются расчётные значения.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import DicePool from './DicePool';
 import { deriveCombatStats, type RosterUnitOption } from '../lib/rosterRules';
 import { DAMAGE_TYPE_LABEL, MINI_SIZE_LABEL, type DamageType, type MiniSize } from '../types/game';
 
@@ -94,9 +95,17 @@ const UnitCardModal = ({
   const size = (unit.size as MiniSize | null) ?? derived.size;
   const faith = unit.faith ?? [];
   const tags = unit.keywords ?? [];
-  const profile = [
+  const profile: Array<{ label: string; value: ReactNode }> = [
     { label: 'Жизни', value: String(health) },
-    { label: 'Защита', value: `${defenseDice}🛡 + ${agilityDice}🌀` },
+    {
+      label: 'Защита',
+      value: (
+        <DicePool
+          pool={{ defense: defenseDice, agility: agilityDice }}
+          size={12}
+        />
+      ),
+    },
     { label: 'Шаг', value: moveStep },
     { label: 'Бег', value: moveRun },
     { label: 'Размер', value: MINI_SIZE_LABEL[size] },
@@ -373,12 +382,24 @@ const UnitCardModal = ({
                         action.range !== null ? `Дистанция ${action.range}` : null,
                         action.damage !== null ? `Урон ${action.damage}` : 'Без урона',
                         damageLabel(action.damageType),
-                        action.pool.attack + action.pool.mastery + action.pool.agility > 0
-                          ? `Пул ${action.pool.attack}⚔ ${action.pool.mastery}✴ ${action.pool.agility}🌀`
-                          : null,
                       ]
                         .filter(Boolean)
                         .join(' · ')}
+                      {action.pool.attack +
+                        action.pool.mastery +
+                        action.pool.agility >
+                        0 && (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            marginLeft: 6,
+                          }}
+                        >
+                          · Пул <DicePool pool={action.pool} size={12} />
+                        </span>
+                      )}
                     </div>
                     {(action.properties.length > 0 || action.text) && (
                       <div style={{ marginTop: 3, fontSize: 12, color: '#c9d4df' }}>

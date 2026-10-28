@@ -1,4 +1,5 @@
 import {
+  attackForecastFor,
   reactionChoicesFor,
   useGameStore,
   type GameState,
@@ -140,6 +141,54 @@ export class AgentRunner {
    * Реакция защищающегося бота до подтверждения атаки. Если реакции нет,
    * шаг просто помечается обработанным, и раннер переходит к обычному окну.
    */
+  /**
+   * Способ Защиты — выбор защищающегося, а не атакующего. Бот выбирает
+   * его сам по прогнозу атаки, чтобы игрок не мог подменить решение.
+   */
+  private evaluateDefenseChoice(): AgentDecision | null {
+    const state = useGameStore.getState();
+    const activation = state.activation;
+    const target = state.units.find(
+      unit => unit.id === activation?.selectedTargetId,
+    );
+    if (!target || target.dead || target.hp <= 0) return null;
+    if (this.config.controllers[target.player].kind !== 'bot') return null;
+    const forecast = attackForecastFor(state);
+    if (!forecast) return null;
+
+    const agility = target.defensePool?.agility ?? 0;
+    const choice: 'defend' | 'evasion' = forecast.mustEvade
+      ? 'evasion'
+      : target.hp <= 3 && agility > 0
+        ? 'evasion'
+        : forecast.evasionAgility >
+            forecast.defense + forecast.agility
+          ? 'evasion'
+          : 'defend';
+    if (state.defenseChoice === choice) return null;
+
+    const command: AgentCommand = { type: 'setDefenseChoice', choice };
+    if (!applyAgentCommand(command)) return null;
+    const decision: AgentDecision = {
+      promptId: `defense:${state.turn}:${activation?.unitId}:${target.id}`,
+      command,
+      rationale:
+        choice === 'evasion'
+          ? `«${target.name}» выбирает Уклонение (${forecast.evasionAgility} куб.).`
+          : `«${target.name}» выбирает Защиту (${forecast.defense + forecast.agility} куб.).`,
+      score: 1,
+    };
+    state.logAgentDecision(decision.rationale, {
+      promptId: decision.promptId,
+      promptKind: 'defenseChoice',
+      player: target.player,
+      commandType: command.type,
+      command,
+    });
+    this.config.onDecision?.(decision, state);
+    return decision;
+  }
+
   private evaluateReaction(): AgentDecision | null {
     const state = useGameStore.getState();
     const activation = state.activation;
@@ -165,8 +214,9 @@ export class AgentRunner {
     const choices = reactionChoicesFor(state).filter(
       item => item.player === target.player,
     );
-    const choice =
-      choices.find(item => item.unitId === target.id) ?? choices[0];
+    // Реагировать может только выбранная цель; остальные — когда сами
+    // станут целью атаки.
+    const choice = choices.find(item => item.unitId === target.id);
     if (!choice) {
       if (
         target.hp <= 3 &&
@@ -249,6 +299,8 @@ export class AgentRunner {
   step(): AgentDecision | null {
     const state = useGameStore.getState();
     if (state.matchFinished) return null;
+    const defense = this.evaluateDefenseChoice();
+    if (defense) return defense;
     const consumable = this.evaluateConsumable();
     if (consumable) return consumable;
     if (this.config.reactions !== false) {

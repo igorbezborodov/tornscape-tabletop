@@ -155,10 +155,14 @@ const originalRandom = Math.random;
 Math.random = () => 0.5;
 
 // Длани Защиты: положительный эффект лечит союзника.
+// На красном кубике значение 0.1 — критический успех; три таких кубика
+// дают три успеха и +3 Жизни.
+Math.random = () => 0.1;
 setup('hands_of_protection', 'positive', { hp: { [actor.id]: 5 } });
 let state = resolveWith(options => options.find(option => option.id === actor.id)?.id);
 let healed = state.units.find(unit => unit.id === actor.id)!;
 if (healed.hp !== 8) throw new Error(`Длани Защиты: HP ${healed.hp}, ожидалось 8`);
+Math.random = () => 0.5;
 
 // Источник: положительный эффект добавляет Маркер Времени.
 setup('source', 'positive');

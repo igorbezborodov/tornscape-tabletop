@@ -17,10 +17,13 @@ import type { DefensePool, DicePool, DieFace, DieResult, DieType } from '../type
 
 /** Распределение граней по видам кубиков (6 граней на кубик). */
 export const DIE_FACES: Record<DieType, DieFace[]> = {
+  // Красный: 3 Успеха, 1 Критический Успех, 2 «Ничего».
   attack: ['critical', 'success', 'success', 'success', 'blank', 'blank'],
+  // Белый: 2 Успеха, 1 Критический Успех, 3 «Ничего».
   defense: ['critical', 'success', 'success', 'blank', 'blank', 'blank'],
-  agility: ['success', 'success', 'success', 'blank', 'blank', 'blank'],
-  mastery: ['success', 'success', 'success', 'blank', 'blank', 'blank'],
+  // Зелёный и чёрный: 2 Успеха, 4 «Ничего», без критических успехов.
+  agility: ['success', 'success', 'blank', 'blank', 'blank', 'blank'],
+  mastery: ['success', 'success', 'blank', 'blank', 'blank', 'blank'],
 };
 
 /** Подписи и цвета кубиков — используются в интерфейсе броска. */

@@ -31,6 +31,7 @@ import AgentObserverPanel from './components/AgentObserverPanel';
 import { promptFor } from './agent/prompts';
 import { useAgentConfigStore } from './agent/configStore';
 import UnitBattleCard from './components/UnitBattleCard';
+import DicePool from './components/DicePool';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
 import { scenarioById, scoreMatch } from './lib/scenarios';
@@ -217,6 +218,18 @@ function App() {
   const targetConfirmed = activation?.targetConfirmed ?? false;
   const attackForecast = attackForecastFor(state);
   const reactionChoices = reactionChoicesFor(state);
+  // Реакции и Встречные Атаки в окне цели показывает только сама цель.
+  const targetCounterOptions = pendingTargetId
+    ? (activation?.counterOptions ?? []).filter(
+        option => option.unitId === pendingTargetId,
+      )
+    : [];
+  const targetReactionChoices = pendingTargetId
+    ? reactionChoices.filter(choice => choice.unitId === pendingTargetId)
+    : [];
+  const targetDefenderIsBot = selectedTarget
+    ? controllers[selectedTarget.player]?.kind === 'bot'
+    : false;
   const pendingCounterIds = new Set(
     (activation?.pendingCounters ?? []).map(counter => counter.unitId),
   );
@@ -805,13 +818,13 @@ function App() {
               )}
               {targetConfirmed && (
                 <>
-                  {activation?.counterOptions.length === 0 ? (
+                  {targetCounterOptions.length === 0 ? (
                     <div style={{ fontSize: 14, opacity: 0.8, marginTop: 8 }}>
                       Встречную Атаку заявить некому.
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-                      {activation?.counterOptions.map(option => (
+                      {targetCounterOptions.map(option => (
                         <div key={option.unitId} style={{ fontSize: 14 }}>
                           <div style={{ opacity: 0.9, marginBottom: 4 }}>«{option.name}»:</div>
                           {pendingCounterIds.has(option.unitId) ? (
@@ -844,12 +857,12 @@ function App() {
                       ))}
                     </div>
                   )}
-                  {reactionChoices.length > 0 ? (
+                  {targetReactionChoices.length > 0 ? (
                     <div style={{ marginTop: 10 }}>
                       <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 5 }}>
-                        Реакции:
+                        Реакция цели:
                       </div>
-                      {reactionChoices.map(choice => (
+                      {targetReactionChoices.map(choice => (
                         <div key={choice.unitId} style={{ marginBottom: 7 }}>
                           <div style={{ fontSize: 13, opacity: 0.9, marginBottom: 4 }}>
                             «{choice.name}» · {playerTitle(choice.player)}:
@@ -899,7 +912,17 @@ function App() {
                           ? 'Сокрушительный Урон: доступно только Уклонение.'
                           : 'Способ Броска Защиты:'}
                       </div>
-                      <div style={{ display: 'flex', gap: 6 }}>
+                      {targetDefenderIsBot && (
+                        <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 6 }}>
+                          Способ Защиты выбирает бот.
+                        </div>
+                      )}
+                      <div
+                        style={{
+                          display: targetDefenderIsBot ? 'none' : 'flex',
+                          gap: 6,
+                        }}
+                      >
                         <button
                           type="button"
                           disabled={attackForecast.mustEvade}
@@ -926,8 +949,14 @@ function App() {
                                 : '#33506d',
                           }}
                         >
-                          Защита · {attackForecast.defense}🛡{' '}
-                          {attackForecast.agility}🌀
+                          Защита ·{' '}
+                          <DicePool
+                            pool={{
+                              defense: attackForecast.defense,
+                              agility: attackForecast.agility,
+                            }}
+                            size={12}
+                          />
                         </button>
                         <button
                           type="button"
@@ -951,7 +980,11 @@ function App() {
                                 : '#33506d',
                           }}
                         >
-                          Уклонение · {attackForecast.evasionAgility}🌀
+                          Уклонение ·{' '}
+                          <DicePool
+                            pool={{ agility: attackForecast.evasionAgility }}
+                            size={12}
+                          />
                         </button>
                       </div>
                     </div>
