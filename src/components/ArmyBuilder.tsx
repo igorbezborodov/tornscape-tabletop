@@ -7,6 +7,7 @@ import {
   fetchHeroDetail,
   fetchHeroes,
   fetchAgentPriors,
+  fetchOfficialRoster,
   type DomainDto,
   type FactionDto,
   type HeroCompanionDto,
@@ -59,6 +60,7 @@ import {
   type RosterMode,
 } from '../agent/configStore';
 import { autoBuildRoster, type AutoRosterCatalog } from '../lib/autoRoster';
+import { importOfficialRoster } from '../lib/rosterImport';
 import { SCENARIO_LIST, scenarioById, type ScenarioId } from '../lib/scenarios';
 import type { HazardTerrainChoice } from '../lib/setup';
 import type { DomainSlug, PlayerId } from '../types/game';
@@ -204,6 +206,15 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
     problems: string[];
   } | null>(null);
   const [autoError, setAutoError] = useState<string | null>(null);
+  const [importCode, setImportCode] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importReport, setImportReport] = useState<{
+    name: string;
+    problems: string[];
+    unmapped: string[];
+    spellsAdded: number;
+  } | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -686,6 +697,37 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       );
     } finally {
       setAutoLoading(false);
+    }
+  };
+
+  const importByCode = async () => {
+    const code = importCode.trim();
+    if (!code || importing) return;
+    setImporting(true);
+    setImportError(null);
+    setImportReport(null);
+    try {
+      const official = await fetchOfficialRoster(code);
+      const result = await importOfficialRoster(official, AUTO_ROSTER_CATALOG);
+      setRosters(previous => ({
+        ...previous,
+        [activePlayer]: result.selection,
+      }));
+      resetDependentLists();
+      setImportReport({
+        name: result.name,
+        problems: result.problems,
+        unmapped: result.unmapped,
+        spellsAdded: result.spellsAdded,
+      });
+    } catch (error) {
+      setImportError(
+        error instanceof Error
+          ? error.message
+          : 'Не удалось загрузить отряд по коду.',
+      );
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -1859,6 +1901,70 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
 
       </div>
 
+      <div
+        style={{
+          marginTop: 14,
+          maxWidth: 900,
+          padding: 10,
+          borderRadius: 8,
+          border: '1px solid #3a4a5d',
+          background: '#1a2634',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 7,
+        }}
+      >
+        <b style={{ fontSize: 14 }}>Импорт отряда по коду armybuilder</b>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input
+            value={importCode}
+            onChange={event => setImportCode(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter') void importByCode();
+            }}
+            placeholder="введите код отряда"
+            aria-label="Код отряда armybuilder"
+            style={{ flex: '1 1 220px', minWidth: 160, padding: '6px 8px', borderRadius: 5, border: '1px solid #55708a' }}
+          />
+          <button
+            type="button"
+            disabled={importing || importCode.trim().length === 0}
+            onClick={() => void importByCode()}
+            style={{ ...smallButtonStyle, opacity: importing || importCode.trim().length === 0 ? 0.5 : 1 }}
+          >
+            {importing ? 'Загружаю…' : `Загрузить в ${PLAYER_META[activePlayer].title}`}
+          </button>
+        </div>
+        <div style={{ fontSize: 11, opacity: 0.55 }}>
+          Код берётся из кнопки «Поделиться» официального конструктора. Импорт
+          заменит текущий ростер активного игрока. Если официальный отряд не
+          содержит Карт Богов, они добираются до десяти автоматически.
+          Снаряжение раскладывается по подходящим персонажам; носителя можно
+          сменить в блоке снаряжения.
+        </div>
+        {importError && <div style={{ fontSize: 12, color: '#ffb0b0' }}>{importError}</div>}
+        {importReport && (
+          <div style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <div>Загружен «{importReport.name}».</div>
+            {importReport.spellsAdded > 0 && (
+              <div style={{ opacity: 0.8 }}>
+                Карты Богов: в отряде не хватало карт — автоматически добрано{' '}
+                {importReport.spellsAdded} до {SPELLS_PER_ROSTER}.
+              </div>
+            )}
+            {importReport.unmapped.length > 0 && (
+              <div style={{ color: '#e0c98a' }}>
+                Не найдено в каталоге: {importReport.unmapped.join(', ')}.
+              </div>
+            )}
+            {importReport.problems.length > 0 && (
+              <div style={{ color: '#ffb0b0' }}>
+                Нужна ручная правка: {importReport.problems.join(' ')}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
       <div
         style={{ display: 'flex', gap: 20, marginTop: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}

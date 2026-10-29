@@ -256,6 +256,47 @@ app.get("/api/catalog", async (_req, res) => {
   }
 });
 
+// 2a. Импорт отряда по коду официального armybuilder.
+// Код вида xlwr2 редиректит на публичную страницу отряда, где состав
+// лежит в window.gon.roster. Запрос делаем на сервере, чтобы обойти CORS.
+app.get("/api/roster-code/:code", async (req, res) => {
+  const code = String(req.params.code ?? "").trim();
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(code)) {
+    res.status(400).json({ error: "Некорректный код отряда" });
+    return;
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const response = await fetch(
+      `https://armybuilder.torn-world.com/${encodeURIComponent(code)}`,
+      { redirect: "follow", signal: controller.signal },
+    );
+    if (!response.ok) {
+      res.status(404).json({ error: `Отряд с кодом «${code}» не найден` });
+      return;
+    }
+    const html = await response.text();
+    const match = html.match(/gon\.roster=(\{[\s\S]*?\});/);
+    if (!match?.[1]) {
+      res.status(404).json({ error: `Для кода «${code}» не найден состав отряда` });
+      return;
+    }
+    const roster = JSON.parse(match[1]) as Record<string, unknown>;
+    res.json({ code, roster });
+  } catch (error) {
+    const aborted = error instanceof DOMException && error.name === "AbortError";
+    console.error("Не удалось загрузить отряд по коду:", error);
+    res.status(aborted ? 504 : 502).json({
+      error: aborted
+        ? "Официальный armybuilder не ответил вовремя"
+        : "Не удалось получить отряд с официального armybuilder",
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+});
+
 // 3. Форматы ростера (200 / 300 / 400 очков)
 app.get("/api/formats", async (_req, res) => {
   try {

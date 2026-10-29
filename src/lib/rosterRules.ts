@@ -635,7 +635,8 @@ export const addEquipment = (
   if (!canAddEquipment(selection, item).allowed) return selection;
 
   const existing = selection.equipment.find((selected) => selected.slug === item.slug);
-  const freeBearer = rosterBearers(selection).find(
+  // Свободный носитель выбирается только из персонажей, кому карта разрешена.
+  const freeBearer = eligibleBearersFor(selection, item).find(
     (bearer) => !existing?.bearers.some((assigned) => assigned.slug === bearer.slug),
   );
 

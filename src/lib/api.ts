@@ -194,6 +194,33 @@ export type CatalogSummaryDto = {
   formats: RosterFormatDto[];
 };
 
+/** Публичный JSON отряда, полученный с официального armybuilder. */
+export type OfficialRosterItem = {
+  tech_name: string;
+  quantity: number;
+  point_cost?: number;
+  uniq_key?: string | null;
+  available_units?: OfficialRosterItem[];
+};
+
+export type OfficialRosterDto = {
+  code: string;
+  roster: {
+    name: string;
+    points_overall: number | null;
+    structure: {
+      max_points: number;
+      point_cost: number;
+      domain: { tech_name: string } | null;
+      faction: { tech_name: string } | null;
+      hero: { tech_name: string } | null;
+      units: OfficialRosterItem[];
+      spells: OfficialRosterItem[];
+      equipment: OfficialRosterItem[];
+    };
+  };
+};
+
 /**
  * Базовый адрес API. Переопределяется через `VITE_API_URL`
  * (например, при деплое бэкенда на другой домен).
@@ -225,7 +252,19 @@ async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new Error(`API вернул ошибку ${response.status} при запросе ${path}.`);
+    let serverMessage: string | null = null;
+    try {
+      const body = (await response.json()) as { error?: unknown };
+      if (typeof body.error === 'string' && body.error.trim()) {
+        serverMessage = body.error;
+      }
+    } catch {
+      // Тело ошибки не обязательно JSON — ниже покажем статус запроса.
+    }
+    throw new Error(
+      serverMessage ??
+        `API вернул ошибку ${response.status} при запросе ${path}.`,
+    );
   }
 
   return (await response.json()) as T;
@@ -257,3 +296,12 @@ export const fetchAgentPriors = (signal?: AbortSignal): Promise<AgentPriors> =>
 
 export const fetchCatalogSummary = (signal?: AbortSignal): Promise<CatalogSummaryDto> =>
   request<CatalogSummaryDto>('/api/catalog', signal);
+
+export const fetchOfficialRoster = (
+  code: string,
+  signal?: AbortSignal,
+): Promise<OfficialRosterDto> =>
+  request<OfficialRosterDto>(
+    `/api/roster-code/${encodeURIComponent(code)}`,
+    signal,
+  );

@@ -642,6 +642,15 @@ const fillSpells = (
   return next;
 };
 
+/**
+ * Добирает Карты Богов до обязательных десяти, сохраняя уже выбранные.
+ * Нужен импорту armybuilder: официальный конструктор не хранит колоду Богов.
+ */
+export const completeSpellDeck = (
+  selection: RosterSelection,
+  detail: HeroDetailDto,
+): RosterSelection => fillSpells(selection, detail);
+
 const fillEquipment = (
   selection: RosterSelection,
   detail: HeroDetailDto,
