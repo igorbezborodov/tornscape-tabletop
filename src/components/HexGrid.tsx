@@ -1951,6 +1951,54 @@ const HexGrid = () => {
             })}
           </g>
 
+          {/* Фаза V: куда указывает бросок Вихря и почему он не двигается. */}
+          {whirlwindMovement?.pending &&
+            (() => {
+              const pending = whirlwindMovement.pending;
+              const present = new Set(grid.map(hexKey));
+              const { x, y } = hexToPixel(pending.to);
+              const blocked = Boolean(pending.blockedBy);
+              const color = blocked ? '#ff6b6b' : '#5ee28a';
+              return (
+                <g style={{ pointerEvents: 'none' }}>
+                  <title>
+                    {blocked
+                      ? 'Вихрь остаётся на месте: Гексон занят препятствием'
+                      : 'Вихрь перемещается в этот Гексон'}
+                  </title>
+                  <path
+                    d={getHexsonOutlinePaths(
+                      pending.to,
+                      hex => present.has(hexKey(hex)),
+                      HEX_SIZE,
+                    ).join(' ')}
+                    fill={blocked ? 'rgba(255, 107, 107, 0.12)' : 'rgba(94, 226, 138, 0.12)'}
+                    stroke={color}
+                    strokeWidth={HEX_SIZE * 0.12}
+                    strokeLinejoin="round"
+                    strokeDasharray={`${HEX_SIZE * 0.18} ${HEX_SIZE * 0.12}`}
+                  />
+                  {blocked && (
+                    <text
+                      x={x}
+                      y={y + HEX_SIZE * 0.1}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fontSize={HEX_SIZE * 1.2}
+                      fontWeight="bold"
+                      fill="#ff6b6b"
+                      stroke="#160b0b"
+                      strokeWidth={HEX_SIZE * 0.07}
+                      paintOrder="stroke"
+                      transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y + HEX_SIZE * 0.1})`}
+                    >
+                      ✕
+                    </text>
+                  )}
+                </g>
+              );
+            })()}
+
           {/* СЛОЙ 5: Ядовитые облака — ☠️ в каждом Гексе Гексона. */}
           <g style={{ pointerEvents: 'none' }}>
             {poisonCloudCells.map(cell => (
