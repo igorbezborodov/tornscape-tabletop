@@ -14171,7 +14171,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
-    if (state.ethereal.context) {
+    if (state.ethereal.context && !state.ethereal.copyActivation) {
       log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
       return;
     }
@@ -14760,7 +14760,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите окно спасения от смерти.', 'Смерть');
       return;
     }
-    if (state.ethereal.context) {
+    if (state.ethereal.context && !state.ethereal.copyActivation) {
       log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
       return;
     }
@@ -16529,7 +16529,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите окно спасения от смерти.', 'Смерть');
       return;
     }
-    if (state.ethereal.context) {
+    if (state.ethereal.context && !state.ethereal.copyActivation) {
       log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
       return;
     }
@@ -23569,7 +23569,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   beginEtherealDraw: (context, allegiance) => {
     const state = get();
-    if (state.ethereal.context) {
+    if (state.ethereal.context && !state.ethereal.copyActivation) {
       log('Сначала разрешите текущие Карты Эфирных Явлений.', 'Эфирные Явления');
       return;
     }
@@ -25665,7 +25665,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       get().resolveNextEthereal();
       return;
     }
-    if (state.ethereal.context) {
+    if (state.ethereal.context && !state.ethereal.copyActivation) {
       log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
       return;
     }
@@ -26528,7 +26528,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите окно спасения от смерти.', 'Смерть');
       return;
     }
-    if (state.ethereal.context) {
+    if (state.ethereal.context && !state.ethereal.copyActivation) {
       log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
       return;
     }
