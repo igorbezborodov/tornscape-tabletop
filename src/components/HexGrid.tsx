@@ -57,14 +57,13 @@ const HAZARD_IMAGES: Partial<Record<TerrainType, string>> = {
 const HEXSON_IMAGE_WIDTH = 3 * Math.sqrt(3) * HEX_SIZE;
 const HEXSON_IMAGE_HEIGHT = 5 * HEX_SIZE;
 const MARKER_FONT = HEX_SIZE * 0.45;
-const WHIRLWIND_RADIUS = HEX_SIZE * 2.1;
 
 /** Цвета Приверженности — как жетоны Веры на карточках миниатюр. */
 const DOMAIN_COLOR: Record<DomainSlug, string> = {
   torgvar: '#c9a227',
   otraaks: '#c0392b',
   rouna: '#4a9a55',
-  noktiis: '#2e2639',
+  noktiis: '#7a6a9a',
 };
 
 // Зум относительно точки (px, py) в координатах viewBox
@@ -1872,9 +1871,7 @@ const HexGrid = () => {
               const { x, y } = hexToPixel(whirlwind.position);
               const domain = whirlwind.domain;
               const domainColor = domain ? DOMAIN_COLOR[domain] : null;
-              const dotX = x + WHIRLWIND_RADIUS * 0.72;
-              const dotY = y - WHIRLWIND_RADIUS * 0.72;
-              const dotRadius = HEX_SIZE * 0.27;
+              const ringRadius = HEX_SIZE * 0.92;
               const hexson = whirlwindHexsons.find(
                 item => item.whirlwindId === whirlwind.id,
               );
@@ -1902,12 +1899,44 @@ const HexGrid = () => {
                         }
                       />
                     )}
+                  {/* Приверженность Вихря: цветное кольцо вокруг числа
+                      Кристаллов Эфира. */}
+                  <g>
+                    <title>
+                      {domain
+                        ? `Приверженность: ${DOMAIN_LABEL[domain]}`
+                        : 'Приверженность: без домена'}
+                    </title>
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r={ringRadius}
+                      fill="rgba(8, 12, 20, 0.66)"
+                      stroke={domainColor ?? '#8a7aa8'}
+                      strokeWidth={HEX_SIZE * (domain ? 0.16 : 0.07)}
+                      strokeDasharray={
+                        domain
+                          ? undefined
+                          : `${HEX_SIZE * 0.1} ${HEX_SIZE * 0.08}`
+                      }
+                    />
+                    {domainColor && (
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r={ringRadius}
+                        fill="none"
+                        stroke="rgba(255, 255, 255, 0.32)"
+                        strokeWidth={HEX_SIZE * 0.025}
+                      />
+                    )}
+                  </g>
                   <text
                     x={x}
                     y={y + HEX_SIZE * 0.06}
                     textAnchor="middle"
                     dominantBaseline="middle"
-                    fontSize={HEX_SIZE * 1.12}
+                    fontSize={HEX_SIZE * 1.02}
                     fontWeight="bold"
                     fill="#f2e9ff"
                     stroke="#0e0a18"
@@ -1917,34 +1946,6 @@ const HexGrid = () => {
                   >
                     {whirlwind.etherCrystals}
                   </text>
-
-                  {/* Приверженность Вихря: цвет жетона Веры соответствующего домена. */}
-                  <g>
-                    <title>
-                      {domain
-                        ? `Приверженность: ${DOMAIN_LABEL[domain]}`
-                        : 'Приверженность: без домена'}
-                    </title>
-                    <circle
-                      cx={dotX}
-                      cy={dotY}
-                      r={dotRadius}
-                      fill={domainColor ?? 'rgba(255, 255, 255, 0.08)'}
-                      stroke={domain ? '#f2e9ff' : '#8a7aa8'}
-                      strokeWidth={HEX_SIZE * 0.045}
-                      strokeDasharray={
-                        domain ? undefined : `${HEX_SIZE * 0.08} ${HEX_SIZE * 0.06}`
-                      }
-                    />
-                    {domainColor && (
-                      <circle
-                        cx={dotX - dotRadius * 0.28}
-                        cy={dotY - dotRadius * 0.28}
-                        r={dotRadius * 0.24}
-                        fill="rgba(255, 255, 255, 0.45)"
-                      />
-                    )}
-                  </g>
                 </g>
               );
             })}
