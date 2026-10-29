@@ -893,7 +893,11 @@ const applyPromptOption = (optionId: string): boolean => {
       return true;
     case 'godCard':
       if (optionId === 'pass') {
-        state.passGodPriority();
+        if (state.godReactionWindow) {
+          state.passGodReactionWindow();
+        } else {
+          state.passGodPriority();
+        }
         return true;
       }
       if (optionId === 'cancelGodCard') {

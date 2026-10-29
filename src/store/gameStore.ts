@@ -257,6 +257,7 @@ import {
   type BattleJournalEvent,
   type LegacyBattleJournal,
 } from '../lib/battleJournal';
+import { useAgentConfigStore } from '../agent/configStore';
 
 const ROWS = 7;
 const { hexes: initialHexes, hexsonCenters: initialHexsonCenters } = generateHexsonGrid(ROWS);
@@ -3599,6 +3600,8 @@ export type GameState = {
   /** Разрешить следующее Попадание в Вихрь из очереди движения. */
   resolveNextPendingWhirlwindHit: () => void;
   passGodPriority: () => void;
+  /** Закрыть окно Карт Богов на границе Активации и продолжить ход. */
+  passGodReactionWindow: () => void;
   /** Сбросить снаряжение и применить его разовый эффект. */
   discardEquipment: (unitId: string, slug: string) => void;
   /** Выбрать цель для сбрасываемого снаряжения. */
@@ -3749,6 +3752,16 @@ export type GameState = {
   godDiscard: Record<PlayerId, GodCardInput[]>;
   /** Карта из руки, для которой сейчас выбирается цель. */
   pendingGodCard: GodCardInput | null;
+  /** Окно реакции неактивного игрока на начало/конец Активации. */
+  godReactionWindow?: {
+    player: PlayerId;
+    timing: 'activationStart' | 'activationEnd' | 'combat';
+    title: string;
+    key: string;
+    resumeSkipAgility?: boolean;
+  } | null;
+  /** Окно конца Активации уже закрыто и завершение продолжается. */
+  godReactionSkipKey?: string | null;
   score: MatchScore | null;
   matchFinished: boolean;
 
@@ -7978,6 +7991,84 @@ const SUPPORTED_GOD_CARDS = new Set([
   'unlife', 'ghost_gate', 'flaming_earth', 'revelry_breakthrough',
 ]);
 
+const GOD_START_WINDOW_RE =
+  /в начале активации (вражеской|любой) миниатюры/i;
+const GOD_END_WINDOW_RE =
+  /в конце активации (вражеской|любой) миниатюры/i;
+
+/** Карты, которые игрок может разыграть в окне начала/конца Активации. */
+const godCardsForWindow = (
+  state: GameState,
+  player: PlayerId,
+  timing: 'activationStart' | 'activationEnd',
+): GodCardInput[] => {
+  if (
+    useAgentConfigStore.getState().controllers[player]?.kind !== 'human'
+  ) {
+    return [];
+  }
+  const pattern =
+    timing === 'activationStart' ? GOD_START_WINDOW_RE : GOD_END_WINDOW_RE;
+  return state.godHand[player].filter(
+    card =>
+      pattern.test(card.conditionText ?? '') &&
+      SUPPORTED_GOD_CARDS.has(card.slug) &&
+      canPayGodCard(player, card, state.faithByDomain),
+  );
+};
+
+const GOD_COMBAT_DEFENSE_RE =
+  /перед совершением броска кубиков защиты|перед получением урона/i;
+const GOD_COMBAT_DAMAGE_RE = /перед получением урона/i;
+
+/** Окно защищающегося человека перед Броском Защиты или уроном. */
+const godCombatWindowFor = (
+  state: GameState,
+  stage: { phase: string; attackerId: string; targetId: string },
+): {
+  player: PlayerId;
+  timing: 'combat';
+  title: string;
+  key: string;
+  resumeSkipAgility: boolean;
+} | null => {
+  if (
+    stage.phase !== 'attackerReroll' &&
+    stage.phase !== 'comparison'
+  ) {
+    return null;
+  }
+  const target = state.units.find(unit => unit.id === stage.targetId);
+  if (
+    !target ||
+    useAgentConfigStore.getState().controllers[target.player]?.kind !==
+      'human'
+  ) {
+    return null;
+  }
+  const pattern =
+    stage.phase === 'attackerReroll'
+      ? GOD_COMBAT_DEFENSE_RE
+      : GOD_COMBAT_DAMAGE_RE;
+  const cards = state.godHand[target.player].filter(
+    card =>
+      pattern.test(card.conditionText ?? '') &&
+      SUPPORTED_GOD_CARDS.has(card.slug) &&
+      canPayGodCard(target.player, card, state.faithByDomain),
+  );
+  if (cards.length === 0) return null;
+  return {
+    player: target.player,
+    timing: 'combat',
+    title:
+      stage.phase === 'attackerReroll'
+        ? 'Перед Броском Защиты: можно разыграть Карту Бога'
+        : 'Перед получением урона: можно разыграть Карту Бога',
+    key: `combat:${stage.attackerId}:${stage.targetId}:${stage.phase}`,
+    resumeSkipAgility: false,
+  };
+};
+
 /**
  * Целевые и фазовые проверки Карт Богов. Возвращает причину отказа
  * или null, если карту можно разыграть.
@@ -8441,6 +8532,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   godHand: { player1: [], player2: [] },
   godDiscard: { player1: [], player2: [] },
   pendingGodCard: null,
+  godReactionWindow: null,
+  godReactionSkipKey: null,
   pendingFaithChoices: [],
   pendingSealFaith: null,
   pendingPotion: null,
@@ -8666,6 +8759,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       godHand: { player1: hand1, player2: hand2 },
       godDiscard: { player1: [], player2: [] },
       pendingGodCard: null,
+      godReactionWindow: null,
+      godReactionSkipKey: null,
       pendingFaithChoices: [],
       pendingSealFaith: null,
       pendingPotion: null,
@@ -8740,6 +8835,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!card) return { allowed: false, reason: 'Этой Карты Бога нет в руке.' };
     if (!SUPPORTED_GOD_CARDS.has(card.slug)) {
       return { allowed: false, reason: 'Карта отсутствует в реестре эффектов.' };
+    }
+    if (state.godReactionWindow) {
+      const pattern =
+        state.godReactionWindow.timing === 'activationStart'
+          ? GOD_START_WINDOW_RE
+          : state.godReactionWindow.timing === 'activationEnd'
+            ? GOD_END_WINDOW_RE
+            : GOD_COMBAT_DEFENSE_RE;
+      if (!pattern.test(card.conditionText ?? '')) {
+        return {
+          allowed: false,
+          reason: 'Сейчас открыто окно Карт Богов для другого момента.',
+        };
+      }
     }
     if (!canPayGodCard(player, card, state.faithByDomain)) {
       const need = Object.entries(godCardDomainCost(card)) as Array<
@@ -12982,6 +13091,28 @@ export const useGameStore = create<GameState>((set, get) => ({
     }));
   },
 
+  passGodReactionWindow: () => {
+    const state = get();
+    const window = state.godReactionWindow;
+    if (!window) return;
+    set({
+      godReactionWindow: null,
+      godPriority: null,
+      ...(window.timing !== 'activationStart'
+        ? { godReactionSkipKey: window.key }
+        : {}),
+    });
+    log(
+      `${playerTitle(window.player)} пропускает окно Карт Богов: ${window.title}.`,
+      'Карты Богов',
+    );
+    if (window.timing === 'activationEnd') {
+      get().finishActivation();
+    } else if (window.timing === 'combat') {
+      get().continueAttack(window.resumeSkipAgility ?? false);
+    }
+  },
+
   resetGame: () => {
     archiveBattleJournal(get().battleJournal);
     set({
@@ -13030,6 +13161,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   godHand: { player1: [], player2: [] },
   godDiscard: { player1: [], player2: [] },
       pendingGodCard: null,
+      godReactionWindow: null,
+      godReactionSkipKey: null,
       pendingFaithChoices: [],
       pendingSealFaith: null,
       pendingPotion: null,
@@ -16402,6 +16535,29 @@ export const useGameStore = create<GameState>((set, get) => ({
       unitId: unit.id,
       player: unit.player,
     });
+    // Окно Карт Богов для противника: «В начале Активации Вражеской
+    // Миниатюры». Оно останавливает бота и показывает руку отвечающего.
+    const startReactor = otherPlayer(unit.player);
+    const startWindowCards = godCardsForWindow(
+      get(),
+      startReactor,
+      'activationStart',
+    );
+    if (startWindowCards.length > 0 && !get().godReactionWindow) {
+      set({
+        godReactionWindow: {
+          player: startReactor,
+          timing: 'activationStart',
+          title: `Начало Активации «${working.name}»: можно разыграть Карту Бога`,
+          key: `start:${state.turn}:${unit.id}:${get().activation?.usage.actionIds.length ?? 0}`,
+        },
+        godPriority: startReactor,
+      });
+      log(
+        `Окно Карт Богов: ${playerTitle(startReactor)} может разыграть карту в начале Активации «${working.name}».`,
+        'Карты Богов',
+      );
+    }
     if (working.underground) {
       log(
         `«${working.name}» находится под землёй: первым действием должна быть «Выйти на поверхность».`,
@@ -20802,8 +20958,26 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   continueAttack: (skipAgility = false) => {
-    const stage = get().pendingAttackStage;
+    const state = get();
+    const stage = state.pendingAttackStage;
     if (!stage) return;
+    if (state.godReactionWindow) return;
+    const window = godCombatWindowFor(state, stage);
+    if (window) {
+      if (state.godReactionSkipKey === window.key) {
+        set({ godReactionSkipKey: null });
+      } else {
+        set({
+          godReactionWindow: { ...window, resumeSkipAgility: skipAgility },
+          godPriority: window.player,
+        });
+        log(
+          `${playerTitle(window.player)}: окно Карт Богов — ${window.title}.`,
+          'Карты Богов',
+        );
+        return;
+      }
+    }
     get().confirmAttack(stage.targetId, { skipReactions: true, skipAgility });
   },
 
@@ -27498,6 +27672,39 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const activation = state.activation;
     if (!activation) return;
+
+    // Окно Карт Богов для противника перед завершением Активации:
+    // «В конце Активации Вражеской Миниатюры».
+    const endKey = `end:${state.turn}:${activation.unitId}:${activation.usage.actionIds.length}`;
+    if (state.godReactionSkipKey === endKey) {
+      set({ godReactionSkipKey: null });
+    } else {
+      const endReactor = otherPlayer(activation.owner ?? state.currentPlayer);
+      const endCards = godCardsForWindow(
+        state,
+        endReactor,
+        'activationEnd',
+      );
+      if (endCards.length > 0 && !state.godReactionWindow) {
+        const activeUnit = state.units.find(
+          item => item.id === activation.unitId,
+        );
+        set({
+          godReactionWindow: {
+            player: endReactor,
+            timing: 'activationEnd',
+            title: `Конец Активации «${activeUnit?.name ?? 'миниатюры'}»: можно разыграть Карту Бога`,
+            key: endKey,
+          },
+          godPriority: endReactor,
+        });
+        log(
+          `Окно Карт Богов: ${playerTitle(endReactor)} может разыграть карту в конце Активации.`,
+          'Карты Богов',
+        );
+        return;
+      }
+    }
 
     const unit = state.units.find(item => item.id === activation.unitId);
     if (unit?.airborne) {

@@ -60,6 +60,8 @@ const GodHandPanel = () => {
     closeSelection,
     godStack,
     godPriority,
+    godReactionWindow,
+    passGodReactionWindow,
     godPasses,
     passGodPriority,
     setupStage,
@@ -219,6 +221,37 @@ const GodHandPanel = () => {
             {godDeck[actor].length}
           </span>
         </div>
+        {godReactionWindow && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+              padding: '6px 9px',
+              borderRadius: 6,
+              border: '1px solid #c9a227',
+              background: '#3a3421',
+              fontSize: 12,
+            }}
+          >
+            <b>{godReactionWindow.title}</b>
+            <button
+              type="button"
+              onClick={passGodReactionWindow}
+              style={{
+                padding: '5px 9px',
+                borderRadius: 5,
+                border: '1px solid #8a6a3a',
+                background: '#4a3f1f',
+                color: '#fff',
+                cursor: 'pointer',
+              }}
+            >
+              Пропустить окно
+            </button>
+          </div>
+        )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
           <span style={{ opacity: 0.7 }}>Вера {playerTitle(actor)}:</span>
           {(Object.keys(DOMAIN_COLOR) as DomainSlug[]).map(domain => (
@@ -502,6 +535,11 @@ const GodHandPanel = () => {
               display: 'grid',
               gap: 8,
               gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
+              maxHeight: '18vh',
+              overflowY: 'auto',
+              overscrollBehavior: 'contain',
+              paddingRight: 6,
+              alignContent: 'start',
             }}
           >
             {hideHand && (

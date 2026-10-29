@@ -69,8 +69,37 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
 
+  if (
+    state.godReactionWindow &&
+    !state.pendingGodCard &&
+    state.godStack.length === 0
+  ) {
+    const window = state.godReactionWindow;
+    return makePrompt(state, {
+      kind: 'godCard',
+      player: window.player,
+      title: window.title,
+      required: false,
+      options: [
+        ...state.godHand[window.player]
+          .filter(card => state.godCardStatus(card.slug).allowed)
+          .map(card => ({
+            id: `card:${card.slug}`,
+            label: card.name,
+            detail: card.effectText ?? card.conditionText ?? undefined,
+          })),
+        { id: 'pass', label: 'Пропустить окно' },
+      ],
+      payload: {
+        stage: 'reactionWindow',
+        pendingSlug: null,
+        priority: window.player,
+      },
+    });
+  }
+
   const stage = state.pendingAttackStage;
-  if (stage) {
+  if (stage && !state.pendingGodCard && state.godStack.length === 0) {
     const attacker = state.units.find(unit => unit.id === stage.attackerId);
     const target = state.units.find(unit => unit.id === stage.targetId);
     const defenderOwns =
