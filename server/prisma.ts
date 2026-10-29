@@ -1,15 +1,14 @@
 // server/prisma.ts
 // Prisma 7 requires a driver adapter, and the client is generated into
-// src/generated/prisma (see prisma/schema.prisma). The adapter resolves
-// `file:./prisma/dev.db` against process.cwd(), while the Prisma CLI resolves it
-// against the project root, so relative SQLite paths are made absolute here.
+// src/generated/prisma (see prisma/schema.prisma). Relative SQLite paths are
+// resolved from the launcher directory: и dev-запуск, и портативная сборка
+// стартуют из корня приложения.
 import "dotenv/config";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "../src/generated/prisma/client.js";
 
-const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const projectRoot = process.cwd();
 
 function resolveDatabaseUrl(rawUrl: string): string {
   if (!rawUrl.startsWith("file:") || rawUrl.startsWith("file:/")) {

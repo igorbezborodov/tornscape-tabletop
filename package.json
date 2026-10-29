@@ -8,6 +8,7 @@
     "dev:front": "vite",
     "dev:back": "tsx watch server/index.ts",
     "build": "tsc -b && vite build",
+    "build:portable": "node scripts/build-portable.mjs",
     "lint": "oxlint",
     "test": "node scripts/run-tests.mjs",
     "test:smoke": "node scripts/run-tests.mjs",
@@ -28,6 +29,7 @@
     "postinstall": "prisma skills sync || exit 0"
   },
   "dependencies": {
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "cors": "^2.8.6",
     "dotenv": "^18.0.9",
@@ -37,7 +39,6 @@
     "zustand": "^5.0.16"
   },
   "devDependencies": {
-    "@prisma/adapter-better-sqlite3": "^7.10.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.2",

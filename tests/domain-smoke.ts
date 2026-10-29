@@ -38,11 +38,18 @@ s = store.getState();
 console.log('override after choose:', s.whirlwindDomainOverride, 'pending', s.pendingWhirlwindDomain);
 console.log('vortex domain:', s.whirlwinds.find(w => w.id === ww.id)?.domain);
 console.log('ethereal draws:', s.ethereal.draws.length, 'context domain:', s.ethereal.context?.domain);
-for (let guard = 0; guard < 20; guard += 1) {
+for (let guard = 0; guard < 100; guard += 1) {
   const cur = store.getState();
   const req = [...cur.selectionStack].reverse().find(r => r.payload?.purpose === 'ethereal');
   if (req) { cur.chooseEtherealOption(req.options[0]!.id); continue; }
-  if (cur.ethereal.context) throw new Error('stuck ethereal');
+  // Кристальный Двойник ждёт защиты цели или завершения временной Активации.
+  if (cur.ethereal.pendingAttack) { cur.resolveEtherealCopyAttack('defend'); continue; }
+  if (cur.ethereal.copyActivation) { cur.finishActivation(); continue; }
+  if (cur.ethereal.context) {
+    throw new Error(
+      `stuck ethereal: pending=${Boolean(cur.ethereal.pendingAttack)} copy=${Boolean(cur.ethereal.copyActivation)} stack=${cur.selectionStack.map(r => r.payload?.purpose ?? r.kind).join(',')}`,
+    );
+  }
   break;
 }
 s = store.getState();

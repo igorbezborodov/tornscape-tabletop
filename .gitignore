@@ -12,6 +12,7 @@ dist
 dist-play
 dist-ssr
 *.local
+release/
 
 # Editor directories and files
 .vscode/*

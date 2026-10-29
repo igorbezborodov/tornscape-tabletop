@@ -4,6 +4,8 @@
 // заклинания и снаряжение с лимитами количества.
 import express from "express";
 import cors from "cors";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "./prisma.js";
@@ -23,8 +25,16 @@ import {
 
 const app = express();
 const PORT = Number(process.env["PORT"] ?? 3001); // Отдельный порт от Vite (5173)
+const HOST = process.env["HOST"]?.trim() || undefined;
+const OPEN_BROWSER = process.env["OPEN_BROWSER"] === "1";
 const BATTLE_LOG_DIR = path.resolve(process.cwd(), "logs", "battle-journal");
 const AGENT_PRIORS_PATH = path.resolve(process.cwd(), "data", "agent-priors.json");
+// Портативная сборка кладёт интерфейс в www рядом с сервером.
+const STATIC_DIR = path.resolve(
+  process.env["STATIC_DIR"] ?? path.join(process.cwd(), "www"),
+);
+const INDEX_HTML = path.join(STATIC_DIR, "index.html");
+const HAS_STATIC = existsSync(INDEX_HTML);
 
 // Middleware
 app.use(cors()); // Разрешаем запросы с фронтенда
@@ -118,8 +128,9 @@ const unitCardInclude = {
 
 // --- ЭНДПОИНТЫ ---
 
-// 0. Корневой маршрут — краткая справка по API
-app.get("/", (_req, res) => {
+// 0. Справка по API. В портативной сборке корень занят интерфейсом,
+// поэтому та же справка доступна по /api.
+const apiInfo: express.RequestHandler = (_req, res) => {
   res.json({
     name: "Tornscape Tabletop API",
     source: "https://armybuilder.torn-world.com",
@@ -136,6 +147,15 @@ app.get("/", (_req, res) => {
       "GET /api/units?heroSlug=<slug>",
     ],
   });
+};
+
+app.get("/api", apiInfo);
+app.get("/", (req, res, next) => {
+  if (HAS_STATIC) {
+    next();
+    return;
+  }
+  apiInfo(req, res, next);
 });
 
 // 1. Проверка живости сервера
@@ -834,14 +854,64 @@ app.post("/api/rosters", async (req, res) => {
   }
 });
 
+// Портативная сборка: тот же сервер отдаёт интерфейс и API с одного адреса.
+// В dev-режиме папки www нет, поэтому статическая раздача не включается.
+if (HAS_STATIC) {
+  app.use(express.static(STATIC_DIR));
+  app.use((req, res, next) => {
+    if (req.method !== "GET" || req.path.startsWith("/api/")) {
+      next();
+      return;
+    }
+    res.sendFile(INDEX_HTML);
+  });
+}
+
 // 404 для неизвестных маршрутов (в формате JSON, а не HTML от Express)
 app.use((_req, res) => {
   res.status(404).json({ error: "Маршрут не найден" });
 });
 
+const openBrowser = (url: string) => {
+  const command =
+    process.platform === "win32"
+      ? "cmd.exe"
+      : process.platform === "darwin"
+        ? "open"
+        : "xdg-open";
+  const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
+  const child = spawn(command, args, {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  child.unref();
+};
+
 // Запуск сервера
-const server = app.listen(PORT, () => {
-  console.log(`Сервер запущен на http://localhost:${PORT}`);
+const server = HOST ? app.listen(PORT, HOST) : app.listen(PORT);
+
+server.once("listening", () => {
+  const address = server.address();
+  const actualPort =
+    typeof address === "object" && address !== null ? address.port : PORT;
+  const openHost = HOST && HOST !== "0.0.0.0" ? HOST : "localhost";
+  const url = `http://${openHost}:${actualPort}`;
+  console.log(`Сервер запущен на ${url}`);
+  if (OPEN_BROWSER) {
+    openBrowser(url);
+  }
+});
+
+server.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EADDRINUSE") {
+    console.error(
+      `Порт ${PORT} уже занят. Закройте другой экземпляр игры или измените PORT в START.bat.`,
+    );
+  } else {
+    console.error("Не удалось запустить сервер:", error);
+  }
+  process.exitCode = 1;
 });
 
 // Аккуратно закрываем соединение с БД при остановке процесса
