@@ -1385,10 +1385,20 @@ const RELICS: ScenarioArtifactId[] = [
 
 // --- Свободные Атаки, Толчок и вспомогательные проверки движения ---
 
+const unitsHexAdjacent = (
+  state: GameState,
+  a: Unit,
+  b: Unit,
+): boolean =>
+  minHexDistanceBetween(
+    unitFootprint(a, state.hexsonCenters),
+    unitFootprint(b, state.hexsonCenters),
+  ) <= 1;
+
 const adjacentEnemies = (state: GameState, unit: Unit): Unit[] =>
   deployedUnits(state.units).filter(
     item =>
-      item.player !== unit.player && unitsAdjacent(item, unit, state.hexsonCenters),
+      item.player !== unit.player && unitsHexAdjacent(state, item, unit),
   );
 
 type FreeAttackChoice = {
@@ -1417,9 +1427,15 @@ const freeAttackChoiceFor = (
     state.hexsonCenters,
     'melee',
   );
+  const hexAdjacent =
+    minHexDistanceBetween(
+      unitFootprint(unit, state.hexsonCenters),
+      unitFootprint(targetAtPass, state.hexsonCenters),
+    ) <= 1;
   const melee = unit.attackTiles.find(
     tile =>
       tile.kind === 'meleeAttack' &&
+      (!isHexsonMover(unit.size) || hexAdjacent) &&
       targetMaxRange(targetAtPass, tile.range, 'melee') >= meleeDistance,
   );
   if (melee) {
@@ -1694,7 +1710,13 @@ const resolveFreeAttack = (
     logs.push(...applied.logs);
   }
 
-  logs.push(`Итог: ${result.summary}.`);
+  logs.push(
+    `Бросок атаки: ${describeDice(result.attackDice)}${
+      result.defenseDice.length > 0
+        ? `; защита: ${describeDice(result.defenseDice)}`
+        : ''
+    }. Итог: ${result.summary}.`,
+  );
   const targetAfter = units.find(item => item.id === target.id);
   return {
     units,
