@@ -332,6 +332,8 @@ const summonTemplates: Record<
       },
     ],
     keywords: ['Живой', 'Древесный'],
+    canInvestigate: false,
+    canTakeItem: false,
     points: 0,
   },
   untoten: {
@@ -362,6 +364,8 @@ const summonTemplates: Record<
       },
     ],
     keywords: ['Нежить'],
+    canInvestigate: false,
+    canTakeItem: false,
     points: 0,
   },
   thornling: {
@@ -397,6 +401,8 @@ const summonTemplates: Record<
         text: '',
       },
     ],
+    canInvestigate: false,
+    canTakeItem: false,
     points: 0,
   },
   marauder: {
@@ -583,6 +589,7 @@ const summonTemplates: Record<
       },
     ],
     keywords: ['Живой', 'Древесный', 'Дриадинта', 'Кельд', 'Воин', 'Меч'],
+    canInvestigate: false,
     points: 0,
   },
 };
@@ -935,6 +942,8 @@ const unitFromRoster = (
   attackTiles: template.attackTiles,
   specialAttackTiles: template.specialAttackTiles ?? [],
   cardActions: template.cardActions ?? false,
+  canInvestigate: template.canInvestigate ?? true,
+  canTakeItem: template.canTakeItem ?? true,
   isLeader: template.isLeader ?? false,
   isItem:
     (template.keywords ?? []).some(keyword => /^Предмет$/i.test(keyword)) ||

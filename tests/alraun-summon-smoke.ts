@@ -5,6 +5,7 @@ import {
   type RosterSelection,
 } from '../src/lib/rosterRules';
 import { emptyEtherealState } from '../src/lib/etherealPhenomena';
+import { actionsFor } from '../src/lib/actions';
 import { hexDistance, hexKey, hexNeighbors } from '../src/lib/hex';
 import { useGameStore } from '../src/store/gameStore';
 import type { Unit } from '../src/types/game';
@@ -147,6 +148,13 @@ if ((state.faithByDomain.player1.rouna ?? 0) !== 0) {
 }
 if (state.logs.some(entry => entry.text.includes('Открыть Врата'))) {
   throw new Error('Призыв Альрауна залогирован как Живые Врата');
+}
+const alraunTiles = actionsFor(summoned);
+if (
+  alraunTiles.some(tile => tile.kind === 'investigate') ||
+  alraunTiles.some(tile => tile.kind === 'takeItem')
+) {
+  throw new Error('У Альрауна появились действия, которых нет на карте');
 }
 
 console.log('OK Alraun summons from card actions');

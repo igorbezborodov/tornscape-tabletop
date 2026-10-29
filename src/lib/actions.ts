@@ -154,6 +154,12 @@ export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
   const cardKinds = new Set(activeCardTiles.map(tile => tile.kind));
   const universalKinds = new Set<ActionKind>(['step', 'run', 'healWounds', 'untangle']);
   const generated = standardActionsFor(unit, terrain).filter(tile => {
+    if (tile.kind === 'investigate' && unit.canInvestigate === false) {
+      return false;
+    }
+    if (tile.kind === 'takeItem' && unit.canTakeItem === false) {
+      return false;
+    }
     if (cardKinds.has(tile.kind)) return false;
     return unit.cardActions ? universalKinds.has(tile.kind) : true;
   });
