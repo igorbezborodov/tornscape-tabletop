@@ -43,6 +43,9 @@ export const standardActionsFor = (unit: Unit, terrain?: TerrainData): ActionTil
   const hexLabel = unit.size === 'big' || unit.size === 'huge' ? 'гексон(ов)' : 'гекс(а)';
   const canStep = unit.canStep ?? true;
   const canRun = (unit.canRun ?? true) && unit.scenarioArtifact !== 'cursedHorn';
+  const entangled = unit.statuses.includes('entangled');
+  const takeItemRange =
+    unit.attackTiles.find(tile => tile.kind === 'takeItem')?.range ?? 0;
 
   return [
     ...(canStep
@@ -63,6 +66,26 @@ export const standardActionsFor = (unit: Unit, terrain?: TerrainData): ActionTil
           timeCost: 2,
           range: runRange,
           description: `Перемещение на ${runRange} ${hexLabel}; стоит 2 Маркера Времени; запрещён при «Разгуле».`,
+        }]
+      : []),
+    ...(entangled
+      ? [{
+          id: 'untangle',
+          name: 'Распутаться',
+          kind: 'untangle' as const,
+          timeCost: 2,
+          range: 0,
+          description: 'Снять статус «Опутан».',
+        }]
+      : []),
+    ...(!entangled && takeItemRange > 0
+      ? [{
+          id: 'untangle-ally',
+          name: 'Распутаться',
+          kind: 'untangle' as const,
+          timeCost: 2,
+          range: takeItemRange,
+          description: 'Снять статус «Опутан» с союзника в пределах дальности «Взять предмет».',
         }]
       : []),
     {
@@ -129,7 +152,7 @@ export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
       !discardedEquipment.has(tile.id.slice('equip:'.length)),
   );
   const cardKinds = new Set(activeCardTiles.map(tile => tile.kind));
-  const universalKinds = new Set<ActionKind>(['step', 'run', 'healWounds']);
+  const universalKinds = new Set<ActionKind>(['step', 'run', 'healWounds', 'untangle']);
   const generated = standardActionsFor(unit, terrain).filter(tile => {
     if (cardKinds.has(tile.kind)) return false;
     return unit.cardActions ? universalKinds.has(tile.kind) : true;
@@ -239,6 +262,13 @@ export const checkActionLegality = (
   options: { activating: boolean; reacting: boolean } = { activating: true, reacting: false },
 ): ActionLegality => {
   if (unit.hp <= 0) return { allowed: false, reason: 'Миниатюра уничтожена.' };
+
+  if (unit.statuses.includes('entangled') && tile.kind !== 'untangle') {
+    return {
+      allowed: false,
+      reason: 'Статус «Опутан» разрешает только действие «Распутаться».',
+    };
+  }
 
   if (tile.reaction && !options.reacting) {
     return {

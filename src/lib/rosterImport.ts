@@ -8,6 +8,7 @@ import {
   eligibleBearersFor,
   selectionProblems,
   selectionSpellCount,
+  SPELLS_PER_ROSTER,
   type RosterHeroCard,
   type RosterSelection,
 } from './rosterRules';
@@ -140,9 +141,26 @@ export const importOfficialRoster = async (
       continue;
     }
     for (let index = 0; index < item.quantity; index += 1) {
+      // Количество в официальном ростере важнее локального лимита карты:
+      // в портативной БД лимит может быть устаревшим, из-за чего импорт
+      // терял дубликаты и добирал колоду посторонними картами.
       const added = addSpell(next, spell);
-      if (added === next) break;
-      next = added;
+      if (added !== next) {
+        next = added;
+        continue;
+      }
+      if (selectionSpellCount(next) >= SPELLS_PER_ROSTER) break;
+      const existing = next.spells.find(entry => entry.slug === spell.slug);
+      next = existing
+        ? {
+            ...next,
+            spells: next.spells.map(entry =>
+              entry.slug === spell.slug
+                ? { ...entry, quantity: entry.quantity + 1 }
+                : entry,
+            ),
+          }
+        : { ...next, spells: [...next.spells, { ...spell, quantity: 1 }] };
     }
   }
 

@@ -137,13 +137,14 @@ export const STATE_MARKER_ORDER: StateMarker[] = [
  * Статусы миниатюр. Статус — не Маркер: правила, работающие с Маркерами,
  * на него не влияют.
  */
-export type MiniStatus = 'rampage' | 'hunger' | 'blinded' | 'flammable';
+export type MiniStatus = 'rampage' | 'hunger' | 'blinded' | 'flammable' | 'entangled';
 
 export const MINI_STATUS_LABEL: Record<MiniStatus, string> = {
   rampage: 'Разгул',
   hunger: 'Голод',
   blinded: 'Ослеплён',
   flammable: 'Горючий',
+  entangled: 'Опутан',
 };
 
 /** Домены (для Маркеров Веры и приверженности Вихрей). */
@@ -186,6 +187,8 @@ export type ActionKind =
   | 'surface'
   | 'summon'
   | 'dispel'
+  /** «Распутаться»: снять статус «Опутан». */
+  | 'untangle'
   /** Особая плитка карты без отдельного автоматизированного вида. */
   | 'special';
 
@@ -207,6 +210,7 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   surface: 'Выйти на поверхность',
   summon: 'Призыв',
   dispel: 'Развеять облака',
+  untangle: 'Распутаться',
   special: 'Особое действие',
 };
 
@@ -287,6 +291,10 @@ export type ActionTile = {
   poisonCloud?: 1 | 2;
   /** Атака с правилом «Дымовой заряд». */
   smokeCharge?: boolean;
+  /** «Опутывание»: накладывает статус «Опутан» при успехе. */
+  entangle?: 1 | 2;
+  /** «Рассечение»: дополнительные Кубики Атаки за криты. */
+  cleave?: boolean;
   /** «Крылья Ветра»: рассеять все дымовые и ядовитые облака. */
   dispelClouds?: boolean;
   description?: string;

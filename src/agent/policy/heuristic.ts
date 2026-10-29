@@ -1,4 +1,4 @@
-import type { GameState } from '../../store/gameStore';
+import { reflectorTargetAllowed, type GameState } from '../../store/gameStore';
 import { actionById } from '../../lib/actions';
 import { hexDistance, hexKey } from '../../lib/hex';
 import { attackDistance, unitDistance } from '../../lib/footprint';
@@ -140,7 +140,7 @@ const attackScore = (
   const best = tiles
     .filter(tile => {
       const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
-      return (
+      const direct =
         attackDistance(
           attacker,
           target,
@@ -152,8 +152,8 @@ const attackScore = (
           target,
           state.terrain,
           state.hexsonCenters,
-        ).visible
-      );
+        ).visible;
+      return direct || reflectorTargetAllowed(state, attacker, target, tile);
     })
     .map(tile => {
       const damage = tile.damage ?? 1;

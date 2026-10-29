@@ -94,6 +94,8 @@ export type AttackContext = {
   rerollSuccessfulAttackDice?: boolean;
   /** «Парирование»: перебросить 1 успешный Кубик Атаки врага. */
   parry?: boolean;
+  /** «Рассечение»: дополнительные Кубики Атаки за криты первичного броска. */
+  cleave?: boolean;
   /** «Перегрузка»: бонусы к урону, кубикам и Пробиванию. */
   overloadDamage?: number;
   overloadAttack?: number;
@@ -295,6 +297,22 @@ const rerollFaces = (
   }
 
   return result;
+};
+
+/**
+ * «Рассечение»: после всех эффектов, влияющих на бросок, за каждый
+ * Критический Успех бросаются дополнительные Кубики Атаки. Их результат
+ * не модифицируется эффектами и не вызывает повторное Рассечение.
+ */
+const applyCleave = (
+  dice: DieResult[],
+): { dice: DieResult[]; criticals: number } => {
+  const criticals = dice.filter(
+    die => die.type === 'attack' && die.face === 'critical',
+  ).length;
+  if (criticals <= 0) return { dice, criticals: 0 };
+  const extra = rollPool({ attack: criticals, agility: 0, mastery: 0 });
+  return { dice: [...dice, ...extra], criticals };
 };
 
 /** «Сокрушительный Урон»: защищаться от атаки можно только Уклонением. */
@@ -526,6 +544,18 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       : 'Эффекты не применялись.',
   });
 
+  if (ctx.cleave) {
+    const cleave = applyCleave(attackDice);
+    if (cleave.criticals > 0) {
+      attackDice = cleave.dice;
+      steps.push({
+        step: 5,
+        title: 'Рассечение',
+        detail: `За ${cleave.criticals} крит. брошено ${cleave.criticals} доп. Кубика Атаки → ${describeDice(attackDice)}`,
+      });
+    }
+  }
+
   } else {
     attackDice = [...(ctx.initialAttackDice ?? [])];
     step3Dice = [...attackDice];
@@ -566,6 +596,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   } else {
   // --- Шаг 6: Бросок Защиты -------------------------------------------------
   const shield: DefensePool = ctx.defender?.defensePool ?? { defense: 0, agility: 0 };
+  const entangled = Boolean(ctx.defenderStatuses?.includes('entangled'));
   const defenseBonus =
     (ctx.defenseBonus ?? 0) +
     defenseFromProperties +
@@ -573,7 +604,10 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     (ctx.godCardAttack || GOD_CARD_ATTACK_IDS.has(action.id)
       ? (ctx.defender?.equipmentBonuses?.defenseVsGodCards ?? 0)
       : 0);
-  const shieldAgility = shield.agility + defenseEffectPools.agility;
+  // «Опутан»: защищающийся не использует Кубики Ловкости.
+  const shieldAgility = entangled
+    ? 0
+    : shield.agility + defenseEffectPools.agility;
 
   // Уклонение: бросаются только Кубики Ловкости из щита (правило «Уклонение»).
   defenseDice = [];
@@ -587,9 +621,13 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     const ignoresArmorPiercing = Boolean(
       ctx.defender?.ignoreArmorRules || ctx.defender?.ignoreArmorPiercing,
     );
+    const baseArmorPiercing = action.armorPiercing ?? 0;
+    // «Опутан»: атакующий получает Бронебойность 1 (или 2, если она уже есть).
     const armorPiercing = ignoresArmorPiercing
       ? 0
-      : (action.armorPiercing ?? 0);
+      : entangled
+        ? Math.max(baseArmorPiercing, baseArmorPiercing >= 1 ? 2 : 1)
+        : baseArmorPiercing;
     const deniedDefense = Boolean(
       ctx.ignoreDefenseDice && !defenderTechnique,
     );
@@ -1352,6 +1390,17 @@ export const advanceStagedAttack = (
           ? `Переброшено успехов атаки: ${count} → ${describeDice(next.attackDice)}`
           : 'Эффекты не применялись.',
       });
+      if (next.ctx.cleave) {
+        const cleave = applyCleave(next.attackDice);
+        if (cleave.criticals > 0) {
+          next.attackDice = cleave.dice;
+          next.steps.push({
+            step: 5,
+            title: 'Рассечение',
+            detail: `За ${cleave.criticals} крит. брошено ${cleave.criticals} доп. Кубика Атаки → ${describeDice(next.attackDice)}`,
+          });
+        }
+      }
       next.phase = 'defenseRoll';
       break;
     }
@@ -1365,7 +1414,12 @@ export const advanceStagedAttack = (
         GOD_CARD_ATTACK_IDS.has(next.ctx.action.id)
           ? (next.ctx.defender?.equipmentBonuses?.defenseVsGodCards ?? 0)
           : 0);
-      const shieldAgility = shield.agility + setup.defenseEffectPools.agility;
+      const entangled = Boolean(
+        next.ctx.defenderStatuses?.includes('entangled'),
+      );
+      const shieldAgility = entangled
+        ? 0
+        : shield.agility + setup.defenseEffectPools.agility;
       if (next.ctx.noDefense) {
         next.defenseDice = [];
         next.steps.push({
@@ -1382,9 +1436,12 @@ export const advanceStagedAttack = (
           next.ctx.defender?.ignoreArmorRules ||
             next.ctx.defender?.ignoreArmorPiercing,
         );
+        const baseArmorPiercing = next.ctx.action.armorPiercing ?? 0;
         const armorPiercing = ignoresArmorPiercing
           ? 0
-          : (next.ctx.action.armorPiercing ?? 0);
+          : entangled
+            ? Math.max(baseArmorPiercing, baseArmorPiercing >= 1 ? 2 : 1)
+            : baseArmorPiercing;
         const deniedDefense = Boolean(
           next.ctx.ignoreDefenseDice && !defenderTechnique,
         );

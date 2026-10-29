@@ -40,7 +40,11 @@ const unit = (
 
 const store = useGameStore;
 store.getState().startGameWithRosters(
-  [unit('p1-leader', 'Лидер связки', 'leader'), unit('p1-member', 'Помощник', 'member')],
+  [
+    unit('p1-leader', 'Лидер связки', 'leader'),
+    unit('p1-member', 'Помощник', 'member'),
+    unit('p1-other', 'Остальная армия'),
+  ],
   [unit('p2-soldier', 'Боец врага')],
   { scenario: 'meetingEngagement', hazard: 'none' },
 );
@@ -63,6 +67,7 @@ if (!base.deploymentZones.some(item => item.player === 'player1')) {
 }
 const leaderId = base.units.find(item => item.name === 'Лидер связки')!.id;
 const memberId = base.units.find(item => item.name === 'Помощник')!.id;
+const otherId = base.units.find(item => item.name === 'Остальная армия')!.id;
 const zone = base.deploymentZones.find(item => item.player === 'player1');
 if (!zone || zone.hexsons.length < 2) throw new Error('Нет зоны расстановки');
 const zoneHexes = [...zoneHexKeys(zone)].map(key => {
@@ -95,6 +100,14 @@ if (state.units.find(item => item.id === memberId)?.deployed) {
 }
 if (state.deployingPlayer !== 'player1') {
   throw new Error('Расстановка связки передана сопернику до помощника');
+}
+
+// Пока спутник не выставлен, остальную армию выставлять нельзя.
+if (store.getState().deployUnit(otherId, pair[1])) {
+  throw new Error('До выставления спутника удалось выставить остальную армию');
+}
+if (store.getState().units.find(item => item.id === otherId)?.deployed) {
+  throw new Error('Остальная армия выставлена вне очереди связки');
 }
 
 if (!store.getState().deployUnit(memberId, pair[1])) {

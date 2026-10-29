@@ -466,6 +466,12 @@ export const gainStatus = (unit: Unit, status: MiniStatus): { unit: Unit; log: s
     notes.push('уязвимость к огню, Статус теряется в конце следующей Активации');
   }
 
+  if (status === 'entangled') {
+    notes.push(
+      'разрешено только действие «Распутаться», без Кубиков Ловкости в защите; атакующие получают Бронебойность 1',
+    );
+  }
+
   return { unit: next, log: `${notes.join('; ')}.` };
 };
 

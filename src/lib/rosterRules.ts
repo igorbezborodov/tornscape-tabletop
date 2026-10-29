@@ -1062,6 +1062,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
       : 1
     : undefined;
   const smokeCharge = kind !== 'dispel' && /Дымовой\s+заряд/i.test(description);
+  const entangle = /Опутывание/i.test(description) ? 1 : undefined;
+  const cleave = /Рассечение/i.test(description) ? true : undefined;
   const dispelClouds = kind === 'dispel';
   const summon =
     kind === 'summon' && summonKind
@@ -1123,6 +1125,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     targetNoStepRunUntilTurn: vineCall || undefined,
     poisonCloud: poisonCloudLevel,
     smokeCharge: smokeCharge || undefined,
+    entangle,
+    cleave,
     dispelClouds: dispelClouds || undefined,
     description: description || undefined,
   };

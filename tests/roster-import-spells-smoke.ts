@@ -146,7 +146,7 @@ const official = {
   },
 } as unknown as OfficialRosterDto;
 
-const result = await importOfficialRoster(official, {
+const catalog = {
   listDomains: async () => [
     {
       id: 'domain-death',
@@ -171,7 +171,9 @@ const result = await importOfficialRoster(official, {
     },
   ],
   loadHero: async () => heroDetail,
-});
+};
+
+const result = await importOfficialRoster(official, catalog);
 
 const fail = (message: string): never => {
   throw new Error(message);
@@ -202,6 +204,27 @@ if (result.problems.length > 0) {
 }
 if (result.unmapped.length > 0) {
   fail(`Не должно быть несопоставленных карточек: ${result.unmapped.join(', ')}`);
+}
+
+// Устаревший локальный лимит (1) не должен терять дубликаты из armybuilder.
+const stale = await importOfficialRoster(official, {
+  ...catalog,
+  loadHero: async () =>
+    ({
+      ...heroDetail,
+      spells: heroDetail.spells.map(item => ({ ...item, limit: 1 })),
+    }) as unknown as HeroDetailDto,
+});
+if (
+  selectionSpellCount(stale.selection) !== 10 ||
+  stale.selection.spells.find(item => item.slug === 'unlife')?.quantity !== 3 ||
+  stale.spellsAdded !== 0
+) {
+  fail(
+    `Устаревший лимит сломал импорт: карт ${selectionSpellCount(stale.selection)}, ` +
+      `«Не-Жизнь» ${stale.selection.spells.find(item => item.slug === 'unlife')?.quantity}, ` +
+      `добрано ${stale.spellsAdded}`,
+  );
 }
 
 console.log('OK: импорт отряда с готовой колодой Богов');

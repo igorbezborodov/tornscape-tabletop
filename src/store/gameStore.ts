@@ -997,6 +997,7 @@ const overloadProfile = (unit: Unit) => {
     damage: /урон[^.]*увеличивается на 1/i.test(text) ? 1 : 0,
     attack: /\+1[^.]*кубик/i.test(text) ? 1 : 0,
     breaching: /Бронебойн/i.test(text) && /Пробиван/i.test(text),
+    cleave: /Рассечение/i.test(text),
     selfDamage: /теряет 2 жизн/i.test(text) ? 2 : /теряет 1 жизн/i.test(text) ? 1 : 0,
     selfDamagePerCritical: /за каждый[^.]*крит/i.test(text),
     faithCost: /^2\b/.test(ability.text.trim()) ? 2 : 0,
@@ -1315,6 +1316,7 @@ const assignScenarioRoles = (
           unit.hp > 0 &&
           !unit.dead &&
           !unit.isLeader &&
+          unit.size !== 'huge' &&
           unit.points >= 15,
       );
       assign(player, 'huntTarget', candidates, 'Цель Охоты');
@@ -1429,6 +1431,7 @@ const canPerformFreeAttack = (
 ): boolean => {
   if (unit.hp <= 0 || unit.dead || !unit.deployed) return false;
   if (unit.isItem) return false;
+  if (unit.statuses.includes('entangled')) return false;
   if (hasUnwieldy(unit) || hasLightStep(target)) return false;
   if (
     unit.stateMarkers.length > 0 &&
@@ -1499,7 +1502,10 @@ const resolveFreeAttack = (
     );
   const defenseArc = defenseArcFor(target, freeAttacker, state.hexsonCenters);
   const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
-  const freeMirage = miragePenaltyFor(target);
+  const freeMirage = miragePenaltyFor(target, {
+    area: Boolean(tile.area),
+    multi: Boolean(tile.chain || tile.circular),
+  });
   const freeFullEvasion =
     tile.kind === 'rangedAttack' &&
     hasAbility(target, 'МОЛНИЕНОСНЫЕ РЕФЛЕКСЫ');
@@ -1514,6 +1520,7 @@ const resolveFreeAttack = (
         Boolean(options.suppressMasteryAgility) || freeMirage.suppress,
       masteryPenalty: freeMirage.mastery,
       agilityPenalty: freeMirage.agility,
+      cleave: Boolean(tile.cleave),
       suppressAttackerFaith: faithCritSuppressed(
         freeAttacker,
         state.units,
@@ -2118,6 +2125,78 @@ const canSeeInState = (state: GameState, attacker: Unit, target: Unit) => {
     state.terrain,
     state.hexsonCenters,
     extraCovers,
+  );
+};
+
+/**
+ * «Оптический Рефлектор»: союзник с правилом Луч/Световое может атаковать
+ * врагов в пределах 1 Гекса от союзника с Рефлектором, если сам Рефлектор
+ * находится в пределах дальности и видимости этой атаки.
+ */
+export const opticalReflectorFor = (
+  state: GameState,
+  attacker: Unit,
+  tile: ActionTile,
+): Unit | undefined => {
+  if (tile.kind !== 'rangedAttack') return undefined;
+  if (!(hasKeyword(attacker, 'ЛУК') || hasKeyword(attacker, 'СВЕТОВОЕ'))) {
+    return undefined;
+  }
+  return deployedUnits(state.units).find(
+    ally =>
+      ally.player === attacker.player &&
+      ally.id !== attacker.id &&
+      hasAbility(ally, 'ОПТИЧЕСКИЙ РЕФЛЕКТОР') &&
+      attackDistance(attacker, ally, state.hexsonCenters, 'ranged') <= tile.range &&
+      canSeeInState(state, attacker, ally).visible,
+  );
+};
+
+/** Враг в пределах 1 Гексона от носителя «Оптического Рефлектора». */
+const reflectorCoversTarget = (
+  state: GameState,
+  target: Unit,
+  reflector: Unit,
+): boolean =>
+  minHexsonDistanceBetween(
+    unitFootprint(target, state.hexsonCenters),
+    unitFootprint(reflector, state.hexsonCenters),
+  ) <= 1;
+
+/** Цель доступна через «Оптический Рефлектор». */
+export const reflectorTargetAllowed = (
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+  tile: ActionTile,
+): boolean => {
+  const reflector = opticalReflectorFor(state, attacker, tile);
+  return Boolean(
+    reflector && reflectorCoversTarget(state, target, reflector),
+  );
+};
+
+/**
+ * «Берегитесь, Милорд!»: пехотного (не Крупного) Лидера нельзя выбрать
+ * целью Дистанционной Атаки, если рядом есть пехотный союзник стоимостью
+ * не менее 20 очков или с ключевым словом «Щит», который сам является
+ * легальной целью.
+ */
+const protectedByLordGuard = (
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+  legalTargets: Unit[],
+): boolean => {
+  if (target.player === attacker.player) return false;
+  if (!target.isLeader || target.size !== 'infantry') return false;
+  return legalTargets.some(
+    ally =>
+      ally.id !== target.id &&
+      ally.player === target.player &&
+      (ally.size === 'infantry' || ally.size === 'largeInfantry') &&
+      ((ally.points ?? 0) >= 20 || hasKeyword(ally, 'ЩИТ')) &&
+      unitsAdjacent(target, ally, state.hexsonCenters),
   );
 };
 
@@ -3059,12 +3138,7 @@ const nextDeployingPlayer = (units: Unit[], after: PlayerId): PlayerId | null =>
   // Связанная группа выставляется одним игроком: сначала Лидер, затем
   // каждый помощник в выбранный соседний Гекс, и только после этого ход
   // расстановки переходит сопернику.
-  const linkedPending = pending(after).filter(
-    item =>
-      item.linkRole === 'member' &&
-      linkedGroupLeader(units, item)?.deployed,
-  );
-  if (linkedPending.length > 0) return after;
+  if (pendingLinkedDeploymentIds(units, after).size > 0) return after;
 
   const opponent = otherPlayer(after);
   if (pending(opponent).length > 0) return opponent;
@@ -4222,6 +4296,34 @@ const pendingLinkedMembers = (units: Unit[], leader: Unit): Unit[] =>
       !item.dead &&
       item.hp > 0,
   );
+
+/**
+ * Связанные миниатюры, которых игрок обязан выставить следующими.
+ * Пока такой список не пуст, остальная армия ждёт: правило связки требует
+ * выставить Лидера и всех его спутников подряд, а не «Лидер, потом вся армия».
+ */
+export const pendingLinkedDeploymentIds = (
+  units: Unit[],
+  player: PlayerId,
+): Set<string> => {
+  const ids = new Set<string>();
+  for (const item of units) {
+    if (
+      item.player !== player ||
+      item.deployed ||
+      item.reserve ||
+      item.flankReady ||
+      item.ambushReady ||
+      item.dead ||
+      item.hp <= 0 ||
+      item.linkRole !== 'member'
+    ) {
+      continue;
+    }
+    if (linkedGroupLeader(units, item)?.deployed) ids.add(item.id);
+  }
+  return ids;
+};
 
 /**
  * Ввод группы из Резерва: связанная группа встаёт рядом с Лидером, участники
@@ -5552,7 +5654,7 @@ const damageUnit = (
       }
     }
   }
-  if (hp > 0 && options.killer && !options.conduitDamage) {
+  if (!target.dead && options.killer && !options.conduitDamage) {
     let level = deathConduitLevel(target);
     if (
       level > 0 &&
@@ -6404,7 +6506,10 @@ const buildAttackContextFor = (
     charging && tile.charge
       ? chargeAuraBonus(attacker, state.units, state.hexsonCenters)
       : 0;
-  const mirage = miragePenaltyFor(target);
+  const mirage = miragePenaltyFor(target, {
+    area: Boolean(tile.area),
+    multi: Boolean(tile.chain || tile.circular),
+  });
   const blurredTarget =
     rangedTarget &&
     hasAbility(target, 'РАЗМЫТЫЙ ОБЛИК') &&
@@ -6452,6 +6557,7 @@ const buildAttackContextFor = (
           : 0) + (overload?.damage ?? 0),
       overloadAttack: overload?.attack ?? 0,
       overloadBreaching: overload?.breaching ?? false,
+      cleave: Boolean(tile.cleave || overload?.cleave),
       poorVisibility,
       attackerEffects: attacker.effects,
       defenderEffects: target.effects,
@@ -6543,6 +6649,9 @@ const reactionEligibilityFor = (
 ): { allowed: boolean; reason: string | null } => {
   if (unit.isItem) {
     return { allowed: false, reason: 'миниатюра-предмет не реагирует' };
+  }
+  if (unit.statuses.includes('entangled')) {
+    return { allowed: false, reason: 'миниатюра опутана' };
   }
   if (unit.activated) {
     return { allowed: false, reason: 'миниатюра уже активирована' };
@@ -12781,6 +12890,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
 
+    // Связка выставляется подряд: пока ждут спутники уже выставленного
+    // Лидера, остальные миниатюры игрока выставить нельзя.
+    const pendingLinked = pendingLinkedDeploymentIds(state.units, unit.player);
+    if (pendingLinked.size > 0 && !pendingLinked.has(unit.id)) {
+      const names = state.units
+        .filter(item => pendingLinked.has(item.id))
+        .map(item => `«${item.name}»`)
+        .join(', ');
+      log(
+        `Сначала выставьте связанных миниатюр: ${names}.`,
+        'Шаг 3',
+      );
+      return false;
+    }
+
     const zone = state.deploymentZones.find(item => item.player === unit.player);
     const footprint = footprintAt(
       unit,
@@ -12963,6 +13087,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!unit || unit.deployed || unit.reserve || unit.isItem) return;
     if (unit.player !== state.deployingPlayer) return;
 
+    const pendingLinked = pendingLinkedDeploymentIds(state.units, unit.player);
+    if (pendingLinked.size > 0 && !pendingLinked.has(unit.id)) {
+      log(
+        `Сначала выставьте связанных миниатюр: ${state.units
+          .filter(item => pendingLinked.has(item.id))
+          .map(item => `«${item.name}»`)
+          .join(', ')}.`,
+        'Шаг 3',
+      );
+      return;
+    }
+
     if (unit.linkRole === 'member') {
       log(
         `«${unit.name}» — связанная миниатюра: в Резерв её отправляет Лидер связки вместе с группой.`,
@@ -13024,6 +13160,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     )
       return;
     if (unit.player !== state.deployingPlayer) return;
+
+    const pendingLinked = pendingLinkedDeploymentIds(state.units, unit.player);
+    if (pendingLinked.size > 0 && !pendingLinked.has(unit.id)) {
+      log(
+        `Сначала выставьте связанных миниатюр: ${state.units
+          .filter(item => pendingLinked.has(item.id))
+          .map(item => `«${item.name}»`)
+          .join(', ')}.`,
+        'Шаг 3',
+      );
+      return;
+    }
+
     if (unit.linkRole === 'member') {
       log(
         `«${unit.name}» — связанная миниатюра: она выставляется вместе с Лидером связки, а не отдельно.`,
@@ -13076,6 +13225,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     if (unit.player !== state.deployingPlayer) return;
+
+    const pendingLinked = pendingLinkedDeploymentIds(state.units, unit.player);
+    if (pendingLinked.size > 0 && !pendingLinked.has(unit.id)) {
+      log(
+        `Сначала выставьте связанных миниатюр: ${state.units
+          .filter(item => pendingLinked.has(item.id))
+          .map(item => `«${item.name}»`)
+          .join(', ')}.`,
+        'Шаг 3',
+      );
+      return;
+    }
+
     if (!hasAmbushRule(unit)) {
       log(`«${unit.name}» не имеет «Засады».`, 'Шаг 3');
       return;
@@ -16223,6 +16385,66 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(`Действие «${actionId}» недоступно этой миниатюре.`, 'Шаг 5');
       return;
     }
+    if (tile.kind === 'untangle') {
+      if (unit.timeMarkers < tile.timeCost) {
+        log('«Распутаться»: не хватает Маркеров Времени.', 'Шаг 5');
+        return;
+      }
+      let targetUnit = unit;
+      if (!unit.statuses.includes('entangled')) {
+        const candidates = entangledAlliesInRange(state, unit, tile.range);
+        if (candidates.length === 0) {
+          log(
+            '«Распутаться»: рядом нет союзника со статусом «Опутан».',
+            'Шаг 5',
+          );
+          return;
+        }
+        targetUnit = [...candidates].sort(
+          (a, b) =>
+            unitDistance(unit, a, state.hexsonCenters) -
+            unitDistance(unit, b, state.hexsonCenters),
+        )[0]!;
+      }
+      const cleared = (item: Unit): Unit => ({
+        ...item,
+        statuses: item.statuses.filter(status => status !== 'entangled'),
+      });
+      const units = state.units.map(item => {
+        if (item.id === unit.id) {
+          return {
+            ...cleared(item),
+            timeMarkers: Math.max(0, item.timeMarkers - tile.timeCost),
+          };
+        }
+        if (item.id === targetUnit.id) return cleared(item);
+        return item;
+      });
+      set({
+        units,
+        activation: activation
+          ? {
+              ...activation,
+              usage: {
+                actionIds: [...activation.usage.actionIds, tile.id],
+                attackUsed: activation.usage.attackUsed,
+                timeSpent: activation.usage.timeSpent + tile.timeCost,
+              },
+              selectedActionId: null,
+              reachable: [],
+              targetIds: [],
+              selectedTargetId: null,
+            }
+          : null,
+      });
+      log(
+        targetUnit.id === unit.id
+          ? `Шаг 6: «${unit.name}» распутывается: статус «Опутан» снят за ${tile.timeCost} Маркера Времени.`
+          : `Шаг 6: «${unit.name}» распутывает «${targetUnit.name}»: статус «Опутан» снят за ${tile.timeCost} Маркера Времени.`,
+        'Шаг 6',
+      );
+      return;
+    }
     if (tile.kind === 'special') {
       log(
         `«${tile.name}» — особое действие карты: выполните его по тексту способности.`,
@@ -18015,20 +18237,9 @@ export const useGameStore = create<GameState>((set, get) => ({
             )
           : 0;
 
-      const reflector =
-        tile.kind === 'rangedAttack' &&
-        (hasKeyword(unit, 'ЛУК') || hasKeyword(unit, 'СВЕТОВОЕ'))
-          ? deployedUnits(state.units).find(
-              ally =>
-                ally.player === unit.player &&
-                ally.id !== unit.id &&
-                hasAbility(ally, 'ОПТИЧЕСКИЙ РЕФЛЕКТОР') &&
-                unitDistance(unit, ally, state.hexsonCenters) <= tile.range &&
-                canSeeInState(state, unit, ally).visible,
-            )
-          : undefined;
+      const reflector = opticalReflectorFor(state, unit, tile);
 
-      const targets = deployedUnits(state.units).filter(target => {
+      const allTargets = deployedUnits(state.units).filter(target => {
         const isEnemy = target.player !== unit.player;
         if (!isEnemy && (!noDamage || Boolean(tile.push))) return false;
         if (isEnemy && !inTechniqueFrontArc(unit, target, state.hexsonCenters)) {
@@ -18077,7 +18288,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         const viaReflector =
           isEnemy &&
-          Boolean(reflector && unitDistance(target, reflector, state.hexsonCenters) <= 1);
+          Boolean(reflector && reflectorCoversTarget(state, target, reflector));
         const visibility = canSeeInState(state, unit, target);
         if (!visibility.visible && !viaReflector) return false;
         if (viaReflector) return true;
@@ -18105,6 +18316,34 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (adjacentEnemy && !tile.assault) return false;
         return distance <= effectiveRange;
       });
+
+      // «Берегитесь, Милорд!»: Лидера прикрывает смежный пехотный союзник
+      // стоимостью 20+ очков, если этого союзника тоже можно выбрать целью.
+      let targets = allTargets;
+      if (attackKind === 'ranged') {
+        const removed = new Set<string>();
+        let changed = true;
+        while (changed) {
+          changed = false;
+          const remaining = allTargets.filter(target => !removed.has(target.id));
+          for (const target of remaining) {
+            if (protectedByLordGuard(state, unit, target, remaining)) {
+              removed.add(target.id);
+              changed = true;
+            }
+          }
+        }
+        if (removed.size > 0) {
+          log(
+            `«Берегитесь, Милорд!»: ${allTargets
+              .filter(target => removed.has(target.id))
+              .map(target => `«${target.name}»`)
+              .join(', ')} нельзя выбрать целью Дистанционной Атаки — рядом пехотный союзник стоимостью 20+ очков или со Щитом.`,
+            'Шаг 5',
+          );
+        }
+        targets = allTargets.filter(target => !removed.has(target.id));
+      }
 
       const markerTargets = tile.push
         ? []
@@ -19376,7 +19615,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         reactor,
         state.hexsonCenters,
       );
-      const counterMirage = miragePenaltyFor(attacker);
+      const counterMirage = miragePenaltyFor(attacker, {
+        area: Boolean(effectiveCounterTile?.area),
+        multi: Boolean(
+          effectiveCounterTile?.chain || effectiveCounterTile?.circular,
+        ),
+      });
       const counterResult = resolveAttack(
         {
           action: effectiveCounterTile,
@@ -19386,6 +19630,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             hasAbility(attacker, 'ГРАД УДАРОВ') || counterMirage.suppress,
           masteryPenalty: counterMirage.mastery,
           agilityPenalty: counterMirage.agility,
+          cleave: Boolean(effectiveCounterTile.cleave),
           suppressAttackerFaith: faithCritSuppressed(
             reactor,
             state.units,
@@ -20313,6 +20558,25 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push(
         ...cloud.logs.map(text => createNewLog(text, 'Шаг 11')),
       );
+    }
+
+    // «Опутывание»: успешная атака опутывает Пехотную (не Крупную) цель.
+    if (tile.entangle && result.attackSucceeded && !result.immune) {
+      const targetNow = units.find(item => item.id === target.id);
+      if (
+        targetNow &&
+        targetNow.size === 'infantry' &&
+        !targetNow.dead &&
+        targetNow.hp > 0
+      ) {
+        const gained = gainStatus(targetNow, 'entangled');
+        if (gained.unit !== targetNow) {
+          units = units.map(item =>
+            item.id === target.id ? gained.unit : item,
+          );
+          entries.push(createNewLog(gained.log, 'Шаг 11'));
+        }
+      }
     }
 
     // «Дымовой заряд»: успешная атака оставляет дымовой жетон в Гексоне цели.
@@ -21781,7 +22045,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         },
       });
     }
-    if (isSideWiped(units)) {
+    if (isSideWiped(units) && !get().pendingDeathConduit) {
       get().finishMatch();
       return;
     }
@@ -26319,7 +26583,7 @@ export const activeActions = (state: GameState): ActionTile[] => {
     tile =>
       tile.requiresRunAction && Boolean(usage?.actionIds.includes('run')),
   );
-  return [
+  const all = [
     ...actionsFor(unit, terrainAt(state.terrain, unit.position)),
     ...special,
   ].filter(
@@ -26329,7 +26593,31 @@ export const activeActions = (state: GameState): ActionTile[] => {
         (tile.kind === 'step' || tile.kind === 'run')
       ),
   );
+  if (unit.statuses.includes('entangled')) {
+    return all.filter(tile => tile.kind === 'untangle' && tile.id === 'untangle');
+  }
+  return all.filter(
+    tile =>
+      tile.id !== 'untangle-ally' ||
+      entangledAlliesInRange(state, unit, tile.range).length > 0,
+  );
 };
+
+/** Союзники со статусом «Опутан» в пределах дальности «Взять предмет». */
+const entangledAlliesInRange = (
+  state: GameState,
+  unit: Unit,
+  range: number,
+): Unit[] =>
+  deployedUnits(state.units).filter(
+    ally =>
+      ally.player === unit.player &&
+      ally.id !== unit.id &&
+      ally.hp > 0 &&
+      !ally.dead &&
+      ally.statuses.includes('entangled') &&
+      unitDistance(unit, ally, state.hexsonCenters) <= range,
+  );
 
 export type ReactionChoice = {
   unitId: string;

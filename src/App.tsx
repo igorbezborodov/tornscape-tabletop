@@ -762,8 +762,8 @@ function App() {
   const scenarioInfo = scenarioById(scenario);
 
   return (
-    <div style={{ padding: '12px 20px 20px', paddingBottom: 'calc(30vh + 36px)', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', minHeight: '100vh', color: '#fff' }}>
-      <h1 style={{ marginTop: 0, marginBottom: 0, display: 'flex', alignItems: 'center', gap: 16, fontSize: 28, flexWrap: 'wrap' }}>
+    <div style={{ boxSizing: 'border-box', minHeight: '100vh', display: 'flex', flexDirection: 'column', padding: '12px 20px 20px', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', color: '#fff' }}>
+      <h1 style={{ marginTop: 0, marginBottom: 0, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 16, fontSize: 28, flexWrap: 'wrap' }}>
         Tornscape — Прототип
         <span style={{ fontSize: '20px', background: currentPlayer === 'player1' ? '#4a6a8a' : '#8a4a4a', padding: '6px 16px', borderRadius: '22px' }}>
           Ход {turn}/6 · {playerTitle(currentPlayer)}
@@ -775,7 +775,7 @@ function App() {
         </span>
       </h1>
 
-      <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', marginTop: 10, alignItems: 'flex-start' }}>
+      <div style={{ flex: '1 0 auto', width: '100%', display: 'flex', gap: 20, flexWrap: 'wrap', marginTop: 10, alignItems: 'flex-start', alignContent: 'flex-start' }}>
         {/* Левая колонка: активная миниатюра */}
         {renderActiveUnitPanel()}
 

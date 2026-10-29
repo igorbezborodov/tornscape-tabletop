@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import { attackForecastFor, autoMovePathFor, movePathOptionsFor, reservePlacementAnchors, useGameStore } from '../store/gameStore';
+import { attackForecastFor, autoMovePathFor, movePathOptionsFor, pendingLinkedDeploymentIds, reservePlacementAnchors, useGameStore } from '../store/gameStore';
 import { avangardLevel, hasAbility } from '../lib/abilities';
 import { promptFor } from '../agent/prompts';
 import { useAgentConfigStore } from '../agent/configStore';
@@ -164,29 +164,30 @@ const HexGrid = () => {
   const isDeployment = setupStage === 'deployment';
 
   /** Миниатюры текущего выставляющегося игрока, ещё не попавшие на поле. */
-  const pendingDeploy = useMemo(
-    () =>
-      isDeployment && deployingPlayer
-        ? units.filter(
-            item =>
-              item.player === deployingPlayer &&
-              !item.isItem &&
-              !item.deployed &&
-              !item.reserve &&
-              !item.ambushReady &&
-              (item.linkRole !== 'member' ||
-                Boolean(
-                  units.find(
-                    leader =>
-                      leader.linkGroupId === item.linkGroupId &&
-                      leader.linkRole === 'leader' &&
-                      leader.deployed,
-                  ),
-                )),
-          )
-        : [],
-    [isDeployment, deployingPlayer, units],
-  );
+  const pendingDeploy = useMemo(() => {
+    if (!isDeployment || !deployingPlayer) return [];
+    // Пока ждут спутники выставленного Лидера, показываем только их:
+    // остальная армия выставляется после связки.
+    const linkedPending = pendingLinkedDeploymentIds(units, deployingPlayer);
+    return units.filter(
+      item =>
+        item.player === deployingPlayer &&
+        !item.isItem &&
+        !item.deployed &&
+        !item.reserve &&
+        !item.ambushReady &&
+        (linkedPending.size === 0 || linkedPending.has(item.id)) &&
+        (item.linkRole !== 'member' ||
+          Boolean(
+            units.find(
+              leader =>
+                leader.linkGroupId === item.linkGroupId &&
+                leader.linkRole === 'leader' &&
+                leader.deployed,
+            ),
+          )),
+    );
+  }, [isDeployment, deployingPlayer, units]);
 
   // Если выбранная миниатюра ушла из очереди, берём первую доступную.
   const activeDeployId =

@@ -355,7 +355,12 @@ export const friendlyWithin = (
 /** «Генератор Миража»: штраф атакующему, когда цель — его носитель. */
 export const miragePenaltyFor = (
   target: Unit,
+  attack?: { area?: boolean; multi?: boolean },
 ): { mastery: number; agility: number; suppress: boolean } => {
+  // Против атак по площади/региону/полю и мультиатак правило не работает.
+  if (attack?.area || attack?.multi) {
+    return { mastery: 0, agility: 0, suppress: false };
+  }
   const level = abilityLevel(target, 'ХАДИР-АЙН: ГЕНЕРАТОР МИРАЖА');
   if (level >= 3) return { mastery: 0, agility: 0, suppress: true };
   if (level === 2) return { mastery: 1, agility: 1, suppress: false };
