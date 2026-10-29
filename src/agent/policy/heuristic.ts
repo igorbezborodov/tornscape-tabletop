@@ -1,8 +1,7 @@
-import { reflectorTargetAllowed, type GameState } from '../../store/gameStore';
+import { canSeeInState, reflectorTargetAllowed, type GameState } from '../../store/gameStore';
 import { actionById } from '../../lib/actions';
 import { hexDistance, hexKey } from '../../lib/hex';
 import { attackDistance, unitDistance } from '../../lib/footprint';
-import { canSee } from '../../lib/visibility';
 import type { HexCoord, PlayerId, TerrainType, Unit } from '../../types/game';
 import {
   priceAdjustedUnitPriorBonus,
@@ -147,12 +146,7 @@ const attackScore = (
           state.hexsonCenters,
           kind,
         ) <= tile.range &&
-        canSee(
-          attacker,
-          target,
-          state.terrain,
-          state.hexsonCenters,
-        ).visible;
+        canSeeInState(state, attacker, target).visible;
       return direct || reflectorTargetAllowed(state, attacker, target, tile);
     })
     .map(tile => {

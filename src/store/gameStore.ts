@@ -2115,11 +2115,17 @@ const abilityCoverHexsonsFor = (state: GameState, target: Unit): Set<string> => 
   return covers;
 };
 
-const canSeeInState = (state: GameState, attacker: Unit, target: Unit) => {
+export const canSeeInState = (state: GameState, attacker: Unit, target: Unit) => {
   const extraCovers = abilityCoverHexsonsFor(state, target);
   for (const charge of state.smokeCharges) {
     extraCovers.add(
       hexKey(hexsonOf(charge.position, state.hexsonCenters)),
+    );
+  }
+  // Эфирный Вихрь — Укрывающий Ландшафт для правил видимости.
+  for (const whirlwind of state.whirlwinds) {
+    extraCovers.add(
+      hexKey(hexsonOf(whirlwind.position, state.hexsonCenters)),
     );
   }
   return canSee(
