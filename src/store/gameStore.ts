@@ -339,6 +339,11 @@ const summonTemplates: Record<
     factionSlug: 'noktiis',
     domain: 'noktiis',
     faithDomains: ['noktiis'],
+    imageUrl: 'https://assets.torn-world.com/images/units/untoten_1.webp',
+    cardImageUrl:
+      'https://assets.torn-world.com/images/cards/units/untoten_1.webp',
+    cardBackImageUrl:
+      'https://assets.torn-world.com/images/cards/units/back_images/untoten_1.webp',
     size: 'infantry',
     maxHp: 6,
     movement: 2,
@@ -13068,6 +13073,23 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else {
       data.battleJournal = normalizeBattleJournal(
         source.battleJournal as BattleJournal | LegacyBattleJournal,
+      );
+    }
+    // Снимки, созданные до появления портрета Возвратившегося, получают его
+    // при загрузке, чтобы миниатюра не отображалась без иконки.
+    if (Array.isArray(data.units)) {
+      data.units = (data.units as Unit[]).map(unit =>
+        unit.name === 'Возвратившийся Мод.1' && !unit.imageUrl
+          ? {
+              ...unit,
+              imageUrl:
+                'https://assets.torn-world.com/images/units/untoten_1.webp',
+              cardImageUrl:
+                'https://assets.torn-world.com/images/cards/units/untoten_1.webp',
+              cardBackImageUrl:
+                'https://assets.torn-world.com/images/cards/units/back_images/untoten_1.webp',
+            }
+          : unit,
       );
     }
     // Снимок может быть сделан до первого Действия: откат Активации

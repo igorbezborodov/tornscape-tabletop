@@ -139,6 +139,9 @@ if (!returned || returned.hp !== 6 || returned.activated) {
 if (returned.keywords?.includes('Живой')) {
   throw new Error('Возвратившийся остался Живым');
 }
+if (!returned.imageUrl?.includes('untoten_1')) {
+  throw new Error('У Возвратившегося нет иконки');
+}
 const necroAfter = units.find(unit => unit.id === 'necro')!;
 if (!necroAfter.unlifeUsedActivation) {
   throw new Error('Не отмечена попытка Возвратить к Не-Жизни');
