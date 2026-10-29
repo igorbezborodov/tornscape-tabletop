@@ -125,6 +125,19 @@ const actionUseful = (
   ) {
     return false;
   }
+  // Особые действия карт без автоматизированного обработчика не выбираем.
+  if (tile.kind === 'special') return false;
+  if (tile.kind === 'summon') {
+    const gridKeys = new Set(state.grid.map(hexKey));
+    const occupied = state.units
+      .filter(item => item.deployed && !item.dead && item.hp > 0)
+      .map(item => unitFootprint(item, state.hexsonCenters));
+    return hexNeighbors(unit.position).some(hex => {
+      if (!gridKeys.has(hexKey(hex))) return false;
+      if (occupied.some(footprint => footprintsOverlap(footprintAt(unit, hex, state.hexsonCenters), footprint))) return false;
+      return true;
+    });
+  }
   if (tile.kind === 'burrow') return !unit.underground;
   if (tile.kind === 'surface') return Boolean(unit.underground);
   if (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') {
@@ -366,7 +379,8 @@ export const commandsForPrompt = (
     case 'ambushEntry':
     case 'ghostGate':
     case 'deathSave':
-    case 'ethereal': {
+    case 'ethereal':
+    case 'etherealCopyAttack': {
       if (prompt.payload?.purpose === 'attackTarget') {
         const enemyOptions = prompt.options.filter(option => {
           const target = state.units.find(unit => unit.id === option.id);
@@ -795,8 +809,10 @@ const applyPromptOption = (optionId: string): boolean => {
         state.resolveFeastTransfer(null, null);
         return true;
       }
-      const [marker, allyId] = optionId.split(':');
-      if (!marker || !allyId) return false;
+      const separator = optionId.indexOf(':');
+      if (separator <= 0) return false;
+      const marker = optionId.slice(0, separator);
+      const allyId = optionId.slice(separator + 1);
       state.resolveFeastTransfer(marker as StateMarker, allyId);
       return true;
     }
@@ -867,6 +883,9 @@ const applyPromptOption = (optionId: string): boolean => {
     }
     case 'ethereal':
       state.resolveNextEthereal();
+      return true;
+    case 'etherealCopyAttack':
+      state.resolveEtherealCopyAttack(optionId === 'evasion' ? 'evasion' : 'defend');
       return true;
     case 'godCard':
       if (optionId === 'pass') {
@@ -969,6 +988,13 @@ const applySelectionOption = (
   }
   if (purpose === 'equipmentChoice') {
     state.chooseEquipmentChoice(optionId);
+    return true;
+  }
+  if (
+    purpose === 'etherealCopySpawn' ||
+    prompt.payload?.stage === 'etherealCopySpawn'
+  ) {
+    state.confirmEtherealCopySpawn(optionId);
     return true;
   }
   if (purpose === 'ethereal') {

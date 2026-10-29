@@ -83,6 +83,51 @@ if (!checkActionLegality(unit, untangle, emptyUsage).allowed) {
   throw new Error('«Распутаться» запрещено опутанной миниатюре');
 }
 
+// 2b. «Уйти под землю» запрещено, пока на миниатюре есть Маркеры Состояний.
+const burrow: ActionTile = {
+  id: 'burrow',
+  name: 'Уйти под землю',
+  kind: 'burrow',
+  timeCost: 1,
+  range: 0,
+};
+const marked = { ...unit, statuses: [], stateMarkers: ['burning'] } as Unit;
+if (checkActionLegality(marked, burrow, emptyUsage).allowed) {
+  throw new Error('«Уйти под землю» разрешено с Маркером Состояния');
+}
+const clean = { ...marked, stateMarkers: [] } as Unit;
+if (!checkActionLegality(clean, burrow, emptyUsage).allowed) {
+  throw new Error('«Уйти под землю» запрещено без Маркеров Состояний');
+}
+
+// 2c. Под землёй первым действием доступен только Выход на поверхность.
+const underground = {
+  ...unit,
+  statuses: [],
+  stateMarkers: [],
+  underground: true,
+} as Unit;
+const surface: ActionTile = {
+  id: 'surface',
+  name: 'Выйти на поверхность',
+  kind: 'surface',
+  timeCost: 1,
+  range: 1,
+};
+const step: ActionTile = {
+  id: 'step',
+  name: 'Шаг',
+  kind: 'step',
+  timeCost: 1,
+  range: 3,
+};
+if (checkActionLegality(underground, step, emptyUsage).allowed) {
+  throw new Error('Под землёй разрешён Шаг до Выхода на поверхность');
+}
+if (!checkActionLegality(underground, surface, emptyUsage).allowed) {
+  throw new Error('Под землёй запрещён Выход на поверхность');
+}
+
 // 3. Статус добавляется и снимается.
 const gained = gainStatus({ ...unit, statuses: [] }, 'entangled');
 if (!gained.unit.statuses.includes('entangled')) {

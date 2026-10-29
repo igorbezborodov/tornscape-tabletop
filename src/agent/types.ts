@@ -91,6 +91,7 @@ export type AgentPromptKind =
   | 'ghostGate'
   | 'deathSave'
   | 'ethereal'
+  | 'etherealCopyAttack'
   | 'none';
 
 export type AgentOption = {

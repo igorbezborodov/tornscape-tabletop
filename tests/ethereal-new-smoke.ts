@@ -216,6 +216,29 @@ if (slowed.hp !== 7 || !slowed.stateMarkers.includes('slowed')) {
   throw new Error(`Оковы Земли: hp ${slowed.hp}, markers ${slowed.stateMarkers.join(',')}`);
 }
 
+// Кристальный Двойник, отрицательный эффект: Исследователь атакует себя,
+// копия не создаётся, а эффект ждёт выбора Защиты/Уклонения.
+setup('crystal_doppelganger', 'negative');
+const beforeSelfAttack = store.getState().units.length;
+state = resolveWith(() => undefined);
+if (!state.ethereal.pendingAttack?.selfAttack) {
+  throw new Error('Кристальный Двойник: нет ожидания самоатаки');
+}
+if (store.getState().units.length !== beforeSelfAttack) {
+  throw new Error('Кристальный Двойник: при отрицательном эффекте создана копия');
+}
+store.getState().resolveEtherealCopyAttack('defend');
+state = store.getState();
+if (state.ethereal.pendingAttack) {
+  throw new Error('Кристальный Двойник: самоатака не разрешилась');
+}
+if (state.units.length !== beforeSelfAttack) {
+  throw new Error('Кристальный Двойник: после самоатаки появилась копия');
+}
+if (state.ethereal.context) {
+  throw new Error(`Кристальный Двойник: эффект не завершён (${state.logs[0]?.text})`);
+}
+
 // Кристальный Двойник: игрок выбирает место появления, копия получает
 // Активацию, а после её завершения копия исчезает и возвращается исходная.
 setup('crystal_doppelganger', 'positive');

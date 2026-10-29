@@ -54,6 +54,9 @@ export class AgentRunner {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly reactionHandled = new Set<string>();
   private readonly consumableHandled = new Set<string>();
+  /** Действия, которые движок отверг в текущей Активации (нет целей/места). */
+  private readonly blockedActions = new Set<string>();
+  private blockedActivationKey: string | null = null;
 
   constructor(config: AgentRunnerConfig) {
     this.config = config;
@@ -304,6 +307,21 @@ export class AgentRunner {
     if (controller.kind !== 'bot') return null;
 
     let commands = legalCommandsFor(state, prompt.player);
+    const activationKey = state.activation?.unitId ?? null;
+    if (this.blockedActivationKey !== activationKey) {
+      this.blockedActions.clear();
+      this.blockedActivationKey = activationKey;
+    }
+    commands = commands.filter(
+      command =>
+        !(
+          command.type === 'selectAction' &&
+          this.blockedActions.has(command.actionId)
+        ),
+    );
+    if (prompt.kind === 'actionSelect' && commands.length === 0) {
+      commands = [{ type: 'finishActivation' }];
+    }
     if (commands.length === 0) {
       const fallback = fallbackCommand(prompt);
       if (!fallback) {
@@ -322,6 +340,19 @@ export class AgentRunner {
       });
       if (!decision) return null;
       if (applyAgentCommand(decision.command)) {
+        if (decision.command.type === 'selectAction') {
+          const nextState = useGameStore.getState();
+          const nextPrompt = promptFor(nextState);
+          if (
+            nextPrompt?.kind === 'actionSelect' &&
+            nextState.activation?.selectedActionId ===
+              decision.command.actionId &&
+            (nextState.activation.targetIds?.length ?? 0) === 0
+          ) {
+            // Действие не открыло ни одной цели/выбора: больше не пробуем.
+            this.blockedActions.add(decision.command.actionId);
+          }
+        }
         useGameStore.getState().logAgentDecision(decision.rationale, {
           promptId: prompt.id,
           promptKind: prompt.kind,
@@ -491,6 +522,7 @@ const fallbackCommand = (prompt: AgentPrompt): AgentCommand | null => {
     case 'deathSave':
     case 'godCard':
     case 'ethereal':
+    case 'etherealCopyAttack':
       return prompt.options[0]
         ? { type: 'promptOption', optionId: prompt.options[0].id }
         : null;

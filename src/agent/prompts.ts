@@ -113,6 +113,29 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
 
+  const copyAttack = state.ethereal.pendingAttack;
+  if (copyAttack) {
+    const target = state.units.find(unit => unit.id === copyAttack.targetId);
+    return makePrompt(state, {
+      kind: 'etherealCopyAttack',
+      player: target?.player ?? state.ethereal.context?.player ?? state.currentPlayer,
+      title: copyAttack.selfAttack
+        ? 'Кристальный Двойник: Исследователь атакует себя'
+        : 'Кристальный Двойник: способ Защиты цели',
+      required: true,
+      options: [
+        { id: 'defend', label: 'Защита' },
+        { id: 'evasion', label: 'Уклонение' },
+      ],
+      payload: {
+        attackerId: copyAttack.copy.id,
+        targetId: copyAttack.targetId,
+        cardName: copyAttack.cardName,
+        selfAttack: Boolean(copyAttack.selfAttack),
+      },
+    });
+  }
+
   // Незакрытые Карты Эфирных Явлений блокируют остальные действия,
   // но не перекрывают собственный выбор Гекса/цели.
   if (

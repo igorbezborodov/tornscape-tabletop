@@ -157,4 +157,9 @@ if (soupAfter.deployed) {
 if (activeAfter.timeMarkers !== 1) {
   throw new Error('Опустошить котёл не списало Маркер Времени');
 }
+if (
+  activeActions(state).some(tile => tile.id === soupAction.id)
+) {
+  throw new Error('Использованный котёл остался в списке Действий');
+}
 console.log('OK item actions');

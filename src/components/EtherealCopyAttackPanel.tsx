@@ -37,9 +37,15 @@ const EtherealCopyAttackPanel = () => {
         gap: 8,
       }}
     >
-      <b>Кристальный Двойник: Защита цели</b>
+      <b>
+        {pending.selfAttack
+          ? 'Кристальный Двойник: Исследователь атакует себя'
+          : 'Кристальный Двойник: Защита цели'}
+      </b>
       <div style={{ opacity: 0.85 }}>
-        «{pending.copy.name}» атакует «{target.name}» · {playerTitle(target.player)}
+        «{pending.copy.name}» атакует «{target.name}»
+        {pending.selfAttack ? '' : ' · '}
+        {pending.selfAttack ? null : playerTitle(target.player)}
       </div>
       {!defenderIsBot && (
         <div style={{ display: 'flex', gap: 6 }}>

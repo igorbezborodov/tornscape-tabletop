@@ -1746,11 +1746,13 @@ const etherealAttackTileFor = (
   state: GameState,
   attacker: Unit,
   target: Unit,
+  meleeOnly = false,
 ): ActionTile | undefined =>
   attacker.attackTiles
     .filter(
       tile =>
-        tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
+        tile.kind === 'meleeAttack' ||
+        (!meleeOnly && tile.kind === 'rangedAttack'),
     )
     .filter(tile => {
       const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
@@ -1884,11 +1886,20 @@ const resolveEtherealMelee = (
   targetId: string,
   label: string,
   creditFaith: boolean,
-  options: { evasion?: boolean; extraDefenseBonus?: number } = {},
+  options: {
+    evasion?: boolean;
+    extraDefenseBonus?: number;
+    meleeOnly?: boolean;
+  } = {},
 ): CombatOutcome | null => {
   const target = state.units.find(item => item.id === targetId);
   if (!target || target.hp <= 0 || target.dead) return null;
-  const tile = etherealAttackTileFor(state, attacker, target);
+  const tile = etherealAttackTileFor(
+    state,
+    attacker,
+    target,
+    options.meleeOnly,
+  );
   if (!tile) return null;
   const attackKind =
     tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
@@ -4072,6 +4083,7 @@ const hasPendingBeforeWhirlwindMovement = (state: GameState): boolean =>
     state.ethereal.context ||
       state.ethereal.draws.length > 0 ||
       state.ethereal.resolving ||
+      state.ethereal.pendingAttack ||
       state.selectionStack.length > 0 ||
       state.pendingWhirlwindDomain ||
       state.pendingTakeItem ||
@@ -9571,8 +9583,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('«Проводник Жизни»: передача Жизней отменена.', 'Снаряжение');
       return;
     }
-    const [allyId, amountPart] = optionId.split(':');
-    const amount = Number(amountPart);
+    // ID миниатюры может содержать двоеточия (`p1-hero:richard-0`),
+    // поэтому отделяем количество от ID по последнему двоеточию.
+    const separator = optionId.lastIndexOf(':');
+    if (separator <= 0) return;
+    const allyId = optionId.slice(0, separator);
+    const amount = Number(optionId.slice(separator + 1));
     if (
       !allyId ||
       !Number.isInteger(amount) ||
@@ -13111,7 +13127,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const occupied = deployedUnits(state.units).some(item =>
-      unitsOverlap(item, { ...unit, position: footprint.anchor }, state.hexsonCenters),
+      footprintsOverlap(footprint, unitFootprint(item, state.hexsonCenters)),
     );
     if (occupied) {
       log('След Миниатюры пересекается с уже выставленной Миниатюрой.', 'Шаг 3');
@@ -13577,6 +13593,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         !item.flankReady &&
         !item.ambushReady,
     );
+    // Если текущий выставляющийся закончил, а у соперника ещё есть
+    // миниатюры — передаём ему очередь, а не блокируем весь Шаг 3.
+    if (state.deployingPlayer) {
+      const currentPending = undeployed.filter(
+        item => item.player === state.deployingPlayer,
+      );
+      if (currentPending.length === 0 && undeployed.length > 0) {
+        const next = otherPlayer(state.deployingPlayer);
+        set({ deployingPlayer: next });
+        log(
+          `Игрок ${playerTitle(next)} продолжает расстановку оставшихся Миниатюр.`,
+          'Шаг 3',
+        );
+        return;
+      }
+    }
     if (undeployed.length > 0) {
       log(
         `Осталось не выставлено Миниатюр: ${undeployed.length}. Выставьте их, отправьте в Резерв, оставьте для Атаки с Фланга или Засады.`,
@@ -23774,7 +23806,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       target.id,
       pending.cardName,
       true,
-      { evasion: defense === 'evasion' },
+      {
+        evasion: defense === 'evasion',
+        meleeOnly: Boolean(pending.selfAttack),
+      },
     );
     if (!outcome) {
       set({ ethereal: nextEthereal });
@@ -23874,6 +23909,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       get().resolveNextPendingWhirlwindHit();
       return;
     }
+
+    if (ethereal.pendingAttack) return;
 
     const request = currentSelection(state.selectionStack);
     if (request?.payload?.purpose === 'ethereal') return;
@@ -24339,6 +24376,37 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
 
       case 'crystal_doppelganger': {
+        if (draw.side === 'negative') {
+          const tile = etherealAttackTileFor(state, unit, unit, true);
+          if (!tile) {
+            logs.push(
+              '«Кристальный Двойник»: у Исследователя нет подходящей Атаки по себе.',
+            );
+            finish();
+            break;
+          }
+          const current = get();
+          set({
+            ethereal: {
+              ...current.ethereal,
+              pendingAttack: {
+                copy: unit,
+                targetId: unit.id,
+                cardName: `${card.name}, отрицательный эффект`,
+                selfAttack: true,
+              },
+            },
+          });
+          addLogs([
+            { text: `${intro}: ${effectText}.`, step: 'Эфирные Явления' },
+            ...logs.map(text => ({ text, step: 'Эфирные Явления' })),
+            {
+              text: `«${unit.name}» атакует себя действием «${tile.name}» — выберите Защиту или Уклонение.`,
+              step: 'Эфирные Явления',
+            },
+          ]);
+          return;
+        }
         const spawnOptions = etherealCopySpawnOptions(
           state,
           unit,
@@ -24359,10 +24427,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             label: option.label,
           })),
           {
-            cardName:
-              draw.side === 'negative'
-                ? `${card.name}, отрицательный эффект`
-                : `${card.name}, положительный эффект`,
+            cardName: `${card.name}, положительный эффект`,
           },
         );
         break;
@@ -26868,11 +26933,17 @@ export const activeActions = (state: GameState): ActionTile[] => {
     tile =>
       tile.requiresRunAction && Boolean(usage?.actionIds.includes('run')),
   );
+  // Действия предметов пересчитываются по текущему полю: использованный
+  // или унесённый предмет не должен оставаться в списке до конца Хода.
+  const availableItemActions = new Set(
+    itemActionTilesFor(state, unit).map(tile => tile.id),
+  );
   const all = [
     ...actionsFor(unit, terrainAt(state.terrain, unit.position)),
     ...special,
   ].filter(
     tile =>
+      (tile.kind !== 'itemAction' || availableItemActions.has(tile.id)) &&
       !(
         unit.noStepRunUntilActivation &&
         (tile.kind === 'step' || tile.kind === 'run')

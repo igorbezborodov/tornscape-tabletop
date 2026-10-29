@@ -263,6 +263,13 @@ export const checkActionLegality = (
 ): ActionLegality => {
   if (unit.hp <= 0) return { allowed: false, reason: 'Миниатюра уничтожена.' };
 
+  if (unit.underground && tile.kind !== 'surface') {
+    return {
+      allowed: false,
+      reason: 'Под землёй первым действием должна быть «Выйти на поверхность».',
+    };
+  }
+
   if (unit.statuses.includes('entangled') && tile.kind !== 'untangle') {
     return {
       allowed: false,
@@ -350,6 +357,13 @@ export const checkActionLegality = (
 
   if (tile.kind === 'run' && unit.statuses.includes('rampage')) {
     return { allowed: false, reason: 'Статус «Разгул» запрещает Бег.' };
+  }
+
+  if (tile.kind === 'burrow' && unit.stateMarkers.length > 0) {
+    return {
+      allowed: false,
+      reason: '«Уйти под землю» нельзя совершать с Маркерами Состояний.',
+    };
   }
 
   if (tile.kind === 'concentrate') {

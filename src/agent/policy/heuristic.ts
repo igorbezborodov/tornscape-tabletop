@@ -473,6 +473,19 @@ const scoreCommand = (
         }
         return 1;
       }
+      if (prompt.kind === 'etherealCopyAttack') {
+        const targetId =
+          typeof prompt.payload?.targetId === 'string'
+            ? prompt.payload.targetId
+            : null;
+        const target = targetId ? unitById(state, targetId) : null;
+        if (!target) return 1;
+        return command.optionId === 'evasion'
+          ? target.defensePool.agility + (target.defenseAgilityBonus ?? 0)
+          : target.defensePool.defense +
+              target.defenseBonus +
+              (target.defenseAgilityBonus ?? 0);
+      }
       if (prompt.kind === 'selection') {
         const purpose = prompt.payload?.purpose;
         if (purpose === 'attackTarget' && activation) {

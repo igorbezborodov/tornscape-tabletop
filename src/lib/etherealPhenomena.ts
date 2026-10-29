@@ -229,6 +229,8 @@ export type EtherealPendingAttack = {
   copy: Unit;
   targetId: string;
   cardName: string;
+  /** Отрицательный эффект: Исследователь атакует себя, копии нет. */
+  selfAttack?: boolean;
 };
 
 export type EtherealState = {
