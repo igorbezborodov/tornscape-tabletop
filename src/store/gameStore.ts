@@ -18440,19 +18440,22 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingCounters: [],
         },
         reachable,
-        selectionStack: [
-          ...otherSelections,
-          makeSelectionRequest({
-            kind: 'hex',
-            title: `${tile.name}: проложите маршрут по ${routeLabel}`,
-            required: true,
-            options: reachable.map(hex => ({
-              id: hexKey(hex),
-              label: `${hex.q},${hex.r}`,
-            })),
-            payload: { purpose: 'moveDestination' },
-          }),
-        ],
+        selectionStack:
+          reachable.length > 0
+            ? [
+                ...otherSelections,
+                makeSelectionRequest({
+                  kind: 'hex',
+                  title: `${tile.name}: проложите маршрут по ${routeLabel}`,
+                  required: true,
+                  options: reachable.map(hex => ({
+                    id: hexKey(hex),
+                    label: `${hex.q},${hex.r}`,
+                  })),
+                  payload: { purpose: 'moveDestination' },
+                }),
+              ]
+            : otherSelections,
       });
       log(
         `Шаг 5: «${unit.name}» заявляет «${tile.name}» (${range} ${isHexsonMover(unit.size) ? 'гексон.' : 'гекс.'}). Кликайте соседние ${stepLabel.toLowerCase()}, чтобы проложить маршрут, затем подтвердите.`,

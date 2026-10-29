@@ -13,8 +13,11 @@ import {
   footprintsOverlap,
   minHexDistanceBetween,
   unitFootprint,
+  unitsAdjacent,
 } from '../lib/footprint';
 import { checkActionLegality } from '../lib/actions';
+import { hasPrayerWallProtection, isProtectedByDefenderOfWeak, targetMaxRange } from '../lib/abilities';
+import { defenseArcFor } from '../lib/technique';
 import { hexDistance, hexKey, hexNeighbors } from '../lib/hex';
 import type {
   DeploymentZoneId,
@@ -126,14 +129,44 @@ const actionUseful = (
   if (tile.kind === 'surface') return Boolean(unit.underground);
   if (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') {
     const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
-    return state.units.some(
+    const enemies = state.units.filter(
       enemy =>
         enemy.player !== unit.player &&
         !enemy.dead &&
         enemy.hp > 0 &&
-        enemy.deployed &&
-        attackDistance(unit, enemy, state.hexsonCenters, kind) <= tile.range &&
-        canSeeInState(state, unit, enemy).visible,
+        enemy.deployed,
+    );
+    // Дистанционная Атака запрещена, если миниатюра Связана в Ближнем Бою.
+    if (
+      tile.kind === 'rangedAttack' &&
+      !tile.assault &&
+      enemies.some(enemy =>
+        unitsAdjacent(unit, enemy, state.hexsonCenters),
+      )
+    ) {
+      return false;
+    }
+    return enemies.some(
+      enemy =>
+        attackDistance(unit, enemy, state.hexsonCenters, kind) <=
+          targetMaxRange(enemy, tile.range, kind) &&
+        canSeeInState(state, unit, enemy).visible &&
+        (!unit.defenseArcs ||
+          defenseArcFor(unit, enemy, state.hexsonCenters) === 'front') &&
+        !(tile.kind === 'rangedAttack' &&
+          enemy.untargetableByRangedUntilActivation) &&
+        !(tile.kind === 'rangedAttack' &&
+          enemy.scenarioArtifact === 'obfuscationSphere' &&
+          attackDistance(unit, enemy, state.hexsonCenters, 'ranged') >= 3) &&
+        !(tile.ether &&
+          hasPrayerWallProtection(enemy, state.units, state.hexsonCenters)) &&
+        !isProtectedByDefenderOfWeak(
+          enemy,
+          unit,
+          state.units,
+          state.hexsonCenters,
+          Boolean(tile.area),
+        ),
     );
   }
   return true;
