@@ -6266,6 +6266,7 @@ const applyPoisonCloud = (
   ];
   const logs = [
     `«${attacker.name}»: «Ядовитое Облако» Ур.${level} накрыло Гексон ${centerKey}.`,
+    'Гексон с Ядовитым Облаком — Зона Плохой Видимости, но не Укрытие.',
   ];
   const affectedIds = deployedUnits(units)
     .filter(

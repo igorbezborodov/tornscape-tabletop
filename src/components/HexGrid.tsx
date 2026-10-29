@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import { ARTIFACT_NAME, attackForecastFor, attackForecastForTarget, autoMovePathFor, movePathOptionsFor, pendingLinkedDeploymentIds, reservePlacementAnchors, useGameStore } from '../store/gameStore';
+import { ARTIFACT_NAME, attackForecastFor, attackForecastForTarget, autoMovePathFor, canSeeInState, movePathOptionsFor, pendingLinkedDeploymentIds, reservePlacementAnchors, useGameStore } from '../store/gameStore';
 import { avangardLevel, hasAbility } from '../lib/abilities';
 import { promptFor } from '../agent/prompts';
 import { useAgentConfigStore } from '../agent/configStore';
@@ -1339,6 +1339,29 @@ const HexGrid = () => {
   const inspectedEquipment = (inspectedUnit?.equipment ?? [])
     .filter(item => !item.discarded)
     .map(item => item.name);
+  const inspectedTargetNote = (() => {
+    if (!inspectedUnit || !activation?.selectedActionId) return null;
+    const active = units.find(item => item.id === activation.unitId);
+    if (!active || active.player === inspectedUnit.player) return null;
+    const tile = active.attackTiles.find(
+      item => item.id === activation.selectedActionId,
+    );
+    if (
+      !tile ||
+      (tile.kind !== 'rangedAttack' &&
+        tile.kind !== 'meleeAttack' &&
+        tile.kind !== 'counterAttack')
+    ) {
+      return null;
+    }
+    if (activation.targetIds.includes(inspectedUnit.id)) {
+      return 'Доступна как цель выбранного действия.';
+    }
+    if (!canSeeInState(gameState, active, inspectedUnit).visible) {
+      return 'Скрыта Укрытием (ландшафт, Эфирный Вихрь или дым); Ядовитое облако — только Зона Плохой Видимости.';
+    }
+    return 'Недоступна: проверьте дальность, сектор атаки и защиту союзников.';
+  })();
   const inspectOverlay = (() => {
     if (!inspectedUnit) return null;
     const rect = svgRef.current?.getBoundingClientRect();
@@ -1931,7 +1954,7 @@ const HexGrid = () => {
           <g style={{ pointerEvents: 'none' }}>
             {poisonCloudCells.map(cell => (
               <g key={cell.key}>
-                <title>{`Ядовитое облако Ур.${cell.level}`}</title>
+                <title>{`Ядовитое облако Ур.${cell.level} — Зона Плохой Видимости (не Укрытие)`}</title>
                 <path
                   d={hexPath(cell.x, cell.y, HEX_SIZE - HEX_INSET)}
                   fill="rgba(72, 160, 92, 0.18)"
@@ -2117,6 +2140,20 @@ const HexGrid = () => {
               {(inspectedUnit.keywords ?? []).length > 0 && (
                 <div style={{ marginTop: 4, opacity: 0.85 }}>
                   {(inspectedUnit.keywords ?? []).slice(0, 4).join(' · ')}
+                </div>
+              )}
+              {inspectedTargetNote && (
+                <div
+                  style={{
+                    marginTop: 6,
+                    padding: '4px 6px',
+                    borderRadius: 5,
+                    background: '#22313f',
+                    color: '#d9e6f2',
+                    fontSize: 11,
+                  }}
+                >
+                  {inspectedTargetNote}
                 </div>
               )}
             </div>
