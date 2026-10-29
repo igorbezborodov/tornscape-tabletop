@@ -58,13 +58,18 @@ import {
 } from './effectRuntime';
 import type { EffectDefinition, EffectOperation, UnitProperties } from '../types/effects';
 
-/** Пул кубиков словами: «Атака 2 · Ловкость 2 · Мастерство 2». */
+/** Пул кубиков цветными квадратами: красные — Атака, зелёные — Ловкость,
+ *  чёрные — Мастерство, белые — Защита. */
 const describeDicePool = (pool: Partial<DicePool>): string => {
-  const parts: string[] = [];
-  if ((pool.attack ?? 0) > 0) parts.push(`Атака ${pool.attack}`);
-  if ((pool.agility ?? 0) > 0) parts.push(`Ловкость ${pool.agility}`);
-  if ((pool.mastery ?? 0) > 0) parts.push(`Мастерство ${pool.mastery}`);
-  if ((pool.defense ?? 0) > 0) parts.push(`Защита ${pool.defense}`);
+  const groups: Array<[number, string, string]> = [
+    [pool.attack ?? 0, '🟥', 'Атака'],
+    [pool.agility ?? 0, '🟩', 'Ловкость'],
+    [pool.mastery ?? 0, '⬛', 'Мастерство'],
+    [pool.defense ?? 0, '⬜', 'Защита'],
+  ];
+  const parts = groups
+    .filter(([count]) => count > 0)
+    .map(([count, square, label]) => `${square.repeat(count)} ${label}`);
   return parts.length > 0 ? parts.join(' · ') : '—';
 };
 
