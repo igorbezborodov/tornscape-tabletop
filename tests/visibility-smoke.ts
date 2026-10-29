@@ -28,9 +28,13 @@ const centers = new Set(
     { q: 12, r: -4 },
   ].map(hexKey),
 );
-const terrain = new Map([[hexKey({ q: 3, r: -1 }), { type: 'ruins' as const }]]);
+const terrain = new Map([
+  [hexKey({ q: 3, r: -1 }), { type: 'ruins' as const }],
+  [hexKey({ q: 4, r: -1 }), { type: 'ruins' as const }],
+]);
 
-const target = unit('target', { q: 6, r: -2 });
+// Цель стоит в Гексе, который действительно смежен с укрытием.
+const target = unit('target', { q: 5, r: -1 });
 
 // Атакующий на той же Линии Гексонов, что и цель, видит её, даже если
 // формально находится в секторе Слепой Зоны или рядом с укрытием.
@@ -43,6 +47,15 @@ if (!canSee(sameLine, target, terrain, centers).visible) {
 const behindCover = unit('behind-cover', { q: 2, r: -3 });
 if (canSee(behindCover, target, terrain, centers).visible) {
   throw new Error('Цель за укрытием должна быть скрыта со стороны Слепой Зоны');
+}
+
+// Та же соседняя группа Гексонов, но конкретный Гекс цели не касается
+// укрытия — цель видна.
+const farInAdjacentHexson = unit('far', { q: 7, r: -2 });
+if (!canSee(behindCover, farInAdjacentHexson, terrain, centers).visible) {
+  throw new Error(
+    'Цель в соседнем Гексоне, но не в смежном с укрытием Гексе должна быть видна',
+  );
 }
 
 // Если укрытие у самого стрелка, его Слепая Зона тоже скрывает цель.

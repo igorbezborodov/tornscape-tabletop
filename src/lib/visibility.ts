@@ -17,6 +17,8 @@ import {
   HEXSON_DIRS,
   hexDistance,
   hexKey,
+  hexNeighbors,
+  hexesOfHexson,
   hexsonDirectionIndex,
   hexsonLine,
   hexsonNeighbors,
@@ -143,6 +145,7 @@ const blindedByOwnCover = (
   other: Unit,
   covers: Set<string>,
   hexsonCenters: Set<string>,
+  coverHexKeys: Set<string>,
 ): boolean => {
   if (observer.size === 'huge') return false;
   const observerCenter = hexsonOf(observer.position, hexsonCenters);
@@ -153,13 +156,23 @@ const blindedByOwnCover = (
   ) {
     return false;
   }
-  const observerCovers = hexsonNeighbors(observerCenter).filter(neighbour =>
-    covers.has(hexKey(neighbour)),
+  const observerNeighbourHexes = new Set(
+    hexNeighbors(observer.position).map(hexKey),
   );
+  const observerCovers = [...covers].filter(coverKey => {
+    const [q, r] = coverKey.split(',').map(Number);
+    return hexesOfHexson({ q, r }).some(
+      hex =>
+        coverHexKeys.has(hexKey(hex)) &&
+        observerNeighbourHexes.has(hexKey(hex)),
+    );
+  });
   if (observerCovers.length === 0) return false;
 
   if (observer.size === 'big') {
-    return observerCovers.some(cover => {
+    return observerCovers.some(coverKey => {
+      const [q, r] = coverKey.split(',').map(Number);
+      const cover = { q, r };
       const line = hexsonLine(observerCenter, cover);
       const lineBeyond = line.concat(
         line.map((hex, index) => {
@@ -173,9 +186,10 @@ const blindedByOwnCover = (
     });
   }
 
-  return observerCovers.some(cover =>
-    blindZone(observerCenter, cover).has(hexKey(otherCenter)),
-  );
+  return observerCovers.some(coverKey => {
+    const [q, r] = coverKey.split(',').map(Number);
+    return blindZone(observerCenter, { q, r }).has(hexKey(otherCenter));
+  });
 };
 
 export const canSee = (
@@ -185,9 +199,22 @@ export const canSee = (
   hexsonCenters: Set<string>,
   extraCovers?: Set<string>,
 ): VisibilityResult => {
-  const covers = coverHexsons(terrain, hexsonCenters);
+  const terrainCovers = coverHexsons(terrain, hexsonCenters);
+  const covers = new Set(terrainCovers);
   if (extraCovers) {
     for (const cover of extraCovers) covers.add(cover);
+  }
+  const terrainCoverHexKeys = new Set<string>();
+  for (const [key, data] of terrain.entries()) {
+    if (isCoverTerrain(data.type)) terrainCoverHexKeys.add(key);
+  }
+  const coverHexKeys = new Set(terrainCoverHexKeys);
+  for (const key of covers) {
+    if (terrainCovers.has(key)) continue;
+    const [q, r] = key.split(',').map(Number);
+    for (const hex of hexesOfHexson({ q, r })) {
+      coverHexKeys.add(hexKey(hex));
+    }
   }
   const attackerCenter = hexsonOf(attacker.position, hexsonCenters);
   const targetCenter = hexsonOf(target.position, hexsonCenters);
@@ -206,12 +233,14 @@ export const canSee = (
     attacker,
     covers,
     hexsonCenters,
+    coverHexKeys,
   );
   const attackerHidden = blindedByOwnCover(
     attacker,
     target,
-    coverHexsons(terrain, hexsonCenters),
+    terrainCovers,
     hexsonCenters,
+    terrainCoverHexKeys,
   );
   const inBlind = targetHidden || attackerHidden;
   return {

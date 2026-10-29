@@ -1,4 +1,4 @@
-import { hexKey, hexsonDistance, hexsonNeighbors } from '../src/lib/hex';
+import { hexKey, hexNeighbors, hexesOfHexson, hexsonDistance, hexsonNeighbors } from '../src/lib/hex';
 import { canSee } from '../src/lib/visibility';
 import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, RosterUnitInput } from '../src/types/game';
@@ -47,28 +47,42 @@ const farCenter = centers.find(item => hexsonDistance(start, item) === 5);
 if (!farCenter) throw new Error('Нет Гексона на дистанции 5');
 
 // Ищем Гексон цели в 4 Гексонах и соседний Вихрь в 3 Гексонах,
-// за которым цель действительно скрыта.
-let targetCenter: { q: number; r: number } | null = null;
+// за которым цель действительно скрыта. Цель должна стоять в Гексе,
+// который касается Гексона Вихря.
+let targetPosition: { q: number; r: number } | null = null;
 let coverCenter: { q: number; r: number } | null = null;
 for (const candidate of centers.filter(item => hexsonDistance(start, item) === 4)) {
   for (const cover of hexsonNeighbors(candidate)) {
     if (hexsonDistance(start, cover) >= hexsonDistance(start, candidate)) continue;
-    const hidden = !canSee(
-      { ...shooter, position: start },
-      { ...target, position: candidate },
-      emptyTerrain,
-      base.hexsonCenters,
-      new Set([hexKey(cover)]),
-    ).visible;
-    if (hidden) {
-      targetCenter = candidate;
-      coverCenter = cover;
-      break;
+    const coverHexKeys = new Set(
+      hexesOfHexson(cover).map(hex => hexKey(hex)),
+    );
+    for (const targetHex of hexesOfHexson(candidate)) {
+      if (
+        !hexNeighbors(targetHex).some(hex =>
+          coverHexKeys.has(hexKey(hex)),
+        )
+      ) {
+        continue;
+      }
+      const hidden = !canSee(
+        { ...shooter, position: start },
+        { ...target, position: targetHex },
+        emptyTerrain,
+        base.hexsonCenters,
+        new Set([hexKey(cover)]),
+      ).visible;
+      if (hidden) {
+        targetPosition = targetHex;
+        coverCenter = cover;
+        break;
+      }
     }
+    if (targetPosition) break;
   }
-  if (targetCenter) break;
+  if (targetPosition) break;
 }
-if (!targetCenter || !coverCenter) {
+if (!targetPosition || !coverCenter) {
   throw new Error('Не найдена геометрия «цель за Вихрем»');
 }
 
@@ -93,7 +107,7 @@ const prepare = (withWhirlwind: boolean) => {
         : item.id === target.id
           ? {
               ...target,
-              position: targetCenter!,
+              position: targetPosition!,
               deployed: true,
               reserve: false,
               hp: 10,
