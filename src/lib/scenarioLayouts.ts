@@ -216,15 +216,17 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
 
   domination: {
     zones: 'topBottom',
+    // Официальная схема: на среднем ряду чередуются Вихрь, Маркер, Укрытие,
+    // Маркер, Укрытие, Маркер, Укрытие — все семь Гексонов ряда заняты.
     covers: [
-      { x: 0.372, y: 0.497 },
-      { x: 0.636, y: 0.512 },
-      { x: 0.888, y: 0.494 },
+      { x: 0.3348, y: 0.497 },
+      { x: 0.6652, y: 0.503 },
+      { x: 0.9955, y: 0.5089 },
     ],
     whirlwinds: [
-      { x: 0.112, y: 0.496, ether: 3, orientation: 4 },
-      { x: 0.563, y: 0.375, ether: 3, orientation: 0 },
-      { x: 0.435, y: 0.624, ether: 3, orientation: 2 },
+      { x: 0.0045, y: 0.4911, ether: 3, orientation: 4 },
+      { x: 0.5848, y: 0.3373, ether: 3, orientation: 0 },
+      { x: 0.4152, y: 0.6627, ether: 3, orientation: 2 },
     ],
   },
 
@@ -305,9 +307,9 @@ export const SCENARIO_MARKERS: Partial<Record<ScenarioId, ScenarioMarkerPoint[]>
     { x: 0.628, y: 0.755, kind: 'common', owner: null },
   ],
   domination: [
-    { x: 0.241, y: 0.499, kind: 'common', owner: null },
-    { x: 0.5, y: 0.498, kind: 'common', owner: null },
-    { x: 0.756, y: 0.499, kind: 'common', owner: null },
+    { x: 0.1696, y: 0.4941, kind: 'common', owner: null },
+    { x: 0.5, y: 0.5, kind: 'common', owner: null },
+    { x: 0.8304, y: 0.5059, kind: 'common', owner: null },
   ],
   sabotage: [
     { x: 0.298, y: 0.379, kind: 'common', owner: 'player1' },
