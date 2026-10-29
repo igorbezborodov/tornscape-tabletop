@@ -1,7 +1,13 @@
 import { canSeeInState, reflectorTargetAllowed, type GameState } from '../../store/gameStore';
 import { actionById } from '../../lib/actions';
-import { hexDistance, hexKey } from '../../lib/hex';
+import { hexDistance, hexKey, hexsonDistance, hexsonOf } from '../../lib/hex';
 import { attackDistance, unitDistance } from '../../lib/footprint';
+import {
+  equipmentActionScore,
+  equipmentAttackScore,
+  equipmentDefenseScore,
+  equipmentInvestigateScore,
+} from '../equipment';
 import type { HexCoord, PlayerId, TerrainType, Unit } from '../../types/game';
 import {
   priceAdjustedUnitPriorBonus,
@@ -120,12 +126,25 @@ const positionScore = (
   // заходить в него без отдельной цели (например, «Исследовать»),
   // поэтому центр штрафуется значительно сильнее соседних Гексов.
   const vortex = onWhirlwind ? -30 : nearWhirlwind ? -2 : 0;
+  const investigateSpot =
+    equipmentInvestigateScore(unit) > 0 &&
+    !onWhirlwind &&
+    state.whirlwinds.some(whirlwind =>
+      hexsonDistance(
+        hexsonOf(whirlwind.position, state.hexsonCenters),
+        hexsonOf(hex, state.hexsonCenters),
+      ) <= 1,
+    )
+      ? 3
+      : 0;
   const smoke = state.smokeCharges.some(
     charge => hexDistance(charge.position, hex) <= 1,
   )
     ? 0.5
     : 0;
-  return approach + objective + terrainScore(state, hex) + vortex + smoke;
+  return (
+    approach + objective + terrainScore(state, hex) + vortex + smoke + investigateSpot
+  );
 };
 
 const attackScore = (
@@ -152,8 +171,13 @@ const attackScore = (
     .map(tile => {
       const damage = tile.damage ?? 1;
       const attackDice =
-        (tile.pool?.attack ?? 0) + (tile.pool?.mastery ?? 0);
-      const defense = target.defensePool.defense + target.defenseBonus;
+        (tile.pool?.attack ?? 0) +
+        (tile.pool?.mastery ?? 0) +
+        equipmentAttackScore(attacker);
+      const defense =
+        target.defensePool.defense +
+        target.defenseBonus +
+        equipmentDefenseScore(target, tile.damageType);
       const expected = damage * Math.max(0.5, (attackDice + 1) / 2 - defense * 0.3);
       const kill = expected >= target.hp ? target.points * 2 : 0;
       const wounded = target.hp * 2 <= target.maxHp ? 2 : 0;
@@ -234,11 +258,16 @@ const scoreAction = (
   }
   if (tile.kind === 'healWounds') return 8;
   if (tile.kind === 'dispel') return 6;
-  if (tile.kind === 'investigate') return 2;
+  if (tile.kind === 'investigate') {
+    return 2 + equipmentInvestigateScore(unit) * 2;
+  }
   if (tile.kind === 'takeItem') return 2;
   if (tile.kind === 'concentrate') return 1;
   if (tile.kind === 'defend') return 1;
   if (tile.kind === 'summon') return 2;
+  if (tile.kind === 'equipment' || tile.kind === 'itemAction') {
+    return 1 + equipmentActionScore(unit, tile.id);
+  }
   return 1;
 };
 
@@ -294,7 +323,33 @@ const scoreDeployment = (
     ? -Math.min(...allies.map(ally => hexDistance(ally.position, hex))) * 0.8
     : 0;
   const objective = -nearestObjectiveDistance(state, hex) * 0.5;
-  return -enemyDistance * 1.5 + objective + terrainScore(state, hex) + cohesion;
+  const compass = equipmentInvestigateScore(unit);
+  const whirlwindDistance = state.whirlwinds.reduce(
+    (best, whirlwind) =>
+      Math.min(
+        best,
+        hexsonDistance(
+          hexsonOf(whirlwind.position, state.hexsonCenters),
+          hexsonOf(hex, state.hexsonCenters),
+        ),
+      ),
+    Number.POSITIVE_INFINITY,
+  );
+  const whirlwindPlan =
+    Number.isFinite(whirlwindDistance)
+      ? whirlwindDistance === 0
+        ? -4
+        : compass > 0 && whirlwindDistance <= 2
+          ? compass
+          : 0
+      : 0;
+  return (
+    -enemyDistance * 1.5 +
+    objective +
+    terrainScore(state, hex) +
+    cohesion +
+    whirlwindPlan
+  );
 };
 
 const optionScore = (optionId: string): number => {

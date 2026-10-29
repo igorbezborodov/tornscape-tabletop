@@ -16,6 +16,7 @@ import { promptFor } from './prompts';
 import { applyAgentCommand, legalCommandsFor } from './legal';
 import { createRandomPolicy, type AgentPolicy } from './policy/random';
 import { createHeuristicPolicy } from './policy/heuristic';
+import { recommendedConsumable } from './equipment';
 import type { AgentPriors } from '../lib/agentPriors';
 
 export type AgentRunnerConfig = {
@@ -96,19 +97,9 @@ export class AgentRunner {
     if (!unit || unit.dead || unit.hp <= 0) return null;
     if (this.config.controllers[unit.player].kind !== 'bot') return null;
 
-    const potion = (unit.equipment ?? []).find(item => {
-      if (item.discarded) return false;
-      if (item.slug === 'healing_potion') {
-        return unit.hp < unit.maxHp;
-      }
-      if (item.slug === 'antidote') {
-        return unit.stateMarkers.includes('poisoned');
-      }
-      if (item.slug === 'potion_of_purity') {
-        return unit.stateMarkers.length > 0;
-      }
-      return false;
-    });
+    const slug = recommendedConsumable(unit);
+    if (!slug) return null;
+    const potion = (unit.equipment ?? []).find(item => item.slug === slug);
     if (!potion) return null;
     const key = `${state.turn}:${state.phase}:${unit.id}:${potion.slug}`;
     if (this.consumableHandled.has(key)) return null;

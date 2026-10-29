@@ -1,0 +1,223 @@
+/**
+ * Эвристические профили всего снаряжения.
+ *
+ * Числа — не правила, а приоритеты для бота: насколько карта усиливает
+ * атаку/защиту/мобильность/исследование и насколько полезна как действие.
+ * Пассивные бонусы дополнительно читаются из `equipmentBonuses` юнита.
+ */
+export type EquipmentProfile = {
+  attack: number;
+  defense: number;
+  mobility: number;
+  investigate: number;
+  utility: number;
+  consumable?:
+    | 'heal'
+    | 'poisonCleanse'
+    | 'markerCleanse'
+    | 'panicCleanse'
+    | 'burningCleanse'
+    | 'stunCleanse'
+    | 'slowCleanse'
+    | 'defensive'
+    | 'movement';
+};
+
+const NONE: EquipmentProfile = {
+  attack: 0,
+  defense: 0,
+  mobility: 0,
+  investigate: 0,
+  utility: 0,
+};
+
+const PROFILES: Record<string, EquipmentProfile> = {
+  amulet_forest_blessing: { attack: 0, defense: 2, mobility: 0, investigate: 0, utility: 1 },
+  amulet_divine_gaze: { attack: 0, defense: 0, mobility: 0, investigate: 0, utility: 2 },
+  ap_shells: { attack: 3, defense: 0, mobility: 0, investigate: 0, utility: 1 },
+  chaos_grenade: { attack: 1, defense: 0, mobility: 0, investigate: 0, utility: 4 },
+  armor_opsor: { attack: 0, defense: 3, mobility: 0, investigate: 0, utility: 1 },
+  seed_stock: { attack: 0, defense: 0, mobility: 0, investigate: 0, utility: 4 },
+  food_supplies: { attack: 2, defense: 1, mobility: 0, investigate: 0, utility: 1, consumable: 'defensive' },
+  seal_fire_defence: { attack: 0, defense: 2, mobility: 0, investigate: 0, utility: 1, consumable: 'defensive' },
+  will_potion: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 0, consumable: 'panicCleanse' },
+  healing_potion: { attack: 0, defense: 0, mobility: 0, investigate: 0, utility: 0, consumable: 'heal' },
+  frost_potion: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 0, consumable: 'burningCleanse' },
+  potion_of_purity: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 0, consumable: 'markerCleanse' },
+  clarity_potion: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 0, consumable: 'stunCleanse' },
+  symbol_of_faith: { attack: 0, defense: 2, mobility: 0, investigate: 0, utility: 1 },
+  fate_cards: { attack: 2, defense: 0, mobility: 0, investigate: 0, utility: 1 },
+  blades_of_bloodthirst: { attack: 3, defense: 0, mobility: 0, investigate: 0, utility: 1 },
+  shroud_ring: { attack: 0, defense: 2, mobility: 0, investigate: 0, utility: 0 },
+  ring_of_resistance: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 0 },
+  wild_force_pendant: { attack: 0, defense: 0, mobility: 0, investigate: 0, utility: 3 },
+  assassins_pendant: { attack: 2, defense: 1, mobility: 0, investigate: 0, utility: 0 },
+  stasis_pendant: { attack: 0, defense: 0, mobility: 0, investigate: 0, utility: 3 },
+  scions_mask: { attack: 0, defense: 3, mobility: 0, investigate: 0, utility: 1 },
+  mark_wild_rage: { attack: 3, defense: 0, mobility: 0, investigate: 0, utility: 0 },
+  sword_lightning: { attack: 4, defense: 0, mobility: 0, investigate: 0, utility: 1 },
+  sword_despis: { attack: 3, defense: 0, mobility: 0, investigate: 0, utility: 1 },
+  inevitable_merger: { attack: 2, defense: 0, mobility: 0, investigate: 0, utility: 2 },
+  leather_sling: { attack: 2, defense: 0, mobility: 0, investigate: 0, utility: 0 },
+  champions_glove: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 2 },
+  seal_of_the_eradication_of_heresy: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 3 },
+  seal_faith: { attack: 0, defense: 0, mobility: 0, investigate: 0, utility: 2 },
+  seal_chasm_wings: { attack: 0, defense: 0, mobility: 3, investigate: 0, utility: 1, consumable: 'movement' },
+  garkrand_seal: { attack: 0, defense: 3, mobility: 0, investigate: 0, utility: 0, consumable: 'defensive' },
+  portal_stone: { attack: 0, defense: 0, mobility: 3, investigate: 0, utility: 2 },
+  staff_fireheart: { attack: 2, defense: 0, mobility: 0, investigate: 0, utility: 0 },
+  belt_strength: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 0 },
+  call_of_the_roots: { attack: 0, defense: 0, mobility: 3, investigate: 0, utility: 1, consumable: 'movement' },
+  chasm_minion: { attack: 1, defense: 1, mobility: 0, investigate: 0, utility: 0 },
+  antidote: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 0, consumable: 'poisonCleanse' },
+  axe_harverster: { attack: 4, defense: 0, mobility: 0, investigate: 0, utility: 1 },
+  signal_device: { attack: 0, defense: 0, mobility: 0, investigate: 0, utility: 4 },
+  captain_symbol: { attack: 1, defense: 0, mobility: 0, investigate: 0, utility: 2 },
+  warming_potion: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 0, consumable: 'slowCleanse' },
+  planned_ambush: { attack: 0, defense: 0, mobility: 0, investigate: 0, utility: 2 },
+  flame_stabilizer: { attack: 2, defense: 0, mobility: 0, investigate: 0, utility: 0 },
+  absorption_sphere: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 2 },
+  thorny_mace: { attack: 3, defense: 0, mobility: 0, investigate: 0, utility: 1 },
+  thorn_armor: { attack: 1, defense: 2, mobility: 0, investigate: 0, utility: 0 },
+  reinforced_plates: { attack: 0, defense: 3, mobility: 0, investigate: 0, utility: 0, consumable: 'defensive' },
+  lion_shield: { attack: 0, defense: 2, mobility: 0, investigate: 0, utility: 0 },
+  necro_horse: { attack: 0, defense: 2, mobility: -1, investigate: 0, utility: 0 },
+  improved_serum: { attack: 0, defense: 2, mobility: 0, investigate: 0, utility: 1 },
+  black_lute: { attack: 2, defense: 0, mobility: 0, investigate: 0, utility: 1 },
+  aether_compass: { attack: 0, defense: 0, mobility: 0, investigate: 3, utility: 0 },
+  poison_arrows: { attack: 2, defense: 0, mobility: 0, investigate: 0, utility: 1 },
+};
+
+export const hasEquipmentProfile = (slug: string): boolean => slug in PROFILES;
+
+export const equipmentProfileFor = (slug: string): EquipmentProfile =>
+  PROFILES[slug] ?? NONE;
+
+export const equipmentProfilesOf = (unit: {
+  equipment?: Array<{ slug: string; discarded?: boolean }>;
+}): EquipmentProfile[] =>
+  (unit.equipment ?? [])
+    .filter(item => !item.discarded)
+    .map(item => equipmentProfileFor(item.slug));
+
+export const equipmentAttackScore = (unit: {
+  equipment?: Array<{ slug: string; discarded?: boolean }>;
+  equipmentBonuses?: {
+    attackAgility?: number;
+    rangedTimeReduction?: number;
+    noCounter?: boolean;
+  };
+}): number => {
+  const profiles = equipmentProfilesOf(unit);
+  const base = profiles.reduce((total, profile) => total + profile.attack, 0);
+  return (
+    base +
+    (unit.equipmentBonuses?.attackAgility ?? 0) * 1.2 +
+    (unit.equipmentBonuses?.rangedTimeReduction ?? 0) * 0.4 +
+    (unit.equipmentBonuses?.noCounter ? 0.4 : 0)
+  );
+};
+
+export const equipmentDefenseScore = (
+  unit: {
+    equipment?: Array<{ slug: string; discarded?: boolean }>;
+    equipmentBonuses?: {
+      defenseVsType?: Record<string, number>;
+      defenseVsGodCards?: number;
+      rangedRangeReduction?: number;
+    };
+  },
+  damageType?: string,
+): number => {
+  const profiles = equipmentProfilesOf(unit);
+  const base = profiles.reduce((total, profile) => total + profile.defense, 0);
+  return (
+    base +
+    (damageType
+      ? (unit.equipmentBonuses?.defenseVsType?.[damageType] ?? 0) * 1.5
+      : 0) +
+    (unit.equipmentBonuses?.defenseVsGodCards ?? 0) * 0.5 +
+    (unit.equipmentBonuses?.rangedRangeReduction ?? 0) * 0.5
+  );
+};
+
+export const equipmentInvestigateScore = (unit: {
+  equipment?: Array<{ slug: string; discarded?: boolean }>;
+}): number =>
+  equipmentProfilesOf(unit).reduce(
+    (total, profile) => total + profile.investigate,
+    0,
+  );
+
+export const equipmentMobilityScore = (unit: {
+  equipment?: Array<{ slug: string; discarded?: boolean }>;
+}): number =>
+  equipmentProfilesOf(unit).reduce(
+    (total, profile) => total + profile.mobility,
+    0,
+  );
+
+export const equipmentActionScore = (
+  unit: { equipment?: Array<{ slug: string; discarded?: boolean }> },
+  actionId: string,
+): number => {
+  if (!actionId.startsWith('equip:')) return 0;
+  const slug = actionId.slice('equip:'.length);
+  if (
+    !(unit.equipment ?? []).some(
+      item => item.slug === slug && !item.discarded,
+    )
+  ) {
+    return 0;
+  }
+  const profile = equipmentProfileFor(slug);
+  return profile.utility + profile.attack;
+};
+
+export type ConsumableTag = NonNullable<EquipmentProfile['consumable']>;
+
+/** Приоритет расходников: лечение и снятие состояний раньше баффов. */
+const CONSUMABLE_PRIORITY: ConsumableTag[] = [
+  'heal',
+  'poisonCleanse',
+  'markerCleanse',
+  'panicCleanse',
+  'burningCleanse',
+  'stunCleanse',
+  'slowCleanse',
+  'defensive',
+  'movement',
+];
+
+/** Первый расходник, который стоит применить сейчас. */
+export const recommendedConsumable = (
+  unit: {
+    id: string;
+    hp: number;
+    maxHp: number;
+    stateMarkers: string[];
+    equipment?: Array<{ slug: string; discarded?: boolean }>;
+  },
+): string | null => {
+  const candidates: Array<{ slug: string; tag: ConsumableTag }> = [];
+  const markers = new Set(unit.stateMarkers);
+  for (const item of unit.equipment ?? []) {
+    if (item.discarded) continue;
+    const tag = equipmentProfileFor(item.slug).consumable;
+    if (!tag) continue;
+    if (tag === 'heal' && unit.hp >= unit.maxHp) continue;
+    if (tag === 'poisonCleanse' && !markers.has('poisoned')) continue;
+    if (tag === 'markerCleanse' && unit.stateMarkers.length === 0) continue;
+    if (tag === 'panicCleanse' && !markers.has('panic')) continue;
+    if (tag === 'burningCleanse' && !markers.has('burning')) continue;
+    if (tag === 'stunCleanse' && !markers.has('stunned')) continue;
+    if (tag === 'slowCleanse' && !markers.has('slowed')) continue;
+    if (tag === 'defensive' && unit.hp > Math.ceil(unit.maxHp / 2)) continue;
+    candidates.push({ slug: item.slug, tag });
+  }
+  candidates.sort(
+    (a, b) =>
+      CONSUMABLE_PRIORITY.indexOf(a.tag) - CONSUMABLE_PRIORITY.indexOf(b.tag),
+  );
+  return candidates[0]?.slug ?? null;
+};
