@@ -648,7 +648,9 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
       store.finishDeployment();
       return true;
     case 'discardEquipment':
-      store.discardEquipment(command.unitId, command.slug);
+      store.discardEquipment(command.unitId, command.slug, {
+        allowBot: true,
+      });
       return true;
     case 'selectAction':
       store.selectAction(command.actionId);

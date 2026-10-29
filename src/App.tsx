@@ -579,7 +579,8 @@ function App() {
                 </button>
               )}
 
-              {(active.equipment ?? []).some(item => !item.discarded) && (
+              {(active.equipment ?? []).some(item => !item.discarded) &&
+                controllers[active.player]?.kind !== 'bot' && (
                 <div>
                   <div style={{ opacity: 0.8 }}>Снаряжение:</div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

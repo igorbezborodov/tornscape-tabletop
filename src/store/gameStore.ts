@@ -3603,7 +3603,11 @@ export type GameState = {
   /** Закрыть окно Карт Богов на границе Активации и продолжить ход. */
   passGodReactionWindow: () => void;
   /** Сбросить снаряжение и применить его разовый эффект. */
-  discardEquipment: (unitId: string, slug: string) => void;
+  discardEquipment: (
+    unitId: string,
+    slug: string,
+    options?: { allowBot?: boolean },
+  ) => void;
   /** Выбрать цель для сбрасываемого снаряжения. */
   chooseEquipmentChoice: (optionId: string) => void;
   /** Применить или отклонить «Печать Искоренения Ереси». */
@@ -8946,7 +8950,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     log('Розыгрыш Карты Бога отменён.', 'Карты Богов');
   },
 
-  discardEquipment: (unitId, slug) => {
+  discardEquipment: (unitId, slug, options = {}) => {
     const state = get();
     if (state.pendingFeast) {
       log('Сначала разрешите перенос Маркера по «Пиру».', 'Карты Богов');
@@ -8973,6 +8977,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     const unit = state.units.find(item => item.id === unitId);
     const equipment = unit?.equipment?.find(item => item.slug === slug && !item.discarded);
     if (!unit || !equipment) return;
+    if (
+      !options.allowBot &&
+      useAgentConfigStore.getState().controllers[unit.player]?.kind !== 'human'
+    ) {
+      log(
+        'Снаряжение миниатюры, которой управляет бот, нельзя сбросить вручную.',
+        'Снаряжение',
+      );
+      return;
+    }
     if (state.setupStage !== 'complete' || state.matchFinished) return;
     if (unit.hp <= 0 || unit.dead) {
       log('Снаряжение нельзя применить к погибшей миниатюре.', 'Снаряжение');
