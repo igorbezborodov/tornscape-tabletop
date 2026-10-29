@@ -42,7 +42,7 @@ const canActivate = (
   !unit.dead &&
   unit.hp > 0 &&
   !unit.isItem &&
-  !(unit.activated && unit.reactivations >= 1);
+  !unit.activated;
 
 const faithEnough = (
   state: GameState,
@@ -412,7 +412,7 @@ const canActivateReserve = (
   !unit.dead &&
   unit.hp > 0 &&
   !unit.isItem &&
-  !(unit.activated && unit.reactivations >= 1);
+  !unit.activated;
 
 const unitHasRuleText = (
   unit: GameState['units'][number],
