@@ -8740,7 +8740,26 @@ export const useGameStore = create<GameState>((set, get) => ({
       return { allowed: false, reason: 'Карта отсутствует в реестре эффектов.' };
     }
     if (!canPayGodCard(player, card, state.faithByDomain)) {
-      return { allowed: false, reason: 'Не хватает цветных Маркеров Веры.' };
+      const need = Object.entries(godCardDomainCost(card)) as Array<
+        [DomainSlug, number]
+      >;
+      const needText = need
+        .filter(([, amount]) => amount > 0)
+        .map(([domain, amount]) => `${DOMAIN_LABEL[domain]} — ${amount}`)
+        .join(', ');
+      const haveText = (
+        Object.entries(state.faithByDomain[player]) as Array<
+          [DomainSlug, number]
+        >
+      )
+        .map(([domain, amount]) => `${DOMAIN_LABEL[domain]} ${amount}`)
+        .join(', ');
+      return {
+        allowed: false,
+        reason:
+          `Не хватает цветных Маркеров Веры. Нужно: ${needText || '—'}. ` +
+          `Есть: ${haveText}. Всего Маркеров Веры: ${state.faithMarkers[player]}.`,
+      };
     }
     return godCardWindow(card, state);
   },
@@ -13092,6 +13111,38 @@ export const useGameStore = create<GameState>((set, get) => ({
           : unit,
       );
     }
+    // Старые сохранения могли получить Веру за жертву только в общий счёт,
+    // без цвета домена. При загрузке приписываем такие Маркеры домену Лидера,
+    // чтобы их можно было тратить на Карты Богов.
+    if (Array.isArray(data.units) && data.faithMarkers && data.faithByDomain) {
+      const units = data.units as Unit[];
+      const totals = {
+        ...(data.faithMarkers as Record<PlayerId, number>),
+      };
+      const byDomain = {
+        ...(data.faithByDomain as Record<
+          PlayerId,
+          Record<DomainSlug, number>
+        >),
+      };
+      for (const player of ['player1', 'player2'] as const) {
+        const domains = { ...byDomain[player] };
+        const assigned = Object.values(domains).reduce(
+          (sum, amount) => sum + (amount ?? 0),
+          0,
+        );
+        const unassigned = (totals[player] ?? 0) - assigned;
+        if (unassigned > 0) {
+          const owner =
+            units.find(unit => unit.player === player && unit.isLeader) ??
+            units.find(unit => unit.player === player);
+          const domain = owner?.faithDomains?.[0] ?? 'torgvar';
+          domains[domain] = (domains[domain] ?? 0) + unassigned;
+          byDomain[player] = domains;
+        }
+      }
+      data.faithByDomain = byDomain;
+    }
     // Снимок может быть сделан до первого Действия: откат Активации
     // привязан к модульным переменным и после перезагрузки не восстанавливается.
     activationStartSnapshot = null;
@@ -17109,16 +17160,25 @@ export const useGameStore = create<GameState>((set, get) => ({
             : item;
         });
         const current = get();
+        const faithDomain =
+          unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+        const credited = creditFaithMarkers(
+          current.faithMarkers,
+          current.faithByDomain,
+          stats,
+          unit.player,
+          2,
+          faithDomain,
+        );
         set({
-          faithMarkers: {
-            ...current.faithMarkers,
-            [unit.player]: current.faithMarkers[unit.player] + 2,
-          },
+          faithMarkers: credited.faithMarkers,
+          faithByDomain: credited.faithByDomain,
+          stats: credited.stats,
         });
         entries.push(
           `Все союзники теряют Маркер «Паника». ${
             unit.player === 'player1' ? 'Игрок 1' : 'Игрок 2'
-          } получает 2 Маркера Веры.`,
+          } получает 2 Маркера Веры «${DOMAIN_LABEL[faithDomain]}».`,
         );
       } else if (category === 'platform') {
         if (target.onPlatform) {
