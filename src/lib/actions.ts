@@ -152,9 +152,17 @@ export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
       !discardedEquipment.has(tile.id.slice('equip:'.length)),
   );
   const cardKinds = new Set(activeCardTiles.map(tile => tile.kind));
+  const hasPrintedInvestigate = activeCardTiles.some(
+    tile => tile.kind === 'investigate',
+  );
   const universalKinds = new Set<ActionKind>(['step', 'run', 'healWounds', 'untangle']);
   const generated = standardActionsFor(unit, terrain).filter(tile => {
-    if (tile.kind === 'investigate' && unit.canInvestigate === false) {
+    if (
+      tile.kind === 'investigate' &&
+      activeCardTiles.length > 0 &&
+      !hasPrintedInvestigate &&
+      unit.canInvestigate !== true
+    ) {
       return false;
     }
     if (tile.kind === 'takeItem' && unit.canTakeItem === false) {

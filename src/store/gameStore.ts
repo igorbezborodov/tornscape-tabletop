@@ -428,6 +428,7 @@ const summonTemplates: Record<
       },
     ],
     keywords: ['Живой', 'Демон', 'Бездна', 'Плут', 'Кинжал'],
+    canInvestigate: true,
     points: 0,
   },
   succubus: {
@@ -463,6 +464,7 @@ const summonTemplates: Record<
       },
     ],
     keywords: ['Живой', 'Демон', 'Бездна', 'Суккуб'],
+    canInvestigate: true,
     points: 0,
   },
   pilot: {
@@ -497,6 +499,7 @@ const summonTemplates: Record<
       },
     ],
     keywords: ['Живой', 'Человек', 'Ангельн', 'Инженер'],
+    canInvestigate: true,
     points: 0,
   },
   valafar: {
@@ -532,6 +535,7 @@ const summonTemplates: Record<
       },
     ],
     keywords: ['Живой', 'Демон', 'Бездна', 'Воин', 'Персонаж', 'Секира'],
+    canInvestigate: true,
     abilities: [
       { name: 'ЗАЩИТА ОТ ОГНЯ УРОВЕНЬ 1', text: '' },
       { name: 'КРОВАВАЯ КАЗНЬ', text: '' },

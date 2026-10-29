@@ -93,7 +93,16 @@ export const diceOfType = (dice: DieResult[], type: DieType): DieResult[] =>
 export const describeDice = (dice: DieResult[]): string =>
   dice
     .map(die => {
-      const glyph = die.type === 'attack' ? '⚔' : die.type === 'defense' ? '🛡' : die.type === 'agility' ? '🌀' : '✴';
+      // Цветной квадрат вместо символа типа кубика: результат читается
+      // так же, как цветные кубики в пуле.
+      const glyph =
+        die.type === 'attack'
+          ? '🟥'
+          : die.type === 'defense'
+            ? '⬜'
+            : die.type === 'agility'
+              ? '🟩'
+              : '⬛';
       const value = die.face === 'critical' ? 'К' : die.face === 'success' ? 'У' : '·';
       return `${glyph}${value}`;
     })
