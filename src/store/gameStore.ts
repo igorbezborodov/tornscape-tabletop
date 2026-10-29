@@ -20807,7 +20807,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         player: attacker.player,
       });
     }
-    if (isSideWiped(units)) get().finishMatch();
+    if (isSideWiped(units)) {
+      get().finishMatch();
+      return;
+    }
+    if (get().ethereal.copyActivation) {
+      get().finishActivation();
+    }
   },
 
   declareReaction: (unitId, reaction, tileId) => {
@@ -21757,7 +21763,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         },
       });
     }
-    if (isSideWiped(units)) get().finishMatch();
+    if (isSideWiped(units)) {
+      get().finishMatch();
+      return;
+    }
+    if (get().ethereal.copyActivation) {
+      get().finishActivation();
+    }
   },
 
   resolvePendingDeathSave: (unitId, choice) => {
