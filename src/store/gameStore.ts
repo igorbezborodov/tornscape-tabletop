@@ -17743,23 +17743,35 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
         }
 
-        // Карты Эфирных Явлений разыгрываются после получения Эфира,
-        // но до удаления опустевшего Вихря (Шаг 3).
-        pendingEthereal = {
-          context: {
-            unitId: unit.id,
-            player: unit.player,
-            whirlwindId: whirlwind.id,
-            whirlwindPosition: whirlwind.position,
-            source: researchSucceeded ? 'researchSuccess' : 'researchFailure',
-            domain: interactionDomain,
-            activeUnitId: activation.unitId,
-            startPosition: activation.startPosition,
-            startOrientation: activation.startOrientation,
-            removeWhirlwindAfter: Boolean(depletedWhirlwindId),
-          },
-          allegiance: interactionAllegiance,
-        };
+        // Эффекты Вихря можно получить только один раз за Активацию:
+        // если он уже сработал при старте/входе, исследование даёт Эфир,
+        // но не тянет Карты Эфирных Явлений повторно.
+        const effectsAlreadyReceived = (
+          activation.whirlwindHits ?? []
+        ).includes(whirlwind.id);
+        if (effectsAlreadyReceived) {
+          entries.push(
+            `«${unit.name}» уже получала эффекты этого Вихря в текущей Активации — Карты Эфирных Явлений не разыгрываются.`,
+          );
+        } else {
+          // Карты Эфирных Явлений разыгрываются после получения Эфира,
+          // но до удаления опустевшего Вихря (Шаг 3).
+          pendingEthereal = {
+            context: {
+              unitId: unit.id,
+              player: unit.player,
+              whirlwindId: whirlwind.id,
+              whirlwindPosition: whirlwind.position,
+              source: researchSucceeded ? 'researchSuccess' : 'researchFailure',
+              domain: interactionDomain,
+              activeUnitId: activation.unitId,
+              startPosition: activation.startPosition,
+              startOrientation: activation.startOrientation,
+              removeWhirlwindAfter: Boolean(depletedWhirlwindId),
+            },
+            allegiance: interactionAllegiance,
+          };
+        }
       } else {
         const footprintKeys = new Set(
           unitFootprint(unit, state.hexsonCenters).hexes.map(hexKey),
@@ -17904,6 +17916,12 @@ export const useGameStore = create<GameState>((set, get) => ({
                 stabilizedWhirlwindId,
               ]
             : activation.whirlwindStabilized,
+          whirlwindHits: pendingEthereal
+            ? [
+                ...(activation.whirlwindHits ?? []),
+                pendingEthereal.context.whirlwindId,
+              ]
+            : activation.whirlwindHits,
           selectedTargetId: null,
           counterOptions: [],
           pendingCounters: [],
