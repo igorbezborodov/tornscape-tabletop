@@ -289,6 +289,7 @@ export const commandsForPrompt = (
     case 'sealFaith':
     case 'lifeConduit':
     case 'deathConduit':
+    case 'smokeCharge':
     case 'foretell':
     case 'spoilage':
     case 'feast':
@@ -670,6 +671,12 @@ const applyPromptOption = (optionId: string): boolean => {
     case 'deathConduit':
       state.resolveDeathConduit(optionId);
       return true;
+    case 'smokeCharge': {
+      const [q, r] = optionId.split(',').map(Number);
+      if (!Number.isFinite(q) || !Number.isFinite(r)) return false;
+      state.resolveSmokeCharge({ q, r });
+      return true;
+    }
     case 'foretell':
       state.resolveForetell(optionId as 'keep' | 'god' | 'ether' | 'both');
       return true;

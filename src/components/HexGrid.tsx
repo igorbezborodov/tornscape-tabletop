@@ -754,14 +754,12 @@ const HexGrid = () => {
 
   const smokeChargeCells = useMemo(() => {
     const present = new Set(grid.map(hexKey));
-    return smokeCharges.flatMap(charge =>
-      hexesOfHexson(charge.position)
-        .filter(hex => present.has(hexKey(hex)))
-        .map(hex => {
-          const { x, y } = hexToPixel(hex);
-          return { key: `${charge.id}:${hexKey(hex)}`, x, y };
-        }),
-    );
+    return smokeCharges.flatMap(charge => {
+      const hex = charge.position;
+      if (!present.has(hexKey(hex))) return [];
+      const { x, y } = hexToPixel(hex);
+      return [{ key: `${charge.id}:${hexKey(hex)}`, x, y }];
+    });
   }, [grid, smokeCharges]);
 
   const coverHexsons = useMemo(() => {

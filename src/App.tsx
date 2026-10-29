@@ -18,6 +18,7 @@ import PotionPanel from './components/PotionPanel';
 import FlankEntryPanel from './components/FlankEntryPanel';
 import LifeConduitPanel from './components/LifeConduitPanel';
 import DeathConduitPanel from './components/DeathConduitPanel';
+import SmokeChargePanel from './components/SmokeChargePanel';
 import ForetellPanel from './components/ForetellPanel';
 import SpoilagePanel from './components/SpoilagePanel';
 import FeastPanel from './components/FeastPanel';
@@ -1215,6 +1216,7 @@ function App() {
           <PotionPanel />
           <LifeConduitPanel />
           <DeathConduitPanel />
+          <SmokeChargePanel />
           <ForetellPanel />
           <SpoilagePanel />
           <FeastPanel />

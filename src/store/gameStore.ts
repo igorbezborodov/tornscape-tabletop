@@ -190,6 +190,7 @@ import {
   zurbagOrdaBonus,
 } from '../lib/abilities';
 import {
+  isImmuneToSources,
   isMarkerBlockedByDefense,
   parseUnitProperties,
   unitProperties,
@@ -2117,7 +2118,9 @@ const abilityCoverHexsonsFor = (state: GameState, target: Unit): Set<string> => 
 const canSeeInState = (state: GameState, attacker: Unit, target: Unit) => {
   const extraCovers = abilityCoverHexsonsFor(state, target);
   for (const charge of state.smokeCharges) {
-    extraCovers.add(hexKey(charge.position));
+    extraCovers.add(
+      hexKey(hexsonOf(charge.position, state.hexsonCenters)),
+    );
   }
   return canSee(
     attacker,
@@ -2754,56 +2757,127 @@ const resolvePull = (
 };
 
 /**
- * Перемещение по Маркеру «Паника»: на дистанцию Шага в сторону своей
- * Зоны Расстановки, обходя Опасный Ландшафт и занятые гексы.
+ * Перемещение по Маркеру «Паника»: кратчайший путь к краю своей Зоны
+ * Расстановки на дистанцию Шага. Путь обходит Опасный Ландшафт, Укрытия,
+ * занятые Гексы, Эфирные Вихри и Гексы, смежные с врагами (Свободные Атаки).
+ * Если безопасного пути на всю дистанцию нет, выбирается путь с наименьшим
+ * числом угроз и максимальным продвижением.
  */
-const panicMovePosition = (state: GameState, unit: Unit): HexCoord => {
+const panicMovePath = (state: GameState, unit: Unit): HexCoord[] => {
   const zone = state.deploymentZones.find(item => item.player === unit.player);
-  if (!zone || zone.hexsons.length === 0) return unit.position;
+  if (!zone || zone.hexsons.length === 0) return [];
 
-  const targetCenter = zone.hexsons.reduce(
-    (best, center) =>
-      hexDistance(center, unit.position) < hexDistance(best, unit.position) ? center : best,
-    zone.hexsons[0],
+  const zoneHexes = zone.hexsons
+    .flatMap(center => hexesOfHexson(center))
+    .filter(hex => inBounds(hex));
+  const edgeHexes = zoneHexes.filter(hex =>
+    hexNeighbors(hex).some(next => !inBounds(next)),
   );
-  const step = effectiveMovement(unit, terrainAt(state.terrain, unit.position));
+  const goals = edgeHexes.length > 0 ? edgeHexes : zoneHexes;
+  if (goals.length === 0) return [];
+  const goal = goals.reduce((best, hex) =>
+    hexDistance(hex, unit.position) < hexDistance(best, unit.position) ? hex : best,
+  );
   const hexsonMover = isHexsonMover(unit.size);
-  let current = unit.position;
+  const target = hexsonMover
+    ? hexsonOf(goal, state.hexsonCenters)
+    : goal;
+  if (
+    hexKey(unit.position) === hexKey(goal) ||
+    (hexsonMover &&
+      hexKey(hexsonOf(unit.position, state.hexsonCenters)) === hexKey(target))
+  ) {
+    return [];
+  }
+  const step = effectiveMovement(unit, terrainAt(state.terrain, unit.position));
+  const neighbors = hexsonMover ? hexsonNeighbors : hexNeighbors;
 
-  for (let index = 0; index < step; index++) {
-    const options = (hexsonMover ? hexsonNeighbors(current) : hexNeighbors(current)).filter(
-      candidate => {
-        if (!inBounds(candidate)) return false;
-        if (hexsonMover && !state.hexsonCenters.has(hexKey(candidate))) return false;
-        const footprint = footprintAt(unit, candidate, state.hexsonCenters);
-        if (!footprint.hexes.every(inBounds)) return false;
-        if (unit.size !== 'huge' && footprint.hexes.some(hex => isCoverCell(state.terrain, hex))) {
-          return false;
-        }
-        if (
-          footprint.hexes.some(hex => {
-            const terrain = terrainAt(state.terrain, hex);
-            return Boolean(terrain && isHazardTerrain(terrain.type));
-          })
-        ) {
-          return false;
-        }
-        return !deployedUnits(state.units).some(
-          item =>
-            item.id !== unit.id &&
-            footprintsOverlap(footprint, unitFootprint(item, state.hexsonCenters)),
-        );
-      },
+  type Node = {
+    hex: HexCoord;
+    path: HexCoord[];
+    danger: number;
+    distance: number;
+  };
+  const passable = (hex: HexCoord): boolean => {
+    if (!inBounds(hex)) return false;
+    if (hexsonMover && !state.hexsonCenters.has(hexKey(hex))) return false;
+    const footprint = footprintAt(unit, hex, state.hexsonCenters);
+    if (!footprint.hexes.every(inBounds)) return false;
+    if (
+      unit.size !== 'huge' &&
+      footprint.hexes.some(cell => isCoverCell(state.terrain, cell))
+    ) {
+      return false;
+    }
+    if (
+      footprint.hexes.some(cell => {
+        const terrain = terrainAt(state.terrain, cell);
+        return Boolean(terrain && isHazardTerrain(terrain.type));
+      })
+    ) {
+      return false;
+    }
+    return !deployedUnits(state.units).some(
+      item =>
+        item.id !== unit.id &&
+        footprintsOverlap(
+          footprint,
+          unitFootprint(item, state.hexsonCenters),
+        ),
     );
+  };
+  const dangerAt = (hex: HexCoord): number => {
+    const hypothetical = { ...unit, position: hex };
+    const enemies = deployedUnits(state.units).filter(
+      item => item.player !== unit.player,
+    );
+    const freeAttack = enemies.filter(enemy =>
+      unitsAdjacent(hypothetical, enemy, state.hexsonCenters),
+    ).length;
+    const whirlwind = state.whirlwinds.some(item =>
+      isInWhirlwind(item, hex),
+    )
+      ? 1
+      : 0;
+    return freeAttack + whirlwind;
+  };
 
-    const best = options.sort(
-      (a, b) => hexDistance(a, targetCenter) - hexDistance(b, targetCenter),
-    )[0];
-    if (!best || hexDistance(best, targetCenter) >= hexDistance(current, targetCenter)) break;
-    current = best;
+  let frontier: Node[] = [
+    {
+      hex: unit.position,
+      path: [],
+      danger: 0,
+      distance: hexDistance(unit.position, target),
+    },
+  ];
+  const bestNodes: Node[] = [];
+  for (let depth = 0; depth < step; depth += 1) {
+    const next: Node[] = [];
+    for (const node of frontier) {
+      for (const candidate of neighbors(node.hex)) {
+        if (!passable(candidate)) continue;
+        const nextNode: Node = {
+          hex: candidate,
+          path: [...node.path, candidate],
+          danger: node.danger + dangerAt(candidate),
+          distance: hexDistance(candidate, target),
+        };
+        next.push(nextNode);
+        bestNodes.push(nextNode);
+      }
+    }
+    frontier = next;
+    if (frontier.length === 0) break;
   }
 
-  return current;
+  if (bestNodes.length === 0) return [];
+  bestNodes.sort(
+    (a, b) =>
+      a.danger - b.danger ||
+      a.distance - b.distance ||
+      b.path.length - a.path.length,
+  );
+  return bestNodes[0]!.path;
 };
 
 const resolvePush = (
@@ -3460,6 +3534,8 @@ export type GameState = {
   resolveLifeConduit: (optionId: string) => void;
   /** «Проводник Смерти»: выбрать врага или отказаться. */
   resolveDeathConduit: (optionId: string) => void;
+  /** «Дымовой заряд»: подтвердить Гекс для жетона. */
+  resolveSmokeCharge: (hex: HexCoord) => void;
   /** «Предсказать»: оставить верхние карты или отправить их вниз. */
   resolveForetell: (optionId: 'keep' | 'god' | 'ether' | 'both') => void;
   /** «Порча»: сбросить выбранную Карту Бога из руки противника. */
@@ -3534,6 +3610,12 @@ export type GameState = {
     sourceName: string;
     level: number;
     candidateIds: string[];
+  } | null;
+  /** «Дымовой заряд»: выбор любого Гекса в пределах дальности атаки. */
+  pendingSmokeCharge: {
+    player: PlayerId;
+    attackerId: string;
+    candidateHexes: HexCoord[];
   } | null;
   /** «Предсказать»: верхние карты колод и выбор отправки вниз. */
   pendingForetell: {
@@ -3886,7 +3968,7 @@ const unitInPoorVisibilityZone = (
     zones.add(hexKey(cloud.position));
   }
   for (const charge of state.smokeCharges) {
-    zones.add(hexKey(charge.position));
+    zones.add(hexKey(hexsonOf(charge.position, state.hexsonCenters)));
   }
   return unitFootprint(unit, state.hexsonCenters).hexsons.some(center =>
     zones.has(hexKey(center)),
@@ -3895,9 +3977,13 @@ const unitInPoorVisibilityZone = (
 
 /** Гексоны дымовых зарядов считаются Укрывающим Ландшафтом до конца хода. */
 const smokeCoverHexsons = (
-  state: Pick<GameState, 'smokeCharges'>,
+  state: Pick<GameState, 'smokeCharges' | 'hexsonCenters'>,
 ): Set<string> =>
-  new Set(state.smokeCharges.map(charge => hexKey(charge.position)));
+  new Set(
+    state.smokeCharges.map(charge =>
+      hexKey(hexsonOf(charge.position, state.hexsonCenters)),
+    ),
+  );
 
 /** «Чутьё Эфира»: проход через обычный Вихрь не вызывает эффектов. */
 const ignoresWhirlwindEffects = (
@@ -3989,6 +4075,7 @@ const hasPendingBeforeWhirlwindMovement = (state: GameState): boolean =>
       state.pendingPotion ||
       state.pendingLifeConduit ||
       state.pendingDeathConduit ||
+      state.pendingSmokeCharge ||
       state.pendingForetell ||
       state.pendingSpoilage ||
       state.pendingFeast ||
@@ -5448,11 +5535,26 @@ const damageUnit = (
     attackCritical?: boolean;
     /** Урон от Проводника Смерти не запускает Проводник повторно. */
     conduitDamage?: boolean;
+    /** Вид урона: учитывается Иммунитет цели. */
+    damageType?: DamageType;
   } = {},
 ): { units: Unit[]; stats: Record<PlayerId, PlayerScenarioStats>; logs: string[] } => {
   const target = state.units.find(unit => unit.id === unitId);
   if (!target || damage <= 0) {
     return { units: state.units, stats: state.stats, logs: [] };
+  }
+
+  if (
+    options.damageType &&
+    isImmuneToSources(unitProperties(target), [options.damageType])
+  ) {
+    return {
+      units: state.units,
+      stats: state.stats,
+      logs: [
+        `«${target.name}»: Иммунитет к виду урона «${options.damageType}» — урон не применён.`,
+      ],
+    };
   }
 
   if (damage === 1 && !options.attackCritical && hasWalkingArmor(target)) {
@@ -5969,36 +6071,49 @@ const applyPoisonCloud = (
 };
 
 /**
- * «Дымовой заряд»: успешная атака ставит жетон в Гексон цели. Жетон даёт
- * Укрытие и Плохую Видимость до начала Фазы V, но не занимает места.
+ * «Дымовой заряд»: жетон ставится в выбранный Гекс в пределах дальности.
+ * Гексон с жетоном даёт Укрытие и Плохую Видимость до начала Фазы V.
  */
-const applySmokeCharge = (
+const placeSmokeCharge = (
   state: GameState,
   attacker: Unit,
-  target: Unit,
+  position: HexCoord,
 ): { smokeCharges: SmokeCharge[]; logs: string[] } => {
-  const center = hexsonOf(target.position, state.hexsonCenters);
-  const centerKey = hexKey(center);
+  const key = hexKey(position);
   const previous = state.smokeCharges.find(
-    charge => hexKey(charge.position) === centerKey,
+    charge => hexKey(charge.position) === key,
   );
   return {
     smokeCharges: [
       ...state.smokeCharges.filter(
-        charge => hexKey(charge.position) !== centerKey,
+        charge => hexKey(charge.position) !== key,
       ),
       {
-        id: previous?.id ?? `smoke-charge-${centerKey}-${state.turn}`,
-        position: center,
+        id: previous?.id ?? `smoke-charge-${key}-${state.turn}`,
+        position,
         owner: attacker.player,
         sourceUnitId: attacker.id,
         createdTurn: state.turn,
       },
     ],
     logs: [
-      `«${attacker.name}»: «Дымовой заряд» накрыл Гексон ${centerKey}.`,
+      `«${attacker.name}»: «Дымовой заряд» накрыл Гекс ${key}.`,
     ],
   };
+};
+
+/** Все Гексы в пределах дальности атаки — для выбора «Дымового заряда». */
+const smokeChargeCandidates = (
+  state: GameState,
+  attacker: Unit,
+  range: number,
+): HexCoord[] => {
+  const footprint = unitFootprint(attacker, state.hexsonCenters);
+  const centers = [...footprint.hexsons];
+  return state.grid.filter(hex => {
+    const center = hexsonOf(hex, state.hexsonCenters);
+    return centers.some(item => hexsonDistance(item, center) <= range);
+  });
 };
 
 /** Был ли в итоговом уроне Критический Успех Атаки. */
@@ -8062,6 +8177,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingPotion: null,
   pendingLifeConduit: null,
   pendingDeathConduit: null,
+        pendingSmokeCharge: null,
   pendingForetell: null,
   pendingSpoilage: null,
   pendingFeast: null,
@@ -8285,6 +8401,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingPotion: null,
       pendingLifeConduit: null,
       pendingDeathConduit: null,
+        pendingSmokeCharge: null,
       pendingForetell: null,
       pendingSpoilage: null,
       pendingFeast: null,
@@ -9581,6 +9698,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       units,
       stats: applied.stats,
       pendingDeathConduit: null,
+        pendingSmokeCharge: null,
     });
     addLogs([
       {
@@ -9598,6 +9716,34 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...applied.logs.map(text => ({ text, step: 'Снаряжение' })),
     ]);
     if (isSideWiped(applied.units)) get().finishMatch();
+  },
+
+  resolveSmokeCharge: hex => {
+    const state = get();
+    const pending = state.pendingSmokeCharge;
+    if (!pending) return;
+    const key = hexKey(hex);
+    if (!pending.candidateHexes.some(item => hexKey(item) === key)) return;
+    const attacker = state.units.find(
+      item => item.id === pending.attackerId,
+    );
+    if (!attacker) {
+      set({ pendingSmokeCharge: null });
+      return;
+    }
+    const smoke = placeSmokeCharge(state, attacker, hex);
+    set({
+      smokeCharges: smoke.smokeCharges,
+      pendingSmokeCharge: null,
+    });
+    addLogs(smoke.logs.map(text => ({ text, step: 'Шаг 11' })));
+    recordJournalEvent({
+      type: 'action',
+      step: 'Шаг 11',
+      player: pending.player,
+      actor: journalUnitRef(attacker),
+      data: { action: 'smokeCharge', hex: key },
+    });
   },
 
   resolveForetell: optionId => {
@@ -12595,6 +12741,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingPotion: null,
       pendingLifeConduit: null,
       pendingDeathConduit: null,
+        pendingSmokeCharge: null,
       pendingForetell: null,
       pendingSpoilage: null,
       pendingFeast: null,
@@ -14046,6 +14193,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
       return;
     }
+    if (state.pendingSmokeCharge) {
+      log('Сначала разместите «Дымовой заряд».', 'Шаг 11');
+      return;
+    }
     if (state.pendingForetell) {
       log('Сначала разрешите «Предсказать».', 'Карты Богов');
       return;
@@ -14631,6 +14782,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
       return;
     }
+    if (state.pendingSmokeCharge) {
+      log('Сначала разместите «Дымовой заряд».', 'Шаг 11');
+      return;
+    }
     if (state.pendingForetell) {
       log('Сначала разрешите «Предсказать».', 'Карты Богов');
       return;
@@ -15015,6 +15170,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       contact => !whirlwindCoversHazardAt(state, contact.hex),
     );
     let working = unit;
+    // Паника может спровоцировать Свободные Атаки: сохраняем обновлённое
+    // состояние, чтобы не потерять урон и изменения статистики.
+    let panicUnitsAfter: Unit[] | null = null;
+    let panicStatsAfter: Record<PlayerId, PlayerScenarioStats> | null = null;
+    let panicFaithMarkersAfter: Record<PlayerId, number> | null = null;
+    let panicFaithByDomainAfter:
+      | Record<PlayerId, Record<DomainSlug, number>>
+      | null = null;
     const hazardsTriggered: TerrainType[] = [];
 
     // «Эфирная Телепортация»: из Вихря или рядом с ним — к любому Вихрю.
@@ -15313,18 +15476,73 @@ export const useGameStore = create<GameState>((set, get) => ({
       working = markers.unit;
 
       if (markers.panicMove) {
-        const panicPosition = panicMovePosition(state, working);
-        if (hexKey(panicPosition) !== hexKey(working.position)) {
-          logs.push({
-            text: `Паника: «${working.name}» перемещается к своей Зоне Расстановки (${hexKey(working.position)} → ${hexKey(panicPosition)}).`,
-            step: 'Шаг 4',
-          });
-          working = { ...working, position: panicPosition };
-        } else {
+        const panicPath = panicMovePath(state, working);
+        if (panicPath.length === 0) {
           logs.push({
             text: `Паника: «${working.name}» уже у края своей Зоны Расстановки и остаётся на месте.`,
             step: 'Шаг 4',
           });
+        } else {
+          let panicUnits = state.units.map(item =>
+            item.id === unit.id ? working : item,
+          );
+          let panicStats = state.stats;
+          let panicFaith = state.faithMarkers;
+          let panicFaithByDomain = state.faithByDomain;
+          for (const hex of panicPath) {
+            working = { ...working, position: hex };
+            panicUnits = panicUnits.map(item =>
+              item.id === unit.id ? working : item,
+            );
+            logs.push({
+              text: `Паника: «${working.name}» перемещается в ${hexKey(hex)}.`,
+              step: 'Шаг 4',
+            });
+            const outcome = performFreeAttacks(
+              {
+                ...state,
+                units: panicUnits,
+                stats: panicStats,
+                faithMarkers: panicFaith,
+                faithByDomain: panicFaithByDomain,
+              },
+              unit.id,
+              unit.id,
+              'Паника',
+            );
+            panicUnits = outcome.units;
+            panicStats = outcome.stats;
+            panicFaith = outcome.faithMarkers;
+            panicFaithByDomain = outcome.faithByDomain ?? panicFaithByDomain;
+            logs.push(
+              ...outcome.logs.map(text => ({
+                text,
+                step: 'Свободная Атака',
+              })),
+            );
+            if (outcome.killed) {
+              panicUnitsAfter = panicUnits;
+              panicStatsAfter = panicStats;
+              panicFaithMarkersAfter = panicFaith;
+              panicFaithByDomainAfter = panicFaithByDomain;
+              set({
+                units: panicUnits,
+                stats: panicStats,
+                faithMarkers: panicFaith,
+                faithByDomain: panicFaithByDomain,
+                activation: null,
+                activeUnitId: null,
+              });
+              addLogs(logs);
+              if (isSideWiped(panicUnits)) get().finishMatch();
+              return;
+            }
+            working = panicUnits.find(item => item.id === unit.id) ?? working;
+          }
+          panicUnitsAfter = panicUnits;
+          panicStatsAfter = panicStats;
+          panicFaithMarkersAfter = panicFaith;
+          panicFaithByDomainAfter = panicFaithByDomain;
         }
       }
 
@@ -15552,7 +15770,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         ? activationGroupId
         : null);
 
-    let unitsForActivation = state.units.map(item =>
+    let unitsForActivation = (panicUnitsAfter ?? state.units).map(item =>
       item.id === unit.id ? working : item,
     );
     if (
@@ -15594,6 +15812,14 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     set({
       units: unitsForActivation,
+      ...(panicStatsAfter
+        ? {
+            stats: panicStatsAfter,
+            faithMarkers: panicFaithMarkersAfter ?? state.faithMarkers,
+            faithByDomain:
+              panicFaithByDomainAfter ?? state.faithByDomain,
+          }
+        : {}),
       activeUnitId: unit.id,
       pendingActivationGroupId,
       activation: {
@@ -16312,6 +16538,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingDeathConduit) {
       log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingSmokeCharge) {
+      log('Сначала разместите «Дымовой заряд».', 'Шаг 11');
       return;
     }
     if (state.pendingForetell) {
@@ -20312,16 +20542,28 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Ответный урон от Критических Успехов Защиты и Встречных Атак.
-    const totalDamageToAttacker =
-      result.damageToAttacker +
-      counterDamageToAttacker +
-      areaCounterDamage +
-      chainCounterDamage;
-    if (totalDamageToAttacker > 0) {
+    // Основной Крит Защиты несёт вид урона атаки защищающегося.
+    if (result.damageToAttacker > 0) {
       const applied = damageUnit(
         { ...state, units, stats },
         attacker.id,
-        totalDamageToAttacker,
+        result.damageToAttacker,
+        {
+          deferDeath: true,
+          damageType: result.damageToAttackerType,
+        },
+      );
+      units = applied.units;
+      stats = applied.stats;
+      entries.push(...applied.logs.map(text => createNewLog(text, 'Шаг 11')));
+    }
+    const secondaryCounterDamage =
+      counterDamageToAttacker + areaCounterDamage + chainCounterDamage;
+    if (secondaryCounterDamage > 0) {
+      const applied = damageUnit(
+        { ...state, units, stats },
+        attacker.id,
+        secondaryCounterDamage,
         { deferDeath: true },
       );
       units = applied.units;
@@ -20336,7 +20578,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         { ...state, units, stats },
         counter.reactor.id,
         counter.result.damageToAttacker,
-        { deferDeath: true },
+        {
+          deferDeath: true,
+          damageType: counter.result.damageToAttackerType,
+        },
       );
       units = applied.units;
       stats = applied.stats;
@@ -20579,13 +20824,25 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
-    // «Дымовой заряд»: успешная атака оставляет дымовой жетон в Гексоне цели.
+    // «Дымовой заряд»: успешная атака позволяет выбрать любой Гекс в
+    // пределах дальности; выбор открывается после Шага 11.
     if (tile.smokeCharge && result.attackSucceeded && !result.immune) {
-      const smoke = applySmokeCharge(state, attacker, target);
-      smokeCharges = smoke.smokeCharges;
-      entries.push(
-        ...smoke.logs.map(text => createNewLog(text, 'Шаг 11')),
-      );
+      const candidates = smokeChargeCandidates(state, attacker, tile.range);
+      if (candidates.length > 0) {
+        set({
+          pendingSmokeCharge: {
+            player: attacker.player,
+            attackerId: attacker.id,
+            candidateHexes: candidates,
+          },
+        });
+        entries.push(
+          createNewLog(
+            '«Дымовой заряд»: выберите Гекс в пределах дальности атаки.',
+            'Шаг 11',
+          ),
+        );
+      }
     }
 
     // Смерть откладывается до окна «в момент смерти»: миниатюра уже с 0 Жизней,
@@ -25419,6 +25676,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
       return;
     }
+    if (state.pendingSmokeCharge) {
+      log('Сначала разместите «Дымовой заряд».', 'Шаг 11');
+      return;
+    }
     if (state.pendingForetell) {
       log('Сначала разрешите «Предсказать».', 'Карты Богов');
       return;
@@ -26276,6 +26537,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (state.pendingDeathConduit) {
       log('Сначала выберите цель «Проводника Смерти».', 'Снаряжение');
+      return;
+    }
+    if (state.pendingSmokeCharge) {
+      log('Сначала разместите «Дымовой заряд».', 'Шаг 11');
       return;
     }
     if (state.pendingForetell) {

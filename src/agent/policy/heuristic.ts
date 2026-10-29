@@ -374,6 +374,13 @@ const scoreCommand = (
     case 'rotateWhirlwind':
       return 0.5;
     case 'promptOption': {
+      if (prompt.kind === 'smokeCharge') {
+        const [q, r] = command.optionId.split(',').map(Number);
+        if (Number.isFinite(q) && Number.isFinite(r)) {
+          return 5 - nearestEnemyDistance(state, player, { q: q!, r: r! }) * 0.5;
+        }
+        return 1;
+      }
       if (prompt.kind === 'selection') {
         const purpose = prompt.payload?.purpose;
         if (purpose === 'attackTarget' && activation) {

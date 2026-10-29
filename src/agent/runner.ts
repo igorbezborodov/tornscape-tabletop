@@ -489,6 +489,7 @@ const fallbackCommand = (prompt: AgentPrompt): AgentCommand | null => {
     case 'sealFaith':
     case 'lifeConduit':
     case 'deathConduit':
+    case 'smokeCharge':
     case 'foretell':
     case 'spoilage':
     case 'feast':

@@ -208,6 +208,8 @@ export type AttackResult = {
   damageToDefender: number;
   /** Урон, который получает атакующий (Критические Успехи Защиты). */
   damageToAttacker: number;
+  /** Вид урона ответного Крита Защиты — как у атаки защищающегося. */
+  damageToAttackerType?: DamageType;
   damageType: DamageType;
   /** Иммунитет цели к виду урона/атаки: урон и эффекты не применяются. */
   immune: boolean;
@@ -927,6 +929,9 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     masteredDice,
     damageToDefender,
     damageToAttacker: counterDamage,
+    damageToAttackerType: counterDamage > 0
+      ? defenderMelee?.damageType ?? 'physical'
+      : undefined,
     damageType: action.damageType ?? 'physical',
     immune,
     defenseFromProperties,

@@ -176,6 +176,19 @@ try {
   Math.random = originalRandom;
 }
 let state = store.getState();
+console.log('smoke pending', state.pendingSmokeCharge?.candidateHexes.length);
+if (!state.pendingSmokeCharge) {
+  throw new Error('Не открылся выбор Гекса для Дымового заряда');
+}
+if (
+  !state.pendingSmokeCharge.candidateHexes.some(
+    hex => hexKey(hex) === hexKey(targetCenter),
+  )
+) {
+  throw new Error('Гекс цели не попал в варианты Дымового заряда');
+}
+store.getState().resolveSmokeCharge(targetCenter);
+state = store.getState();
 console.log('smoke charge', state.smokeCharges);
 const attackEvent = state.battleJournal.events.find(
   event => event.type === 'attack',
@@ -193,7 +206,7 @@ if (state.smokeCharges.length !== 1) {
 }
 const smoke = state.smokeCharges[0]!;
 if (hexKey(smoke.position) !== hexKey(targetCenter)) {
-  throw new Error('Дымовой заряд поставлен не в Гексоне цели');
+  throw new Error('Дымовой заряд поставлен не в выбранный Гекс');
 }
 
 // Дым считается Укрывающим Ландшафтом для бонуса Больших миниатюр.

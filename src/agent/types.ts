@@ -78,6 +78,7 @@ export type AgentPromptKind =
   | 'sealFaith'
   | 'lifeConduit'
   | 'deathConduit'
+  | 'smokeCharge'
   | 'foretell'
   | 'spoilage'
   | 'feast'

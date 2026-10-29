@@ -134,6 +134,26 @@ try {
   if (attackDice.length !== 4) {
     throw new Error(`Ожидалось 4 Кубика Атаки с Рассечением, получено ${attackDice.length}`);
   }
+
+  // 6. Ответный Крит Защиты несёт вид урона атаки защищающегося.
+  const counter = resolveAttack(
+    {
+      action: attack,
+      kind: 'melee',
+      defenseCriticalStrategy: 'counter',
+      defender: {
+        name: 'Защитник',
+        size: 'infantry',
+        defensePool: { defense: 2, agility: 0 },
+        maxHp: 10,
+        meleeAction: { ...attack, damageType: 'fire' },
+      },
+    },
+    'Защитник',
+  );
+  if (counter.damageToAttackerType !== 'fire') {
+    throw new Error('Ответный урон Крита Защиты потерял вид урона');
+  }
 } finally {
   Math.random = originalRandom;
 }
