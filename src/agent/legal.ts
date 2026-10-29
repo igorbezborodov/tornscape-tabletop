@@ -1,11 +1,19 @@
 import {
   activeActions,
   autoMovePathFor,
+  canSeeInState,
   fitsInDeploymentZone,
+  pendingLinkedDeploymentIds,
   useGameStore,
   type GameState,
 } from '../store/gameStore';
-import { footprintAt, footprintsOverlap, unitDistance, unitFootprint } from '../lib/footprint';
+import {
+  attackDistance,
+  footprintAt,
+  footprintsOverlap,
+  minHexDistanceBetween,
+  unitFootprint,
+} from '../lib/footprint';
 import { checkActionLegality } from '../lib/actions';
 import { hexDistance, hexKey, hexNeighbors } from '../lib/hex';
 import type {
@@ -117,13 +125,15 @@ const actionUseful = (
   if (tile.kind === 'burrow') return !unit.underground;
   if (tile.kind === 'surface') return Boolean(unit.underground);
   if (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') {
+    const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
     return state.units.some(
       enemy =>
         enemy.player !== unit.player &&
         !enemy.dead &&
         enemy.hp > 0 &&
         enemy.deployed &&
-        unitDistance(unit, enemy, state.hexsonCenters) <= tile.range,
+        attackDistance(unit, enemy, state.hexsonCenters, kind) <= tile.range &&
+        canSeeInState(state, unit, enemy).visible,
     );
   }
   return true;
@@ -176,11 +186,21 @@ export const commandsForPrompt = (
     case 'endOfTurn':
       return [{ type: 'endTurn' }];
     case 'activationSelect': {
-      const available = state.units.filter(unit =>
-        canActivate(unit, prompt.player),
+      const groupId = state.pendingActivationGroupId;
+      const groupOf = (unit: GameState['units'][number]): string | null =>
+        unit.temporaryActivationGroupId ??
+        unit.linkGroupId ??
+        unit.coActivationGroupId ??
+        null;
+      const available = state.units.filter(
+        unit =>
+          canActivate(unit, prompt.player) &&
+          (!groupId || groupOf(unit) === groupId),
       );
-      const fromReserve = state.units.filter(unit =>
-        canActivateReserve(unit, prompt.player),
+      const fromReserve = state.units.filter(
+        unit =>
+          canActivateReserve(unit, prompt.player) &&
+          (!groupId || groupOf(unit) === groupId),
       );
       const commands: AgentCommand[] = [
         ...available.map(unit => ({
@@ -236,11 +256,23 @@ export const commandsForPrompt = (
       commands.push({ type: 'finishActivation' });
       return commands;
     }
-    case 'attackTarget':
-      return (state.activation?.targetIds ?? []).map(targetId => ({
+    case 'attackTarget': {
+      const targetIds = state.activation?.targetIds ?? [];
+      const commands: AgentCommand[] = targetIds.map(targetId => ({
         type: 'selectAttackTarget',
         targetId,
       }));
+      const allAllies =
+        targetIds.length > 0 &&
+        targetIds.every(targetId => {
+          const target = state.units.find(unit => unit.id === targetId);
+          return Boolean(target && target.player === prompt.player);
+        });
+      // Атака без урона может выбирать союзников, но бот не должен
+      // тратить на это действие, если врагов в цели нет.
+      if (allAllies) commands.push({ type: 'finishActivation' });
+      return commands;
+    }
     case 'attackConfirm': {
       const targetId =
         typeof prompt.payload?.targetId === 'string'
@@ -301,11 +333,25 @@ export const commandsForPrompt = (
     case 'ambushEntry':
     case 'ghostGate':
     case 'deathSave':
-    case 'ethereal':
+    case 'ethereal': {
+      if (prompt.payload?.purpose === 'attackTarget') {
+        const enemyOptions = prompt.options.filter(option => {
+          const target = state.units.find(unit => unit.id === option.id);
+          return !target || target.player !== prompt.player;
+        });
+        if (enemyOptions.length === 0) {
+          return [{ type: 'finishActivation' }];
+        }
+        return enemyOptions.map(option => ({
+          type: 'promptOption',
+          optionId: option.id,
+        }));
+      }
       return prompt.options.map(option => ({
         type: 'promptOption',
         optionId: option.id,
       }));
+    }
     case 'none':
     default:
       return [];
@@ -379,6 +425,7 @@ const commandsForDeployment = (
   state: GameState,
   prompt: AgentPrompt,
 ): AgentCommand[] => {
+  const linkedPending = pendingLinkedDeploymentIds(state.units, prompt.player);
   const pendingUnits = state.units.filter(
     unit =>
       unit.player === prompt.player &&
@@ -386,7 +433,8 @@ const commandsForDeployment = (
       !unit.deployed &&
       !unit.reserve &&
       !unit.flankReady &&
-      !unit.ambushReady,
+      !unit.ambushReady &&
+      (linkedPending.size === 0 || linkedPending.has(unit.id)),
   );
   if (pendingUnits.length === 0) {
     return [{ type: 'finishDeployment' }];
@@ -394,8 +442,34 @@ const commandsForDeployment = (
 
   const commands: AgentCommand[] = [];
   for (const unit of pendingUnits) {
-    if (unit.linkRole === 'member') continue;
-    for (const placement of deploymentPlacements(state, unit)) {
+    if (unit.linkRole === 'member' && !linkedPending.has(unit.id)) continue;
+    let placements = deploymentPlacements(state, unit);
+    if (unit.linkRole === 'member') {
+      const leader = state.units.find(
+        item =>
+          item.linkRole === 'leader' &&
+          item.linkGroupId === unit.linkGroupId &&
+          item.deployed,
+      );
+      if (leader) {
+        const leaderFootprint = unitFootprint(
+          leader,
+          state.hexsonCenters,
+        );
+        placements = placements.filter(placement =>
+          minHexDistanceBetween(
+            footprintAt(
+              unit,
+              placement.hex,
+              state.hexsonCenters,
+              placement.orientation,
+            ),
+            leaderFootprint,
+          ) <= 1,
+        );
+      }
+    }
+    for (const placement of placements) {
       commands.push({
         type: 'deployUnit',
         unitId: unit.id,

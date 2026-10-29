@@ -258,8 +258,15 @@ const scoreAction = (
   const tile = tileFor(state, unit, actionId);
   if (!tile) return 0;
   if (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') {
+    const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+    const canHitEnemy = enemiesOf(state, player).some(
+      enemy =>
+        attackDistance(unit, enemy, state.hexsonCenters, kind) <= tile.range &&
+        canSeeInState(state, enemy, unit).visible,
+    );
+    if (!canHitEnemy) return -4;
     const attack = bestEnemyAttackScore(state, player, unit);
-    return Number.isFinite(attack) ? attack + 3 : -2;
+    return Number.isFinite(attack) ? attack + 3 : -4;
   }
   if (tile.kind === 'step' || tile.kind === 'run') {
     const enemies = enemiesOf(state, player);
@@ -301,6 +308,7 @@ const scoreTarget = (
   const attacker = unitById(state, attackerId);
   const target = unitById(state, targetId);
   if (!attacker || !target) return 0;
+  if (target.player === attacker.player) return -8;
   const plan = battlePlanFor(state, attacker.player);
   const planBonus =
     plan.targetPriority === 'leader' && target.isLeader

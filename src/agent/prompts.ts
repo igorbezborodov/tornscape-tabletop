@@ -113,6 +113,28 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
 
+  // Незакрытые Карты Эфирных Явлений блокируют остальные действия,
+  // но не перекрывают собственный выбор Гекса/цели.
+  if (
+    state.ethereal.context &&
+    !state.ethereal.copyActivation &&
+    !state.selectionStack.some(
+      request => request.payload?.purpose === 'ethereal',
+    )
+  ) {
+    return makePrompt(state, {
+      kind: 'ethereal',
+      player: state.ethereal.context.player,
+      title: 'Карты Эфирных Явлений: разрешите следующую карту',
+      required: true,
+      options: [{ id: 'next', label: 'Разыграть следующую карту' }],
+      payload: {
+        whirlwindId: state.ethereal.context.whirlwindId,
+        remaining: state.ethereal.draws.length,
+      },
+    });
+  }
+
   const actionRoll = state.pendingActionRoll;
   if (actionRoll) {
     const unit = state.units.find(item => item.id === actionRoll.unitId);

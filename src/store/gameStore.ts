@@ -15008,6 +15008,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const officerRuleKeywords = officerKeywords(unit.abilities);
     if (
+      !unit.activated &&
       !options?.skipOfficerPrompt &&
       !state.pendingActivationGroupId &&
       officerRuleKeywords.length > 0
@@ -16094,8 +16095,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     const prompt = state.pendingOfficerActivation;
     if (!prompt) return;
     const officer = state.units.find(unit => unit.id === prompt.unitId);
-    if (!officer || officer.player !== state.currentPlayer || officer.activated) {
+    if (!officer || officer.activated) {
       set({ pendingOfficerActivation: null });
+      log(
+        '«Офицер»: совместная Активация отменена — миниатюра уже активирована.',
+        'Фаза IV',
+      );
       return;
     }
     const candidateIds = new Set(prompt.candidates.map(candidate => candidate.id));
@@ -16111,7 +16116,13 @@ export const useGameStore = create<GameState>((set, get) => ({
               : unit,
           )
         : state.units;
-    set({ units, pendingOfficerActivation: null });
+    // Окно Офицера принадлежит его владельцу: currentPlayer мог смениться
+    // после предыдущей Активации, но группа всё равно должна стартовать.
+    set({
+      units,
+      pendingOfficerActivation: null,
+      currentPlayer: officer.player,
+    });
     get().beginActivation(officer.id, undefined, { skipOfficerPrompt: true });
   },
 
