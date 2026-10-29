@@ -239,9 +239,36 @@ if (state.ethereal.context) {
   throw new Error(`Кристальный Двойник: эффект не завершён (${state.logs[0]?.text})`);
 }
 
+// Кристальный Двойник, положительный эффект, может разрешиться, даже если
+// Активация Исследователя уже завершилась: копия получает свою Активацию,
+// и эффект не должен зависать на выборе места.
+setup('crystal_doppelganger', 'positive');
+store.getState().resolveNextEthereal();
+const spawnRequest = store.getState().selectionStack.find(
+  request => request.payload?.stage === 'etherealCopySpawn',
+);
+if (!spawnRequest?.options[0]) {
+  throw new Error('Кристальный Двойник: не открылся выбор места без Активации');
+}
+store.setState({ activation: null, activeUnitId: null });
+store.getState().chooseEtherealOption(spawnRequest.options[0].id);
+state = store.getState();
+if (!state.ethereal.copyActivation) {
+  throw new Error('Кристальный Двойник: копия не активировалась без исходной Активации');
+}
+store.getState().finishActivation();
+state = store.getState();
+if (state.ethereal.context || state.ethereal.copyActivation) {
+  throw new Error('Кристальный Двойник: эффект не завершился без исходной Активации');
+}
+
 // Кристальный Двойник: игрок выбирает место появления, копия получает
 // Активацию, а после её завершения копия исчезает и возвращается исходная.
 setup('crystal_doppelganger', 'positive');
+store.getState().advancePhase();
+if (store.getState().phase !== 'activation') {
+  throw new Error('Фаза IV завершилась до разрешения Карты Эфирных Явлений');
+}
 state = resolveWith(options => options[0]?.id);
 const copyId = state.ethereal.copyActivation?.copyId;
 const copy = copyId

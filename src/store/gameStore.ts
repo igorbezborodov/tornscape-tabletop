@@ -4084,6 +4084,7 @@ const hasPendingBeforeWhirlwindMovement = (state: GameState): boolean =>
       state.ethereal.draws.length > 0 ||
       state.ethereal.resolving ||
       state.ethereal.pendingAttack ||
+      state.ethereal.copyActivation ||
       state.selectionStack.length > 0 ||
       state.pendingWhirlwindDomain ||
       state.pendingTakeItem ||
@@ -6455,7 +6456,7 @@ let activationStartSnapshot: GameState | null = null;
 let activationStartUnitId: string | null = null;
 let etherealCopyReturn: {
   copyId: string;
-  activation: ActivationState;
+  activation: ActivationState | null;
   activeUnitId: string | null;
   currentPlayer: PlayerId;
   pendingActivationGroupId: string | null;
@@ -13925,7 +13926,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     const placementAllowed = highFlight
       ? withinHighFlightRange(state, unit, footprint.anchor)
       : Boolean(
-          zone && fitsInZone(zone, footprint.anchor, unit.size, unit.orientation),
+          zone &&
+          fitsInZone(
+            zone,
+            footprint.anchor,
+            unit.size,
+            footprint.orientation,
+          ),
         );
     if (!placementAllowed) {
       log(
@@ -13945,7 +13952,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const occupied = deployedUnits(state.units).some(item =>
-      unitsOverlap(item, { ...unit, position: footprint.anchor }, state.hexsonCenters),
+      footprintsOverlap(footprint, unitFootprint(item, state.hexsonCenters)),
     );
     if (occupied) {
       log('След Миниатюры пересекается с уже выставленной Миниатюрой.', 'Резерв');
@@ -14389,6 +14396,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         break;
 
       case 'activation':
+        if (hasPendingBeforeWhirlwindMovement(state)) {
+          log(
+            'Фаза IV: сначала разрешите текущий эффект или выбор.',
+            'Фаза IV',
+          );
+          return;
+        }
         set({
           phase: 'whirlwindMovement',
           activeUnitId: null,
@@ -23692,7 +23706,24 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     const source = state.units.find(unit => unit.id === payload.unitId);
-    if (!source || !state.activation) return;
+    const abortSpawn = (message: string): void => {
+      const current = get();
+      set({
+        selectionStack: popSelection(current.selectionStack),
+        ethereal: {
+          ...current.ethereal,
+          draws: current.ethereal.draws.slice(1),
+        },
+      });
+      log(message, 'Эфирные Явления');
+      get().resolveNextEthereal();
+    };
+    if (!source) {
+      abortSpawn(
+        '«Кристальный Двойник»: Исследователь больше не на поле — эффект завершён.',
+      );
+      return;
+    }
     const whirlwindPosition =
       state.ethereal.context?.whirlwindPosition ?? source.position;
     const option = etherealCopySpawnOptions(
@@ -23700,7 +23731,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       source,
       whirlwindPosition,
     ).find(item => item.id === optionId);
-    if (!option) return;
+    if (!option) {
+      abortSpawn(
+        '«Кристальный Двойник»: место появления копии больше недоступно — эффект завершён.',
+      );
+      return;
+    }
     const copy: Unit = {
       ...source,
       id: `${source.id}-doppelganger`,
@@ -23730,6 +23766,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (copy.attackTiles.length === 0) {
       log('У копии нет атак — эффект завершён.', 'Эфирные Явления');
       set({
+        selectionStack: popSelection(state.selectionStack),
         ethereal: {
           ...state.ethereal,
           draws: state.ethereal.draws.slice(1),
@@ -26596,7 +26633,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите окно спасения от смерти.', 'Смерть');
       return;
     }
-    if (state.ethereal.context && !state.ethereal.copyActivation) {
+    if (state.ethereal.context || state.ethereal.copyActivation) {
       log('Сначала разрешите Карты Эфирных Явлений.', 'Эфирные Явления');
       return;
     }
