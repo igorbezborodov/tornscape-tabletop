@@ -49,7 +49,7 @@ if (new Set(directions).size !== 6) {
 }
 const blankPair = pairs[2];
 const shifted = whirlwindDirectionIndex(0, blankPair);
-const expectedShift = (whirlwindDirectionIndex(0, successPair) + 2) % 6;
+const expectedShift = (whirlwindDirectionIndex(0, successPair) + 4) % 6;
 if (shifted !== expectedShift) {
   throw new Error('Сторона «Ничего + Ничего» должна быть через две стороны');
 }

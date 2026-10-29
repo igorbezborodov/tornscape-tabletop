@@ -160,8 +160,11 @@ export const whirlwindDirectionIndex = (
 ): number => {
   const normalized =
     ((orientation % HEXSON_DIRS.length) + HEXSON_DIRS.length) % HEXSON_DIRS.length;
-  const arrowCorner = (normalized - 1 + HEXSON_DIRS.length) % HEXSON_DIRS.length;
-  return (arrowCorner + pair.offset) % HEXSON_DIRS.length;
+  // Плитка нарисована так, что стрелка смотрит вверх; при orientation 0 и
+  // повороте поля на −40° стрелка смотрит в направлении HEXSON_DIRS[2].
+  // Пары символов идут по часовой стрелке от стрелки, а HEXSON_DIRS
+  // перечислены против часовой — поэтому смещение вычитается.
+  return (2 - normalized - pair.offset + 12) % HEXSON_DIRS.length;
 };
 
 /**
