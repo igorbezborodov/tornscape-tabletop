@@ -775,6 +775,10 @@ function App() {
   }
 
   const scenarioInfo = scenarioById(scenario);
+  const combatPanelOpen = Boolean(
+    pendingAttack ||
+      (pendingTargetId && selectedTarget && selectedAttackTile),
+  );
 
   return (
     <div style={{ boxSizing: 'border-box', height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: '10px 14px 0', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', color: '#fff' }}>
@@ -804,7 +808,8 @@ function App() {
             overflow: 'hidden',
           }}
         >
-          {pendingTargetId && selectedTarget && selectedAttackTile && (
+          <HexGrid />
+          {!pendingAttack && pendingTargetId && selectedTarget && selectedAttackTile && (
             <CombatDock
               tile={selectedAttackTile}
               target={selectedTarget}
@@ -815,9 +820,234 @@ function App() {
               secondaryCount={secondaryTargets.length}
               onDefenseChoice={choice => state.setDefenseChoice(choice)}
               onConfirm={resolveCurrentAttack}
+              onOpenLog={() => {
+                setLogOpen(open => !open);
+                setLegendOpen(false);
+              }}
             />
           )}
-          <HexGrid />
+          {/* Результат атаки: 11 шагов */}
+          {pendingAttack && (
+            <div
+              style={{
+                ...panelStyle,
+                flexShrink: 0,
+                maxHeight: '44vh',
+                overflowY: 'auto',
+                border: '1px solid #c9a227',
+                marginTop: 8,
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <h3 style={{ margin: 0, fontSize: 19 }}>
+                  Атака: {pendingAttack.attackerName} → {pendingAttack.targetName}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLogOpen(open => !open);
+                    setLegendOpen(false);
+                  }}
+                  title="Открыть журнал партии"
+                  style={{
+                    flexShrink: 0,
+                    padding: '3px 9px',
+                    borderRadius: 6,
+                    border: '1px solid #55708a',
+                    background: '#2a3a4d',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    fontSize: 11,
+                  }}
+                >
+                  📜 Журнал
+                </button>
+              </div>
+              <div style={{ fontSize: 14, opacity: 0.85, marginBottom: 8 }}>
+                {pendingAttack.result.summary}
+              </div>
+              <ol
+                style={{
+                  margin: 0,
+                  paddingLeft: 18,
+                  paddingRight: 4,
+                  fontSize: 13,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  maxHeight: 92,
+                  overflowY: 'auto',
+                }}
+              >
+                {pendingAttack.result.steps.map(step => (
+                  <li key={`${step.step}-${step.title}`}>
+                    <b>Шаг {step.step}: {step.title}</b>
+                    <div style={{ opacity: 0.8 }}>{step.detail}</div>
+                  </li>
+                ))}
+              </ol>
+              {pendingAttackStage && (() => {
+                const actorId =
+                  pendingAttackStage.phase === 'defenderDefenseReroll'
+                    ? pendingAttackStage.targetId
+                    : pendingAttackStage.attackerId;
+                const actor = units.find(unit => unit.id === actorId);
+                const actorCrystals = actor ? (crystals[actor.player] ?? 0) : 0;
+                const canSpendCrystal =
+                  ((pendingAttackStage.phase === 'attackerReroll' &&
+                    !pendingAttackStage.staged.attackCrystalUsed) ||
+                    (pendingAttackStage.phase === 'defenderDefenseReroll' &&
+                      !pendingAttackStage.staged.defenseCrystalUsed)) &&
+                  actorCrystals > 0;
+                const stageTitle: Record<string, string> = {
+                  attackAgility: 'Шаг 3: Ловкость атакующего',
+                  attackerReroll: 'Шаг 4: перебросы атакующего',
+                  defenderReroll: 'Шаг 5: перебросы защищающегося',
+                  defenseRoll: 'Шаг 6: Бросок Защиты',
+                  defenseAgility: 'Шаг 7: Ловкость защищающегося',
+                  defenderDefenseReroll: 'Шаг 8: перебросы защищающегося',
+                  attackerDefenseReroll: 'Шаг 9: перебросы атакующего',
+                  comparison: 'Шаги 10–11: сравнение кубиков',
+                  damage: 'Шаг 11: урон рассчитан, но не применён',
+                };
+                const stageAction: Record<string, string> = {
+                  attackAgility: 'Выполнить Шаг 3 и продолжить',
+                  attackerReroll: 'Подтвердить Шаг 4 и продолжить',
+                  defenderReroll: 'Подтвердить Шаг 5 и продолжить',
+                  defenseRoll: 'Выполнить Бросок Защиты',
+                  defenseAgility: 'Выполнить Шаг 7 и продолжить',
+                  defenderDefenseReroll: 'Подтвердить Шаг 8 и продолжить',
+                  attackerDefenseReroll: 'Подтвердить Шаг 9 и продолжить',
+                  comparison: 'Рассчитать урон (Шаги 10–11)',
+                  damage: 'Применить урон и завершить Шаг 11',
+                };
+                return (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      padding: 10,
+                      borderRadius: 6,
+                      background: '#1f2d3d',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <b>{stageTitle[pendingAttackStage.phase]}</b>
+                    <div style={{ fontSize: 13 }}>
+                      Атака: {describeDice(pendingAttackStage.attackDice)}
+                    </div>
+                    {pendingAttackStage.defenseDice &&
+                      pendingAttackStage.defenseDice.length > 0 && (
+                        <div style={{ fontSize: 13 }}>
+                          Защита: {describeDice(pendingAttackStage.defenseDice)}
+                        </div>
+                      )}
+                    {pendingAttackStage.phase === 'comparison' &&
+                      pendingAttackStage.ctx.kind === 'melee' && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: 6,
+                            flexDirection: 'column',
+                            fontSize: 13,
+                          }}
+                        >
+                          <span>Критические Успехи Защиты:</span>
+                          <button
+                            type="button"
+                            onClick={() => setDefenseCriticalStrategy('cancelCritical')}
+                            style={{
+                              ...phaseButtonStyle,
+                              fontSize: 13,
+                              padding: '7px',
+                              background:
+                                (pendingAttackStage.ctx.defenseCriticalStrategy ??
+                                  'cancelCritical') === 'cancelCritical'
+                                  ? '#3f6b4f'
+                                  : '#3a4a5d',
+                              color: '#fff',
+                            }}
+                          >
+                            Отменять критическую атаку
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDefenseCriticalStrategy('counter')}
+                            style={{
+                              ...phaseButtonStyle,
+                              fontSize: 13,
+                              padding: '7px',
+                              background:
+                                pendingAttackStage.ctx.defenseCriticalStrategy ===
+                                'counter'
+                                  ? '#8a4a4a'
+                                  : '#3a4a5d',
+                              color: '#fff',
+                            }}
+                          >
+                            Наносить ответный урон
+                          </button>
+                        </div>
+                      )}
+                    {canSpendCrystal && (
+                      <button
+                        type="button"
+                        onClick={spendEtherCrystalReroll}
+                        style={{
+                          ...phaseButtonStyle,
+                          fontSize: 14,
+                          padding: '8px',
+                          background: '#6b5bb5',
+                          color: '#fff',
+                        }}
+                      >
+                        Перебросить кубик за 1 Кристалл Эфира ({actorCrystals})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => continueAttack()}
+                      style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px' }}
+                    >
+                      {stageAction[pendingAttackStage.phase]}
+                    </button>
+                    {(pendingAttackStage.phase === 'attackAgility' ||
+                      pendingAttackStage.phase === 'defenseAgility') && (
+                      <button
+                        type="button"
+                        onClick={() => continueAttack(true)}
+                        style={{
+                          ...phaseButtonStyle,
+                          fontSize: 14,
+                          padding: '8px',
+                          background: '#3a4a5d',
+                          color: '#fff',
+                        }}
+                      >
+                        Пропустить Ловкость
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
+              <div style={{ marginTop: 8, fontSize: 14 }}>
+                Урон по цели: <b>{pendingAttack.result.damageToDefender}</b>
+                {pendingAttack.result.damageToAttacker > 0 && (
+                  <> · ответный урон: <b>{pendingAttack.result.damageToAttacker}</b></>
+                )}
+                {pendingAttack.result.mustEvade && ' · цель обязана была уклоняться'}
+              </div>
+            </div>
+          )}
+
         </div>
 
         <div
@@ -1150,7 +1380,7 @@ function App() {
                   opacity: 0.85,
                 }}
               >
-                Подтверждение цели и Защита — в панели атаки над полем.
+                Подтверждение цели и Защита — в нижней панели атаки.
               </div>
             </div>
           )}
@@ -1189,178 +1419,6 @@ function App() {
                   {playerTitle(roll.player)}: {roll.successes} успехов, {roll.criticals} критов
                 </div>
               ))}
-            </div>
-          )}
-
-          {/* Результат атаки: 11 шагов */}
-          {pendingAttack && (
-            <div style={{ ...panelStyle, maxHeight: '320px', overflowY: 'auto' }}>
-              <h3 style={{ marginTop: 0, fontSize: 19 }}>
-                Атака: {pendingAttack.attackerName} → {pendingAttack.targetName}
-              </h3>
-              <div style={{ fontSize: 14, opacity: 0.85, marginBottom: 8 }}>
-                {pendingAttack.result.summary}
-              </div>
-              <ol style={{ margin: 0, paddingLeft: 18, fontSize: 13, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {pendingAttack.result.steps.map(step => (
-                  <li key={`${step.step}-${step.title}`}>
-                    <b>Шаг {step.step}: {step.title}</b>
-                    <div style={{ opacity: 0.8 }}>{step.detail}</div>
-                  </li>
-                ))}
-              </ol>
-              {pendingAttackStage && (() => {
-                const actorId =
-                  pendingAttackStage.phase === 'defenderDefenseReroll'
-                    ? pendingAttackStage.targetId
-                    : pendingAttackStage.attackerId;
-                const actor = units.find(unit => unit.id === actorId);
-                const actorCrystals = actor ? (crystals[actor.player] ?? 0) : 0;
-                const canSpendCrystal =
-                  ((pendingAttackStage.phase === 'attackerReroll' &&
-                    !pendingAttackStage.staged.attackCrystalUsed) ||
-                    (pendingAttackStage.phase === 'defenderDefenseReroll' &&
-                      !pendingAttackStage.staged.defenseCrystalUsed)) &&
-                  actorCrystals > 0;
-                const stageTitle: Record<string, string> = {
-                  attackAgility: 'Шаг 3: Ловкость атакующего',
-                  attackerReroll: 'Шаг 4: перебросы атакующего',
-                  defenderReroll: 'Шаг 5: перебросы защищающегося',
-                  defenseRoll: 'Шаг 6: Бросок Защиты',
-                  defenseAgility: 'Шаг 7: Ловкость защищающегося',
-                  defenderDefenseReroll: 'Шаг 8: перебросы защищающегося',
-                  attackerDefenseReroll: 'Шаг 9: перебросы атакующего',
-                  comparison: 'Шаги 10–11: сравнение кубиков',
-                  damage: 'Шаг 11: урон рассчитан, но не применён',
-                };
-                const stageAction: Record<string, string> = {
-                  attackAgility: 'Выполнить Шаг 3 и продолжить',
-                  attackerReroll: 'Подтвердить Шаг 4 и продолжить',
-                  defenderReroll: 'Подтвердить Шаг 5 и продолжить',
-                  defenseRoll: 'Выполнить Бросок Защиты',
-                  defenseAgility: 'Выполнить Шаг 7 и продолжить',
-                  defenderDefenseReroll: 'Подтвердить Шаг 8 и продолжить',
-                  attackerDefenseReroll: 'Подтвердить Шаг 9 и продолжить',
-                  comparison: 'Рассчитать урон (Шаги 10–11)',
-                  damage: 'Применить урон и завершить Шаг 11',
-                };
-                return (
-                  <div
-                    style={{
-                      marginTop: 10,
-                      padding: 10,
-                      borderRadius: 6,
-                      background: '#1f2d3d',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 8,
-                    }}
-                  >
-                    <b>{stageTitle[pendingAttackStage.phase]}</b>
-                    <div style={{ fontSize: 13 }}>
-                      Атака: {describeDice(pendingAttackStage.attackDice)}
-                    </div>
-                    {pendingAttackStage.defenseDice &&
-                      pendingAttackStage.defenseDice.length > 0 && (
-                        <div style={{ fontSize: 13 }}>
-                          Защита: {describeDice(pendingAttackStage.defenseDice)}
-                        </div>
-                      )}
-                    {pendingAttackStage.phase === 'comparison' &&
-                      pendingAttackStage.ctx.kind === 'melee' && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            gap: 6,
-                            flexDirection: 'column',
-                            fontSize: 13,
-                          }}
-                        >
-                          <span>Критические Успехи Защиты:</span>
-                          <button
-                            type="button"
-                            onClick={() => setDefenseCriticalStrategy('cancelCritical')}
-                            style={{
-                              ...phaseButtonStyle,
-                              fontSize: 13,
-                              padding: '7px',
-                              background:
-                                (pendingAttackStage.ctx.defenseCriticalStrategy ??
-                                  'cancelCritical') === 'cancelCritical'
-                                  ? '#3f6b4f'
-                                  : '#3a4a5d',
-                              color: '#fff',
-                            }}
-                          >
-                            Отменять критическую атаку
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDefenseCriticalStrategy('counter')}
-                            style={{
-                              ...phaseButtonStyle,
-                              fontSize: 13,
-                              padding: '7px',
-                              background:
-                                pendingAttackStage.ctx.defenseCriticalStrategy ===
-                                'counter'
-                                  ? '#8a4a4a'
-                                  : '#3a4a5d',
-                              color: '#fff',
-                            }}
-                          >
-                            Наносить ответный урон
-                          </button>
-                        </div>
-                      )}
-                    {canSpendCrystal && (
-                      <button
-                        type="button"
-                        onClick={spendEtherCrystalReroll}
-                        style={{
-                          ...phaseButtonStyle,
-                          fontSize: 14,
-                          padding: '8px',
-                          background: '#6b5bb5',
-                          color: '#fff',
-                        }}
-                      >
-                        Перебросить кубик за 1 Кристалл Эфира ({actorCrystals})
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => continueAttack()}
-                      style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px' }}
-                    >
-                      {stageAction[pendingAttackStage.phase]}
-                    </button>
-                    {(pendingAttackStage.phase === 'attackAgility' ||
-                      pendingAttackStage.phase === 'defenseAgility') && (
-                      <button
-                        type="button"
-                        onClick={() => continueAttack(true)}
-                        style={{
-                          ...phaseButtonStyle,
-                          fontSize: 14,
-                          padding: '8px',
-                          background: '#3a4a5d',
-                          color: '#fff',
-                        }}
-                      >
-                        Пропустить Ловкость
-                      </button>
-                    )}
-                  </div>
-                );
-              })()}
-              <div style={{ marginTop: 8, fontSize: 14 }}>
-                Урон по цели: <b>{pendingAttack.result.damageToDefender}</b>
-                {pendingAttack.result.damageToAttacker > 0 && (
-                  <> · ответный урон: <b>{pendingAttack.result.damageToAttacker}</b></>
-                )}
-                {pendingAttack.result.mustEvade && ' · цель обязана была уклоняться'}
-              </div>
             </div>
           )}
 
@@ -1447,7 +1505,9 @@ function App() {
         </div>
       )}
 
-      {/* Плавающая панель кнопок над Картами Богов. */}
+      {/* Плавающая панель кнопок над Картами Богов. Во время боя её
+          заменяет кнопка журнала внутри боевой панели. */}
+      {!combatPanelOpen && (
       <div
         style={{
           position: 'fixed',
@@ -1525,6 +1585,7 @@ function App() {
           </button>
         )}
       </div>
+      )}
 
       {legendOpen && (
         <div

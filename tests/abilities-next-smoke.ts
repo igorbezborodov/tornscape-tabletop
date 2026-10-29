@@ -176,7 +176,11 @@ const suppressionContext: AttackContext = {
 };
 const suppressed = resolveAttack(suppressionContext, 'Цель');
 const suppressionStep = suppressed.steps.find(step => step.step === 2);
-if (!suppressionStep?.detail.includes('0🌀 0✴')) {
+if (
+  !suppressionStep?.detail.includes('Кубики: Атака 1') ||
+  suppressionStep.detail.includes('Ловкость') ||
+  suppressionStep.detail.includes('Мастерство')
+) {
   throw new Error(`Мастерство и Ловкость не подавлены: ${suppressionStep?.detail}`);
 }
 const notSuppressed = resolveAttack(
@@ -184,7 +188,10 @@ const notSuppressed = resolveAttack(
   'Цель',
 );
 const controlStep = notSuppressed.steps.find(step => step.step === 2);
-if (!controlStep?.detail.includes('3🌀 3✴')) {
+if (
+  !controlStep?.detail.includes('Ловкость 3') ||
+  !controlStep.detail.includes('Мастерство 3')
+) {
   throw new Error(`Контрольный бросок потерял кубики: ${controlStep?.detail}`);
 }
 

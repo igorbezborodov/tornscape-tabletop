@@ -58,6 +58,16 @@ import {
 } from './effectRuntime';
 import type { EffectDefinition, EffectOperation, UnitProperties } from '../types/effects';
 
+/** Пул кубиков словами: «Атака 2 · Ловкость 2 · Мастерство 2». */
+const describeDicePool = (pool: Partial<DicePool>): string => {
+  const parts: string[] = [];
+  if ((pool.attack ?? 0) > 0) parts.push(`Атака ${pool.attack}`);
+  if ((pool.agility ?? 0) > 0) parts.push(`Ловкость ${pool.agility}`);
+  if ((pool.mastery ?? 0) > 0) parts.push(`Мастерство ${pool.mastery}`);
+  if ((pool.defense ?? 0) > 0) parts.push(`Защита ${pool.defense}`);
+  return parts.length > 0 ? parts.join(' · ') : '—';
+};
+
 export type AttackContext = {
   action: ActionTile;
   /** Вид атаки: ближний бой или дистанционная. */
@@ -430,15 +440,24 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     detail:
       (ctx.initialAttackDice
         ? `Групповая атака: переброшены неуспешные Кубики Атаки → ${describeDice(attackDice)}`
-        : `Пул: ${pool.attack}⚔ ${pool.agility}🌀 ${pool.mastery}✴ → ${describeDice(attackDice)}`) +
-      (vulnerabilityMastery > 0 ? ` (+${vulnerabilityMastery}✴ за Уязвимость цели)` : '') +
+        : `Кубики: ${describeDicePool(pool)} → ${describeDice(attackDice)}`) +
+      (vulnerabilityMastery > 0
+        ? ` (+${vulnerabilityMastery} к Мастерству за Уязвимость цели)`
+        : '') +
       (effectPools.attack + effectPools.mastery + effectPools.agility > 0
-        ? ` (+${effectPools.attack}⚔ +${effectPools.agility}🌀 +${effectPools.mastery}✴ от способностей)`
+        ? ` (+ бонусы способностей: ${describeDicePool({
+            attack: effectPools.attack,
+            agility: effectPools.agility,
+            mastery: effectPools.mastery,
+          })})`
         : '') +
       ((ctx.attackerBonuses?.conditionalAttack ?? 0) +
         (ctx.attackerBonuses?.conditionalMastery ?? 0) >
       0
-        ? ` (+${ctx.attackerBonuses?.conditionalAttack ?? 0}⚔ +${ctx.attackerBonuses?.conditionalMastery ?? 0}✴ за «Заклятого Врага»)`
+        ? ` (+ за «Заклятого Врага»: ${describeDicePool({
+            attack: ctx.attackerBonuses?.conditionalAttack ?? 0,
+            mastery: ctx.attackerBonuses?.conditionalMastery ?? 0,
+          })})`
         : '') +
       (immune ? ' Иммунитет цели: урон и эффекты не будут применены.' : ''),
   });
@@ -654,16 +673,19 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       step: 6,
       title: 'Бросок Защиты',
       detail: evasion
-        ? `Уклонение: ${shieldAgility}🌀 → ${describeDice(defenseDice)}`
-        : `Щит: ${shieldDefense}🛡 ${shieldAgility}🌀 → ${describeDice(defenseDice)}` +
+        ? `Уклонение: Ловкость ${shieldAgility} → ${describeDice(defenseDice)}`
+        : `Щит: Защита ${shieldDefense} · Ловкость ${shieldAgility} → ${describeDice(defenseDice)}` +
           (appliedPiercing > 0
-            ? ` (Бронебойность −${appliedPiercing}🛡)`
+            ? ` (Бронебойность −${appliedPiercing} Защиты)`
             : '') +
           (defenseFromProperties > 0
-            ? ` (включая +${defenseFromProperties}🛡 от Защиты карты)`
+            ? ` (включая +${defenseFromProperties} Защиты от карты)`
             : '') +
           (defenseEffectPools.defense + defenseEffectPools.agility > 0
-            ? ` (+${defenseEffectPools.defense}🛡 +${defenseEffectPools.agility}🌀 от способностей)`
+            ? ` (+ от способностей: ${describeDicePool({
+                defense: defenseEffectPools.defense,
+                agility: defenseEffectPools.agility,
+              })})`
             : ''),
     });
 
@@ -1179,7 +1201,7 @@ export const beginStagedAttack = (
   steps.push({
     step: 2,
     title: 'Бросок Атаки',
-    detail: `Пул: ${pool.attack}⚔ ${pool.agility}🌀 ${pool.mastery}✴ → ${describeDice(attackDice)}`,
+    detail: `Кубики: ${describeDicePool(pool)} → ${describeDice(attackDice)}`,
   });
   if (ctx.parry) {
     const parried = attackDice.find(
@@ -1470,10 +1492,10 @@ export const advanceStagedAttack = (
           step: 6,
           title: 'Бросок Защиты',
           detail: next.ctx.evasion
-            ? `Уклонение: ${shieldAgility}🌀 → ${describeDice(next.defenseDice)}`
-            : `Щит: ${shieldDefense}🛡 ${shieldAgility}🌀 → ${describeDice(next.defenseDice)}` +
+            ? `Уклонение: Ловкость ${shieldAgility} → ${describeDice(next.defenseDice)}`
+            : `Щит: Защита ${shieldDefense} · Ловкость ${shieldAgility} → ${describeDice(next.defenseDice)}` +
               (appliedPiercing > 0
-                ? ` (Бронебойность −${appliedPiercing}🛡)`
+                ? ` (Бронебойность −${appliedPiercing} Защиты)`
                 : ''),
         });
       }

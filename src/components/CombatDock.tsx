@@ -23,6 +23,7 @@ type CombatDockProps = {
   secondaryCount: number;
   onDefenseChoice: (choice: 'defend' | 'evasion') => void;
   onConfirm: () => void;
+  onOpenLog: () => void;
 };
 
 const chipStyle = {
@@ -47,13 +48,16 @@ const CombatDock = ({
   secondaryCount,
   onDefenseChoice,
   onConfirm,
+  onOpenLog,
 }: CombatDockProps) => {
   const damageStyle = DAMAGE_TYPE_STYLE[tile.damageType ?? 'physical'];
   const tags = actionTags(tile);
   return (
     <div
       style={{
-        marginBottom: 10,
+        marginTop: 8,
+        marginBottom: 0,
+        flexShrink: 0,
         padding: '10px 12px',
         borderRadius: 8,
         border: '1px solid #c9a227',
@@ -79,8 +83,26 @@ const CombatDock = ({
           </span>
           {tile.name}
         </span>
-        <span style={{ opacity: 0.8, fontSize: 11 }}>
-          Панель атаки · Шаг 6
+        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ opacity: 0.8, fontSize: 11 }}>
+            Панель атаки · Шаг 6
+          </span>
+          <button
+            type="button"
+            onClick={onOpenLog}
+            title="Открыть журнал партии"
+            style={{
+              padding: '3px 8px',
+              borderRadius: 6,
+              border: '1px solid #55708a',
+              background: '#2a3a4d',
+              color: '#fff',
+              cursor: 'pointer',
+              fontSize: 11,
+            }}
+          >
+            📜 Журнал
+          </button>
         </span>
       </div>
 

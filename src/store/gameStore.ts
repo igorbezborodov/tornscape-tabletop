@@ -5215,14 +5215,14 @@ const onUnitDeath = (
 
   // «Возвратить к Не-Жизни»: союзный пехотинец может восстать Возвратившимся.
   if (hasKeyword(unit, 'ЖИВОЙ') && unit.size === 'infantry') {
-    const returner = deployedUnits(state.units).find(ally => {
-      if (
-        ally.player !== unit.player ||
-        ally.id === unit.id ||
-        !hasAbility(ally, 'ВОЗВРАТИТЬ К НЕ-ЖИЗНИ')
-      ) {
-        return false;
-      }
+    const unlifeHolders = deployedUnits(state.units).filter(
+      ally =>
+        ally.player === unit.player &&
+        ally.id !== unit.id &&
+        hasAbility(ally, 'ВОЗВРАТИТЬ К НЕ-ЖИЗНИ'),
+    );
+    const returner = unlifeHolders.find(ally => {
+      if (ally.unlifeUsedActivation) return false;
       const assistant = deployedUnits(state.units).find(
         other =>
           other.player === ally.player &&
@@ -5235,6 +5235,16 @@ const onUnitDeath = (
       );
     });
     if (returner) {
+      // Одна попытка за текущую Активацию — не за Активацию Некро-Алхимика:
+      // смерть может произойти в чужой ход, и отметка сбрасывается в начале
+      // любой следующей Активации.
+      const usedReturner: Unit = { ...returner, unlifeUsedActivation: true };
+      state = {
+        ...state,
+        units: state.units.map(item =>
+          item.id === returner.id ? usedReturner : item,
+        ),
+      };
       const roll = rollPool({ attack: 1, agility: 0, mastery: 0 });
       if (countAnySuccess(roll) > 0) {
         const returned = makeTransformedUnit(
@@ -5249,12 +5259,18 @@ const onUnitDeath = (
           stats: state.stats,
           logs: [
             ...logs,
-            `«Возвратить к Не-Жизни»: ${describeDice(roll)} — «${unit.name}» становится Возвратившимся Мод.1.`,
+            `«Возвратить к Не-Жизни»: бросок 1 Кубика Атаки — ${describeDice(roll)} — «${unit.name}» становится Возвратившимся Мод.1.`,
           ],
         };
       }
       logs.push(
-        `«Возвратить к Не-Жизни»: ${describeDice(roll)} — успеха нет.`,
+        `«Возвратить к Не-Жизни»: бросок 1 Кубика Атаки — ${describeDice(roll)} — провал, «${unit.name}» остаётся мёртвым.`,
+      );
+    } else if (unlifeHolders.length > 0) {
+      logs.push(
+        unlifeHolders.some(ally => ally.unlifeUsedActivation)
+          ? `«Возвратить к Не-Жизни» уже срабатывала в этой Активации — «${unit.name}» не трансформируется.`
+          : `«Возвратить к Не-Жизни»: «${unit.name}» вне радиуса 3 Гексов от носителя способности.`,
       );
     }
   }
@@ -16062,6 +16078,13 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     let unitsForActivation = (panicUnitsAfter ?? state.units).map(item =>
       item.id === unit.id ? working : item,
+    );
+    // «Возвратить к Не-Жизни» — одна попытка за Активацию (любую, не только
+    // Активацию Некро-Алхимика). Сбрасываем отметку при начале Активации.
+    unitsForActivation = unitsForActivation.map(item =>
+      item.unlifeUsedActivation
+        ? { ...item, unlifeUsedActivation: undefined }
+        : item,
     );
     if (
       hasAbility(working, 'КОМАНДА: ВЗЯТЬ!') ||
