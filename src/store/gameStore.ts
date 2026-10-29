@@ -639,7 +639,9 @@ const makeTransformedUnit = (
     ...transformed,
     summoned: undefined,
     transformed: true,
-    activated: false,
+    // Правило Трансформации: новая Миниатюра считается активированной
+    // в этом Ходу.
+    activated: true,
     timeMarkers: 0,
     orientation: source.orientation,
     position,

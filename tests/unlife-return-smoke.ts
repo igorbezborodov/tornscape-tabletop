@@ -133,8 +133,8 @@ const returnedCount = (units: Unit[]): number =>
 setup({ q: 9, r: 0 }, [{ id: 'ally-1', name: 'Союзник 1', position: { q: 9, r: 2 } }]);
 let units = finish(0);
 let returned = units.find(unit => unit.name === 'Возвратившийся Мод.1');
-if (!returned || returned.hp !== 6 || returned.activated) {
-  throw new Error('Возвратить к Не-Жизни не создал Возвратившегося');
+if (!returned || returned.hp !== 6 || !returned.activated) {
+  throw new Error('Возвратить к Не-Жизни не создал активированного Возвратившегося');
 }
 if (returned.keywords?.includes('Живой')) {
   throw new Error('Возвратившийся остался Живым');
