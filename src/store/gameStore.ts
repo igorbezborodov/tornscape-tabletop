@@ -7798,10 +7798,40 @@ const DOMAIN_BY_TAG: Record<string, DomainSlug> = {
   Ноктиис: 'noktiis',
 };
 
+/** Домены armybuilder → боевые домены. */
+const DOMAIN_ALIASES: Record<string, DomainSlug> = {
+  creation: 'torgvar',
+  destruction: 'otraaks',
+  life: 'rouna',
+  death: 'noktiis',
+  torgvar: 'torgvar',
+  otraaks: 'otraaks',
+  rouna: 'rouna',
+  noktiis: 'noktiis',
+  созидание: 'torgvar',
+  разрушение: 'otraaks',
+  жизнь: 'rouna',
+  смерть: 'noktiis',
+};
+
+const normalizeDomain = (value: string | null | undefined): DomainSlug | undefined => {
+  if (!value) return undefined;
+  return DOMAIN_ALIASES[value.toLowerCase()];
+};
+
 const godCardDomainCost = (card: GodCardInput): Partial<Record<DomainSlug, number>> => {
-  if (card.faithCost && typeof card.faithCost === 'object') return card.faithCost;
+  if (card.faithCost && typeof card.faithCost === 'object') {
+    const normalized: Partial<Record<DomainSlug, number>> = {};
+    for (const [key, amount] of Object.entries(card.faithCost)) {
+      const domain = normalizeDomain(key);
+      if (domain) normalized[domain] = (normalized[domain] ?? 0) + amount;
+    }
+    return normalized;
+  }
   if (typeof card.faithCost === 'number') {
-    const domain = card.domains?.[0] ?? card.tags.map(tag => DOMAIN_BY_TAG[tag]).find(Boolean);
+    const rawDomain =
+      card.domains?.[0] ?? card.tags.map(tag => DOMAIN_BY_TAG[tag]).find(Boolean);
+    const domain = normalizeDomain(rawDomain);
     return domain ? { [domain]: card.faithCost } : {};
   }
   return {};

@@ -12,6 +12,14 @@ const DOMAIN_COLOR: Record<DomainSlug, string> = {
   noktiis: '#7a6a9a',
 };
 
+/** Домены armybuilder → подписи боевых доменов. */
+const DOMAIN_COST_LABEL: Record<string, string> = {
+  creation: 'Торгвар',
+  destruction: 'Отраакс',
+  life: 'Роуна',
+  death: 'Ноктиис',
+};
+
 const NO_TARGET = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
   'punishment', 'spoilage', 'counterattack', 'shield_of_fire',
@@ -29,7 +37,10 @@ const costLabel = (card: GodCardInput): string => {
   if (typeof card.faithCost === 'number') return String(card.faithCost);
   if (card.faithCost && typeof card.faithCost === 'object') {
     return Object.entries(card.faithCost)
-      .map(([domain, amount]) => `${domain} ${amount}`)
+      .map(
+        ([domain, amount]) =>
+          `${DOMAIN_LABEL[domain as DomainSlug] ?? DOMAIN_COST_LABEL[domain] ?? domain} ${amount}`,
+      )
       .join(' + ');
   }
   return 'X';
