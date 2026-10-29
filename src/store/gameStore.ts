@@ -4083,6 +4083,7 @@ type SpecialActionCategory =
   | 'blind'
   | 'swap'
   | 'reactivate'
+  | 'order'
   | 'panic'
   | 'panicHex'
   | 'moveAlly'
@@ -4107,6 +4108,7 @@ export const specialActionCategory = (
   if (/ВОЛНА СВЕТА/i.test(name)) return 'blind';
   if (/ПОРТАЛЬНЫЙ КАМЕНЬ/i.test(name)) return 'swap';
   if (/ЖЕСТОКИЙ ПРИКАЗ|МАСТЕР КОНТРОЛЯ/i.test(name)) return 'reactivate';
+  if (/^ПРИКАЗ!?$/i.test(name.trim())) return 'order';
   if (/УСТРАШАЮЩИЙ РЁВ/i.test(name)) return 'panicHex';
   if (/МЕССА РАЗРУШЕНИЯ|ОЧИЩАЮЩИЙ СВЕТ/i.test(name)) {
     return 'panic';
@@ -4121,8 +4123,14 @@ export const specialActionCategory = (
   return null;
 };
 
-const specialHealKeyword = (tile: ActionTile): string | null => {
-  if (/НЕ-ЖИЗНИ/i.test(tile.name)) return 'ЗОМБИ';
+const specialOrderFaithCost = (tile: ActionTile): number => {
+  const match = /Стоимость Веры:\s*(\d+)/i.exec(
+    `${tile.description ?? ''} ${tile.name}`,
+  );
+  return match ? Number(match[1]) : 0;
+};
+
+const specialHealKeyword = (tile: ActionTile): string | null => {  if (/НЕ-ЖИЗНИ/i.test(tile.name)) return 'ЗОМБИ';
   if (/РЕМОНТ МАШИН/i.test(tile.name)) return 'МАШИНА';
   return null;
 };
@@ -4168,6 +4176,28 @@ const specialActionTargets = (
           /ИМП|КАТТИМП|ЭТТИМП/i.test(keyword),
         ),
     );
+  }
+  if (category === 'order') {
+    const text = `${tile.description ?? ''} ${tile.name}`;
+    const infantryOnly = /ПЕХОТН/i.test(text);
+    const variableCost = /Стоимость Веры:\s*X/i.test(text);
+    const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+    const availableFaith = state.faithByDomain[unit.player][domain] ?? 0;
+    return allies.filter(ally => {
+      if (ally.id === unit.id) return false;
+      if (
+        tile.range > 0 &&
+        unitDistance(unit, ally, state.hexsonCenters) > tile.range
+      ) {
+        return false;
+      }
+      if (variableCost && ally.hp > availableFaith) return false;
+      return (
+        !infantryOnly ||
+        ally.size === 'infantry' ||
+        ally.size === 'largeInfantry'
+      );
+    });
   }
   if (category === 'reactivate') {
     const incubus = /ЖЕСТОКИЙ ПРИКАЗ/i.test(tile.name);
@@ -4285,6 +4315,15 @@ export const specialActionAvailable = (
         enemy.hp > 0 &&
         unitDistance(unit, enemy, state.hexsonCenters) <= radius,
     );
+  }
+  if (category === 'order') {
+    const cost = specialOrderFaithCost(tile);
+    if (cost > 0) {
+      const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+      if ((state.faithByDomain[unit.player][domain] ?? 0) < cost) {
+        return false;
+      }
+    }
   }
   return specialActionTargets(state, unit, tile).length > 0;
 };
@@ -17297,7 +17336,48 @@ export const useGameStore = create<GameState>((set, get) => ({
         entries.push(
           `«${unit.name}» и «${target.name}» меняются местами.`,
         );
-      } else if (category === 'reactivate') {
+      } else if (category === 'reactivate' || category === 'order') {
+        if (category === 'order') {
+          const orderText = `${tile.description ?? ''} ${tile.name}`;
+          let cost = specialOrderFaithCost(tile);
+          if (
+            cost === 0 &&
+            /Стоимость Веры:\s*X/i.test(orderText)
+          ) {
+            cost = target.hp;
+          }
+          if (cost > 0) {
+            const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+            const available = state.faithByDomain[unit.player][domain] ?? 0;
+            if (available < cost) {
+              entries.push(
+                `«${tile.name}»: нужно ${cost} Маркеров Веры «${DOMAIN_LABEL[domain]}», есть ${available}.`,
+              );
+              set({ pendingAbilityChoice: null });
+              addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
+              return;
+            }
+            set({
+              faithMarkers: {
+                ...state.faithMarkers,
+                [unit.player]: Math.max(
+                  0,
+                  state.faithMarkers[unit.player] - cost,
+                ),
+              },
+              faithByDomain: {
+                ...state.faithByDomain,
+                [unit.player]: {
+                  ...state.faithByDomain[unit.player],
+                  [domain]: available - cost,
+                },
+              },
+            });
+            entries.push(
+              `Оплачено ${cost} Маркеров Веры «${DOMAIN_LABEL[domain]}».`,
+            );
+          }
+        }
         let targetNow = target;
         if (/ЖЕСТОКИЙ ПРИКАЗ/i.test(tile.name)) {
           const damaged = damageUnit(
@@ -18541,7 +18621,13 @@ export const useGameStore = create<GameState>((set, get) => ({
           },
         });
         log(
-          `«${tile.name}»: выберите цель${category === 'heal' ? ' лечения' : ' для снятия маркеров'}.`,
+          `«${tile.name}»: выберите цель${
+            category === 'heal'
+              ? ' лечения'
+              : category === 'order'
+                ? ' для реактивации'
+                : ' для снятия маркеров'
+          }.`,
           'Шаг 6',
         );
         return;
