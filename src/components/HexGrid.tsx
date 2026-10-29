@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import { attackForecastFor, autoMovePathFor, movePathOptionsFor, pendingLinkedDeploymentIds, reservePlacementAnchors, useGameStore } from '../store/gameStore';
+import { ARTIFACT_NAME, attackForecastFor, attackForecastForTarget, autoMovePathFor, movePathOptionsFor, pendingLinkedDeploymentIds, reservePlacementAnchors, useGameStore } from '../store/gameStore';
 import { avangardLevel, hasAbility } from '../lib/abilities';
 import { promptFor } from '../agent/prompts';
 import { useAgentConfigStore } from '../agent/configStore';
@@ -461,18 +461,35 @@ const HexGrid = () => {
         ),
     [selectionStack],
   );
-  const etherealHexKeys = useMemo(() => {
-    const keys = new Set<string>();
+  const etherealHexOptionByHex = useMemo(() => {
+    const map = new Map<string, string>();
+    const sourceId =
+      typeof etherealHexRequest?.payload?.unitId === 'string'
+        ? etherealHexRequest.payload.unitId
+        : null;
+    const source = sourceId
+      ? units.find(unit => unit.id === sourceId)
+      : undefined;
+    const hexsonSpawn =
+      etherealHexRequest?.payload?.stage === 'etherealCopySpawn' &&
+      Boolean(source && isHexsonMover(source.size));
     for (const option of etherealHexRequest?.options ?? []) {
       const [qPart, rPart] = option.id.split(',');
       const q = Number(qPart);
       const r = Number(rPart);
-      if (Number.isFinite(q) && Number.isFinite(r)) {
-        keys.add(hexKey({ q, r }));
-      }
+      if (!Number.isFinite(q) || !Number.isFinite(r)) continue;
+      const anchor = { q, r };
+      const keys = hexsonSpawn
+        ? hexesOfHexson(anchor).map(hexKey)
+        : [hexKey(anchor)];
+      for (const key of keys) map.set(key, option.id);
     }
-    return keys;
-  }, [etherealHexRequest]);
+    return map;
+  }, [etherealHexRequest, units]);
+  const etherealHexKeys = useMemo(
+    () => new Set(etherealHexOptionByHex.keys()),
+    [etherealHexOptionByHex],
+  );
 
   const investigateWhirlwindRequest = useMemo(
     () =>
@@ -549,6 +566,21 @@ const HexGrid = () => {
     [phase, setupStage, activeUnitId, currentPlayer, units],
   );
 
+  const airborneUnits = useMemo(
+    () =>
+      phase === 'activation' && setupStage === 'complete' && !activeUnitId
+        ? units.filter(
+            item =>
+              item.airborne &&
+              !item.dead &&
+              item.hp > 0 &&
+              !item.activated &&
+              item.player === currentPlayer,
+          )
+        : [],
+    [phase, setupStage, activeUnitId, currentPlayer, units],
+  );
+
   /** Гексы зон расстановки: подсвечиваются до завершения Шага 3. */
   const zoneOwnerByHex = useMemo(() => {
     const map = new Map<string, Unit['player'] | null>();
@@ -564,7 +596,14 @@ const HexGrid = () => {
   const suppressClickRef = useRef(false);
   const [isPanning, setIsPanning] = useState(false);
   const [hoveredUnitId, setHoveredUnitId] = useState<string | null>(null);
+  const [inspectedUnitId, setInspectedUnitId] = useState<string | null>(null);
   const attackForecast = useMemo(() => attackForecastFor(gameState), [gameState]);
+  const targetPreviewForecast = useMemo(() => {
+    if (!hoveredUnitId || !activation?.selectedActionId) return null;
+    if (hoveredUnitId === activation.unitId) return attackForecast;
+    if (!activation.targetIds.includes(hoveredUnitId)) return null;
+    return attackForecastForTarget(gameState, hoveredUnitId);
+  }, [activation, attackForecast, gameState, hoveredUnitId]);
 
   const unitsByHex = useMemo(() => {
     const m = new Map<string, Unit>();
@@ -974,6 +1013,9 @@ const HexGrid = () => {
     if (!humanCanAct) return;
     const key = hexKey(hex);
     const unitAt = unitsByHex.get(key);
+    setInspectedUnitId(
+      unitAt && unitAt.player !== currentPlayer ? unitAt.id : null,
+    );
 
     // 0. Фаза V: клик по Гексону выбирает Вихрь для движения.
     if (phase === 'whirlwindMovement') {
@@ -1040,9 +1082,10 @@ const HexGrid = () => {
       return;
     }
 
-    // 0д. Карта Эфирного Явления с выбором Гекса.
+    // 0д. Карта Эфирного Явления с выбором Гекса/Гексона.
     if (etherealHexRequest) {
-      if (etherealHexKeys.has(key)) chooseEtherealOption(key);
+      const optionId = etherealHexOptionByHex.get(key);
+      if (optionId) chooseEtherealOption(optionId);
       return;
     }
 
@@ -1128,7 +1171,11 @@ const HexGrid = () => {
     }
 
     // 3. Иначе клик по своей неактивированной миниатюре начинает Активацию.
-    if (phase === 'activation' && unitAt) beginActivation(unitAt.id);
+    // Клик по врагу не активирует его, а открывает карточку наблюдения.
+    if (phase === 'activation' && unitAt) {
+      if (unitAt.player !== currentPlayer) return;
+      beginActivation(unitAt.id);
+    }
   };
 
   const hexFill = (key: string, unit: Unit | undefined, terrainAt: TerrainData | undefined) => {
@@ -1178,8 +1225,12 @@ const HexGrid = () => {
   };
 
   const attackTooltip = (() => {
-    if (!hoveredUnitId || !attackForecast) return null;
-    if (hoveredUnitId !== activation?.unitId) return null;
+    if (!hoveredUnitId || inspectedUnitId) return null;
+    const targetPreview = hoveredUnitId !== activation?.unitId;
+    const previewForecast = targetPreview
+      ? targetPreviewForecast
+      : attackForecast;
+    if (!previewForecast) return null;
     const hovered = units.find(unit => unit.id === hoveredUnitId);
     if (!hovered) return null;
     const footprint =
@@ -1195,35 +1246,31 @@ const HexGrid = () => {
       ? circle.center
       : hexToPixel(hovered.position);
     const iconRadius = circle?.radius ?? UNIT_RADIUS;
-    const width = Math.min(460, view.w * 0.72);
-    const scale = width / 460;
-    const padding = 16 * scale;
-    const headerFont = 16 * scale;
-    const fontSize = 14 * scale;
-    const lineHeight = 22 * scale;
-    const headerY = padding + headerFont;
-    const lineStart = headerY + 14 * scale + fontSize;
     const lines = [
-      `Кубики атакующего: Атака ${attackForecast.attack.attack} · Ловкость ${attackForecast.attack.agility} · Мастерство ${attackForecast.attack.mastery}`,
-      `Урон: ${attackForecast.damage} · ${
-        attackForecast.kind === 'melee' ? 'Ближний бой' : 'Дистанционная'
-      } · ${DAMAGE_TYPE_LABEL[attackForecast.damageType]}` +
-        (attackForecast.appliedPiercing > 0
-          ? ` · Бронебойность −${attackForecast.appliedPiercing}`
+      `Кубики атакующего: Атака ${previewForecast.attack.attack} · Ловкость ${previewForecast.attack.agility} · Мастерство ${previewForecast.attack.mastery}`,
+      `Урон: ${previewForecast.damage} · ${
+        previewForecast.kind === 'melee' ? 'Ближний бой' : 'Дистанционная'
+      } · ${DAMAGE_TYPE_LABEL[previewForecast.damageType]}` +
+        (previewForecast.appliedPiercing > 0
+          ? ` · Бронебойность −${previewForecast.appliedPiercing}`
           : '') +
-        (attackForecast.breaching ? ' · Пробивание' : ''),
-      attackForecast.mustEvade
+        (previewForecast.breaching ? ' · Пробивание' : ''),
+      previewForecast.mustEvade
         ? 'Защита цели: недоступна (Сокрушительный Урон)'
-        : `Защита цели: Защита ${attackForecast.defense} · Ловкость ${attackForecast.agility}`,
-      `Уклонение: Ловкость ${attackForecast.evasionAgility}` +
-        (attackForecast.mustEvade ? ' (обязательно)' : ''),
+        : `Защита цели: Защита ${previewForecast.defense} · Ловкость ${previewForecast.agility}`,
+      `Уклонение: Ловкость ${previewForecast.evasionAgility}` +
+        (previewForecast.mustEvade ? ' (обязательно)' : ''),
     ];
-    const height =
-      lineStart + (lines.length - 1) * lineHeight + padding;
-    const gap = Math.min(HEX_SIZE * 0.55, width * 0.06);
-    const margin = Math.min(HEX_SIZE * 0.35, width * 0.03);
-    // Миниатюра лежит в группе, повёрнутой на -40°. Тултип рисуем вне её,
-    // поэтому переводим позицию миниатюры в экранные координаты поля.
+    if (targetPreview) {
+      lines.push(
+        activation?.selectedTargetId === hoveredUnitId
+          ? 'Цель уже выбрана — подтвердите атаку над полем.'
+          : 'Клик — выбрать эту цель.',
+      );
+    }
+    // Миниатюра лежит в группе, повёрнутой на -40°. Тултип позиционируем
+    // в координатах поля, а рисуем HTML-слоем поверх SVG, чтобы текст
+    // не уменьшался вместе с масштабом карты.
     const mapRad = (-ICON_COUNTER_ROTATION * Math.PI) / 180;
     const relX = anchor.x - centerX;
     const relY = anchor.y - centerY;
@@ -1231,35 +1278,125 @@ const HexGrid = () => {
       centerX + relX * Math.cos(mapRad) - relY * Math.sin(mapRad);
     const screenY =
       centerY + relX * Math.sin(mapRad) + relY * Math.cos(mapRad);
-    const above = screenY - iconRadius - gap - height;
-    const flip = above < view.y + margin;
-    const preferredTop = flip ? screenY + iconRadius + gap : above;
-    const left = Math.max(
-      view.x + margin,
-      Math.min(view.x + view.w - width - margin, screenX - width / 2),
-    );
-    const top = Math.max(
-      view.y + margin,
-      Math.min(view.y + view.h - height - margin, preferredTop),
-    );
     return {
-      left,
-      top,
-      width,
-      height,
+      x: screenX,
+      y: screenY,
+      radius: iconRadius,
       lines,
-      padding,
-      headerFont,
-      fontSize,
-      lineHeight,
-      headerY,
-      lineStart,
-      header: `Атака: «${attackForecast.actionName}»`,
+      header: targetPreview
+        ? `По «${hovered.name}»: «${previewForecast.actionName}»`
+        : `Атака: «${previewForecast.actionName}»`,
     };
   })();
 
+  const attackTooltipOverlay = (() => {
+    if (!attackTooltip) return null;
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const scaleX = rect.width / view.w;
+    const scaleY = rect.height / view.h;
+    const anchorX = (attackTooltip.x - view.x) * scaleX;
+    const anchorY = (attackTooltip.y - view.y) * scaleY;
+    const width = Math.min(520, Math.max(320, rect.width * 0.56));
+    const estimatedHeight = 54 + attackTooltip.lines.length * 18;
+    const above =
+      anchorY - attackTooltip.radius * scaleY - 10 - estimatedHeight;
+    const top = Math.max(
+      8,
+      above >= 8
+        ? above
+        : Math.min(
+            rect.height - estimatedHeight - 8,
+            anchorY + attackTooltip.radius * scaleY + 10,
+          ),
+    );
+    const left = Math.max(
+      8,
+      Math.min(rect.width - width - 8, anchorX - width / 2),
+    );
+    return { left, top, width };
+  })();
+
+  const inspectedUnit = inspectedUnitId
+    ? units.find(unit => unit.id === inspectedUnitId)
+    : undefined;
+  const inspectedArtifacts = (() => {
+    if (!inspectedUnit) return [] as string[];
+    const names = new Set<string>();
+    if (inspectedUnit.scenarioArtifact) {
+      names.add(ARTIFACT_NAME[inspectedUnit.scenarioArtifact]);
+    }
+    for (const marker of scenarioMarkers) {
+      if (
+        marker.carrierUnitId === inspectedUnit.id &&
+        marker.artifactId
+      ) {
+        names.add(ARTIFACT_NAME[marker.artifactId]);
+      }
+    }
+    return [...names];
+  })();
+  const inspectedEquipment = (inspectedUnit?.equipment ?? [])
+    .filter(item => !item.discarded)
+    .map(item => item.name);
+  const inspectOverlay = (() => {
+    if (!inspectedUnit) return null;
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const footprint =
+      inspectedUnit.size === 'big' ||
+      inspectedUnit.size === 'largeInfantry' ||
+      inspectedUnit.size === 'huge'
+        ? unitFootprint(inspectedUnit, hexsonCenters)
+        : null;
+    const circle = footprint
+      ? getInscribedCircleForHexes(footprint.hexes, HEX_SIZE)
+      : null;
+    const anchor = circle
+      ? circle.center
+      : hexToPixel(inspectedUnit.position);
+    const iconRadius = circle?.radius ?? UNIT_RADIUS;
+    const mapRad = (-ICON_COUNTER_ROTATION * Math.PI) / 180;
+    const relX = anchor.x - centerX;
+    const relY = anchor.y - centerY;
+    const screenX =
+      centerX + relX * Math.cos(mapRad) - relY * Math.sin(mapRad);
+    const screenY =
+      centerY + relX * Math.sin(mapRad) + relY * Math.cos(mapRad);
+    const scaleX = rect.width / view.w;
+    const scaleY = rect.height / view.h;
+    const anchorX = (screenX - view.x) * scaleX;
+    const anchorY = (screenY - view.y) * scaleY;
+    const width = Math.min(320, Math.max(260, rect.width * 0.4));
+    const estimatedHeight = 330;
+    const above = anchorY - iconRadius * scaleY - 10 - estimatedHeight;
+    const top = Math.max(
+      8,
+      above >= 8
+        ? above
+        : Math.min(
+            rect.height - estimatedHeight - 8,
+            anchorY + iconRadius * scaleY + 10,
+          ),
+    );
+    const left = Math.max(
+      8,
+      Math.min(rect.width - width - 8, anchorX - width / 2),
+    );
+    return { left, top, width };
+  })();
+
   return (
-    <div style={{ position: 'relative', userSelect: 'none' }}>
+    <div
+      style={{
+        position: 'relative',
+        userSelect: 'none',
+        flex: '1 1 auto',
+        minHeight: 0,
+        minWidth: 0,
+        display: 'flex',
+      }}
+    >
       <svg
         ref={svgRef}
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
@@ -1277,7 +1414,8 @@ const HexGrid = () => {
         style={{
           display: 'block',
           width: '100%',
-          maxHeight: '85vh',
+          height: '100%',
+          minHeight: 0,
           border: '1px solid #2a3a4d',
           background: '#0f1822',
           borderRadius: 8,
@@ -1838,47 +1976,195 @@ const HexGrid = () => {
           </g>
 
         </g>
-
-        {/* Тултип атаки: пул кубиков для решения защищающегося. */}
-        {attackTooltip && (
-          <g style={{ pointerEvents: 'none' }}>
-            <rect
-              x={attackTooltip.left}
-              y={attackTooltip.top}
-              width={attackTooltip.width}
-              height={attackTooltip.height}
-              rx={12}
-              fill="rgba(10, 18, 32, 0.96)"
-              stroke="#88bbee"
-              strokeWidth={HEX_SIZE * 0.035}
-            />
-            <text
-              x={attackTooltip.left + attackTooltip.padding}
-              y={attackTooltip.top + attackTooltip.headerY}
-              fontSize={attackTooltip.headerFont}
-              fontWeight="bold"
-              fill="#dbeafe"
-            >
-              {attackTooltip.header}
-            </text>
-            {attackTooltip.lines.map((line, index) => (
-              <text
-                key={`attack-tooltip-${index}`}
-                x={attackTooltip.left + attackTooltip.padding}
-                y={
-                  attackTooltip.top +
-                  attackTooltip.lineStart +
-                  index * attackTooltip.lineHeight
-                }
-                fontSize={attackTooltip.fontSize}
-                fill={index === 0 ? '#f2dba4' : '#dbeafe'}
-              >
-                {line}
-              </text>
-            ))}
-          </g>
-        )}
       </svg>
+
+      {attackTooltip && attackTooltipOverlay && (
+        <div
+          style={{
+            position: 'absolute',
+            left: attackTooltipOverlay.left,
+            top: attackTooltipOverlay.top,
+            width: attackTooltipOverlay.width,
+            padding: '9px 11px',
+            borderRadius: 8,
+            border: '1px solid #88bbee',
+            background: 'rgba(10, 18, 32, 0.97)',
+            color: '#dbeafe',
+            pointerEvents: 'none',
+            zIndex: 6,
+            boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+            fontSize: 12,
+            lineHeight: 1.4,
+          }}
+        >
+          <div style={{ fontWeight: 'bold', fontSize: 13, marginBottom: 4 }}>
+            {attackTooltip.header}
+          </div>
+          {attackTooltip.lines.map((line, index) => (
+            <div
+              key={`attack-tooltip-${index}`}
+              style={{ color: index === 0 ? '#f2dba4' : '#dbeafe' }}
+            >
+              {line}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {inspectedUnit && inspectOverlay && (
+        <div
+          onPointerDown={event => event.stopPropagation()}
+          style={{
+            position: 'absolute',
+            left: inspectOverlay.left,
+            top: inspectOverlay.top,
+            width: inspectOverlay.width,
+            maxHeight: 'calc(100% - 16px)',
+            overflowY: 'auto',
+            padding: 10,
+            borderRadius: 9,
+            border: '1px solid #c9a227',
+            background: 'rgba(20, 31, 43, 0.98)',
+            color: '#e8eef5',
+            zIndex: 8,
+            boxShadow: '0 10px 30px rgba(0,0,0,0.55)',
+            fontSize: 12,
+            lineHeight: 1.4,
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: 8,
+              marginBottom: 7,
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 'bold', fontSize: 14 }}>
+                {inspectedUnit.name}
+              </div>
+              <div style={{ opacity: 0.75, fontSize: 11 }}>
+                {inspectedUnit.player === 'player1'
+                  ? 'Игрок 1 (Синие)'
+                  : 'Игрок 2 (Красные)'}
+                {' · '}
+                {inspectedUnit.hp}/{inspectedUnit.maxHp} Жизней
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setInspectedUnitId(null)}
+              title="Закрыть карточку"
+              style={{
+                flexShrink: 0,
+                width: 22,
+                height: 22,
+                borderRadius: 5,
+                border: '1px solid #55708a',
+                background: '#243243',
+                color: '#fff',
+                cursor: 'pointer',
+                lineHeight: 1,
+              }}
+            >
+              ×
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: 9, alignItems: 'flex-start' }}>
+            <div style={{ width: 108, flexShrink: 0 }}>
+              {inspectedUnit.cardImageUrl || inspectedUnit.imageUrl ? (
+                <img
+                  src={inspectedUnit.cardImageUrl ?? inspectedUnit.imageUrl ?? ''}
+                  alt={inspectedUnit.name}
+                  style={{
+                    width: '100%',
+                    maxHeight: 150,
+                    objectFit: 'contain',
+                    borderRadius: 6,
+                    background: '#16212d',
+                    display: 'block',
+                  }}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: '100%',
+                    height: 110,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    borderRadius: 6,
+                    background: '#16212d',
+                    fontSize: 24,
+                    fontWeight: 'bold',
+                    opacity: 0.7,
+                  }}
+                >
+                  {inspectedUnit.name.slice(0, 2).toUpperCase()}
+                </div>
+              )}
+            </div>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div>
+                Защита: {inspectedUnit.defensePool.defense}🛡 +{' '}
+                {inspectedUnit.defensePool.agility}🌀
+              </div>
+              <div>Движение: {inspectedUnit.movement}</div>
+              <div>Маркеры Времени: {inspectedUnit.timeMarkers}</div>
+              {(inspectedUnit.keywords ?? []).length > 0 && (
+                <div style={{ marginTop: 4, opacity: 0.85 }}>
+                  {(inspectedUnit.keywords ?? []).slice(0, 4).join(' · ')}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div
+            style={{
+              marginTop: 8,
+              paddingTop: 7,
+              borderTop: '1px solid #3a5068',
+            }}
+          >
+            <b style={{ fontSize: 12 }}>Артефакты</b>
+            {inspectedArtifacts.length > 0 ? (
+              <ul
+                style={{
+                  margin: '3px 0 0',
+                  paddingLeft: 17,
+                  color: '#f0d9a0',
+                }}
+              >
+                {inspectedArtifacts.map(artifact => (
+                  <li key={artifact}>{artifact}</li>
+                ))}
+              </ul>
+            ) : (
+              <div style={{ opacity: 0.65, marginTop: 2 }}>
+                Артефактов нет
+              </div>
+            )}
+          </div>
+
+          {inspectedEquipment.length > 0 && (
+            <div
+              style={{
+                marginTop: 7,
+                paddingTop: 7,
+                borderTop: '1px solid #3a5068',
+              }}
+            >
+              <b style={{ fontSize: 12 }}>Снаряжение</b>
+              <div style={{ opacity: 0.85, marginTop: 2 }}>
+                {inspectedEquipment.join(' · ')}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* «Возвращение»: выставление убитой миниатюры в своей зоне. */}
       {returnRequest && returnUnit && (
@@ -2299,6 +2585,46 @@ const HexGrid = () => {
       )}
 
       {/* Резерв в Фазе IV: ввод миниатюры на поле с −1 Маркером Времени. */}
+      {airborneUnits.length > 0 && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 12,
+            left: 12,
+            background: 'rgba(15, 24, 34, 0.94)',
+            border: '1px solid #55708a',
+            borderRadius: 8,
+            padding: 10,
+            fontSize: 12,
+            color: '#dbeafe',
+          }}
+        >
+          <div style={{ fontWeight: 'bold', marginBottom: 6 }}>В небе</div>
+          {airborneUnits.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => beginActivation(item.id)}
+              style={{
+                display: 'block',
+                width: '100%',
+                textAlign: 'left',
+                marginBottom: 4,
+                padding: '6px 8px',
+                borderRadius: 5,
+                border: '1px solid #55708a',
+                background: '#33506d',
+                color: '#fff',
+                cursor: 'pointer',
+                fontSize: 12,
+              }}
+            >
+              {item.name} — Удар с Небес
+            </button>
+          ))}
+        </div>
+      )}
+
       {reserveUnits.length > 0 && !reserveUnitId && (
         <div
           style={{
@@ -2437,7 +2763,7 @@ const HexGrid = () => {
         <button type="button" style={buttonStyle} title="Сбросить вид" onClick={() => setView(defaultView())}>⟲</button>
       </div>
 
-      {!pendingMoveAnchor && activation?.selectedActionId && activeMoveUnit && (
+      {!pendingMoveAnchor && movePathOptions.length > 0 && (
         <div
           style={{
             position: 'absolute',

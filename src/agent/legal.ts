@@ -4,6 +4,8 @@ import {
   canSeeInState,
   fitsInDeploymentZone,
   pendingLinkedDeploymentIds,
+  specialActionAvailable,
+  specialActionCategory,
   useGameStore,
   type GameState,
 } from '../store/gameStore';
@@ -40,7 +42,7 @@ const canActivate = (
   player: PlayerId,
 ): boolean =>
   unit.player === player &&
-  unit.deployed &&
+  Boolean(unit.deployed || unit.airborne) &&
   !unit.reserve &&
   !unit.dead &&
   unit.hp > 0 &&
@@ -125,8 +127,10 @@ const actionUseful = (
   ) {
     return false;
   }
-  // Особые действия карт без автоматизированного обработчика не выбираем.
-  if (tile.kind === 'special') return false;
+  if (tile.kind === 'special') {
+    if (!specialActionCategory(tile)) return false;
+    return specialActionAvailable(state, unit, tile);
+  }
   if (tile.kind === 'summon') {
     const gridKeys = new Set(state.grid.map(hexKey));
     const occupied = state.units

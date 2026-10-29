@@ -1,0 +1,255 @@
+import DicePool from './DicePool';
+import {
+  ACTION_LABEL,
+  DAMAGE_TYPE_LABEL,
+  type ActionTile,
+  type Unit,
+} from '../types/game';
+import {
+  ACTION_KIND_ICON,
+  DAMAGE_TYPE_STYLE,
+  actionTags,
+  formatDicePool,
+} from '../lib/actionPresentation';
+import type { AttackForecast } from '../store/gameStore';
+
+type CombatDockProps = {
+  tile: ActionTile;
+  target: Unit;
+  targetConfirmed: boolean;
+  forecast: AttackForecast | null;
+  defenseChoice: 'defend' | 'evasion';
+  defenderIsBot: boolean;
+  secondaryCount: number;
+  onDefenseChoice: (choice: 'defend' | 'evasion') => void;
+  onConfirm: () => void;
+};
+
+const chipStyle = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 4,
+  padding: '2px 7px',
+  borderRadius: 999,
+  border: '1px solid #4b647d',
+  background: '#223549',
+  fontSize: 11,
+  whiteSpace: 'nowrap' as const,
+};
+
+const CombatDock = ({
+  tile,
+  target,
+  targetConfirmed,
+  forecast,
+  defenseChoice,
+  defenderIsBot,
+  secondaryCount,
+  onDefenseChoice,
+  onConfirm,
+}: CombatDockProps) => {
+  const damageStyle = DAMAGE_TYPE_STYLE[tile.damageType ?? 'physical'];
+  const tags = actionTags(tile);
+  return (
+    <div
+      style={{
+        marginBottom: 10,
+        padding: '10px 12px',
+        borderRadius: 8,
+        border: '1px solid #c9a227',
+        background: 'linear-gradient(180deg, #2f2a1e 0%, #1f2d3d 100%)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 7,
+        fontSize: 13,
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          gap: 10,
+          alignItems: 'baseline',
+          flexWrap: 'wrap',
+        }}
+      >
+        <span style={{ fontWeight: 'bold', fontSize: 14 }}>
+          <span aria-hidden="true" style={{ marginRight: 5 }}>
+            {ACTION_KIND_ICON[tile.kind]}
+          </span>
+          {tile.name}
+        </span>
+        <span style={{ opacity: 0.8, fontSize: 11 }}>
+          Панель атаки · Шаг 6
+        </span>
+      </div>
+
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <span style={chipStyle}>
+          {ACTION_LABEL[tile.kind]} · ◆{tile.timeCost}
+        </span>
+        <span style={chipStyle}>Дист. {tile.range}</span>
+        {tile.noDamageAttack ? (
+          <span style={chipStyle}>Без урона</span>
+        ) : (
+          <span
+            style={{
+              ...chipStyle,
+              color: damageStyle.color,
+              background: damageStyle.background,
+              borderColor: damageStyle.color,
+            }}
+          >
+            <span aria-hidden="true">{damageStyle.icon}</span>
+            Урон {tile.damage ?? 0} ·{' '}
+            {DAMAGE_TYPE_LABEL[tile.damageType ?? 'physical']}
+          </span>
+        )}
+        {tags.slice(0, 4).map(tag => (
+          <span key={tag} style={chipStyle}>
+            {tag}
+          </span>
+        ))}
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          flexWrap: 'wrap',
+          fontSize: 12,
+        }}
+      >
+        <DicePool pool={tile.pool ?? {}} size={11} />
+        <span style={{ opacity: 0.9 }}>{formatDicePool(tile.pool)}</span>
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+          paddingTop: 6,
+          borderTop: '1px solid #4a3f1f',
+        }}
+      >
+        <div style={{ lineHeight: 1.45 }}>
+          <div>
+            Цель: <b>«{target.name}»</b> · {target.hp}/{target.maxHp} Жизней
+          </div>
+          {targetConfirmed && forecast ? (
+            <div style={{ opacity: 0.9 }}>
+              Защита {forecast.defense}🛡 + {forecast.agility}🌀 · Уклонение{' '}
+              {forecast.evasionAgility}🌀
+              {forecast.appliedPiercing > 0
+                ? ` · Бронебойность −${forecast.appliedPiercing}`
+                : ''}
+              {forecast.breaching ? ' · Пробивание' : ''}
+              {forecast.mustEvade ? ' · только Уклонение' : ''}
+            </div>
+          ) : (
+            <div style={{ opacity: 0.8 }}>
+              Базовая Защита: {target.defensePool.defense}🛡 +{' '}
+              {target.defensePool.agility}🌀
+            </div>
+          )}
+          {targetConfirmed && secondaryCount > 0 && (
+            <div style={{ fontSize: 11, color: '#f0d9a0', marginTop: 2 }}>
+              Вторичных целей: {secondaryCount}. Проверьте их Защиту и Реакции в
+              панели «Цель атаки» справа.
+            </div>
+          )}
+          {!targetConfirmed && (
+            <div style={{ fontSize: 11, opacity: 0.75 }}>
+              Цель можно сменить кликом по другой миниатюре на поле.
+            </div>
+          )}
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            gap: 7,
+            alignItems: 'stretch',
+            flexWrap: 'wrap',
+          }}
+        >
+          {targetConfirmed && !defenderIsBot && forecast && (
+            <div style={{ display: 'flex', gap: 5 }}>
+              <button
+                type="button"
+                disabled={forecast.mustEvade}
+                onClick={() => onDefenseChoice('defend')}
+                style={{
+                  padding: '6px 9px',
+                  borderRadius: 6,
+                  border:
+                    !forecast.mustEvade && defenseChoice === 'defend'
+                      ? '1px solid #c9a227'
+                      : '1px solid #55708a',
+                  background:
+                    !forecast.mustEvade && defenseChoice === 'defend'
+                      ? '#4a5a2f'
+                      : '#33506d',
+                  color: '#fff',
+                  cursor: forecast.mustEvade ? 'not-allowed' : 'pointer',
+                  opacity: forecast.mustEvade ? 0.4 : 1,
+                  fontSize: 12,
+                }}
+              >
+                Защита · {forecast.defense}🛡 {forecast.agility}🌀
+              </button>
+              <button
+                type="button"
+                onClick={() => onDefenseChoice('evasion')}
+                style={{
+                  padding: '6px 9px',
+                  borderRadius: 6,
+                  border:
+                    forecast.mustEvade || defenseChoice === 'evasion'
+                      ? '1px solid #c9a227'
+                      : '1px solid #55708a',
+                  background:
+                    forecast.mustEvade || defenseChoice === 'evasion'
+                      ? '#4a5a2f'
+                      : '#33506d',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  fontSize: 12,
+                }}
+              >
+                Уклонение · {forecast.evasionAgility}🌀
+              </button>
+            </div>
+          )}
+          {targetConfirmed && defenderIsBot && (
+            <span style={{ alignSelf: 'center', fontSize: 11, opacity: 0.75 }}>
+              Способ Защиты выберет бот
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onConfirm}
+            style={{
+              padding: '7px 13px',
+              borderRadius: 6,
+              border: 'none',
+              background: '#c9a227',
+              color: '#101820',
+              fontWeight: 'bold',
+              cursor: 'pointer',
+              fontSize: 13,
+            }}
+          >
+            {targetConfirmed ? 'Разрешить атаку' : 'Подтвердить цель'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default CombatDock;

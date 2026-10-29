@@ -962,7 +962,13 @@ const standardKindOf = (name: string): ActionKind | null => {
   if (lower.includes('концентрац')) return 'concentrate';
   if (lower.includes('защит')) return 'defend';
   if (lower.includes('исследова')) return 'investigate';
-  if (lower.includes('взять предмет') || lower.includes('возьмите')) return 'takeItem';
+  if (
+    lower.includes('взять предмет') ||
+    lower === 'взять' ||
+    lower.includes('возьмите')
+  ) {
+    return 'takeItem';
+  }
   if (lower.includes('уйти под землю')) return 'burrow';
   if (lower.includes('выйти на поверхность')) return 'surface';
   if (lower.includes('открыть') && lower.includes('врата')) return 'summon';
@@ -978,12 +984,41 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
   const description = [...action.properties, action.text].filter(Boolean).join(' · ');
   const isReactionCard = action.kind === 'reaction';
   const vineCall = /ПРИЗЫВ ЛИАН/i.test(action.name);
+  const furiousRush = /ЯРОСТНЫЙ\s+РЫВОК/i.test(action.name);
+  const leapAction =
+    /ПРЫЖОК|РАЗБЕГ И ВЗЛЁТ|РАЗБЕГ И ВЗЛЕТ|ТЕНЕВОЙ ШАГ/i.test(action.name);
+  const airdropAction = /УДАР\s+С\s+НЕБЕС/i.test(action.name);
   const kuroshCommand = /ЗАПАС ЕДЫ|НАСЫТИТЬ ОРДУ/i.test(action.name);
+  const rushRange = Number(
+    description.match(/дистанцию\s+(?:до\s+)?(\d+)\s+Гекс/i)?.[1] ?? 0,
+  );
+  const leapRange = Number(
+    description.match(/дистанцию\s+(?:до\s+)?(\d+)\s+Гекс/i)?.[1] ??
+      description.match(/Движение на\s+(\d+)\s+Гекс/i)?.[1] ??
+      0,
+  );
+  const rushAttackNames = (() => {
+    if (!furiousRush) return undefined;
+    const after = description.match(
+      /после чего использовать Действие\s+(.+?)(?:\.|$)/i,
+    )?.[1];
+    if (!after) return undefined;
+    return after
+      .split(/\s+или\s+/i)
+      .map(name => name.trim())
+      .filter(Boolean);
+  })();
   let kind: ActionKind;
   if (kuroshCommand) {
     kind = 'itemAction';
+  } else if (airdropAction) {
+    kind = 'special';
   } else if (action.kind === 'meleeAttack' || action.kind === 'rangedAttack') {
     kind = action.kind;
+  } else if (furiousRush) {
+    kind = 'rush';
+  } else if (leapAction) {
+    kind = 'leap';
   } else if (isReactionCard && (action.damage ?? 0) > 0) {
     // Reaction-плитки не печатают вид атаки отдельным полем. Дальнобойные
     // профили (Встречный выстрел, Залп пистолетов) имеют дистанцию > 1.
@@ -1091,9 +1126,12 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     name: action.name,
     kind,
     timeCost: isReactionCard ? (action.timeCost ?? 2) : (action.timeCost ?? 1),
-    range:
-      action.range ??
-      (isReactionCard && kind === 'meleeAttack' ? 1 : 0),
+    range: furiousRush
+      ? rushRange
+      : leapAction
+        ? leapRange
+        : action.range ??
+          (isReactionCard && kind === 'meleeAttack' ? 1 : 0),
     reaction: isReactionCard || kind === 'defend',
     damage: isAttack ? damage : undefined,
     damageType: damageTypeOf(action.damageType),
@@ -1111,6 +1149,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     push: pushMatch ? Number(pushMatch[1]) : undefined,
     pull: /Притянуть/i.test(description) ? true : undefined,
     charge: chargeBonusesOf(description),
+    rushAttackNames,
     control: /Контроль/i.test(description) ? true : undefined,
     area,
     chain,

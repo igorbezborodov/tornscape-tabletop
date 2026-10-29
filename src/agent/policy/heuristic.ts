@@ -1,4 +1,10 @@
-import { canSeeInState, reflectorTargetAllowed, type GameState } from '../../store/gameStore';
+import {
+  canSeeInState,
+  reflectorTargetAllowed,
+  specialActionAvailable,
+  specialActionCategory,
+  type GameState,
+} from '../../store/gameStore';
 import { actionById } from '../../lib/actions';
 import { hexDistance, hexKey, hexsonDistance, hexsonOf } from '../../lib/hex';
 import { attackDistance, unitDistance } from '../../lib/footprint';
@@ -161,6 +167,22 @@ const positionScore = (
   );
 };
 
+/** Штраф за проход через Вихрь, даже если цель маршрута безопасна. */
+const pathRiskScore = (
+  state: GameState,
+  path: HexCoord[] | undefined,
+): number => {
+  if (!path || path.length <= 2) return 0;
+  const crossings = path
+    .slice(1, -1)
+    .filter(hex =>
+      state.whirlwinds.some(
+        whirlwind => hexKey(whirlwind.position) === hexKey(hex),
+      ),
+    ).length;
+  return crossings * -30;
+};
+
 const attackScore = (
   state: GameState,
   attacker: Unit,
@@ -249,6 +271,75 @@ const scoreActivation = (
   );
 };
 
+const scoreSpecialAction = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  tile: NonNullable<ReturnType<typeof actionById>>,
+): number => {
+  const category = specialActionCategory(tile);
+  if (!category || !specialActionAvailable(state, unit, tile)) return -4;
+  const enemies = enemiesOf(state, player);
+  const allies = state.units.filter(
+    ally =>
+      ally.player === player &&
+      (ally.deployed || ally.onPlatform) &&
+      !ally.dead &&
+      ally.hp > 0,
+  );
+  const inRange = (other: Unit): boolean =>
+    unitDistance(unit, other, state.hexsonCenters) <= Math.max(1, tile.range);
+  if (category === 'airdrop') return unit.airborne ? 12 : -4;
+  if (category === 'flight') return unit.airborne ? -4 : -2;
+  if (category === 'heal') {
+    const wounded = allies.filter(ally => inRange(ally) && ally.hp < ally.maxHp);
+    if (wounded.length === 0) return -4;
+    return 5 + Math.max(...wounded.map(ally => ally.maxHp - ally.hp)) * 0.6;
+  }
+  if (category === 'cleanse') {
+    const marked = allies.filter(ally => inRange(ally) && ally.stateMarkers.length > 0);
+    return marked.length > 0 ? 5 + marked.length * 0.5 : -4;
+  }
+  if (category === 'damage') {
+    return enemies.some(enemy => inRange(enemy)) ? 5 : -4;
+  }
+  if (category === 'blind' || category === 'panic' || category === 'panicHex') {
+    return enemies.some(enemy => inRange(enemy)) ? 4 : -4;
+  }
+  if (category === 'swap') {
+    return allies.some(
+      ally =>
+        ally.id !== unit.id &&
+        inRange(ally) &&
+        [...(ally.keywords ?? []), ally.name].some(keyword => /ИМП|КАТТИМП/i.test(keyword)),
+    )
+      ? 3
+      : -4;
+  }
+  if (category === 'reactivate') {
+    return allies.some(ally => ally.id !== unit.id && inRange(ally)) ? 4 : -4;
+  }
+  if (category === 'moveAlly') {
+    return allies.some(ally => ally.id !== unit.id && ally.size === 'infantry' && inRange(ally))
+      ? 3
+      : -4;
+  }
+  if (category === 'platform') {
+    return allies.some(ally => ally.id !== unit.id && ally.size === 'infantry' && inRange(ally))
+      ? 2
+      : -4;
+  }
+  if (category === 'sacrifice') {
+    const hasPanic = allies.some(ally => ally.stateMarkers.includes('panic'));
+    return hasPanic ? 5 : -2;
+  }
+  if (category === 'whirlwind') return state.whirlwinds.length > 0 ? 2 : -4;
+  if (category === 'telekinesis') {
+    return state.scenarioMarkers.length > 0 ? 2 : -4;
+  }
+  return 0;
+};
+
 const scoreAction = (
   state: GameState,
   player: PlayerId,
@@ -268,7 +359,12 @@ const scoreAction = (
     const attack = bestEnemyAttackScore(state, player, unit);
     return Number.isFinite(attack) ? attack + 3 : -4;
   }
-  if (tile.kind === 'step' || tile.kind === 'run') {
+  if (
+    tile.kind === 'step' ||
+    tile.kind === 'run' ||
+    tile.kind === 'rush' ||
+    tile.kind === 'leap'
+  ) {
     const enemies = enemiesOf(state, player);
     const closest = enemies.length
       ? Math.min(
@@ -277,12 +373,18 @@ const scoreAction = (
           ),
         )
       : 0;
-    if (closest <= 1) return 1;
-    const runReach = Math.max(2, unit.runMovement ?? unit.movement * 2);
-    if (closest > runReach) {
-      return tile.kind === 'run' ? 5 : 2;
+    if (closest <= 1) return tile.kind === 'rush' ? 5 : 1;
+    const reach =
+      tile.kind === 'rush' || tile.kind === 'leap'
+        ? Math.max(1, tile.range)
+        : Math.max(2, unit.runMovement ?? unit.movement * 2);
+    if (closest > reach) {
+      return tile.kind === 'run' ? 5 : tile.kind === 'rush' ? 4 : 2;
     }
-    return tile.kind === 'step' ? 4 : 3;
+    return tile.kind === 'step' ? 4 : tile.kind === 'rush' ? 5 : 3;
+  }
+  if (tile.kind === 'special') {
+    return scoreSpecialAction(state, player, unit, tile);
   }
   if (tile.kind === 'healWounds') return 8;
   if (tile.kind === 'dispel') return 6;
@@ -402,6 +504,65 @@ const optionScore = (optionId: string): number => {
   return 1;
 };
 
+const scoreSpecialChoice = (
+  state: GameState,
+  player: PlayerId,
+  optionId: string,
+  payload: Record<string, unknown>,
+): number => {
+  if (optionId === 'skip') return 0;
+  const category = String(payload.category ?? '');
+  const stage = String(payload.stage ?? '');
+  const unit = unitById(state, String(payload.unitId ?? ''));
+  if (stage === 'moveAllyDestination' || category === 'airdrop') {
+    const [q, r] = optionId.split(',').map(Number);
+    if (
+      unit &&
+      Number.isFinite(q) &&
+      Number.isFinite(r) &&
+      /^moveAlly/.test(stage)
+    ) {
+      const ally = unitById(state, String(payload.allyId ?? ''));
+      return ally ? positionScore(state, player, ally, { q: q!, r: r! }) : 0;
+    }
+    return unit ? positionScore(state, player, unit, { q: q!, r: r! }) : 0;
+  }
+  if (category === 'panicHex') {
+    return state.units.filter(
+      enemy =>
+        enemy.player !== player &&
+        enemy.deployed &&
+        hexKey(enemy.position) === optionId,
+    ).length * 2;
+  }
+  if (category === 'whirlwind' || category === 'whirlwindRotation') {
+    return 1;
+  }
+  if (category === 'telekinesis') {
+    return 2;
+  }
+  const target = unitById(state, optionId);
+  if (!target) return 1;
+  if (category === 'heal') {
+    return 3 + (target.maxHp - target.hp) * 2;
+  }
+  if (category === 'cleanse') {
+    return 3 + target.stateMarkers.length * 2;
+  }
+  if (category === 'damage') {
+    return 3 + Math.max(0, target.maxHp - target.hp) * 0.5;
+  }
+  if (
+    category === 'reactivate' ||
+    category === 'moveAlly' ||
+    category === 'platform'
+  ) {
+    return 2 + target.points / 30;
+  }
+  if (category === 'swap') return 2;
+  return 1;
+};
+
 const scoreCommand = (
   state: GameState,
   prompt: AgentPrompt,
@@ -440,7 +601,10 @@ const scoreCommand = (
       const unit = activation
         ? unitById(state, activation.unitId)
         : undefined;
-      return unit ? positionScore(state, player, unit, command.to) : 0;
+      return unit
+        ? positionScore(state, player, unit, command.to) +
+            pathRiskScore(state, command.path)
+        : 0;
     }
     case 'selectAttackTarget':
       return activation
@@ -466,6 +630,21 @@ const scoreCommand = (
     case 'rotateWhirlwind':
       return 0.5;
     case 'promptOption': {
+      if (
+        prompt.kind === 'abilityChoice' &&
+        prompt.payload?.specialPayload &&
+        typeof prompt.payload.specialPayload === 'object'
+      ) {
+        return scoreSpecialChoice(
+          state,
+          player,
+          command.optionId,
+          {
+            ...(prompt.payload.specialPayload as Record<string, unknown>),
+            unitId: prompt.payload.unitId,
+          },
+        );
+      }
       if (prompt.kind === 'smokeCharge') {
         const [q, r] = command.optionId.split(',').map(Number);
         if (Number.isFinite(q) && Number.isFinite(r)) {

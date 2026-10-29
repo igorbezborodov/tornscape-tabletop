@@ -103,7 +103,8 @@ export type StateMarker =
   | 'poisoned'
   | 'stunned'
   | 'bleeding'
-  | 'panic';
+  | 'panic'
+  | 'discharged';
 
 export const STATE_MARKER_LABEL: Record<StateMarker, string> = {
   burning: 'Горение',
@@ -112,6 +113,7 @@ export const STATE_MARKER_LABEL: Record<StateMarker, string> = {
   stunned: 'Оглушение',
   bleeding: 'Кровотечение',
   panic: 'Паника',
+  discharged: 'Разряжен',
 };
 
 export const STATE_MARKER_ICON: Record<StateMarker, string> = {
@@ -121,6 +123,7 @@ export const STATE_MARKER_ICON: Record<StateMarker, string> = {
   stunned: '💫',
   bleeding: '🩸',
   panic: '😱',
+  discharged: '🔋',
 };
 
 /** Порядок граней кубика состояний — используется для случайного маркера. */
@@ -187,6 +190,10 @@ export type ActionKind =
   | 'surface'
   | 'summon'
   | 'dispel'
+  /** «Яростный рывок»: движение и следующая за ним разрешённая Атака. */
+  | 'rush'
+  /** «Прыжок»/«Разбег и Взлёт»: движение через ландшафт и врагов. */
+  | 'leap'
   /** «Распутаться»: снять статус «Опутан». */
   | 'untangle'
   /** Особая плитка карты без отдельного автоматизированного вида. */
@@ -210,6 +217,8 @@ export const ACTION_LABEL: Record<ActionKind, string> = {
   surface: 'Выйти на поверхность',
   summon: 'Призыв',
   dispel: 'Развеять облака',
+  rush: 'Движение + Атака',
+  leap: 'Прыжок',
   untangle: 'Распутаться',
   special: 'Особое действие',
 };
@@ -266,6 +275,8 @@ export type ActionTile = {
   requiresRunAction?: boolean;
   /** «Натиск»: бонусные кубики, если действие совершено после Бега. */
   charge?: DicePool;
+  /** «Яростный рывок»: какие Атаки доступны после движения. */
+  rushAttackNames?: string[];
   /** Действие с правилом «Контроль» (для «Хадир-айн»). */
   control?: boolean;
   /** Атака по площади / региону / полю: особая зона поражения. */
@@ -562,6 +573,13 @@ export type Unit = {
   deployed: boolean;
   /** «Уйти под землю»: миниатюра вне поля до действия «Выйти на поверхность». */
   underground?: boolean;
+  /** «Взлететь в небо»: миниатюра вне поля до «Удара с Небес». */
+  airborne?: boolean;
+  /** Гекс/Гексон, откуда миниатюра взлетела. */
+  airborneOrigin?: HexCoord;
+  /** «Поднять на Платформу»: миниатюра находится на платформе носителя. */
+  onPlatform?: boolean;
+  platformCarrierId?: string;
   /** «Призрачные Врата»: миниатюра убрана до конца Хода. */
   ghostGateRemoved?: boolean;
   /** Гекс/Гексон, где миниатюра ушла под землю. */

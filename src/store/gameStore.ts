@@ -1336,7 +1336,7 @@ const createRelicDeck = (): DomainSlug[] => {
 };
 
 /** Названия артефактов сценариев — для журнала и подсказок. */
-const ARTIFACT_NAME: Record<ScenarioArtifactId, string> = {
+export const ARTIFACT_NAME: Record<ScenarioArtifactId, string> = {
   livingMetalShield: 'Щит Живого Металла',
   bloodStone: 'Кровавый Камень',
   skyWings: 'Крылья Небесных Путей',
@@ -2284,6 +2284,7 @@ const teleportEtherealUnit = (
 const movementProfile = (
   state: GameState,
   unit: Unit,
+  ignoreBlocking = false,
 ): {
   step: 'hex' | 'hexson';
   isAnchor: (hex: HexCoord) => boolean;
@@ -2310,6 +2311,7 @@ const movementProfile = (
   const canPass = (anchor: HexCoord): boolean => {
     const footprint = footprintAtAnchor(anchor);
     if (!footprint.hexes.every(inBounds)) return false;
+    if (ignoreBlocking) return true;
     // Полёт-Уровень 2: перелёт через ландшафт и любые миниатюры.
     if (flightLevel(unit) >= 2) return true;
     if (coverAt(footprint) && unit.size !== 'huge' && flightLevel(unit) === 0) return false;
@@ -3480,7 +3482,13 @@ export type GameState = {
   } | null;
   /** Общее окно выбора для необязательных способностей. */
   pendingAbilityChoice?: {
-    id: 'breath' | 'hadir' | 'delivery' | 'breakthrough' | 'cover';
+    id:
+      | 'breath'
+      | 'hadir'
+      | 'delivery'
+      | 'breakthrough'
+      | 'cover'
+      | 'specialAction';
     unitId: string;
     player: PlayerId;
     title: string;
@@ -4027,6 +4035,219 @@ const hasActionFaith = (
   !tile.faithCost ||
   (state.faithByDomain[unit.player][tile.faithCost.domain] ?? 0) >=
     tile.faithCost.amount;
+
+/** Общие механики особых Действий, которые уже автоматизированы. */
+type SpecialActionCategory =
+  | 'heal'
+  | 'cleanse'
+  | 'damage'
+  | 'blind'
+  | 'swap'
+  | 'reactivate'
+  | 'panic'
+  | 'panicHex'
+  | 'moveAlly'
+  | 'whirlwind'
+  | 'sacrifice'
+  | 'flight'
+  | 'airdrop'
+  | 'platform'
+  | 'telekinesis';
+
+export const specialActionCategory = (
+  tile: ActionTile,
+): SpecialActionCategory | null => {
+  const name = tile.name.toUpperCase();
+  if (/ИСЦЕЛЕНИЕ|ПЕРЕВЯЗКА|ЛЕЧЕНИЕ НЕ-ЖИЗНИ|РЕМОНТ МАШИН/i.test(name)) {
+    return 'heal';
+  }
+  if (/ПЕРЕЗАРЯДИТЬ|ПОМОЩЬ|ВЗЯТЬ КАМЕНЬ/i.test(name)) {
+    return 'cleanse';
+  }
+  if (/СКВЕРНА/i.test(name)) return 'damage';
+  if (/ВОЛНА СВЕТА/i.test(name)) return 'blind';
+  if (/ПОРТАЛЬНЫЙ КАМЕНЬ/i.test(name)) return 'swap';
+  if (/ЖЕСТОКИЙ ПРИКАЗ|МАСТЕР КОНТРОЛЯ/i.test(name)) return 'reactivate';
+  if (/УСТРАШАЮЩИЙ РЁВ/i.test(name)) return 'panicHex';
+  if (/МЕССА РАЗРУШЕНИЯ|ОЧИЩАЮЩИЙ СВЕТ/i.test(name)) {
+    return 'panic';
+  }
+  if (/НА ПРИСТУП|ПЕСОЧНЫЙ ВИХРЬ/i.test(name)) return 'moveAlly';
+  if (/ЗНАНИЕ ОБ ЭФИРЕ/i.test(name)) return 'whirlwind';
+  if (/ОЧИСТИТЬ ОТ СТРАХА/i.test(name)) return 'sacrifice';
+  if (/ВЗЛЕТЕТЬ\s+В\s+НЕБО/i.test(name)) return 'flight';
+  if (/УДАР\s+С\s+НЕБЕС/i.test(name)) return 'airdrop';
+  if (/ПОДНЯТЬ\s+НА\s+ПЛАТФОРМУ/i.test(name)) return 'platform';
+  if (/ТЕЛЕКИНЕЗ/i.test(name)) return 'telekinesis';
+  return null;
+};
+
+const specialHealKeyword = (tile: ActionTile): string | null => {
+  if (/НЕ-ЖИЗНИ/i.test(tile.name)) return 'ЗОМБИ';
+  if (/РЕМОНТ МАШИН/i.test(tile.name)) return 'МАШИНА';
+  return null;
+};
+
+const specialCleanseMarkers = (tile: ActionTile): StateMarker[] => {
+  if (/ПОМОЩЬ/i.test(tile.name)) return ['bleeding', 'poisoned'];
+  if (/ПЕРЕЗАРЯДИТЬ|ВЗЯТЬ КАМЕНЬ/i.test(tile.name)) return ['discharged'];
+  return [];
+};
+
+/** Союзники, подходящие под особое лечение/снятие маркеров. */
+const specialActionTargets = (
+  state: GameState,
+  unit: Unit,
+  tile: ActionTile,
+): Unit[] => {
+  const category = specialActionCategory(tile);
+  if (!category) return [];
+  const enemies = deployedUnits(state.units).filter(
+    target => target.player !== unit.player && !target.dead && target.hp > 0,
+  );
+  const allies = deployedUnits(state.units).filter(
+    target =>
+      target.player === unit.player &&
+      !target.isItem &&
+      !target.dead &&
+      target.hp > 0,
+  );
+  if (category === 'damage') {
+    return enemies.filter(
+      enemy =>
+        tile.range > 0 &&
+        unitDistance(unit, enemy, state.hexsonCenters) <= tile.range,
+    );
+  }
+  if (category === 'swap') {
+    return allies.filter(
+      ally =>
+        ally.id !== unit.id &&
+        tile.range > 0 &&
+        unitDistance(unit, ally, state.hexsonCenters) <= tile.range &&
+        [...(ally.keywords ?? []), ally.name].some(keyword =>
+          /ИМП|КАТТИМП|ЭТТИМП/i.test(keyword),
+        ),
+    );
+  }
+  if (category === 'reactivate') {
+    const incubus = /ЖЕСТОКИЙ ПРИКАЗ/i.test(tile.name);
+    return allies.filter(ally => {
+      if (tile.range > 0 && unitDistance(unit, ally, state.hexsonCenters) > tile.range) {
+        return false;
+      }
+      if (incubus) {
+        return [...(ally.keywords ?? []), ally.name].some(keyword =>
+          /ИНКУБ/i.test(keyword),
+        );
+      }
+      return (
+        (ally.size === 'infantry' || ally.size === 'largeInfantry') &&
+        (ally.abilities ?? []).some(ability =>
+          /ОПТИЧЕСКИЙ\s+КОНТРОЛ/i.test(ability.name),
+        )
+      );
+    });
+  }
+  if (category === 'moveAlly') {
+    return allies.filter(
+      ally =>
+        ally.id !== unit.id &&
+        ally.size === 'infantry' &&
+        tile.range > 0 &&
+        unitDistance(unit, ally, state.hexsonCenters) <= tile.range,
+    );
+  }
+  if (category === 'platform') {
+    return state.units.filter(
+      ally =>
+        ally.player === unit.player &&
+        ally.id !== unit.id &&
+        !ally.dead &&
+        ally.hp > 0 &&
+        (ally.onPlatform ||
+          (ally.deployed &&
+            ally.size === 'infantry' &&
+            unitDistance(unit, ally, state.hexsonCenters) <= 1)),
+    );
+  }
+  if (category === 'sacrifice') {
+    return allies.filter(
+      ally =>
+        ally.id !== unit.id &&
+        ally.size === 'infantry' &&
+        unitDistance(unit, ally, state.hexsonCenters) <= Math.max(1, tile.range) &&
+        [...(ally.keywords ?? []), ally.name].some(keyword =>
+          /ЧЕЛОВЕК/i.test(keyword),
+        ),
+    );
+  }
+  if (
+    category === 'panic' ||
+    category === 'panicHex' ||
+    category === 'blind' ||
+    category === 'whirlwind' ||
+    category === 'flight' ||
+    category === 'airdrop' ||
+    category === 'telekinesis'
+  ) {
+    return [];
+  }
+  const healKeyword = specialHealKeyword(tile);
+  const markers = specialCleanseMarkers(tile);
+  return allies.filter(ally => {
+    if (tile.range > 0 && unitDistance(unit, ally, state.hexsonCenters) > tile.range) {
+      return false;
+    }
+    if (
+      healKeyword &&
+      !(ally.keywords ?? []).some(keyword =>
+        keyword.toUpperCase().includes(healKeyword),
+      ) &&
+      !ally.name.toUpperCase().includes(healKeyword)
+    ) {
+      return false;
+    }
+    if (category === 'cleanse') {
+      return markers.some(marker => ally.stateMarkers.includes(marker));
+    }
+    return ally.hp < ally.maxHp;
+  });
+};
+
+/** Есть ли у особого Действия хотя бы один применимый вариант. */
+export const specialActionAvailable = (
+  state: GameState,
+  unit: Unit,
+  tile: ActionTile,
+): boolean => {
+  const category = specialActionCategory(tile);
+  if (!category) return false;
+  if (category === 'flight') return !unit.airborne;
+  if (category === 'airdrop') return Boolean(unit.airborne);
+  if (category === 'telekinesis') {
+    return state.scenarioMarkers.some(marker => {
+      if (!markerOnField(marker) || marker.kind === 'undead') return false;
+      if (marker.carrierUnitId) return true;
+      return hexDistance(unit.position, marker.position) <= Math.max(1, tile.range);
+    });
+  }
+  if (category === 'whirlwind') return state.whirlwinds.length > 0;
+  if (category === 'panic' || category === 'blind' || category === 'panicHex') {
+    const radius =
+      category === 'blind'
+        ? Math.max(1, tile.range)
+        : specialActionRadius(tile, 1);
+    return deployedUnits(state.units).some(
+      enemy =>
+        enemy.player !== unit.player &&
+        !enemy.dead &&
+        enemy.hp > 0 &&
+        unitDistance(unit, enemy, state.hexsonCenters) <= radius,
+    );
+  }
+  return specialActionTargets(state, unit, tile).length > 0;
+};
 
 /**
  * Начальное состояние Фазы V. Первым двигает игрок, завершивший Активации
@@ -6246,6 +6467,7 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
         stunned: 'Электрический',
         bleeding: 'Физический',
         panic: 'Ментальный',
+        discharged: 'Электрический',
       };
       const affected = deployedUnits(units).filter(
         unit =>
@@ -14914,7 +15136,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
       const target = state.units.find(item => item.id === unitId);
       if (!target || target.hp <= 0 || target.dead) return;
-      if (!target.deployed) {
+      if (!target.deployed && !target.airborne) {
         if (target.reserve) {
           log(
             `«${target.name}» в Резерве: выберите гекс в своей зоне расстановки — Активация из Резерва начинается с −1 Маркера Времени.`,
@@ -14981,7 +15203,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
-    if (!unit.deployed) {
+    if (!unit.deployed && !unit.airborne) {
       // Миниатюра ещё не выставлена (Шаг 3) либо находится в Резерве.
       if (unit.reserve) {
         log(
@@ -15278,7 +15500,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (
       startHazard &&
       flightLevel(unit) === 0 &&
-      !unit.underground
+      !unit.underground &&
+      !unit.airborne
     ) {
       hazardsTriggered.push(startHazard.terrain.type);
       const effect = terrainActivationEffect(unit, startHazard.terrain);
@@ -15474,6 +15697,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       activated: false,
       reactivations: unit.activated ? unit.reactivations + 1 : unit.reactivations,
       freeAttacksUsed: [],
+      // Атака после «Яростного рывка» живёт только до конца Активации.
+      temporaryActionTiles: (working.temporaryActionTiles ?? []).filter(
+        tile => !tile.id.startsWith('rush:'),
+      ),
       slowPenalty: 0,
       noStepRunUntilActivation: false,
       reserveActivationPenalty: false,
@@ -16192,6 +16419,819 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(`«${choice.title}»: игрок отказался от применения.`, 'Фаза IV');
       return;
     }
+    if (choice.id === 'specialAction') {
+      const actionId = String(choice.payload?.actionId ?? '');
+      const tile = actionById(
+        unit,
+        actionId,
+        terrainAt(state.terrain, unit.position),
+      );
+      const category = tile ? specialActionCategory(tile) : null;
+      if (!tile || !category) {
+        set({ pendingAbilityChoice: null });
+        return;
+      }
+      if (
+        (choice.payload?.stage === 'platformSecond' ||
+          choice.payload?.stage === 'moveAllySecond') &&
+        optionId === 'skip'
+      ) {
+        let units = state.units;
+        const actor = units.find(item => item.id === unit.id) ?? unit;
+        units = units.map(item =>
+          item.id === unit.id
+            ? {
+                ...actor,
+                timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+              }
+            : item,
+        );
+        set({
+          units,
+          activation: state.activation
+            ? {
+                ...state.activation,
+                usage: {
+                  actionIds: [...state.activation.usage.actionIds, tile.id],
+                  attackUsed: state.activation.usage.attackUsed,
+                  timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                },
+                selectedActionId: null,
+                selectedTargetId: null,
+                targetIds: [],
+                reachable: [],
+              }
+            : null,
+          pendingAbilityChoice: null,
+          reachable: [],
+        });
+        log(`«${tile.name}» завершено.`, 'Шаг 6');
+        return;
+      }
+      if (choice.payload?.stage === 'whirlwindRotation') {
+        const whirlwindId = String(choice.payload?.whirlwindId ?? '');
+        const orientation = Number(optionId);
+        const whirlwind = state.whirlwinds.find(item => item.id === whirlwindId);
+        if (
+          !whirlwind ||
+          !Number.isInteger(orientation) ||
+          orientation < 0 ||
+          orientation > 5
+        ) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        let units = state.units;
+        const actor = units.find(item => item.id === unit.id) ?? unit;
+        units = units.map(item =>
+          item.id === unit.id
+            ? {
+                ...actor,
+                timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+              }
+            : item,
+        );
+        set({
+          units,
+          whirlwinds: state.whirlwinds.map(item =>
+            item.id === whirlwind.id ? { ...item, orientation } : item,
+          ),
+          activation: state.activation
+            ? {
+                ...state.activation,
+                usage: {
+                  actionIds: [...state.activation.usage.actionIds, tile.id],
+                  attackUsed: state.activation.usage.attackUsed,
+                  timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                },
+                selectedActionId: null,
+                selectedTargetId: null,
+                targetIds: [],
+                reachable: [],
+              }
+            : null,
+          pendingAbilityChoice: null,
+          reachable: [],
+        });
+        log(
+          `«${tile.name}»: Вихрь повёрнут (направление ${orientation + 1}).`,
+          'Шаг 6',
+        );
+        return;
+      }
+      if (category === 'whirlwind') {
+        const whirlwind = state.whirlwinds.find(item => item.id === optionId);
+        if (!whirlwind) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        const step = resolveWhirlwindStep(state, whirlwind);
+        set({
+          units: step.units,
+          stats: step.stats,
+          whirlwinds: state.whirlwinds.map(item =>
+            item.id === whirlwind.id ? step.whirlwind : item,
+          ),
+          pendingAbilityChoice: {
+            ...choice,
+            title: `${tile.name}: поверните Вихрь`,
+            description:
+              'Выберите направление Вихря после перемещения по правилам Фазы V.',
+            options: Array.from({ length: 6 }, (_, index) => ({
+              id: String(index),
+              label: `Направление ${index + 1}${
+                index === (whirlwind.orientation ?? 0)
+                  ? ' (текущее)'
+                  : ''
+              }`,
+            })),
+            payload: {
+              ...choice.payload,
+              stage: 'whirlwindRotation',
+              whirlwindId: whirlwind.id,
+            },
+          },
+        });
+        addLogs([
+          {
+            text: `«${tile.name}»: бросок ${describeDice(step.dice)} — Вихрь ${
+              step.blockedBy ? 'остался на месте' : 'перемещён'
+            }. Выберите направление.`,
+            step: 'Шаг 6',
+          },
+          ...step.logs.map(text => ({ text, step: 'Шаг 6' })),
+        ]);
+        return;
+      }
+      if (category === 'telekinesis') {
+        const separator = optionId.indexOf(':');
+        const kind = separator >= 0 ? optionId.slice(0, separator) : '';
+        const value = separator >= 0 ? optionId.slice(separator + 1) : '';
+        if (!kind || !value) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        let markers = state.scenarioMarkers;
+        if (kind === 'take') {
+          const marker = markers.find(item => item.id === value);
+          if (!marker) {
+            set({ pendingAbilityChoice: null });
+            return;
+          }
+          markers = markers.map(item =>
+            item.id === marker.id
+              ? { ...item, carrierUnitId: unit.id, position: { ...unit.position } }
+              : item,
+          );
+        } else if (kind === 'place') {
+          const carried = markers.find(item => item.carrierUnitId === unit.id);
+          const [q, r] = value.split(',').map(Number);
+          if (!carried || !Number.isFinite(q) || !Number.isFinite(r)) {
+            set({ pendingAbilityChoice: null });
+            return;
+          }
+          markers = markers.map(item =>
+            item.id === carried.id
+              ? {
+                  ...item,
+                  carrierUnitId: null,
+                  position: { q, r },
+                }
+              : item,
+          );
+        } else if (kind === 'give') {
+          const carried = markers.find(item => item.carrierUnitId === unit.id);
+          const ally = state.units.find(item => item.id === value);
+          if (!carried || !ally) {
+            set({ pendingAbilityChoice: null });
+            return;
+          }
+          markers = markers.map(item =>
+            item.id === carried.id
+              ? { ...item, carrierUnitId: ally.id, position: { ...ally.position } }
+              : item,
+          );
+        } else {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        let units = state.units;
+        const actor = units.find(item => item.id === unit.id) ?? unit;
+        units = units.map(item =>
+          item.id === unit.id
+            ? {
+                ...actor,
+                timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+              }
+            : item,
+        );
+        set({
+          units,
+          scenarioMarkers: markers,
+          activation: state.activation
+            ? {
+                ...state.activation,
+                usage: {
+                  actionIds: [...state.activation.usage.actionIds, tile.id],
+                  attackUsed: state.activation.usage.attackUsed,
+                  timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                },
+                selectedActionId: null,
+                selectedTargetId: null,
+                targetIds: [],
+                reachable: [],
+              }
+            : null,
+          pendingAbilityChoice: null,
+          reachable: [],
+        });
+        log(`«${tile.name}»: Маркер перемещён.`, 'Шаг 6');
+        return;
+      }
+      if (category === 'panicHex') {
+        const affected = deployedUnits(state.units).filter(
+          enemy =>
+            enemy.player !== unit.player &&
+            !enemy.dead &&
+            enemy.hp > 0 &&
+            hexKey(unitFootprint(enemy, state.hexsonCenters).anchor) === optionId,
+        );
+        let units = state.units;
+        let stats = state.stats;
+        const entries: string[] = [];
+        for (const enemy of affected) {
+          const current = units.find(item => item.id === enemy.id);
+          if (!current || current.hp <= 0 || current.dead) continue;
+          if (isPanicImmuneWithAura(current, units, state.hexsonCenters)) {
+            entries.push(
+              `«${current.name}»: Тест на Панику автоматически пройден.`,
+            );
+            continue;
+          }
+          const dice = rollPool({
+            attack: 0,
+            agility: 0,
+            mastery: 0,
+            defense: panicDefenseDice(current, units, state.hexsonCenters),
+          });
+          if (countAnySuccess(dice) > 0) {
+            entries.push(
+              `«${current.name}»: Тест на Панику → ${describeDice(dice)} — пройден.`,
+            );
+            continue;
+          }
+          const hadPanic = current.stateMarkers.includes('panic');
+          const applied = addStateMarker(current, 'panic');
+          units = units.map(item =>
+            item.id === enemy.id ? applied.unit : item,
+          );
+          entries.push(
+            `«${current.name}»: Тест на Панику → ${describeDice(dice)} — провален, Маркер «Паника».`,
+          );
+          if (hadPanic) {
+            const damaged = damageUnit(
+              { ...state, units, stats },
+              enemy.id,
+              1,
+            );
+            units = damaged.units;
+            stats = damaged.stats;
+            entries.push(...damaged.logs);
+          }
+        }
+        const actor = units.find(item => item.id === unit.id) ?? unit;
+        units = units.map(item =>
+          item.id === unit.id
+            ? {
+                ...actor,
+                timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+              }
+            : item,
+        );
+        set({
+          units,
+          stats,
+          activation: state.activation
+            ? {
+                ...state.activation,
+                usage: {
+                  actionIds: [...state.activation.usage.actionIds, tile.id],
+                  attackUsed: state.activation.usage.attackUsed,
+                  timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                },
+                selectedActionId: null,
+                selectedTargetId: null,
+                targetIds: [],
+                reachable: [],
+              }
+            : null,
+          pendingAbilityChoice: null,
+          reachable: [],
+        });
+        addLogs([
+          { text: `${unit.name}: «${tile.name}» — ${optionId}.`, step: 'Шаг 6' },
+          ...entries.map(text => ({ text, step: 'Шаг 6' })),
+        ]);
+        return;
+      }
+      if (category === 'airdrop') {
+        const [q, r] = optionId.split(',').map(Number);
+        if (!Number.isFinite(q) || !Number.isFinite(r)) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        let units = state.units.map(item =>
+          item.id === unit.id
+            ? {
+                ...item,
+                position: { q, r },
+                deployed: true,
+                reserve: false,
+                airborne: false,
+                airborneOrigin: undefined,
+                meleeAttackBonusUntilActivation:
+                  (item.meleeAttackBonusUntilActivation ?? 0) + 1,
+                rangedAttackBonusUntilActivation:
+                  (item.rangedAttackBonusUntilActivation ?? 0) + 1,
+                meleeMasteryBonusUntilActivation:
+                  (item.meleeMasteryBonusUntilActivation ?? 0) + 1,
+                rangedMasteryBonusUntilActivation:
+                  (item.rangedMasteryBonusUntilActivation ?? 0) + 1,
+                meleeAgilityBonusUntilActivation:
+                  (item.meleeAgilityBonusUntilActivation ?? 0) + 1,
+              }
+            : item,
+        );
+        const actor = units.find(item => item.id === unit.id) ?? unit;
+        units = units.map(item =>
+          item.id === unit.id
+            ? {
+                ...actor,
+                timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+              }
+            : item,
+        );
+        set({
+          units,
+          activation: state.activation
+            ? {
+                ...state.activation,
+                usage: {
+                  actionIds: [...state.activation.usage.actionIds, tile.id],
+                  attackUsed: state.activation.usage.attackUsed,
+                  timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                },
+                selectedActionId: null,
+                selectedTargetId: null,
+                targetIds: [],
+                reachable: [],
+              }
+            : null,
+          pendingAbilityChoice: null,
+          reachable: [],
+        });
+        log(
+          `«${tile.name}»: «${unit.name}» приземляется в ${hexKey({ q, r })} и получает +1 Атаку, Мастерство и Ловкость до конца Активации.`,
+          'Шаг 6',
+        );
+        return;
+      }
+      if (choice.payload?.stage === 'moveAllySecond') {
+        const ally = state.units.find(item => item.id === optionId);
+        if (!ally) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        const range = /ПЕСОЧНЫЙ ВИХРЬ/i.test(tile.name)
+          ? 3
+          : effectiveMovement(ally, terrainAt(state.terrain, ally.position));
+        const profile = movementProfile(state, ally);
+        const destinations = reachableAnchors(
+          ally.position,
+          range,
+          profile.step,
+          profile.isAnchor,
+          profile.canPass,
+          profile.canStop,
+        ).filter(hex => hexKey(hex) !== hexKey(ally.position));
+        if (destinations.length === 0) {
+          set({ pendingAbilityChoice: null });
+          log(
+            `«${tile.name}»: у «${ally.name}» нет доступного места для движения.`,
+            'Шаг 6',
+          );
+          return;
+        }
+        set({
+          pendingAbilityChoice: {
+            ...choice,
+            title: `${tile.name}: выберите Гекс для «${ally.name}»`,
+            description: 'Доступные окончания движения подсвечены в списке.',
+            options: destinations.map(hex => ({
+              id: hexKey(hex),
+              label: `${hex.q},${hex.r}`,
+            })),
+            payload: {
+              ...choice.payload,
+              stage: 'moveAllyDestination',
+              allyId: ally.id,
+              second: true,
+            },
+          },
+        });
+        return;
+      }
+      if (choice.payload?.stage === 'moveAllyDestination') {
+        const allyId = String(choice.payload?.allyId ?? '');
+        const ally = state.units.find(item => item.id === allyId);
+        const [q, r] = optionId.split(',').map(Number);
+        if (!ally || !Number.isFinite(q) || !Number.isFinite(r)) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        let units = state.units.map(item =>
+          item.id === ally.id ? { ...item, position: { q, r } } : item,
+        );
+        if (!choice.payload?.second) {
+          const remaining = specialActionTargets(
+            { ...state, units },
+            unit,
+            tile,
+          ).filter(item => item.id !== ally.id);
+          if (remaining.length > 0) {
+            set({
+              units,
+              pendingAbilityChoice: {
+                ...choice,
+                title: `${tile.name}: второй союзник`,
+                description:
+                  'Можно переместить ещё одного пехотного союзника или завершить действие.',
+                options: [
+                  ...remaining.map(item => ({
+                    id: item.id,
+                    label: `«${item.name}»`,
+                  })),
+                  { id: 'skip', label: 'Завершить действие' },
+                ],
+                payload: {
+                  ...choice.payload,
+                  stage: 'moveAllySecond',
+                  allyId: undefined,
+                },
+              },
+            });
+            log(
+              `«${tile.name}»: «${ally.name}» перемещается в ${hexKey({ q, r })}.`,
+              'Шаг 6',
+            );
+            return;
+          }
+        }
+        const actor = units.find(item => item.id === unit.id) ?? unit;
+        units = units.map(item =>
+          item.id === unit.id
+            ? {
+                ...actor,
+                timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+              }
+            : item,
+        );
+        set({
+          units,
+          activation: state.activation
+            ? {
+                ...state.activation,
+                usage: {
+                  actionIds: [...state.activation.usage.actionIds, tile.id],
+                  attackUsed: state.activation.usage.attackUsed,
+                  timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                },
+                selectedActionId: null,
+                selectedTargetId: null,
+                targetIds: [],
+                reachable: [],
+              }
+            : null,
+          pendingAbilityChoice: null,
+          reachable: [],
+        });
+        log(
+          `«${tile.name}»: «${ally.name}» перемещается в ${hexKey({ q, r })}.`,
+          'Шаг 6',
+        );
+        return;
+      }
+      const target = state.units.find(item => item.id === optionId);
+      if (!target) {
+        set({ pendingAbilityChoice: null });
+        return;
+      }
+      let units = state.units;
+      let stats = state.stats;
+      const entries: string[] = [];
+      if (category === 'heal') {
+        const pool = tile.pool ?? { attack: 1, mastery: 0, agility: 0 };
+        const dice = rollPool(pool);
+        const successes = countAnySuccess(dice);
+        const healed = Math.min(
+          successes,
+          Math.max(0, target.maxHp - target.hp),
+        );
+        const healedUnit: Unit = {
+          ...target,
+          hp: target.hp + healed,
+        };
+        units = units.map(item =>
+          item.id === target.id ? healedUnit : item,
+        );
+        queueLifeConduitHeal(healedUnit, healed);
+        entries.push(
+          `«${unit.name}» — «${tile.name}»: ${describeDice(dice)} — «${target.name}» восстанавливает ${healed} Жизн${healed === 1 ? 'ь' : 'ей'} (${target.hp} → ${healedUnit.hp}/${target.maxHp}).`,
+        );
+      } else if (category === 'damage') {
+        const pool = tile.pool ?? { attack: 1, mastery: 0, agility: 0 };
+        const dice = rollPool(pool);
+        const successes = countAnySuccess(dice);
+        const damaged = damageUnit(
+          { ...state, units, stats },
+          target.id,
+          successes,
+        );
+        units = damaged.units;
+        stats = damaged.stats;
+        entries.push(
+          `«${unit.name}» — «${tile.name}»: ${describeDice(dice)} — «${target.name}» теряет ${successes} Жизн${successes === 1 ? 'ь' : 'ей'}.`,
+          ...damaged.logs,
+        );
+      } else if (category === 'swap') {
+        units = units.map(item => {
+          if (item.id === unit.id) {
+            return { ...item, position: { ...target.position } };
+          }
+          if (item.id === target.id) {
+            return { ...item, position: { ...unit.position } };
+          }
+          return item;
+        });
+        entries.push(
+          `«${unit.name}» и «${target.name}» меняются местами.`,
+        );
+      } else if (category === 'reactivate') {
+        let targetNow = target;
+        if (/ЖЕСТОКИЙ ПРИКАЗ/i.test(tile.name)) {
+          const damaged = damageUnit(
+            { ...state, units, stats },
+            target.id,
+            1,
+          );
+          units = damaged.units;
+          stats = damaged.stats;
+          entries.push(...damaged.logs);
+          targetNow = units.find(item => item.id === target.id) ?? target;
+          if (targetNow.hp <= 0 || targetNow.dead) {
+            entries.push(`«${target.name}» погибает до реактивации.`);
+            set({
+              units,
+              stats,
+              pendingAbilityChoice: null,
+              activation: state.activation
+                ? {
+                    ...state.activation,
+                    usage: {
+                      actionIds: [...state.activation.usage.actionIds, tile.id],
+                      attackUsed: state.activation.usage.attackUsed,
+                      timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                    },
+                    selectedActionId: null,
+                    selectedTargetId: null,
+                    targetIds: [],
+                    reachable: [],
+                  }
+                : null,
+              reachable: [],
+            });
+            addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
+            return;
+          }
+        }
+        const activatedNow = targetNow.activated;
+        units = units.map(item =>
+          item.id === targetNow.id
+            ? {
+                ...item,
+                activated: false,
+                reactivations: activatedNow
+                  ? item.reactivations + 1
+                  : item.reactivations,
+              }
+            : item,
+        );
+        entries.push(`«${targetNow.name}» реактивируется.`);
+      } else if (category === 'sacrifice') {
+        const killed = damageUnit(
+          { ...state, units, stats },
+          target.id,
+          target.hp,
+        );
+        units = killed.units;
+        stats = killed.stats;
+        entries.push(
+          `«${target.name}» принесена в жертву.`,
+          ...killed.logs,
+        );
+        units = units.map(item => {
+          if (item.player !== unit.player) return item;
+          return item.stateMarkers.includes('panic')
+            ? removeStateMarker(item, 'panic')
+            : item;
+        });
+        const current = get();
+        set({
+          faithMarkers: {
+            ...current.faithMarkers,
+            [unit.player]: current.faithMarkers[unit.player] + 2,
+          },
+        });
+        entries.push(
+          `Все союзники теряют Маркер «Паника». ${
+            unit.player === 'player1' ? 'Игрок 1' : 'Игрок 2'
+          } получает 2 Маркера Веры.`,
+        );
+      } else if (category === 'platform') {
+        if (target.onPlatform) {
+          const occupied = new Set(
+            units
+              .filter(item => item.id !== target.id && item.deployed)
+              .flatMap(item =>
+                unitFootprint(item, state.hexsonCenters).hexes.map(hexKey),
+              ),
+          );
+          const free = hexNeighbors(unit.position).find(hex => {
+            if (!inBounds(hex) || occupied.has(hexKey(hex))) return false;
+            return !state.units.some(
+              item =>
+                item.id !== target.id &&
+                item.deployed &&
+                unitFootprint(item, state.hexsonCenters).hexes.some(
+                  cell => hexKey(cell) === hexKey(hex),
+                ),
+            );
+          });
+          if (!free) {
+            set({ pendingAbilityChoice: null });
+            log(
+              `«${tile.name}»: рядом с «${unit.name}» нет свободного Гекса для высадки.`,
+              'Шаг 6',
+            );
+            return;
+          }
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  deployed: true,
+                  onPlatform: false,
+                  platformCarrierId: undefined,
+                  position: free,
+                }
+              : item,
+          );
+          entries.push(
+            `«${target.name}» сходит с платформы «${unit.name}» в ${hexKey(free)}.`,
+          );
+        } else {
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  deployed: false,
+                  onPlatform: true,
+                  platformCarrierId: unit.id,
+                  position: { ...unit.position },
+                }
+              : item,
+          );
+          entries.push(
+            `«${target.name}» поднимается на платформу «${unit.name}».`,
+          );
+        }
+        if (choice.payload?.stage !== 'platformSecond') {
+          const remaining = specialActionTargets(
+            { ...state, units },
+            unit,
+            tile,
+          ).filter(item => item.id !== target.id);
+          if (remaining.length > 0) {
+            set({
+              units,
+              pendingAbilityChoice: {
+                ...choice,
+                title: `${tile.name}: вторая цель`,
+                description:
+                  'Можно поднять/высадить ещё одного пехотного союзника или завершить действие.',
+                options: [
+                  ...remaining.map(item => ({
+                    id: item.id,
+                    label: `«${item.name}»${
+                      item.onPlatform ? ' (на платформе)' : ''
+                    }`,
+                  })),
+                  { id: 'skip', label: 'Завершить действие' },
+                ],
+                payload: {
+                  ...choice.payload,
+                  stage: 'platformSecond',
+                },
+              },
+            });
+            return;
+          }
+        }
+      } else if (category === 'moveAlly') {
+        const ally = target;
+        const range = /ПЕСОЧНЫЙ ВИХРЬ/i.test(tile.name)
+          ? 3
+          : effectiveMovement(ally, terrainAt(state.terrain, ally.position));
+        const profile = movementProfile(state, ally);
+        const destinations = reachableAnchors(
+          ally.position,
+          range,
+          profile.step,
+          profile.isAnchor,
+          profile.canPass,
+          profile.canStop,
+        ).filter(hex => hexKey(hex) !== hexKey(ally.position));
+        if (destinations.length === 0) {
+          set({ pendingAbilityChoice: null });
+          log(`«${tile.name}»: у «${ally.name}» нет доступного места для движения.`, 'Шаг 6');
+          return;
+        }
+        set({
+          pendingAbilityChoice: {
+            ...choice,
+            title: `${tile.name}: выберите Гекс для «${ally.name}»`,
+            description: 'Доступные окончания движения подсвечены в списке.',
+            options: destinations.map(hex => ({
+              id: hexKey(hex),
+              label: `${hex.q},${hex.r}`,
+            })),
+            payload: {
+              ...choice.payload,
+              stage: 'moveAllyDestination',
+              allyId: ally.id,
+            },
+          },
+        });
+        return;
+      } else {
+        const markers = specialCleanseMarkers(tile);
+        let next = target;
+        const removed: StateMarker[] = [];
+        for (const marker of markers) {
+          if (!next.stateMarkers.includes(marker)) continue;
+          next = removeStateMarker(next, marker);
+          removed.push(marker);
+        }
+        units = units.map(item => (item.id === target.id ? next : item));
+        entries.push(
+          removed.length > 0
+            ? `«${unit.name}» — «${tile.name}»: с «${target.name}» сняты Маркеры ${removed
+                .map(marker => `«${STATE_MARKER_LABEL[marker]}»`)
+                .join(', ')}.`
+            : `«${unit.name}» — «${tile.name}»: у «${target.name}» нет подходящих Маркеров.`,
+        );
+      }
+      const actor = units.find(item => item.id === unit.id) ?? unit;
+      units = units.map(item =>
+        item.id === unit.id
+          ? {
+              ...actor,
+              timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+            }
+          : item,
+      );
+      set({
+        units,
+        activation: state.activation
+          ? {
+              ...state.activation,
+              usage: {
+                actionIds: [...state.activation.usage.actionIds, tile.id],
+                attackUsed: state.activation.usage.attackUsed,
+                timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+              },
+              selectedActionId: null,
+              selectedTargetId: null,
+              targetIds: [],
+              reachable: [],
+            }
+          : null,
+        reachable: [],
+        pendingAbilityChoice: null,
+      });
+      addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
+      return;
+    }
     if (choice.id === 'breath') {
       const level = Number(choice.payload?.level ?? 1);
       if (level >= 2 && unit.hp <= 1) {
@@ -16738,7 +17778,436 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
+    if (
+      unit.airborne &&
+      !/УДАР\s+С\s+НЕБЕС/i.test(tile.name)
+    ) {
+      log(
+        `«${unit.name}» в небе: первым действием должен быть «Удар с Небес».`,
+        'Шаг 5',
+      );
+      return;
+    }
     if (tile.kind === 'special') {
+      const category = specialActionCategory(tile);
+      const targets = category ? specialActionTargets(state, unit, tile) : [];
+      if (category === 'flight') {
+        const units = state.units.map(item =>
+          item.id === unit.id
+            ? {
+                ...item,
+                airborne: true,
+                airborneOrigin: { ...item.position },
+                deployed: false,
+                reserve: false,
+              }
+            : item,
+        );
+        const actor = units.find(item => item.id === unit.id) ?? unit;
+        set({
+          units: units.map(item =>
+            item.id === unit.id
+              ? {
+                  ...actor,
+                  timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+                }
+              : item,
+          ),
+          activation: state.activation
+            ? {
+                ...state.activation,
+                usage: {
+                  actionIds: [...state.activation.usage.actionIds, tile.id],
+                  attackUsed: state.activation.usage.attackUsed,
+                  timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                },
+                selectedActionId: null,
+                selectedTargetId: null,
+                targetIds: [],
+                reachable: [],
+              }
+            : null,
+          reachable: [],
+        });
+        log(
+          `«${tile.name}»: «${unit.name}» уходит с поля; в следующую Активацию первым действием будет «Удар с Небес».`,
+          'Шаг 6',
+        );
+        return;
+      }
+      if (category === 'airdrop') {
+        const origin = unit.airborneOrigin ?? unit.position;
+        const originCenter = hexsonOf(origin, state.hexsonCenters);
+        const occupied = new Set(
+          deployedUnits(state.units)
+            .filter(item => item.id !== unit.id)
+            .flatMap(item => unitFootprint(item, state.hexsonCenters).hexes)
+            .map(hexKey),
+        );
+        const options = state.grid.filter(hex => {
+          if (occupied.has(hexKey(hex))) return false;
+          const center = hexsonOf(hex, state.hexsonCenters);
+          return hexsonDistance(originCenter, center) <= 2;
+        });
+        if (options.length === 0) {
+          log(`«${tile.name}»: нет свободного места для приземления.`, 'Шаг 6');
+          return;
+        }
+        set({
+          pendingAbilityChoice: {
+            id: 'specialAction',
+            unitId: unit.id,
+            player: unit.player,
+            title: tile.name,
+            description: 'Выберите Гекс приземления в пределах 2 Гексонов от места взлёта.',
+            options: options.map(hex => ({
+              id: hexKey(hex),
+              label: `${hex.q},${hex.r}`,
+            })),
+            payload: { actionId: tile.id, category },
+          },
+        });
+        return;
+      }
+      if (category === 'whirlwind') {
+        if (state.whirlwinds.length === 0) {
+          log(`«${tile.name}»: на поле нет Эфирных Вихрей.`, 'Шаг 6');
+          return;
+        }
+        set({
+          pendingAbilityChoice: {
+            id: 'specialAction',
+            unitId: unit.id,
+            player: unit.player,
+            title: tile.name,
+            description: 'Выберите Эфирный Вихрь, который совершит движение.',
+            options: state.whirlwinds.map(whirlwind => ({
+              id: whirlwind.id,
+              label: `Вихрь ${hexKey(whirlwind.position)}`,
+              detail: `Эфир: ${whirlwind.etherCrystals}`,
+            })),
+            payload: { actionId: tile.id, category },
+          },
+        });
+        return;
+      }
+      if (category === 'telekinesis') {
+        const carried = state.scenarioMarkers.find(
+          marker => marker.carrierUnitId === unit.id,
+        );
+        if (carried) {
+          const options: Array<{ id: string; label: string }> = [];
+          for (const hex of state.grid) {
+            if (hexDistance(unit.position, hex) > tile.range) continue;
+            if (
+              state.units.some(
+                item =>
+                  item.deployed &&
+                  unitFootprint(item, state.hexsonCenters).hexes.some(
+                    cell => hexKey(cell) === hexKey(hex),
+                  ),
+              ) ||
+              state.scenarioMarkers.some(
+                marker =>
+                  markerOnField(marker) &&
+                  hexKey(marker.position) === hexKey(hex),
+              )
+            ) {
+              continue;
+            }
+            options.push({
+              id: `place:${hex.q},${hex.r}`,
+              label: `Положить в ${hex.q},${hex.r}`,
+            });
+          }
+          for (const ally of deployedUnits(state.units)) {
+            if (
+              ally.player !== unit.player ||
+              ally.id === unit.id ||
+              unitDistance(unit, ally, state.hexsonCenters) > tile.range ||
+              state.scenarioMarkers.some(marker =>
+                markerCarrierBusy(marker, ally.id),
+              ) ||
+              !ally.attackTiles.some(
+                item =>
+                  item.kind === 'takeItem' || /ТЕЛЕКИНЕЗ/i.test(item.name),
+              )
+            ) {
+              continue;
+            }
+            options.push({
+              id: `give:${ally.id}`,
+              label: `Передать «${ally.name}»`,
+            });
+          }
+          if (options.length === 0) {
+            log(`«${tile.name}»: некуда положить или передать Маркер.`, 'Шаг 6');
+            return;
+          }
+          set({
+            pendingAbilityChoice: {
+              id: 'specialAction',
+              unitId: unit.id,
+              player: unit.player,
+              title: tile.name,
+              description: `«${unit.name}» несёт Маркер. Положите его или передайте союзнику.`,
+              options,
+              payload: { actionId: tile.id, category },
+            },
+          });
+          return;
+        }
+        const markers = state.scenarioMarkers.filter(marker => {
+          if (marker.kind === 'undead' || !markerOnField(marker)) return false;
+          if (marker.carrierUnitId) {
+            const carrier = state.units.find(
+              item => item.id === marker.carrierUnitId,
+            );
+            return Boolean(
+              carrier &&
+                carrier.player === unit.player &&
+                unitDistance(unit, carrier, state.hexsonCenters) <= tile.range,
+            );
+          }
+          if (marker.kind === 'common') return false;
+          if (
+            marker.kind === 'bound' &&
+            marker.homeOwner &&
+            marker.homeOwner !== unit.player
+          ) {
+            return false;
+          }
+          return hexDistance(unit.position, marker.position) <= tile.range;
+        });
+        if (markers.length === 0) {
+          log(`«${tile.name}»: в пределах дистанции нет Маркеров.`, 'Шаг 6');
+          return;
+        }
+        set({
+          pendingAbilityChoice: {
+            id: 'specialAction',
+            unitId: unit.id,
+            player: unit.player,
+            title: tile.name,
+            description: 'Выберите Маркер, который нужно взять.',
+            options: markers.map(marker => ({
+              id: `take:${marker.id}`,
+              label: marker.artifactId
+                ? `Маркер: ${marker.artifactId}`
+                : `Маркер сценария (${hexKey(marker.position)})`,
+            })),
+            payload: { actionId: tile.id, category },
+          },
+        });
+        return;
+      }
+      if (category === 'panicHex') {
+        const hexes = new Map<string, HexCoord>();
+        for (const enemy of deployedUnits(state.units)) {
+          if (
+            enemy.player === unit.player ||
+            enemy.dead ||
+            enemy.hp <= 0 ||
+            unitDistance(unit, enemy, state.hexsonCenters) > tile.range
+          ) {
+            continue;
+          }
+          hexes.set(hexKey(unitFootprint(enemy, state.hexsonCenters).anchor), unitFootprint(enemy, state.hexsonCenters).anchor);
+        }
+        if (hexes.size === 0) {
+          log(`«${tile.name}»: в пределах дистанции нет врагов.`, 'Шаг 6');
+          return;
+        }
+        set({
+          pendingAbilityChoice: {
+            id: 'specialAction',
+            unitId: unit.id,
+            player: unit.player,
+            title: tile.name,
+            description: 'Выберите Гекс, в котором враги проходят Тест на Панику.',
+            options: [...hexes.entries()].map(([key]) => ({
+              id: key,
+              label: `Гекс ${key}`,
+            })),
+            payload: { actionId: tile.id, category },
+          },
+        });
+        return;
+      }
+      if (category === 'blind' || category === 'panic') {
+        let units = state.units;
+        let stats = state.stats;
+        const entries: string[] = [];
+        const radius =
+          category === 'blind'
+            ? Math.max(1, tile.range)
+            : specialActionRadius(tile, 1);
+        const affectedEnemies = deployedUnits(units).filter(
+          enemy =>
+            enemy.player !== unit.player &&
+            !enemy.dead &&
+            enemy.hp > 0 &&
+            unitDistance(unit, enemy, state.hexsonCenters) <= radius &&
+            (category !== 'blind' ||
+              [...(enemy.keywords ?? []), enemy.name].some(keyword =>
+                /ЖИВОЙ/i.test(keyword),
+              )),
+        );
+        for (const enemy of affectedEnemies) {
+          const current = units.find(item => item.id === enemy.id);
+          if (!current || current.hp <= 0 || current.dead) continue;
+          if (category === 'blind') {
+            const applied = gainStatus(current, 'blinded');
+            if (applied.unit.statuses.includes('blinded')) {
+              units = units.map(item =>
+                item.id === enemy.id ? applied.unit : item,
+              );
+              entries.push(`«${current.name}» получает статус «Ослеплён».`);
+            }
+            continue;
+          }
+          if (isPanicImmuneWithAura(current, units, state.hexsonCenters)) {
+            entries.push(
+              `«${current.name}»: Тест на Панику автоматически пройден.`,
+            );
+            continue;
+          }
+          const dice = rollPool({
+            attack: 0,
+            agility: 0,
+            mastery: 0,
+            defense: panicDefenseDice(current, units, state.hexsonCenters),
+          });
+          if (countAnySuccess(dice) > 0) {
+            entries.push(
+              `«${current.name}»: Тест на Панику → ${describeDice(dice)} — пройден.`,
+            );
+            continue;
+          }
+          const hadPanic = current.stateMarkers.includes('panic');
+          const applied = addStateMarker(current, 'panic');
+          units = units.map(item =>
+            item.id === enemy.id ? applied.unit : item,
+          );
+          entries.push(
+            `«${current.name}»: Тест на Панику → ${describeDice(dice)} — провален, Маркер «Паника».`,
+          );
+          if (hadPanic) {
+            const damaged = damageUnit(
+              { ...state, units, stats },
+              enemy.id,
+              1,
+            );
+            units = damaged.units;
+            stats = damaged.stats;
+            entries.push(...damaged.logs);
+          }
+        }
+        const cleanseAllies =
+          category === 'panic' &&
+          /МЕССА РАЗРУШЕНИЯ|ОЧИЩАЮЩИЙ СВЕТ/i.test(tile.name);
+        if (cleanseAllies) {
+          const markersToClear = /ОЧИЩАЮЩИЙ СВЕТ/i.test(tile.name)
+            ? ([
+                'burning',
+                'slowed',
+                'poisoned',
+                'stunned',
+                'bleeding',
+                'panic',
+                'discharged',
+              ] as StateMarker[])
+            : (['panic', 'stunned'] as StateMarker[]);
+          for (const ally of deployedUnits(units)) {
+            if (
+              ally.player !== unit.player ||
+              unitDistance(unit, ally, state.hexsonCenters) > radius
+            ) {
+              continue;
+            }
+            let next = ally;
+            const removed: StateMarker[] = [];
+            for (const marker of markersToClear) {
+              if (!next.stateMarkers.includes(marker)) continue;
+              next = removeStateMarker(next, marker);
+              removed.push(marker);
+            }
+            if (removed.length > 0) {
+              units = units.map(item => (item.id === ally.id ? next : item));
+              entries.push(
+                `«${ally.name}» теряет Маркеры: ${removed
+                  .map(marker => `«${STATE_MARKER_LABEL[marker]}»`)
+                  .join(', ')}.`,
+              );
+            }
+          }
+        }
+        const actor = units.find(item => item.id === unit.id) ?? unit;
+        units = units.map(item =>
+          item.id === unit.id
+            ? {
+                ...actor,
+                timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+              }
+            : item,
+        );
+        set({
+          units,
+          stats,
+          activation: state.activation
+            ? {
+                ...state.activation,
+                usage: {
+                  actionIds: [...state.activation.usage.actionIds, tile.id],
+                  attackUsed: state.activation.usage.attackUsed,
+                  timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                },
+                selectedActionId: null,
+                selectedTargetId: null,
+                targetIds: [],
+                reachable: [],
+              }
+            : null,
+          reachable: [],
+        });
+        addLogs([
+          { text: `${unit.name}: «${tile.name}».`, step: 'Шаг 6' },
+          ...entries.map(text => ({ text, step: 'Шаг 6' })),
+        ]);
+        return;
+      }
+      if (category && targets.length > 0) {
+        set({
+          pendingAbilityChoice: {
+            id: 'specialAction',
+            unitId: unit.id,
+            player: unit.player,
+            title: tile.name,
+            description:
+              tile.description ??
+              (category === 'heal'
+                ? 'Выберите Союзника для лечения.'
+                : 'Выберите Союзника, с которого снять Маркеры.'),
+            options: targets.map(target => ({
+              id: target.id,
+              label: `«${target.name}»`,
+              detail: `${target.hp}/${target.maxHp} Жизней${
+                target.stateMarkers.length > 0
+                  ? ` · ${target.stateMarkers
+                      .map(marker => STATE_MARKER_LABEL[marker])
+                      .join(', ')}`
+                  : ''
+              }`,
+            })),
+            payload: { actionId: tile.id, category },
+          },
+        });
+        log(
+          `«${tile.name}»: выберите цель${category === 'heal' ? ' лечения' : ' для снятия маркеров'}.`,
+          'Шаг 6',
+        );
+        return;
+      }
       log(
         `«${tile.name}» — особое действие карты: выполните его по тексту способности.`,
         'Шаг 5',
@@ -17945,13 +19414,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
           return;
         }
-        let whirlwind =
-          (state.investigateWhirlwindId
-            ? candidates.find(
-                item => item.id === state.investigateWhirlwindId,
-              )
-            : undefined) ??
-          (candidates.length === 1 ? candidates[0] : undefined);
+        const whirlwind = state.investigateWhirlwindId
+          ? candidates.find(item => item.id === state.investigateWhirlwindId)
+          : undefined;
         if (!whirlwind) {
           get().openSelection({
             kind: 'option',
@@ -18453,12 +19918,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Движение и Атаки: показываем доступные гексы и цели.
-    if (tile.kind === 'step' || tile.kind === 'run') {
-      const profile = movementProfile(state, unit);
+    if (
+      tile.kind === 'step' ||
+      tile.kind === 'run' ||
+      tile.kind === 'rush' ||
+      tile.kind === 'leap'
+    ) {
+      const profile = movementProfile(state, unit, tile.kind === 'leap');
       const range =
-        tile.kind === 'run'
-          ? effectiveRunMovement(unit, terrain)
-          : effectiveMovement(unit, terrain);
+        tile.kind === 'rush' || tile.kind === 'leap'
+          ? Math.max(0, tile.range)
+          : tile.kind === 'run'
+            ? effectiveRunMovement(unit, terrain)
+            : effectiveMovement(unit, terrain);
       const reachable = reachableAnchors(
         unit.position,
         range,
@@ -18749,7 +20221,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     let moveFaith = { ...state.faithMarkers };
     let moveFaithByDomain = { ...state.faithByDomain };
     const freeLogs: string[] = [];
-    const profile = movementProfile(state, unit);
+    const profile = movementProfile(state, unit, tile.kind === 'leap');
     let path: HexCoord[];
     if (requestedPath && requestedPath.length > 0) {
       const problem = validateMovePath(unit, tile, profile, requestedPath, to);
@@ -18771,7 +20243,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     for (let stepIndex = 1; stepIndex < path.length; stepIndex++) {
       // Полёт-Уровень 2 не провоцирует Свободные Атаки при перелёте.
-      if (flightLevel(unit) >= 2) break;
+      if (flightLevel(unit) >= 2 || tile.kind === 'leap') break;
       const passHex = path[stepIndex];
       const movingAtPass = moveUnits.find(item => item.id === unit.id);
       if (!movingAtPass) break;
@@ -18857,6 +20329,31 @@ export const useGameStore = create<GameState>((set, get) => ({
         step: 'Шаг 7',
       },
     ];
+
+    if (tile.kind === 'rush') {
+      const followUps = rushFollowUpTiles(unit, tile);
+      if (followUps.length > 0) {
+        units = units.map(item => {
+          if (item.id !== unit.id) return item;
+          const existing = item.temporaryActionTiles ?? [];
+          return {
+            ...item,
+            temporaryActionTiles: [
+              ...existing.filter(
+                candidate => !followUps.some(tile2 => tile2.id === candidate.id),
+              ),
+              ...followUps,
+            ],
+          };
+        });
+        entries.push({
+          text: `«${unit.name}»: после рывка доступна Атака — ${followUps
+            .map(followUp => `«${followUp.name}»`)
+            .join(' или ')}.`,
+          step: 'Шаг 7',
+        });
+      }
+    }
 
     // Завершение движения на занятом Гексе/Гексоне: выталкивание.
     const pushed = pushOverlappingUnits(state, units, moved, to);
@@ -19000,7 +20497,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       return true;
     };
 
-    const destinationHazards = footprintHazardContacts(state, unit, to);
+    const destinationHazards =
+      tile.kind === 'leap' ? [] : footprintHazardContacts(state, unit, to);
     for (const destinationHazard of destinationHazards) {
       if (
         triggerHazard(
@@ -19016,7 +20514,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Попадание в Вихрь: вход, выход или пересечение за одну Активацию.
     // Проверяем весь след миниатюры, а не только якорь: Огромная может
     // задеть Вихрь одним из трёх занимаемых Гексонов.
-    const hitEntries = state.whirlwinds
+    const hitEntries = tile.kind === 'leap'
+      ? []
+      : state.whirlwinds
       .filter(whirlwind => !(activation.whirlwindHits ?? []).includes(whirlwind.id))
       .filter(whirlwind => !ignoresWhirlwindEffects(unit, whirlwind))
       .map(whirlwind => {
@@ -19054,9 +20554,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     }));
 
     // Проход через Опасный Ландшафт: проверяем весь след на каждом шаге.
-    const passedHazards = path
-      .slice(1, -1)
-      .flatMap(anchor => footprintHazardContacts(state, unit, anchor));
+    const passedHazards =
+      tile.kind === 'leap'
+        ? []
+        : path
+            .slice(1, -1)
+            .flatMap(anchor => footprintHazardContacts(state, unit, anchor));
     for (const passedHazard of passedHazards) {
       if (
         triggerHazard(
@@ -19070,9 +20573,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // «Ядовитое Облако»: вход/выход или завершение движения в облаке.
-    const touchedCloud = path.some(anchor =>
-      poisonCloudUnderFootprint(state, unit, anchor),
-    );
+    const touchedCloud =
+      tile.kind !== 'leap' &&
+      path.some(anchor => poisonCloudUnderFootprint(state, unit, anchor));
     if (touchedCloud) {
       const moving = units.find(item => item.id === unit.id);
       if (moving && moving.hp > 0 && !moving.dead) {
@@ -23726,11 +25229,33 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const whirlwindPosition =
       state.ethereal.context?.whirlwindPosition ?? source.position;
-    const option = etherealCopySpawnOptions(
+    const spawnOptions = etherealCopySpawnOptions(
       state,
       source,
       whirlwindPosition,
-    ).find(item => item.id === optionId);
+    );
+    const anchorKey = (() => {
+      const [qPart, rPart] = optionId.split(',');
+      const q = Number(qPart);
+      const r = Number(rPart);
+      return Number.isFinite(q) && Number.isFinite(r)
+        ? hexKey({ q, r })
+        : null;
+    })();
+    const option =
+      spawnOptions.find(item => item.id === optionId) ??
+      (anchorKey
+        ? (() => {
+            const sameAnchor = spawnOptions.filter(
+              item => hexKey(item.anchor) === anchorKey,
+            );
+            return (
+              sameAnchor.find(
+                item => item.orientation === (source.orientation ?? 0),
+              ) ?? sameAnchor[0]
+            );
+          })()
+        : undefined);
     if (!option) {
       abortSpawn(
         '«Кристальный Двойник»: место появления копии больше недоступно — эффект завершён.',
@@ -24456,13 +25981,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           finish();
           break;
         }
-        openChoice(
+        const anchors = [
+          ...new Map(
+            spawnOptions.map(option => [hexKey(option.anchor), option.anchor]),
+          ).values(),
+        ];
+        openHexChoice(
           'etherealCopySpawn',
           `${card.name}: выберите место появления копии`,
-          spawnOptions.map(option => ({
-            id: option.id,
-            label: option.label,
-          })),
+          anchors,
           {
             cardName: `${card.name}, положительный эффект`,
           },
@@ -25865,6 +27392,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       unit.hp > 0 &&
       !unit.dead &&
       !unit.underground &&
+      !unit.airborne &&
       flightLevel(unit) === 0
     ) {
       const endHazard = footprintHazardContacts(
@@ -27093,13 +28621,23 @@ export type AttackForecast = {
  * сколько кубиков будет у Защиты и Уклонения. Не бросает кубики.
  */
 export const attackForecastFor = (state: GameState): AttackForecast | null => {
+  const targetId = state.activation?.selectedTargetId;
+  return targetId ? attackForecastForTarget(state, targetId) : null;
+};
+
+/**
+ * Предпросмотр выбранного Действия по конкретной цели. Нужен для подсказки
+ * при наведении на цель ещё до подтверждения выбора.
+ */
+export const attackForecastForTarget = (
+  state: GameState,
+  targetId: string,
+): AttackForecast | null => {
   const activation = state.activation;
-  if (!activation?.selectedActionId || !activation.selectedTargetId) return null;
+  if (!activation?.selectedActionId || !targetId) return null;
   if (state.pendingAttackStage || state.pendingStep11) return null;
   const attacker = state.units.find(item => item.id === activation.unitId);
-  const target = state.units.find(
-    item => item.id === activation.selectedTargetId,
-  );
+  const target = state.units.find(item => item.id === targetId);
   if (!attacker || !target || target.dead || target.hp <= 0) return null;
   const baseTile = actionById(
     attacker,
@@ -27337,6 +28875,72 @@ const resolveGroupAttack = (
 type GameStoreSnapshot = ReturnType<typeof useGameStore.getState>;
 
 /** Текущая Плитка Действия, если это Шаг или Бег. */
+const normalizeActionName = (value: string): string =>
+  value
+    .toUpperCase()
+    .replace(/Ё/g, 'Е')
+    .replace(/[^А-ЯA-Z0-9 ]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const rushAttackMatches = (attack: ActionTile, wantedName: string): boolean => {
+  const attackName = normalizeActionName(attack.name);
+  const wanted = normalizeActionName(wantedName);
+  if (/АТАКА БЛИЖНЕГО БОЯ|БЛИЖНИЙ БОЙ/.test(wanted)) {
+    return attack.kind === 'meleeAttack';
+  }
+  if (attackName.includes(wanted) || wanted.includes(attackName)) {
+    return true;
+  }
+  const words = wanted
+    .split(' ')
+    .filter(
+      word =>
+        word.length >= 4 &&
+        !['АТАКА', 'ДЕЙСТВИЕ', 'УДАР', 'ПОСЛЕ'].includes(word),
+    );
+  return (
+    words.length > 0 &&
+    words.every(word => attackName.includes(word.slice(0, 4)))
+  );
+};
+
+/** Атаки, которые «Яростный рывок» разрешает сразу после движения. */
+const rushFollowUpTiles = (
+  unit: Unit,
+  rushTile: ActionTile,
+): ActionTile[] => {
+  const attacks = unit.attackTiles.filter(
+    tile => tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
+  );
+  const wanted = rushTile.rushAttackNames ?? [];
+  let allowed =
+    wanted.length > 0
+      ? attacks.filter(attack =>
+          wanted.some(name => rushAttackMatches(attack, name)),
+        )
+      : attacks;
+  if (allowed.length === 0) {
+    allowed = attacks.filter(attack => attack.kind === 'meleeAttack');
+  }
+  return allowed.map(attack => ({
+    ...attack,
+    id: `rush:${rushTile.id}:${attack.id}`,
+    timeCost: 0,
+    requiresRunAction: false,
+    description: `После «${rushTile.name}»: ${
+      attack.description ?? attack.name
+    }`,
+  }));
+};
+
+const specialActionRadius = (tile: ActionTile, fallback = 1): number => {
+  const match = (tile.description ?? '').match(
+    /пределах\s+(\d+)\s+Гексон|пределах\s+(\d+)\s+Гекс/i,
+  );
+  return Number(match?.[1] ?? match?.[2] ?? fallback);
+};
+
 const selectedMovementTile = (
   state: GameStoreSnapshot,
   unit: Unit,
@@ -27348,7 +28952,11 @@ const selectedMovementTile = (
     actionId,
     terrainAt(state.terrain, unit.position),
   );
-  return tile && (tile.kind === 'step' || tile.kind === 'run')
+  return tile &&
+    (tile.kind === 'step' ||
+      tile.kind === 'run' ||
+      tile.kind === 'rush' ||
+      tile.kind === 'leap')
     ? tile
     : undefined;
 };
@@ -27370,7 +28978,7 @@ export const movePathOptionsFor = (
   const tile = selectedMovementTile(state, unit);
   if (!tile) return [];
   if (path.length > 0 && hexKey(path[0]!) !== hexKey(unit.position)) return [];
-  const profile = movementProfile(state, unit);
+  const profile = movementProfile(state, unit, tile.kind === 'leap');
   const current = path.length > 0 ? path[path.length - 1]! : unit.position;
   const usedSteps = path.length > 0 ? path.length - 1 : 0;
   if (usedSteps >= Math.max(0, tile.range)) return [];
@@ -27403,13 +29011,14 @@ export const autoMovePathFor = (
   if (!activation.reachable.some(hex => hexKey(hex) === hexKey(to))) {
     return null;
   }
-  const profile = movementProfile(state, unit);
+  const profile = movementProfile(state, unit, tile.kind === 'leap');
   const path = anchorPathBetween(
     unit.position,
     to,
     profile.step,
     profile.isAnchor,
     profile.canPass,
+    hex => state.whirlwinds.some(item => hexKey(item.position) === hexKey(hex)),
   );
   if (!path || path.length < 2) return null;
   if (path.length - 1 > Math.max(0, tile.range)) return null;

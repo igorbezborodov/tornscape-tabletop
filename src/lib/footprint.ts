@@ -284,6 +284,7 @@ export const anchorPathBetween = (
   step: MovementStep,
   isAnchor: (hex: HexCoord) => boolean,
   canPass: (hex: HexCoord) => boolean,
+  avoid?: (hex: HexCoord) => boolean,
 ): HexCoord[] | null => {
   const neighbors = (hex: HexCoord) =>
     step === 'hexson' ? hexsonNeighbors(hex) : hexNeighbors(hex);
@@ -291,33 +292,46 @@ export const anchorPathBetween = (
   const goalKey = hexKey(goal);
   if (startKey === goalKey) return [start];
 
-  const parents = new Map<string, HexCoord>();
-  const visited = new Set<string>([startKey]);
-  const queue: HexCoord[] = [start];
+  const search = (respectAvoid: boolean): HexCoord[] | null => {
+    const parents = new Map<string, HexCoord>();
+    const visited = new Set<string>([startKey]);
+    const queue: HexCoord[] = [start];
 
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    for (const next of neighbors(current)) {
-      const key = hexKey(next);
-      if (visited.has(key) || !isAnchor(next)) continue;
-      if (key !== goalKey && !canPass(next)) continue;
-      visited.add(key);
-      parents.set(key, current);
-      if (key === goalKey) {
-        const path: HexCoord[] = [next];
-        let cursor = current;
-        while (hexKey(cursor) !== startKey) {
-          path.push(cursor);
-          const parent = parents.get(hexKey(cursor));
-          if (!parent) return null;
-          cursor = parent;
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      for (const next of neighbors(current)) {
+        const key = hexKey(next);
+        if (visited.has(key) || !isAnchor(next)) continue;
+        if (key !== goalKey && !canPass(next)) continue;
+        // Нежелательные промежуточные Гексы обходим, но сама цель
+        // остаётся доступной: игрок может сознательно войти в Вихрь.
+        if (
+          key !== goalKey &&
+          respectAvoid &&
+          avoid?.(next)
+        ) {
+          continue;
         }
-        path.push(start);
-        return path.reverse();
+        visited.add(key);
+        parents.set(key, current);
+        if (key === goalKey) {
+          const path: HexCoord[] = [next];
+          let cursor = current;
+          while (hexKey(cursor) !== startKey) {
+            path.push(cursor);
+            const parent = parents.get(hexKey(cursor));
+            if (!parent) return null;
+            cursor = parent;
+          }
+          path.push(start);
+          return path.reverse();
+        }
+        queue.push(next);
       }
-      queue.push(next);
     }
-  }
 
-  return null;
+    return null;
+  };
+
+  return search(true) ?? (avoid ? search(false) : null);
 };

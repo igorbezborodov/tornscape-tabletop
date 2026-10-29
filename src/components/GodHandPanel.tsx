@@ -188,11 +188,12 @@ const GodHandPanel = () => {
         padding: '12px 20px 14px',
         fontSize: 13,
         marginTop: 'auto',
-        marginLeft: -20,
-        marginRight: -20,
-        marginBottom: -20,
-        maxHeight: '30vh',
+        marginLeft: -14,
+        marginRight: -14,
+        marginBottom: 0,
+        maxHeight: '24vh',
         overflowY: 'auto',
+        overscrollBehavior: 'contain',
         boxShadow: '0 -10px 30px rgba(0, 0, 0, 0.45)',
       }}
     >

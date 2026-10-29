@@ -263,6 +263,13 @@ export const checkActionLegality = (
 ): ActionLegality => {
   if (unit.hp <= 0) return { allowed: false, reason: 'Миниатюра уничтожена.' };
 
+  if (unit.airborne && !/УДАР\s+С\s+НЕБЕС/i.test(tile.name)) {
+    return {
+      allowed: false,
+      reason: '«Взлететь в Небо»: первым действием должен быть «Удар с Небес».',
+    };
+  }
+
   if (unit.underground && tile.kind !== 'surface') {
     return {
       allowed: false,
@@ -319,6 +326,13 @@ export const checkActionLegality = (
     return {
       allowed: false,
       reason: 'За Активацию можно совершить только одну обычную Атаку (Быстрая Атака не считается).',
+    };
+  }
+
+  if (tile.kind === 'rush' && usage.attackUsed) {
+    return {
+      allowed: false,
+      reason: '«Яростный рывок» включает Атаку, а Атака в этой Активации уже использована.',
     };
   }
 

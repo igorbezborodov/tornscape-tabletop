@@ -192,6 +192,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
         abilityId: ability.id,
         unitId: ability.unitId,
         description: ability.description,
+        specialPayload: ability.payload,
       },
     });
   }
@@ -302,8 +303,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
               id: `marker:${marker}`,
               label: `Снять «${STATE_MARKER_LABEL[marker]}»`,
             }))
-          : []),
-        { id: 'confirm', label: 'Применить' },
+          : [{ id: 'confirm', label: 'Применить' }]),
         { id: 'cancel', label: 'Отменить' },
       ],
       payload: {

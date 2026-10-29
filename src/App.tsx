@@ -33,13 +33,14 @@ import AgentObserverPanel from './components/AgentObserverPanel';
 import { promptFor } from './agent/prompts';
 import { useAgentConfigStore } from './agent/configStore';
 import UnitBattleCard from './components/UnitBattleCard';
-import DicePool from './components/DicePool';
 import BattleReviewPanel from './components/BattleReviewPanel';
+import ActionCard from './components/ActionCard';
+import CombatDock from './components/CombatDock';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, secondaryTargetCandidates, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
+import { ACTION_GROUP_LABEL, actionGroupFor } from './lib/actionPresentation';
 import { scenarioById, scoreMatch } from './lib/scenarios';
 import {
-  ACTION_LABEL,
   DOMAIN_LABEL,
   MINI_STATUS_LABEL,
   SCENARIO_MARKER_ICON,
@@ -250,6 +251,21 @@ function App() {
     Math.max(0, secondaryTargets.length - 1),
   );
   const secondaryPlanTarget = secondaryTargets[secondaryStepIndex];
+
+  const resolveCurrentAttack = () => {
+    if (!pendingTargetId) return;
+    if (targetConfirmed) {
+      confirmAttack(pendingTargetId, {
+        skipReactions: true,
+        evasion: state.defenseChoice === 'evasion',
+        secondaryDefense,
+        secondaryAreaTargets: secondaryCandidates.area.map(unit => unit.id),
+        secondaryChainTargets: secondaryCandidates.chain.map(unit => unit.id),
+      });
+      return;
+    }
+    confirmAttack(pendingTargetId);
+  };
 
   // Реакции и Встречные Атаки в окне цели показывает только сама цель.
   const targetCounterOptions = pendingTargetId
@@ -517,14 +533,15 @@ function App() {
     return (
       <div
         style={{
-          width: 340,
+          width: 330,
           maxWidth: '100%',
           flexShrink: 0,
-          alignSelf: 'flex-start',
-          position: 'sticky',
-          top: 16,
-          maxHeight: 'calc(58vh - 32px)',
+          minHeight: 0,
+          height: '100%',
           overflowY: 'auto',
+          overflowX: 'hidden',
+          overscrollBehavior: 'contain',
+          paddingRight: 2,
         }}
       >
         <div style={panelStyle}>
@@ -611,61 +628,58 @@ function App() {
                 </button>
               )}
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {tiles.map(tile => {
-                  const isSelected = activation?.selectedActionId === tile.id;
-                  const faithAffordable =
-                    !tile.faithCost ||
-                    (faithByDomain[currentPlayer]?.[tile.faithCost.domain] ?? 0) >=
-                      tile.faithCost.amount;
-                  const legality = activation
-                    ? checkActionLegality(active, tile, activation.usage)
-                    : {
-                        allowed: false,
-                        reason: 'Сначала начните Активацию.',
-                      };
-                  const affordable = legality.allowed && faithAffordable;
-                  const disabledReason = !faithAffordable
-                    ? `Недостаточно Веры: нужно ${tile.faithCost?.amount} ${tile.faithCost ? DOMAIN_LABEL[tile.faithCost.domain] : ''}`
-                    : !legality.allowed
-                      ? legality.reason
-                      : (tile.description ?? ACTION_LABEL[tile.kind]);
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {(['attack', 'movement', 'support', 'item'] as const).map(group => {
+                  const groupTiles = tiles.filter(
+                    tile => actionGroupFor(tile) === group,
+                  );
+                  if (groupTiles.length === 0) return null;
                   return (
-                    <button
-                      key={tile.id}
-                      type="button"
-                      disabled={!affordable}
-                      onClick={() => selectAction(tile.id)}
-                      style={{
-                        ...actionButtonStyle(affordable),
-                        borderColor: isSelected ? '#c9a227' : '#55708a',
-                      }}
-                      title={disabledReason}
+                    <div
+                      key={group}
+                      style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
                     >
-                      <b>{tile.name}</b> · {ACTION_LABEL[tile.kind]}
-                      <span style={{ opacity: 0.8 }}>
-                        {' '}
-                        · ◆{tile.timeCost}
-                        {tile.faithCost
-                          ? ` · Вера ${DOMAIN_LABEL[tile.faithCost.domain]}: ${tile.faithCost.amount}`
-                          : ''}
-                        {tile.range > 0 ? ` · дист. ${tile.range}` : ''}
-                        {tile.damage ? ` · урон ${tile.damage}` : ''}
-                      </span>
-                      {!affordable && disabledReason ? (
-                        <span
-                          style={{
-                            display: 'block',
-                            marginTop: 3,
-                            fontSize: 11,
-                            color: '#e0a0a0',
-                            lineHeight: 1.3,
-                          }}
-                        >
-                          {disabledReason}
-                        </span>
-                      ) : null}
-                    </button>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          letterSpacing: 0.8,
+                          textTransform: 'uppercase',
+                          opacity: 0.7,
+                        }}
+                      >
+                        {ACTION_GROUP_LABEL[group]}
+                      </div>
+                      {groupTiles.map(tile => {
+                        const isSelected =
+                          activation?.selectedActionId === tile.id;
+                        const faithAffordable =
+                          !tile.faithCost ||
+                          (faithByDomain[currentPlayer]?.[tile.faithCost.domain] ??
+                            0) >= tile.faithCost.amount;
+                        const legality = activation
+                          ? checkActionLegality(active, tile, activation.usage)
+                          : {
+                              allowed: false,
+                              reason: 'Сначала начните Активацию.',
+                            };
+                        const affordable = legality.allowed && faithAffordable;
+                        const disabledReason = !faithAffordable
+                          ? `Недостаточно Веры: нужно ${tile.faithCost?.amount} ${tile.faithCost ? DOMAIN_LABEL[tile.faithCost.domain] : ''}`
+                          : !legality.allowed
+                            ? legality.reason
+                            : undefined;
+                        return (
+                          <ActionCard
+                            key={tile.id}
+                            tile={tile}
+                            enabled={affordable}
+                            selected={isSelected}
+                            disabledReason={disabledReason}
+                            onSelect={() => selectAction(tile.id)}
+                          />
+                        );
+                      })}
+                    </div>
                   );
                 })}
                 {tiles.length === 0 && <div style={{ opacity: 0.6 }}>Нет доступных Действий</div>}
@@ -763,7 +777,7 @@ function App() {
   const scenarioInfo = scenarioById(scenario);
 
   return (
-    <div style={{ boxSizing: 'border-box', minHeight: '100vh', display: 'flex', flexDirection: 'column', padding: '12px 20px 20px', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', color: '#fff' }}>
+    <div style={{ boxSizing: 'border-box', height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: '10px 14px 0', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', color: '#fff' }}>
       <h1 style={{ marginTop: 0, marginBottom: 0, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 16, fontSize: 28, flexWrap: 'wrap' }}>
         Tornscape — Прототип
         <span style={{ fontSize: '20px', background: currentPlayer === 'player1' ? '#4a6a8a' : '#8a4a4a', padding: '6px 16px', borderRadius: '22px' }}>
@@ -776,17 +790,53 @@ function App() {
         </span>
       </h1>
 
-      <div style={{ flex: '1 0 auto', width: '100%', display: 'flex', gap: 20, flexWrap: 'wrap', marginTop: 10, alignItems: 'flex-start', alignContent: 'flex-start' }}>
+      <div style={{ flex: '1 1 0%', minHeight: 0, width: '100%', display: 'flex', gap: 12, flexWrap: 'nowrap', marginTop: 8, alignItems: 'stretch', overflow: 'hidden' }}>
         {/* Левая колонка: активная миниатюра */}
         {renderActiveUnitPanel()}
 
-        <div style={{ flex: '1 1 560px', minWidth: 320 }}>
+        <div
+          style={{
+            flex: '1 1 0%',
+            minWidth: 0,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+          }}
+        >
+          {pendingTargetId && selectedTarget && selectedAttackTile && (
+            <CombatDock
+              tile={selectedAttackTile}
+              target={selectedTarget}
+              targetConfirmed={targetConfirmed}
+              forecast={attackForecast}
+              defenseChoice={state.defenseChoice}
+              defenderIsBot={targetDefenderIsBot}
+              secondaryCount={secondaryTargets.length}
+              onDefenseChoice={choice => state.setDefenseChoice(choice)}
+              onConfirm={resolveCurrentAttack}
+            />
+          )}
           <HexGrid />
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '400px', maxWidth: '100%' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            width: 320,
+            flexShrink: 0,
+            minHeight: 0,
+            height: '100%',
+            overflowY: 'auto',
+            overflowX: 'hidden',
+            overscrollBehavior: 'contain',
+            paddingRight: 2,
+          }}
+        >
           {/* Сценарий: условия и текущие Победные Очки */}
-        <div style={{ ...panelStyle, width: 400, maxWidth: '100%', fontSize: 15 }}>
+        <div style={{ ...panelStyle, width: '100%', maxWidth: '100%', fontSize: 15 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
             <b>Сценарий {scenarioInfo.number}: {scenarioInfo.name}</b>
           </div>
@@ -929,97 +979,6 @@ function App() {
                   ) : (
                     <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8 }}>
                       Других Реакций нет.
-                    </div>
-                  )}
-                  {attackForecast && (
-                    <div
-                      style={{
-                        marginTop: 10,
-                        padding: 8,
-                        borderRadius: 6,
-                        background: '#1f2d3d',
-                      }}
-                    >
-                      <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 6 }}>
-                        {attackForecast.mustEvade
-                          ? 'Сокрушительный Урон: доступно только Уклонение.'
-                          : 'Способ Броска Защиты:'}
-                      </div>
-                      {targetDefenderIsBot && (
-                        <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 6 }}>
-                          Способ Защиты выбирает бот.
-                        </div>
-                      )}
-                      <div
-                        style={{
-                          display: targetDefenderIsBot ? 'none' : 'flex',
-                          gap: 6,
-                        }}
-                      >
-                        <button
-                          type="button"
-                          disabled={attackForecast.mustEvade}
-                          onClick={() => state.setDefenseChoice('defend')}
-                          style={{
-                            flex: 1,
-                            padding: '6px 8px',
-                            borderRadius: 5,
-                            fontSize: 13,
-                            color: '#fff',
-                            cursor: attackForecast.mustEvade
-                              ? 'not-allowed'
-                              : 'pointer',
-                            opacity: attackForecast.mustEvade ? 0.4 : 1,
-                            border:
-                              !attackForecast.mustEvade &&
-                              state.defenseChoice === 'defend'
-                                ? '1px solid #c9a227'
-                                : '1px solid #55708a',
-                            background:
-                              !attackForecast.mustEvade &&
-                              state.defenseChoice === 'defend'
-                                ? '#4a5a2f'
-                                : '#33506d',
-                          }}
-                        >
-                          Защита ·{' '}
-                          <DicePool
-                            pool={{
-                              defense: attackForecast.defense,
-                              agility: attackForecast.agility,
-                            }}
-                            size={12}
-                          />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => state.setDefenseChoice('evasion')}
-                          style={{
-                            flex: 1,
-                            padding: '6px 8px',
-                            borderRadius: 5,
-                            fontSize: 13,
-                            color: '#fff',
-                            cursor: 'pointer',
-                            border:
-                              attackForecast.mustEvade ||
-                              state.defenseChoice === 'evasion'
-                                ? '1px solid #c9a227'
-                                : '1px solid #55708a',
-                            background:
-                              attackForecast.mustEvade ||
-                              state.defenseChoice === 'evasion'
-                                ? '#4a5a2f'
-                                : '#33506d',
-                          }}
-                        >
-                          Уклонение ·{' '}
-                          <DicePool
-                            pool={{ agility: attackForecast.evasionAgility }}
-                            size={12}
-                          />
-                        </button>
-                      </div>
                     </div>
                   )}
                 </>
@@ -1181,27 +1140,18 @@ function App() {
                   })()}
                 </div>
               )}
-              <button
-                type="button"
-                onClick={() =>
-                  targetConfirmed
-                    ? confirmAttack(pendingTargetId, {
-                        skipReactions: true,
-                        evasion: state.defenseChoice === 'evasion',
-                        secondaryDefense,
-                        secondaryAreaTargets: secondaryCandidates.area.map(
-                          unit => unit.id,
-                        ),
-                        secondaryChainTargets: secondaryCandidates.chain.map(
-                          unit => unit.id,
-                        ),
-                      })
-                    : confirmAttack(pendingTargetId)
-                }
-                style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px', marginTop: 10 }}
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: '7px 9px',
+                  borderRadius: 6,
+                  background: '#1f2d3d',
+                  fontSize: 12,
+                  opacity: 0.85,
+                }}
               >
-                {targetConfirmed ? 'Разрешить атаку' : 'Подтвердить цель'}
-              </button>
+                Подтверждение цели и Защита — в панели атаки над полем.
+              </div>
             </div>
           )}
 
@@ -1501,8 +1451,8 @@ function App() {
       <div
         style={{
           position: 'fixed',
-          right: 20,
-          bottom: 'calc(30vh + 16px)',
+          right: 346,
+          bottom: 'calc(24vh + 16px)',
           zIndex: 950,
           display: 'flex',
           flexDirection: 'column',

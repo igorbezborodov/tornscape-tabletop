@@ -104,18 +104,18 @@ try {
 } finally {
   Math.random = originalRandom;
 }
-const state = store.getState();
-console.log(
-  'investigate adjacent',
-  state.logs.slice(0, 8).map(entry => entry.text),
-  'crystals',
-  state.whirlwinds[0]?.etherCrystals,
-);
-if (state.logs.some(entry => entry.text.includes('не находится в пределах дистанции'))) {
-  throw new Error('Исследование из соседнего Гексона не разрешено');
+let state = store.getState();
+const request = [...state.selectionStack]
+  .reverse()
+  .find(item => item.payload?.purpose === 'investigateWhirlwind');
+if (!request || request.options.length !== 1) {
+  throw new Error(
+    `Выбор единственного Вихря не открылся: ${request?.options.length ?? 0} вариантов`,
+  );
 }
-if (!state.logs.some(entry => entry.text.includes('Исследовать') || entry.text.includes('Кристалл'))) {
-  throw new Error('Исследование из соседнего Гексона не началось');
+store.getState().chooseInvestigateWhirlwind(request.options[0]!.id);
+state = store.getState();
+if (!state.pendingActionRoll) {
+  throw new Error('После выбора Вихря не начался бросок Исследования');
 }
-
 console.log('OK investigate from adjacent hexson');
