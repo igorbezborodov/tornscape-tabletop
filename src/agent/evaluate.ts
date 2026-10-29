@@ -2,6 +2,7 @@ import { activeActions, canSeeInState, type GameState } from '../store/gameStore
 import { scoreMatch } from '../lib/scenarios';
 import { hexKey } from '../lib/hex';
 import { attackDistance, unitDistance } from '../lib/footprint';
+import { threatAt as threatAtHex } from './tactics';
 import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
 import type {
   AgentDifficulty,
@@ -28,24 +29,6 @@ const alive = (unit: Unit): boolean =>
 const unitMaterial = (unit: Unit): number =>
   unit.points * Math.max(0.2, unit.hp / Math.max(1, unit.maxHp));
 
-const bestDamage = (unit: Unit): number =>
-  (unit.attackTiles ?? []).reduce(
-    (best, tile) =>
-      tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack'
-        ? Math.max(best, tile.damage ?? 1)
-        : best,
-    0,
-  );
-
-const attackRange = (unit: Unit): number =>
-  (unit.attackTiles ?? []).reduce(
-    (best, tile) =>
-      tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack'
-        ? Math.max(best, tile.range)
-        : best,
-    0,
-  );
-
 export const evaluatePosition = (
   state: GameState,
   player: PlayerId,
@@ -53,20 +36,11 @@ export const evaluatePosition = (
 ): PositionEvaluation => {
   const score = scoreMatch(state.scenario, state.stats);
   const own = state.units.filter(unit => unit.player === player && alive(unit));
-  const enemy = state.units.filter(
-    unit => unit.player !== player && alive(unit),
-  );
   const material = own.reduce((sum, unit) => sum + unitMaterial(unit), 0);
-  const threat = enemy.reduce((sum, unit) => {
-    const nearest = own.length
-      ? Math.min(
-          ...own.map(item =>
-            unitDistance(unit, item, state.hexsonCenters),
-          ),
-        )
-      : 99;
-    return sum + bestDamage(unit) * (nearest <= attackRange(unit) ? 1 : 0.35);
-  }, 0);
+  const threat = own.reduce(
+    (sum, unit) => sum + threatAtHex(state, player, unit, unit.position),
+    0,
+  );
   const aggression =
     profile === 'aggressive' ? 0.2 : profile === 'defensive' ? -0.15 : 0;
   const total =

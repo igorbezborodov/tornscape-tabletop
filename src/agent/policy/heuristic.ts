@@ -8,6 +8,12 @@ import {
   equipmentDefenseScore,
   equipmentInvestigateScore,
 } from '../equipment';
+import {
+  battlePlanFor,
+  synergyScore,
+  threatAt,
+  unitSupportValue,
+} from '../tactics';
 import type { HexCoord, PlayerId, TerrainType, Unit } from '../../types/game';
 import {
   priceAdjustedUnitPriorBonus,
@@ -142,8 +148,16 @@ const positionScore = (
   )
     ? 0.5
     : 0;
+  const threat = threatAt(state, player, unit, hex);
+  const safety = -threat * (unit.hp <= unit.maxHp / 2 ? 1.4 : 0.9);
   return (
-    approach + objective + terrainScore(state, hex) + vortex + smoke + investigateSpot
+    approach +
+    objective +
+    terrainScore(state, hex) +
+    vortex +
+    smoke +
+    investigateSpot +
+    safety
   );
 };
 
@@ -218,13 +232,20 @@ const scoreActivation = (
       unitPriorFor(priors, unit.name, undefined, undefined, unit.id),
       unit.points,
     ) * (priors?.catalog.stale ? 0.5 : 1);
+  const plan = battlePlanFor(state, player);
+  const support =
+    unitSupportValue(unit) + synergyScore(state, player, unit);
+  const planBias =
+    plan.mode === 'pressure' ? attackValue * 0.1 : plan.mode === 'defend' ? health * 0.2 : carrier * 0.2;
   return (
     attackValue +
     carrier +
     health -
     distance * 0.1 +
     alreadyActivated +
-    prior
+    prior +
+    support * 0.7 +
+    planBias
   );
 };
 
@@ -280,8 +301,21 @@ const scoreTarget = (
   const attacker = unitById(state, attackerId);
   const target = unitById(state, targetId);
   if (!attacker || !target) return 0;
+  const plan = battlePlanFor(state, attacker.player);
+  const planBonus =
+    plan.targetPriority === 'leader' && target.isLeader
+      ? 2.5
+      : plan.targetPriority === 'objective' &&
+          state.scenarioMarkers.some(
+            marker =>
+              marker.carrierUnitId === target.id ||
+              hexKey(marker.position) === hexKey(target.position),
+          )
+        ? 1.5
+        : 0;
   return (
     attackScore(state, attacker, target) +
+    planBonus +
     priceAdjustedUnitPriorBonus(
       unitPriorFor(priors, target.name, undefined, undefined, target.id),
       target.points,
@@ -348,7 +382,8 @@ const scoreDeployment = (
     objective +
     terrainScore(state, hex) +
     cohesion +
-    whirlwindPlan
+    whirlwindPlan -
+    threatAt(state, player, unit, hex) * 1.1
   );
 };
 
