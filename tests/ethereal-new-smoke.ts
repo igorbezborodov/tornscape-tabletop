@@ -216,18 +216,37 @@ if (slowed.hp !== 7 || !slowed.stateMarkers.includes('slowed')) {
   throw new Error(`Оковы Земли: hp ${slowed.hp}, markers ${slowed.stateMarkers.join(',')}`);
 }
 
-// Кристальный Двойник: цель в пределах 1 Гексона, атака ждёт окна Защиты.
+// Кристальный Двойник: игрок выбирает место появления, копия получает
+// Активацию, а после её завершения копия исчезает и возвращается исходная.
 setup('crystal_doppelganger', 'positive');
-const enemyHpBefore = store.getState().units.find(unit => unit.id === enemy.id)!.hp;
-state = resolveWith(options => options.find(option => option.id === enemy.id)?.id);
-if (state.ethereal.pendingAttack?.targetId !== enemy.id) {
-  throw new Error('Кристальный Двойник не открыл окно Защиты цели');
+state = resolveWith(options => options[0]?.id);
+const copyId = state.ethereal.copyActivation?.copyId;
+const copy = copyId
+  ? state.units.find(unit => unit.id === copyId)
+  : undefined;
+if (!copyId || !copy) {
+  throw new Error('Кристальный Двойник не создал и не активировал копию');
 }
-store.getState().resolveEtherealCopyAttack('defend');
+if (copy.abilities.length > 0 || copy.keywords.length > 0) {
+  throw new Error('У копии остались навыки, а не только атаки');
+}
+if (
+  copy.attackTiles.length === 0 ||
+  copy.attackTiles.some(
+    tile => tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack',
+  )
+) {
+  throw new Error('У копии нет корректного набора атак');
+}
+store.getState().finishActivation();
 state = store.getState();
-const enemyAfterCopy = state.units.find(unit => unit.id === enemy.id)!;
-if (state.ethereal.pendingAttack || enemyAfterCopy.hp >= enemyHpBefore) {
-  throw new Error('Атака Кристального Двойника не разрешилась через Защиту');
+if (!state.ethereal.copyActivation && !state.units.some(unit => unit.id === copyId)) {
+  // Ок.
+} else {
+  throw new Error('Копия не исчезла после завершения Активации');
+}
+if (state.activeUnitId !== actor.id) {
+  throw new Error('После копии не восстановилась Активация исходной миниатюры');
 }
 
 Math.random = originalRandom;

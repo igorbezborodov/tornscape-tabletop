@@ -549,7 +549,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
 
-  if (state.ethereal.context) {
+  if (state.ethereal.context && !state.ethereal.copyActivation) {
     return makePrompt(state, {
       kind: 'ethereal',
       player: state.ethereal.context.player,

@@ -241,6 +241,8 @@ export type EtherealState = {
   resolving: boolean;
   /** Атака Кристального Двойника ждёт выбора Защиты/Уклонения. */
   pendingAttack?: EtherealPendingAttack | null;
+  /** Временная Активация Кристального Двойника. */
+  copyActivation?: { copyId: string } | null;
 };
 
 let drawCounter = 0;
@@ -263,6 +265,7 @@ export const emptyEtherealState = (): EtherealState => ({
   context: null,
   resolving: false,
   pendingAttack: null,
+  copyActivation: null,
 });
 
 /**

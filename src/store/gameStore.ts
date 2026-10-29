@@ -1767,6 +1767,68 @@ const etherealAttackTileFor = (
         (b.pool?.attack ?? 0) - (a.pool?.attack ?? 0),
     )[0];
 
+type EtherealCopySpawnOption = {
+  id: string;
+  label: string;
+  anchor: HexCoord;
+  orientation: number;
+};
+
+const etherealCopySpawnOptions = (
+  state: GameState,
+  unit: Unit,
+  whirlwindPosition: HexCoord | null | undefined,
+): EtherealCopySpawnOption[] => {
+  if (!whirlwindPosition) return [];
+  const neighbors = hexsonNeighbors(whirlwindPosition).filter(center =>
+    state.hexsonCenters.has(hexKey(center)),
+  );
+  const anchors = isHexsonMover(unit.size)
+    ? neighbors
+    : neighbors.flatMap(center => hexesOfHexson(center));
+  const occupied = deployedUnits(state.units);
+  const seen = new Set<string>();
+  const options: EtherealCopySpawnOption[] = [];
+  for (const anchor of anchors) {
+    const orientations: number[] = isHexsonMover(unit.size)
+      ? Array.from({ length: orientationCount(unit.size) }, (_, index) => index)
+      : [unit.orientation ?? 0];
+    for (const orientation of orientations) {
+      const footprint = footprintAt(
+        unit,
+        anchor,
+        state.hexsonCenters,
+        orientation,
+      );
+      if (!footprint.hexes.every(inBounds)) continue;
+      if (
+        occupied.some(existing =>
+          unitsOverlap(
+            existing,
+            { ...unit, position: anchor, orientation },
+            state.hexsonCenters,
+          ),
+        )
+      ) {
+        continue;
+      }
+      const id = `${hexKey(anchor)},${orientation}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      options.push({
+        id,
+        label:
+          isHexsonMover(unit.size)
+            ? `Гексон ${hexKey(anchor)} · ориентация ${orientation + 1}`
+            : `Гекс ${hexKey(anchor)}`,
+        anchor,
+        orientation,
+      });
+    }
+  }
+  return options.sort((a, b) => a.id.localeCompare(b.id));
+};
+
 const etherealCopySpawnPositions = (
   state: GameState,
   whirlwindPosition: HexCoord | null | undefined,
@@ -3651,6 +3713,8 @@ export type GameState = {
   chooseEtherealOption: (optionId: string) => void;
   /** Разрешить отложенную атаку Кристального Двойника. */
   resolveEtherealCopyAttack: (defense: 'defend' | 'evasion') => void;
+  /** Выбрать место появления Кристального Двойника и активировать копию. */
+  confirmEtherealCopySpawn: (optionId: string) => void;
 
   /** Фаза V: инициализировать пошаговое движение Вихрей. */
   startWhirlwindMovement: () => void;
@@ -6154,6 +6218,13 @@ const hasPendingDeathSaves = (state: GameState): boolean =>
  */
 let activationStartSnapshot: GameState | null = null;
 let activationStartUnitId: string | null = null;
+let etherealCopyReturn: {
+  copyId: string;
+  activation: ActivationState;
+  activeUnitId: string | null;
+  currentPlayer: PlayerId;
+  pendingActivationGroupId: string | null;
+} | null = null;
 
 /** Можно ли ещё сменить активную миниатюру без потери Действий. */
 const canSwitchActivation = (state: GameState): boolean => {
@@ -23004,6 +23075,112 @@ export const useGameStore = create<GameState>((set, get) => ({
     get().resolveNextEthereal();
   },
 
+  confirmEtherealCopySpawn: optionId => {
+    const state = get();
+    const request = currentSelection(state.selectionStack);
+    const payload = request?.payload as
+      | { purpose?: string; stage?: string; unitId?: string; cardName?: string }
+      | undefined;
+    if (
+      (payload?.purpose !== 'etherealCopySpawn' &&
+        payload?.stage !== 'etherealCopySpawn') ||
+      !payload.unitId
+    ) {
+      return;
+    }
+    const source = state.units.find(unit => unit.id === payload.unitId);
+    if (!source || !state.activation) return;
+    const whirlwindPosition =
+      state.ethereal.context?.whirlwindPosition ?? source.position;
+    const option = etherealCopySpawnOptions(
+      state,
+      source,
+      whirlwindPosition,
+    ).find(item => item.id === optionId);
+    if (!option) return;
+    const copy: Unit = {
+      ...source,
+      id: `${source.id}-doppelganger`,
+      name: `Копия «${source.name}»`,
+      points: 0,
+      isLeader: false,
+      attackTiles: source.attackTiles.filter(
+        tile =>
+          tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
+      ),
+      specialAttackTiles: [],
+      abilities: [],
+      keywords: [],
+      equipment: [],
+      equipmentBonuses: undefined,
+      stateMarkers: [],
+      statuses: [],
+      timeMarkers: Math.max(2, source.timeMarkers),
+      freeAttacksUsed: [],
+      position: option.anchor,
+      orientation: option.orientation,
+      deployed: true,
+      reserve: false,
+      activated: false,
+      reactivations: 0,
+    };
+    if (copy.attackTiles.length === 0) {
+      log('У копии нет атак — эффект завершён.', 'Эфирные Явления');
+      set({
+        ethereal: {
+          ...state.ethereal,
+          draws: state.ethereal.draws.slice(1),
+          copyActivation: null,
+        },
+      });
+      get().resolveNextEthereal();
+      return;
+    }
+    etherealCopyReturn = {
+      copyId: copy.id,
+      activation: state.activation,
+      activeUnitId: state.activeUnitId,
+      currentPlayer: state.currentPlayer,
+      pendingActivationGroupId: state.pendingActivationGroupId,
+    };
+    set({
+      units: [...state.units, copy],
+      activeUnitId: copy.id,
+      currentPlayer: copy.player,
+      activation: {
+        unitId: copy.id,
+        owner: copy.player,
+        controller: copy.player,
+        usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
+        selectedActionId: null,
+        reachable: [],
+        targetIds: [],
+        hazardsTriggered: [],
+        startPosition: copy.position,
+        startOrientation: copy.orientation,
+        whirlwindHits: [],
+        whirlwindStabilized: [],
+        selectedTargetId: null,
+        targetConfirmed: false,
+        counterOptions: [],
+        pendingCounters: [],
+      },
+      pendingActivationGroupId: null,
+      selectionStack: popSelection(state.selectionStack),
+      reachable: [],
+      ethereal: {
+        ...state.ethereal,
+        copyActivation: { copyId: copy.id },
+      },
+    });
+    addLogs([
+      {
+        text: `«${payload.cardName ?? 'Кристальный Двойник'}»: копия появляется в ${option.label} и получает Активацию.`,
+        step: 'Эфирные Явления',
+      },
+    ]);
+  },
+
   resolveEtherealCopyAttack: defense => {
     const state = get();
     const pending = state.ethereal.pendingAttack;
@@ -23591,69 +23768,31 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
 
       case 'crystal_doppelganger': {
-        if (draw.side === 'negative') {
-          const copy: Unit = {
-            ...unit,
-            id: `${unit.id}-doppelganger`,
-            name: `Копия «${unit.name}»`,
-            equipment: [],
-            equipmentBonuses: undefined,
-            stateMarkers: [],
-            statuses: [],
-            timeMarkers: 0,
-            freeAttacksUsed: [],
-            position: etherealCopyPosition(
-              state,
-              unit,
-              unit,
-              whirlwindPosition,
-            ),
-          };
-          set({
-            ethereal: {
-              ...state.ethereal,
-              pendingAttack: {
-                copy,
-                targetId: unit.id,
-                cardName: `${card.name}, отрицательный эффект`,
-              },
-            },
-          });
-          logs.push(
-            `«${card.name}»: копия появляется в пределах 1 Гексона от Вихря и готовит атаку по «${unit.name}».`,
-          );
-          addLogs(logs.map(text => ({ text, step: 'Эфирные Явления' })));
-          break;
-        }
-        const copyPositions = etherealCopySpawnPositions(
+        const spawnOptions = etherealCopySpawnOptions(
           state,
+          unit,
           whirlwindPosition,
         );
-        const positions =
-          copyPositions.length > 0 ? copyPositions : [unit.position];
-        const targets = deployedUnits(units).filter(
-          item =>
-            item.player !== unit.player &&
-            item.hp > 0 &&
-            !item.dead &&
-            positions.some(position =>
-              Boolean(
-                etherealAttackTileFor(
-                  state,
-                  { ...unit, position },
-                  item,
-                ),
-              ),
-            ),
-        );
+        if (spawnOptions.length === 0) {
+          logs.push(
+            '«Кристальный Двойник»: рядом с Вихрем нет свободного места для копии.',
+          );
+          finish();
+          break;
+        }
         openChoice(
-          'doppelgangerTarget',
-          `${card.name}: выберите врага для атаки копии`,
-          targets.map(item => ({
-            id: item.id,
-            label: `${item.name} (${item.hp}/${item.maxHp})`,
+          'etherealCopySpawn',
+          `${card.name}: выберите место появления копии`,
+          spawnOptions.map(option => ({
+            id: option.id,
+            label: option.label,
           })),
-          { whirlwindPosition },
+          {
+            cardName:
+              draw.side === 'negative'
+                ? `${card.name}, отрицательный эффект`
+                : `${card.name}, положительный эффект`,
+          },
         );
         break;
       }
@@ -24101,6 +24240,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!request.options.some(option => option.id === optionId)) return;
     const unit = state.units.find(item => item.id === payload.unitId);
     if (!unit) return;
+
+    if (payload.stage === 'etherealCopySpawn') {
+      get().confirmEtherealCopySpawn(optionId);
+      return;
+    }
 
     if (payload.stage === 'visions') {
       if (optionId === 'keep') {
@@ -24926,6 +25070,31 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (hasPendingDeathSaves(state)) {
       log('Сначала разрешите окно спасения от смерти.', 'Смерть');
+      return;
+    }
+    if (etherealCopyReturn && state.ethereal.copyActivation) {
+      const saved = etherealCopyReturn;
+      etherealCopyReturn = null;
+      const nextEthereal = {
+        ...state.ethereal,
+        draws: state.ethereal.draws.slice(1),
+        copyActivation: null,
+      };
+      set({
+        units: state.units.filter(unit => unit.id !== saved.copyId),
+        activation: saved.activation,
+        activeUnitId: saved.activeUnitId,
+        currentPlayer: saved.currentPlayer,
+        pendingActivationGroupId: saved.pendingActivationGroupId,
+        reachable: [],
+        selectionStack: [],
+        ethereal: nextEthereal,
+      });
+      log(
+        'Кристальный Двойник исчезает; Активация возвращается прежней миниатюре.',
+        'Эфирные Явления',
+      );
+      get().resolveNextEthereal();
       return;
     }
     if (state.ethereal.context) {
