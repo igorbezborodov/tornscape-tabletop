@@ -3452,6 +3452,8 @@ export type GameState = {
   ethereal: EtherealState;
   /** Отложенная реактивация с 1 Маркером Времени после текущей Активации. */
   pendingEtherealReactivation: string | null;
+  /** «Жестокий Приказ!»/«Мастер Контроля»: активация сразу после текущей. */
+  pendingReactivation?: { unitId: string; player: PlayerId } | null;
   /** «Призрачные Врата»: убранные миниатюры ждут возврата в конце Хода. */
   pendingGhostGate: {
     unitIds: string[];
@@ -4133,6 +4135,7 @@ const specialActionTargets = (
   if (category === 'reactivate') {
     const incubus = /ЖЕСТОКИЙ ПРИКАЗ/i.test(tile.name);
     return allies.filter(ally => {
+      if (ally.id === unit.id) return false;
       if (tile.range > 0 && unitDistance(unit, ally, state.hexsonCenters) > tile.range) {
         return false;
       }
@@ -8384,6 +8387,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingActionRoll: null,
   ethereal: emptyEtherealState(),
   pendingEtherealReactivation: null,
+  pendingReactivation: null,
   cardEffects: [],
   gameEventQueue: [],
   pendingGhostGate: null,
@@ -8607,6 +8611,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingActionRoll: null,
   ethereal: emptyEtherealState(),
   pendingEtherealReactivation: null,
+  pendingReactivation: null,
   cardEffects: [],
   gameEventQueue: [],
   pendingGhostGate: null,
@@ -12954,6 +12959,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingActionRoll: null,
   ethereal: emptyEtherealState(),
   pendingEtherealReactivation: null,
+  pendingReactivation: null,
   cardEffects: [],
   gameEventQueue: [],
   pendingGhostGate: null,
@@ -13106,6 +13112,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingActionRoll: null,
   ethereal: emptyEtherealState(),
   pendingEtherealReactivation: null,
+  pendingReactivation: null,
   cardEffects: [],
   gameEventQueue: [],
   pendingGhostGate: null,
@@ -13977,6 +13984,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingActionRoll: null,
   ethereal: emptyEtherealState(),
   pendingEtherealReactivation: null,
+  pendingReactivation: null,
   cardEffects: [],
   gameEventQueue: [],
   pendingGhostGate: null,
@@ -14726,6 +14734,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingInitiativeChoice: null,
   pendingActionRoll: null,
   pendingEtherealReactivation: null,
+  pendingReactivation: null,
   cardEffects: expireCardEffects(state.cardEffects, 'turn'),
   lastMove: null,
   whirlwindMovement: null,
@@ -17026,7 +17035,15 @@ export const useGameStore = create<GameState>((set, get) => ({
               }
             : item,
         );
-        entries.push(`«${targetNow.name}» реактивируется.`);
+        set({
+          pendingReactivation: {
+            unitId: targetNow.id,
+            player: targetNow.player,
+          },
+        });
+        entries.push(
+          `«${targetNow.name}» реактивируется после завершения текущей Активации.`,
+        );
       } else if (category === 'sacrifice') {
         const killed = damageUnit(
           { ...state, units, stats },
@@ -25460,6 +25477,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (unit && unit.hp > 0 && !unit.dead) {
           set({
             pendingEtherealReactivation: null,
+  pendingReactivation: null,
             currentPlayer: unit.player,
             phase: 'activation',
           });
@@ -27374,6 +27392,27 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!activation) return;
 
     const unit = state.units.find(item => item.id === activation.unitId);
+    if (unit?.airborne) {
+      const usedFlight = activation.usage.actionIds.some(actionId =>
+        /ВЗЛЕТЕТЬ\s+В\s+НЕБО/i.test(
+          actionById(unit, actionId, terrainAt(state.terrain, unit.position))?.name ??
+            '',
+        ),
+      );
+      const usedAirdrop = activation.usage.actionIds.some(actionId =>
+        /УДАР\s+С\s+НЕБЕС/i.test(
+          actionById(unit, actionId, terrainAt(state.terrain, unit.position))?.name ??
+            '',
+        ),
+      );
+      if (!usedFlight && !usedAirdrop) {
+        log(
+          `«${unit.name}» в небе: первым действием должен быть «Удар с Небес».`,
+          'Фаза IV',
+        );
+        return;
+      }
+    }
     if (unit && battleMadnessForced(state, unit)) {
       log(
         `«Боевое Безумие»: «${unit.name}» обязана совершить Атаку Ближнего Боя до завершения Активации.`,
@@ -27930,6 +27969,27 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
+    const queuedReactivation = get().pendingReactivation;
+    if (queuedReactivation) {
+      const queuedUnit = get().units.find(
+        item => item.id === queuedReactivation.unitId,
+      );
+      set({ pendingReactivation: null });
+      if (queuedUnit && queuedUnit.hp > 0 && !queuedUnit.dead) {
+        set({ pendingEtherealReactivation: null });
+        log(
+          `«${queuedUnit.name}» начинает реактивацию сразу после завершения основной Активации.`,
+          'Фаза IV',
+        );
+        set({
+          currentPlayer: queuedReactivation.player,
+          phase: 'activation',
+        });
+        get().beginActivation(queuedUnit.id);
+        return;
+      }
+    }
+
     const pendingReactivationId = reactivates
       ? activation.unitId
       : state.pendingEtherealReactivation;
@@ -27940,6 +28000,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (pendingUnit && pendingUnit.hp > 0 && !pendingUnit.dead) {
         set({
           pendingEtherealReactivation: null,
+          pendingReactivation: null,
           currentPlayer: pendingUnit.player,
           phase: 'activation',
         });
@@ -28261,6 +28322,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         activation: null,
         reachable: [],
         pendingEtherealReactivation: null,
+  pendingReactivation: null,
         pendingActivationGroupId: null,
         pendingOfficerActivation: null,
   pendingMulLink: null,
