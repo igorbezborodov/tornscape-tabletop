@@ -1210,8 +1210,14 @@ export const cardCombatStats = (
     canStep: unit.moveStep !== null && unit.moveStep !== undefined,
     canRun: unit.moveRun !== null && unit.moveRun !== undefined,
     defensePool:
-      unit.defenseDice !== null && unit.defenseDice !== undefined
-        ? { defense: unit.defenseDice, agility: unit.agilityDice ?? 0 }
+      (unit.defenseDice !== null && unit.defenseDice !== undefined) ||
+      (unit.agilityDice !== null && unit.agilityDice !== undefined)
+        ? {
+            // На карте может не быть белого кубика Защиты: null — это 0,
+            // а не повод подменять весь пул расчётными значениями.
+            defense: unit.defenseDice ?? 0,
+            agility: unit.agilityDice ?? 0,
+          }
         : derived.defensePool,
     attackTiles: actions.length > 0 ? actions.map(cardActionToTile) : derived.attackTiles,
     cardActions: actions.length > 0,

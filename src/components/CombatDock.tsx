@@ -52,6 +52,15 @@ const CombatDock = ({
 }: CombatDockProps) => {
   const damageStyle = DAMAGE_TYPE_STYLE[tile.damageType ?? 'physical'];
   const tags = actionTags(tile);
+  const shownAttack = forecast
+    ? forecast.attack
+    : tile.pool ?? { attack: 0, mastery: 0, agility: 0 };
+  const attackBase = forecast?.attackBase ??
+    tile.pool ?? { attack: 0, mastery: 0, agility: 0 };
+  const attackChanged =
+    shownAttack.attack !== (attackBase.attack ?? 0) ||
+    shownAttack.mastery !== (attackBase.mastery ?? 0) ||
+    shownAttack.agility !== (attackBase.agility ?? 0);
   return (
     <div
       style={{
@@ -143,8 +152,18 @@ const CombatDock = ({
           fontSize: 12,
         }}
       >
-        <DicePool pool={tile.pool ?? {}} size={11} />
-        <span style={{ opacity: 0.9 }}>{formatDicePool(tile.pool)}</span>
+        <DicePool pool={shownAttack} size={11} />
+        <span style={{ opacity: 0.9 }}>{formatDicePool(shownAttack)}</span>
+        {attackChanged && (
+          <span style={{ opacity: 0.7, fontSize: 11 }}>
+            база {formatDicePool(attackBase)}
+          </span>
+        )}
+        {forecast && forecast.attackNotes.length > 0 && (
+          <span style={{ flexBasis: '100%', fontSize: 11, color: '#f0d9a0' }}>
+            {forecast.attackNotes.join(' · ')}
+          </span>
+        )}
       </div>
 
       <div
@@ -176,6 +195,11 @@ const CombatDock = ({
             <div style={{ opacity: 0.8 }}>
               Базовая Защита: {target.defensePool.defense}🛡 +{' '}
               {target.defensePool.agility}🌀
+            </div>
+          )}
+          {targetConfirmed && forecast && forecast.defenseNotes.length > 0 && (
+            <div style={{ fontSize: 11, color: '#f0d9a0' }}>
+              {forecast.defenseNotes.join(' · ')}
             </div>
           )}
           {targetConfirmed && secondaryCount > 0 && (

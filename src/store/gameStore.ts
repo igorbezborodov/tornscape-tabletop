@@ -190,6 +190,8 @@ import {
   zurbagOrdaBonus,
 } from '../lib/abilities';
 import {
+  attackSources,
+  defenseBonusFromProperties,
   isImmuneToSources,
   isMarkerBlockedByDefense,
   parseUnitProperties,
@@ -28631,6 +28633,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     // В Фазе IV активируются и миниатюры на поле, и миниатюры в Резерве.
+    // Связанная миниатюра без живого Лидера больше не может активироваться:
+    // иначе очередь зацикливается на «введите её Лидером», которого нет.
+    const linkedMemberHasLivingLeader = (item: Unit): boolean => {
+      if (item.linkRole !== 'member' || !item.linkGroupId) return true;
+      const leader = linkedGroupLeader(units, item);
+      return Boolean(leader && leader.hp > 0 && !leader.dead);
+    };
     const remaining = (player: PlayerId) =>
       units.filter(
         item =>
@@ -28639,7 +28648,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           (item.deployed || item.reserve) &&
           item.hp > 0 &&
           !item.dead &&
-          !item.activated,
+          !item.activated &&
+          linkedMemberHasLivingLeader(item),
       );
 
     const current = activation.owner ?? state.currentPlayer;
@@ -28654,7 +28664,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             !item.isItem &&
             item.hp > 0 &&
             !item.dead &&
-            !item.activated,
+            !item.activated &&
+            linkedMemberHasLivingLeader(item),
         )
       : [];
     const groupPending = groupRemaining.length > 0;
@@ -29527,8 +29538,16 @@ export type AttackForecast = {
   targetName: string;
   actionName: string;
   attack: DicePool;
+  /** Пул действия до модификаторов цели. */
+  attackBase: DicePool;
+  /** Пояснения к изменению пула атакующего. */
+  attackNotes: string[];
   defense: number;
   agility: number;
+  /** Базовая Защита цели без реакции и эффектов. */
+  defenseBase: { defense: number; agility: number };
+  /** Пояснения к изменению пула Защиты. */
+  defenseNotes: string[];
   evasionAgility: number;
   evasion: boolean;
   mustEvade: boolean;
@@ -29586,13 +29605,97 @@ export const attackForecastForTarget = (
   const attack = previewAttackPool(defenseContext);
   const defense = previewDefensePool(defenseContext);
   const evasion = previewDefensePool(evasionContext);
+  const attackBase: DicePool = tile.pool
+    ? { ...tile.pool }
+    : { attack: 0, mastery: 0, agility: 0 };
+  const defenseBase = {
+    defense: target.defensePool.defense,
+    agility: target.defensePool.agility,
+  };
+  const attackNotes: string[] = [];
+  const mirage = miragePenaltyFor(target, {
+    area: Boolean(tile.area),
+    multi: Boolean(tile.chain || tile.circular),
+  });
+  if (mirage.suppress) {
+    attackNotes.push('Генератор Миража: без Мастерства и Ловкости');
+  } else if (mirage.mastery || mirage.agility) {
+    const parts = [
+      mirage.mastery ? `−${mirage.mastery}✴` : '',
+      mirage.agility ? `−${mirage.agility}🌀` : '',
+    ].filter(Boolean);
+    attackNotes.push(`Генератор Миража: ${parts.join(' ')}`);
+  }
+  const attackerBallad = inspiringBalladBonus(
+    attacker,
+    state.units,
+    state.hexsonCenters,
+  );
+  if (attackerBallad > 0) {
+    attackNotes.push(`Вдохновляющая Баллада: +${attackerBallad}🌀`);
+  }
+  if (attacker.scenarioArtifact === 'weaknessRing') {
+    attackNotes.push('Кольцо Слабости: без Мастерства и Ловкости');
+  }
+  if (
+    (attack.attack !== attackBase.attack ||
+      attack.mastery !== attackBase.mastery ||
+      attack.agility !== attackBase.agility) &&
+    attackNotes.length === 0
+  ) {
+    attackNotes.push('С учётом способностей, снаряжения и эффектов');
+  }
+  const defenseNotes: string[] = [];
+  const cardDefense = defenseBonusFromProperties(
+    unitProperties(target),
+    attackSources(tile, defenseContext.kind),
+  );
+  if (cardDefense > 0) {
+    defenseNotes.push(`Защита по карте: +${cardDefense}🛡`);
+  }
+  if (target.defenseBonus > 0) {
+    defenseNotes.push(`Реакция и эффекты: +${target.defenseBonus}🛡`);
+  }
+  const defenderBallad = inspiringBalladBonus(
+    target,
+    state.units,
+    state.hexsonCenters,
+  );
+  if (defenderBallad > 0) {
+    defenseNotes.push(`Вдохновляющая Баллада: +${defenderBallad}🌀`);
+  }
+  if ((target.defenseAgilityBonus ?? 0) > 0) {
+    defenseNotes.push(
+      `Реакция: +${target.defenseAgilityBonus}🌀`,
+    );
+  }
+  if (target.scenarioArtifact === 'livingMetalShield') {
+    defenseNotes.push('Щит Живого Металла: +1🛡 +1🌀');
+  }
+  if (target.scenarioArtifact === 'stoneTorgvar') {
+    defenseNotes.push('Камень Торгвара: +1🛡');
+  }
+  if (target.scenarioArtifact === 'blackStone') {
+    defenseNotes.push('Чёрный Камень: Защита 0');
+  }
+  if (
+    (defense.defense !== defenseBase.defense ||
+      defense.agility !== defenseBase.agility) &&
+    defenseNotes.length === 0
+  ) {
+    defenseNotes.push('С учётом укрытия и эффектов');
+  }
   return {
     attackerName: attacker.name,
     targetName: target.name,
     actionName: tile.name,
     attack,
+    attackBase,
+    attackNotes,
     defense: defense.defense,
     agility: defense.agility,
+    defenseBase,
+    defenseNotes,
     evasionAgility: evasion.agility,
     evasion: state.defenseChoice === 'evasion' || defense.mustEvade,
     mustEvade: defense.mustEvade,
