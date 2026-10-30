@@ -1718,8 +1718,6 @@ export const expandUnitsForBattle = (
           ? {
               compositeGroupId,
               compositeRole: 'head' as const,
-              linkGroupId: compositeGroupId,
-              linkRole: 'leader' as const,
             }
           : {}),
         ...(coActivationGroupId ? { coActivationGroupId } : {}),
@@ -1766,8 +1764,6 @@ export const expandUnitsForBattle = (
         abilities: card.abilities ?? [],
         compositeGroupId: head.compositeGroupId,
         compositeRole: 'tail' as const,
-        linkGroupId: head.compositeGroupId,
-        linkRole: 'member' as const,
         isLeader: false,
         points: 0,
       },

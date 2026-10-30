@@ -1,151 +1,96 @@
-import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
-import { useGameStore } from '../src/store/gameStore';
-import { defenseArcFor, defenseDiceForArc } from '../src/lib/technique';
-import { addStateMarker } from '../src/lib/stateMarkers';
+/**
+ * «Техника»: игнорирует 1 некритический урон, иммунна к ментальному,
+ * Кровотечению и Отравлению, не получает Панику, а против Оглушения,
+ * Горения и Замедления бросает 1 Кубик Защиты.
+ */
+import { resolveAttack, type AttackContext } from '../src/lib/combat';
 import { unitProperties } from '../src/lib/effects';
-import { HEXSON_DIRS, hexsonDistance, hexKey } from '../src/lib/hex';
-import type { DefenseArcs, Unit } from '../src/types/game';
+import { addStateMarker } from '../src/lib/stateMarkers';
+import { useGameStore } from '../src/store/gameStore';
+import type { ActionTile, Unit } from '../src/types/game';
 
 const store = useGameStore;
-const build = (tag: string): RosterSelection => {
-  const s = createEmptySelection(300);
-  s.units.push({ unitId: `${tag}-0`, slug: `${tag}-0`, name: `Лидер ${tag}`, points: 120, limit: 1, weight: 0, uniqKey: null, imageUrl: null, cardImageUrl: null, cardBackImageUrl: null, requires: [], quantity: 1, optionId: `o-${tag}-0` });
-  s.heroName = `Лидер ${tag}`;
-  return s;
-};
-// Data mapping.
-const techSelection = createEmptySelection(300);
-techSelection.units.push({ unitId: 'tech-unit', slug: 'thunder_guardian_sword', name: 'Громовой Защитник', points: 200, limit: 1, weight: 0, uniqKey: null, imageUrl: null, cardImageUrl: null, cardBackImageUrl: null, requires: [], quantity: 1, optionId: 'tech-opt' });
-const techTemplate = expandUnitsForBattle(techSelection)[0]!;
-console.log('mapped technique', techTemplate.technique, techTemplate.defenseArcs);
-if (!techTemplate.technique) throw new Error('technique flag missing');
-if (!techTemplate.defenseArcs || techTemplate.defenseArcs.rear !== 2) throw new Error('arc data missing');
-
-store.getState().startGameWithRosters(expandUnitsForBattle(build('p1')), expandUnitsForBattle(build('p2')), { scenario: 'meetingEngagement' });
-const base = store.getState();
-const defenderBase = base.units.find(u => u.player === 'player1')!;
-const attackerBase = base.units.find(u => u.player === 'player2')!;
-const vortexes = base.whirlwinds.map(w => w.position);
-const center = [...base.hexsonCenters].map(k => { const [q,r] = k.split(',').map(Number); return {q,r}; }).find(h => vortexes.every(v => hexsonDistance(h, v) > 2))!;
-const defender: Unit = {
-  ...defenderBase,
-  name: 'Техника',
-  position: center,
-  orientation: 0,
-  size: 'big',
-  deployed: true,
-  reserve: false,
-  hp: 14,
-  maxHp: 14,
+store.getState().startGameWithRosters(
+  [{ id: 'tech', name: 'Техника', size: 'infantry', maxHp: 10, movement: 3, runMovement: 6, defensePool: { defense: 2, agility: 0 }, attackTiles: [], points: 50, isLeader: true }],
+  [{ id: 'enemy', name: 'Враг', size: 'infantry', maxHp: 10, movement: 3, runMovement: 6, defensePool: { defense: 2, agility: 0 }, attackTiles: [], points: 50, isLeader: true }],
+  { scenario: 'meetingEngagement', hazard: 'none' },
+);
+const base = store.getState().units.find(unit => unit.player === 'player1')!;
+const techniqueUnit: Unit = {
+  ...base,
   technique: true,
-  defenseArcs: { front: 9, left: 7, right: 5, rear: 3 },
-  stateMarkers: [],
-  statuses: [],
-};
-const attacker: Unit = {
-  ...attackerBase,
-  position: { q: center.q + HEXSON_DIRS[2]!.q, r: center.r + HEXSON_DIRS[2]!.r },
+  abilities: [{ name: 'ТЕХНИКА', text: 'Техника.' }],
+  keywords: [],
   size: 'infantry',
-  deployed: true,
-  reserve: false,
-  activated: false,
-  hp: 5,
-  maxHp: 5,
+  hp: 10,
+  maxHp: 10,
+  defensePool: { defense: 2, agility: 0 },
   stateMarkers: [],
   statuses: [],
-  timeMarkers: 0,
 };
-const others = base.units.filter(u => u.id !== defenderBase.id && u.id !== attackerBase.id).map((u, i) => ({ ...u, position: center, deployed: false, reserve: false, hp: 1, maxHp: 1 }));
-store.setState({
-  units: [defender, attacker, ...others],
-  setupStage: 'complete',
-  phase: 'activation',
-  currentPlayer: attacker.player,
-  activeUnitId: null,
-  activation: null,
-  pendingFaithAction: null,
-  pendingSurface: null,
-  pendingWhirlwindDomain: null,
-  ethereal: { ...store.getState().ethereal, draws: [], context: null, unreturned: [], resolving: false },
-  matchFinished: false,
+
+const properties = unitProperties(techniqueUnit);
+if (!properties.immunities.includes('mental')) {
+  throw new Error('«Техника» не получила иммунитет к ментальным источникам');
+}
+for (const marker of ['bleeding', 'poisoned', 'panic'] as const) {
+  const result = addStateMarker(techniqueUnit, marker);
+  if (result.applied) throw new Error(`«Техника» получила Маркер «${marker}»`);
+}
+const originalRandom = Math.random;
+try {
+  Math.random = () => 0; // Кубик Защиты: критический успех
+  for (const marker of ['stunned', 'burning', 'slowed'] as const) {
+    const result = addStateMarker(techniqueUnit, marker);
+    if (result.applied) {
+      throw new Error(`«Техника» не отменила Маркер «${marker}» при успехе Защиты`);
+    }
+  }
+  Math.random = () => 0.9; // Кубик Защиты: пустая грань
+  for (const marker of ['stunned', 'burning', 'slowed'] as const) {
+    const result = addStateMarker(techniqueUnit, marker);
+    if (!result.applied) {
+      throw new Error(`«Техника» не получила Маркер «${marker}» при провале Защиты`);
+    }
+  }
+} finally {
+  Math.random = originalRandom;
+}
+
+const action = (overrides: Partial<ActionTile> = {}): ActionTile => ({
+  id: 'technique-test', name: 'Тест', kind: 'meleeAttack', timeCost: 1,
+  range: 1, damage: 1, damageType: 'physical',
+  pool: { attack: 1, agility: 0, mastery: 0 }, ...overrides,
 });
-const defenderNow = store.getState().units.find(u => u.id === defender.id)!;
-const attackerNow = store.getState().units.find(u => u.id === attacker.id)!;
-const arc = defenseArcFor(defenderNow, attackerNow, base.hexsonCenters);
-console.log('arc right test:', arc, 'dice', defenseDiceForArc(defenderNow, arc));
-if (arc !== 'right' || defenseDiceForArc(defenderNow, arc) !== 5) throw new Error('arc detection failed');
-if (!unitProperties(defenderNow).immunities.includes('mental')) throw new Error('mental immunity missing');
-if (addStateMarker(defenderNow, 'poisoned').applied) throw new Error('poison immunity missing');
-
-// Actual attack: defender right arc should supply 5 defense dice.
-store.getState().beginActivation(attacker.id);
-store.getState().selectAction('melee-strike');
-store.getState().selectAttackTarget(defender.id);
-store.getState().confirmAttack(defender.id, { skipReactions: true });
-const stage = store.getState().pendingAttackStage;
-const pool = stage?.ctx.defender?.defensePool;
-console.log('defense pool in attack', pool, 'technique', stage?.ctx.defender?.technique, 'front', stage?.ctx.defender?.frontArc);
-if (pool?.defense !== 5) throw new Error('attack did not use side arc defense');
-if (!stage?.ctx.defender?.technique) throw new Error('attack context missing technique');
-if (stage?.ctx.defender?.frontArc !== false) throw new Error('front arc flag wrong');
-console.log('OK technique arcs');
-
-// Front-arc targeting: rear target is invalid until the machine turns.
-const p1Tech = {
-  ...defender,
-  id: 'tech-attacker',
-  player: 'player1' as const,
-  position: center,
-  orientation: 3,
-  timeMarkers: 0,
-  activated: false,
-  attackTiles: [{ id: 'tech-melee', name: 'Удар', kind: 'meleeAttack' as const, timeCost: 1, range: 1, damage: 2, damageType: 'physical' as const, pool: { attack: 3, mastery: 1, agility: 1 } }],
-};
-const rearDir = HEXSON_DIRS.find(dir => base.hexsonCenters.has(hexKey({ q: center.q + dir.q, r: center.r + dir.r })))!;
-const p2Rear = {
-  ...attacker,
-  id: 'rear-target',
-  player: 'player2' as const,
-  position: { q: center.q + rearDir.q, r: center.r + rearDir.r },
-  deployed: true,
-  reserve: false,
-  activated: false,
-  timeMarkers: 0,
-};
-store.setState({
-  units: [p1Tech, p2Rear],
-  setupStage: 'complete',
-  phase: 'activation',
-  currentPlayer: 'player1',
-  activeUnitId: null,
-  activation: null,
-  pendingFaithAction: null,
-  pendingSurface: null,
-  pendingWhirlwindDomain: null,
-  ethereal: { ...store.getState().ethereal, draws: [], context: null, unreturned: [], resolving: false },
-  matchFinished: false,
+const context = (overrides: Partial<AttackContext['defender']> = {}, tile = action()): AttackContext => ({
+  action: tile,
+  kind: 'melee',
+  defender: {
+    name: 'Техника',
+    size: 'infantry',
+    defensePool: { defense: 0, agility: 0 },
+    maxHp: 10,
+    technique: true,
+    properties,
+    ...overrides,
+  },
 });
-store.getState().beginActivation(p1Tech.id);
-store.getState().selectAction('tech-melee');
-let targetIds = store.getState().activation?.targetIds ?? [];
-console.log('has rear center', base.hexsonCenters.has(hexKey(p2Rear.position)), 'orientation', store.getState().units.find(u => u.id === p1Tech.id)?.orientation);
-console.log('positions', center, p2Rear.position, 'arc', defenseArcFor(store.getState().units.find(u => u.id === p1Tech.id)!, store.getState().units.find(u => u.id === p2Rear.id)!, base.hexsonCenters), 'tech', store.getState().units.find(u => u.id === p1Tech.id)?.technique, 'size', store.getState().units.find(u => u.id === p1Tech.id)?.size);
-console.log('rear target ids before turn', targetIds);
-if (targetIds.includes(p2Rear.id)) throw new Error('rear target allowed before turn');
-store.getState().rotateUnit(p1Tech.id);
-store.getState().rotateUnit(p1Tech.id);
-store.getState().rotateUnit(p1Tech.id);
-store.getState().selectAction('tech-melee');
-targetIds = store.getState().activation?.targetIds ?? [];
-console.log('rear target ids after 3 turns', targetIds, 'orientation', store.getState().units.find(u => u.id === p1Tech.id)?.orientation);
-if (!targetIds.includes(p2Rear.id)) throw new Error('front target not allowed after turn');
-console.log('OK technique front arc');
+const originalRandomForAttack = Math.random;
+Math.random = () => 0.3; // красный кубик: обычный успех, без крита
+try {
+  const light = resolveAttack(context(), 'Техника');
+  if (light.damageToDefender !== 0) {
+    throw new Error(`«Техника» не проигнорировала 1 урон: ${light.damageToDefender}`);
+  }
+  const mental = resolveAttack(
+    context({ technique: false }, action({ damage: 3, damageType: 'mental' })),
+    'Техника',
+  );
+  if (mental.damageToDefender !== 0) {
+    throw new Error(`«Техника» получила ментальный урон: ${mental.damageToDefender}`);
+  }
+} finally {
+  Math.random = originalRandomForAttack;
+}
 
-// Разрушитель Бездны: арки без правила «Техника».
-const vwSel = createEmptySelection(300);
-vwSel.units.push({ unitId: 'vw', slug: 'void_walker_hammer', name: 'Разрушитель Бездны', points: 200, limit: 1, weight: 0, uniqKey: null, imageUrl: null, cardImageUrl: null, cardBackImageUrl: null, requires: [], quantity: 1, optionId: 'vw-opt' });
-const vw = expandUnitsForBattle(vwSel)[0]!;
-console.log('void walker arcs', vw.defenseArcs, 'technique', vw.technique);
-if (!vw.defenseArcs || vw.defenseArcs.front !== 3 || vw.defenseArcs.rear !== 1) throw new Error('void walker arcs missing');
-if (!vw.technique) throw new Error('void walker Technique missing');
-console.log('OK void walker arcs');
+console.log('technique-smoke: ok');

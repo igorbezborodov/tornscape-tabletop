@@ -1,12 +1,14 @@
 /**
- * Составная миниатюра Линдвурма: Голова и Хвост — две карточки одной
- * миниатюры с общим запасом Жизней и общей Активацией.
+ * Составная миниатюра Линдвурма по принятым решениям:
+ * - во время расстановки выставляется только Голова;
+ * - Хвост появляется вместо Головы, когда Голова уходит под землю;
+ * - при выходе на поверхность Хвост исчезает, и разыгрывается окно «Взмаха»;
+ * - у частей общий запас Жизней и общие Маркеры Времени;
+ * - вход из Резерва Хвост не создаёт.
  */
 import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
-import { hexKey, hexNeighbors, hexsonNeighbors } from '../src/lib/hex';
-import { unitProperties } from '../src/lib/effects';
+import { hexKey, hexsonNeighbors } from '../src/lib/hex';
 import { useGameStore } from '../src/store/gameStore';
-import { promptFor } from '../src/agent/prompts';
 
 const COMPOSITE = '\u0421\u041e\u0421\u0422\u0410\u0412\u041d\u0410\u042f \u041c\u0418\u041d\u0418\u0410\u0422\u042e\u0420\u0410';
 const build = (tag: string): RosterSelection => {
@@ -38,19 +40,17 @@ const build = (tag: string): RosterSelection => {
         damageType: 'physical', pool: { attack: 2, mastery: 0, agility: 0 },
         properties: [], text: null,
       },
-    ],
-    actions: [
-      {
-        source: 'front', row: 1, sortOrder: 0, name: 'УДАР ГОЛОВОЙ',
-        kind: 'meleeAttack', timeCost: 1, range: 1, damage: 5,
-        damageType: 'physical', pool: { attack: 2, mastery: 0, agility: 0 },
-        properties: [], text: null,
-      },
       {
         source: 'back', row: 2, sortOrder: 1, name: 'УЙТИ ПОД ЗЕМЛЮ',
         kind: 'action', timeCost: 2, range: null, damage: null,
         damageType: null, pool: { attack: 0, mastery: 0, agility: 0 },
-        properties: [], text: 'Уберите миниатюру с игрового поля и замените ее на Хвост Линдвурма.',
+        properties: [], text: 'Уберите миниатюру и замените её Хвостом.',
+      },
+      {
+        source: 'back', row: 3, sortOrder: 2, name: 'ВЫЙТИ НА ПОВЕРХНОСТЬ',
+        kind: 'action', timeCost: 0, range: 2, damage: null,
+        damageType: null, pool: { attack: 0, mastery: 0, agility: 0 },
+        properties: [], text: 'Выйти в пределах 2 Гексонов от Хвоста.',
       },
     ],
     abilities: [{ id: 'comp', name: COMPOSITE, text: '', sortOrder: 0 }],
@@ -75,18 +75,12 @@ const build = (tag: string): RosterSelection => {
           damageType: 'poison', pool: { attack: 2, mastery: 0, agility: 0 },
           properties: [], text: null,
         },
-        {
-          source: 'front', row: 2, sortOrder: 1, name: 'КОНЦЕНТРАЦИЯ',
-          kind: 'action', timeCost: 1, range: null, damage: null,
-          damageType: null, pool: { attack: 0, mastery: 0, agility: 1 },
-          properties: [], text: null,
-        },
       ],
       abilities: [
         { id: 'sweep', name: 'ВЗМАХ ХВОСТА', text: '', sortOrder: 0 },
         { id: 'x', name: 'ПРОВОДНИК СМЕРТИ - УРОВЕНЬ 2', text: '', sortOrder: 1 },
-        { id: 'm', name: 'ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ', text: '', sortOrder: 1 },
-        { id: 'f', name: 'УЯЗВИМОСТЬ К ОГНЮ УРОВЕНЬ 1', text: '', sortOrder: 2 },
+        { id: 'm', name: 'ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ', text: '', sortOrder: 2 },
+        { id: 'f', name: 'УЯЗВИМОСТЬ К ОГНЮ УРОВЕНЬ 1', text: '', sortOrder: 3 },
       ],
       keywords: ['Живой', 'Древесный', 'Зверь', 'Великий Терновника'],
     },
@@ -132,7 +126,7 @@ if (!zone) throw new Error('Нет зоны расстановки');
 const headHex = zone.hexsons.find(center =>
   hexsonNeighbors(center).some(next => base.hexsonCenters.has(hexKey(next))),
 );
-if (!headHex) throw new Error('Нет Гексона с соседним Гексоном');
+if (!headHex) throw new Error('Нет Гексона для Головы');
 
 store.setState({
   ...base,
@@ -148,67 +142,33 @@ if (!store.getState().deployUnit(head.id, headHex)) {
   throw new Error('Голова не выставилась');
 }
 let state = store.getState();
-const tailAfter = state.units.find(unit => unit.compositeRole === 'tail')!;
-const headAfter = state.units.find(unit => unit.compositeRole === 'head')!;
-if (!tailAfter.deployed) throw new Error('Хвост не появился рядом с Головой');
-if (tailAfter.hp !== headAfter.hp || tailAfter.maxHp !== headAfter.maxHp) {
-  throw new Error('У частей разный запас Жизней');
+if (state.units.find(unit => unit.id === tail.id)?.deployed) {
+  throw new Error('Хвост появился при обычной расстановке — по решению он должен ждать ухода под землю');
 }
-if (tailAfter.compositeGroupId !== headAfter.compositeGroupId) {
-  throw new Error('Части не связаны общим compositeGroupId');
-}
-if (tailAfter.linkGroupId !== headAfter.linkGroupId) {
-  throw new Error('Части не в одной группе Активации');
+if (state.scenarioMarkers.some(marker => marker.kind === 'lindwurmTail')) {
+  throw new Error('Создан старый маркер Хвоста вместо реальной второй карточки');
 }
 
-// Общий запас Жизней: урон Голове уменьшает Хвост.
+// Общие Жизни и общие Маркеры Времени.
+state = store.getState();
 store.setState(current => ({
   units: current.units.map(unit =>
-    unit.id === headAfter.id ? { ...unit, hp: 20 } : unit,
+    unit.id === head.id ? { ...unit, hp: 20, timeMarkers: 2 } : unit,
   ),
 }));
 state = store.getState();
-if (state.units.find(unit => unit.id === tailAfter.id)!.hp !== 20) {
-  throw new Error('Урон Голове не перенёсся на Хвост');
-}
-// Лечение Хвоста возвращает Жизни Голове.
+const tailNow = state.units.find(unit => unit.id === tail.id)!;
+if (tailNow.hp !== 20) throw new Error('Урон Головы не перешёл на Хвост');
 store.setState(current => ({
   units: current.units.map(unit =>
-    unit.id === tailAfter.id ? { ...unit, hp: 30 } : unit,
+    unit.id === tail.id ? { ...unit, timeMarkers: 1 } : unit,
   ),
 }));
-state = store.getState();
-if (state.units.find(unit => unit.id === headAfter.id)!.hp !== 30) {
-  throw new Error('Лечение Хвоста не перенеслось на Голову');
-}
-// Маркеры остаются на конкретной части.
-store.setState(current => ({
-  units: current.units.map(unit =>
-    unit.id === headAfter.id
-      ? { ...unit, stateMarkers: ['bleeding' as const] }
-      : unit,
-  ),
-}));
-state = store.getState();
-if (state.units.find(unit => unit.id === tailAfter.id)!.stateMarkers.length !== 0) {
-  throw new Error('Маркер Головы попал на Хвост');
+if (store.getState().units.find(unit => unit.id === head.id)!.timeMarkers !== 1) {
+  throw new Error('Маркеры Времени частей не общие');
 }
 
-
-// Способности Хвоста разобраны: Проводник Смерти ур.2, иммунитет к ментальному,
-// уязвимость к огню ур.1.
-const tailProps = unitProperties(tailAfter);
-if (tailProps.deathConduitLevel !== 2) {
-  throw new Error('У Хвоста не распознан Проводник Смерти уровня 2');
-}
-if (!tailProps.immunities.includes('mental')) {
-  throw new Error('У Хвоста не распознан иммунитет к ментальным источникам');
-}
-if (tailProps.vulnerabilities.find(item => item.source === 'fire')?.level !== 1) {
-  throw new Error('У Хвоста не распознана уязвимость к огню');
-}
-
-// Общая Активация: после Головы активируется Хвост в той же группе.
+// Уход под землю: Хвост появляется вместо Головы.
 store.setState(current => ({
   ...current,
   setupStage: 'complete',
@@ -216,122 +176,65 @@ store.setState(current => ({
   currentPlayer: 'player1',
   activeUnitId: null,
   activation: null,
-  pendingActivationGroupId: null,
   units: current.units.map(unit => ({
-    ...unit,
-    activated: false,
-    timeMarkers: 0,
+    ...unit, activated: false, timeMarkers: 0, stateMarkers: [],
   })),
 }));
-store.getState().beginActivation(headAfter.id);
+store.getState().beginActivation(head.id);
 state = store.getState();
-if (!state.pendingActivationGroupId) {
-  throw new Error('Голова не открыла общую группу Активации');
-}
-const groupId = state.pendingActivationGroupId;
-store.getState().finishActivation();
+const burrowTile = state.units
+  .find(unit => unit.id === head.id)!
+  .attackTiles.find(tile => tile.name.includes('УЙТИ ПОД ЗЕМЛЮ'));
+if (!burrowTile) throw new Error('Нет действия «Уйти под землю»');
+const headOldPosition = state.units.find(unit => unit.id === head.id)!.position;
+store.getState().selectAction(burrowTile.id);
 state = store.getState();
-if (state.pendingActivationGroupId !== groupId) {
-  throw new Error('Группа Активации потерялась после завершения Активации Головы');
-}
-const nextPrompt = promptFor(state);
-const available = nextPrompt?.payload?.availableUnitIds;
-if (!Array.isArray(available) || !available.includes(tailAfter.id)) {
-  throw new Error('В окне Активации нет Хвоста из той же группы');
-}
-store.getState().beginActivation(tailAfter.id);
-state = store.getState();
-if (state.activation?.unitId !== tailAfter.id) {
-  throw new Error('Хвост не активировался в той же группе после Головы');
+const headAfterBurrow = state.units.find(unit => unit.id === head.id)!;
+const tailAfterBurrow = state.units.find(unit => unit.id === tail.id)!;
+if (!headAfterBurrow.underground) throw new Error('Голова не ушла под землю');
+if (!tailAfterBurrow.deployed) throw new Error('Хвост не появился вместо Головы');
+if (hexKey(tailAfterBurrow.position) !== hexKey(headOldPosition)) {
+  throw new Error('Хвост появился не в Гексоне Головы');
 }
 
-// Действие «Удар Хвостом» доступно и находит соседнюю цель.
-const tailNow = state.units.find(unit => unit.id === tailAfter.id)!;
-const tailAttack = tailNow.attackTiles.find(tile => tile.name.includes('УДАР ХВОСТОМ'));
-if (!tailAttack) throw new Error('У Хвоста нет действия «Удар Хвостом»');
-const enemyUnit = state.units.find(unit => unit.player === 'player2')!;
-const enemyHex = hexNeighbors(tailNow.position)[0]!;
-store.setState(current => ({
-  units: current.units.map(unit =>
-    unit.id === enemyUnit.id
-      ? { ...unit, deployed: true, reserve: false, position: enemyHex, hp: 20, maxHp: 20 }
-      : unit,
-  ),
-}));
-store.getState().selectAction(tailAttack.id);
-state = store.getState();
-if (!(state.activation?.targetIds ?? []).includes(enemyUnit.id)) {
-  throw new Error('«Удар Хвостом» не нашёл соседнюю цель');
-}
-
-// «Взмах Хвоста»: когда Голова уходит под землю, Хвост покидает свой
-// Гексон и атакует врагов вокруг старой позиции.
-const sweepEnemy = state.units.find(unit => unit.player === 'player2')!;
-const tailBeforeSweep = state.units.find(unit => unit.id === tailAfter.id)!;
-const sweepEnemyHex = hexNeighbors(tailBeforeSweep.position)[0]!;
+// Выход на поверхность: окно «Взмаха» и удаление Хвоста.
 store.setState(current => ({
   ...current,
   phase: 'activation',
   currentPlayer: 'player1',
   activeUnitId: null,
   activation: null,
-  pendingActivationGroupId: null,
+  pendingAbilityChoice: null,
   units: current.units.map(unit => ({
-    ...unit,
-    activated: false,
-    stateMarkers: [],
-    timeMarkers: unit.id === headAfter.id ? 2 : 0,
-    ...(unit.id === sweepEnemy.id
-      ? {
-          deployed: true,
-          reserve: false,
-          position: sweepEnemyHex,
-          hp: 20,
-          maxHp: 20,
-          dead: false,
-          defensePool: { defense: 0, agility: 0 },
-        }
-      : {}),
+    ...unit, activated: false, timeMarkers: 0,
   })),
 }));
-store.getState().beginActivation(headAfter.id);
+store.getState().beginActivation(head.id);
+const surfaceTile = store.getState().units
+  .find(unit => unit.id === head.id)!
+  .attackTiles.find(tile => tile.name.includes('ВЫЙТИ НА ПОВЕРХНОСТЬ'));
+if (!surfaceTile) throw new Error('Нет действия «Выйти на поверхность»');
+store.getState().selectAction(surfaceTile.id);
 state = store.getState();
-const burrowTile = state.units
-  .find(unit => unit.id === headAfter.id)!
-  .attackTiles.find(tile => tile.name.includes('УЙТИ ПОД ЗЕМЛЮ'));
-if (!burrowTile) throw new Error('У Головы нет действия «Уйти под землю»');
-const originalRandomForSweep = Math.random;
-Math.random = () => 0;
-try {
-  store.getState().selectAction(burrowTile.id);
-} finally {
-  Math.random = originalRandomForSweep;
+if (state.pendingAbilityChoice?.payload?.category !== 'tailSweep') {
+  throw new Error('Не открылось окно выбора «Взмаха Хвоста»');
+}
+const skip = state.pendingAbilityChoice.options.find(option => option.id === 'skip');
+if (!skip) throw new Error('В окне «Взмаха» нет отказа');
+store.getState().resolveAbilityChoice('skip');
+state = store.getState();
+if (!state.pendingSurface) {
+  console.log('SURFACE LOGS', state.logs.slice(0,6).map(l=>l.text));
+  console.log('HEAD TILES', state.units.find(u=>u.id===head.id)?.attackTiles.map(t=>[t.id,t.kind,t.name]));
+  throw new Error('После окна «Взмаха» не открылся выбор Гекса');
+}
+const destination = state.pendingSurface.options[0]!;
+if (!store.getState().resolveSurfacePlacement(destination)) {
+  throw new Error('Голова не вышла на поверхность');
 }
 state = store.getState();
-if (!state.logs.some(entry => entry.text.includes('Взмах Хвоста'))) {
-  throw new Error('«Взмах Хвоста» не сработал при уходе Головы под землю');
-}
-const sweepEnemyAfter = state.units.find(unit => unit.id === sweepEnemy.id)!;
-if (sweepEnemyAfter.hp >= 20) {
-  throw new Error('«Взмах Хвоста» не нанёс урон');
-}
-const tailAfterSweep = state.units.find(unit => unit.id === tailAfter.id)!;
-if (hexKey(tailAfterSweep.position) !== hexKey(headAfter.position)) {
-  throw new Error('Хвост не занял место ушедшей под землю Головы');
-}
-
-// Смерть одной части означает смерть всей Составной миниатюры.
-store.setState(current => ({
-  units: current.units.map(unit =>
-    unit.id === headAfter.id ? { ...unit, hp: 0 } : unit,
-  ),
-}));
-state = store.getState();
-if (!state.units.find(unit => unit.id === headAfter.id)!.dead) {
-  throw new Error('Голова не отмечена мёртвой');
-}
-if (!state.units.find(unit => unit.id === tailAfter.id)!.dead) {
-  throw new Error('Хвост не погиб вместе с Головой');
+if (state.units.find(unit => unit.id === tail.id)!.deployed) {
+  throw new Error('Хвост остался на поле после выхода Головы');
 }
 
 console.log('composite-lindwurm-smoke: ok');

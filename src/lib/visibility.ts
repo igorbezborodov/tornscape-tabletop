@@ -25,6 +25,7 @@ import {
   hexsonOf,
 } from './hex';
 import { isCoverTerrain } from '../types/game';
+import { unitFootprint } from './footprint';
 
 /** Гексоны-Гексоны, занятые Укрывающим Ландшафтом. */
 export const coverHexsons = (
@@ -35,9 +36,14 @@ export const coverHexsons = (
   for (const key of hexsonCenters) {
     const [q, r] = key.split(',').map(Number);
     const center = { q, r };
-    // Гексон считается Укрывающим, если хотя бы его центр — Укрытие.
-    const terrainAt = terrain.get(hexKey(center));
-    if (terrainAt && isCoverTerrain(terrainAt.type)) result.add(key);
+    // Гексон считается Укрывающим, если Укрытие занимает любой его Гекс.
+    // Объёмный Ландшафт всегда занимает целый Гексон, поэтому опираться
+    // только на центральный Гекс нельзя: центр может оказаться пустым.
+    const hasCoverHex = hexesOfHexson(center).some(hex => {
+      const data = terrain.get(hexKey(hex));
+      return data ? isCoverTerrain(data.type) : false;
+    });
+    if (hasCoverHex) result.add(key);
   }
   return result;
 };
@@ -101,11 +107,12 @@ export const coverSourceFor = (
   hexsonCenters: Set<string>,
   covers: Set<string>,
 ): HexCoord | null => {
-  const center = hexsonOf(unit.position, hexsonCenters);
-  const centerKey = hexKey(center);
-  if (covers.has(centerKey)) return null; // внутри укрытия стоять нельзя
+  const centers = unitFootprint(unit, hexsonCenters).hexsons;
+  if (centers.some(center => covers.has(hexKey(center)))) return null;
 
-  const neighbours = hexsonNeighbors(center).filter(n => covers.has(hexKey(n)));
+  const neighbours = centers.flatMap(center =>
+    hexsonNeighbors(center).filter(next => covers.has(hexKey(next))),
+  );
   if (neighbours.length === 0) return null;
 
   // Огромные миниатюры Укрытия не получают вовсе.
@@ -157,7 +164,9 @@ const blindedByOwnCover = (
     return false;
   }
   const observerNeighbourHexes = new Set(
-    hexNeighbors(observer.position).map(hexKey),
+    unitFootprint(observer, hexsonCenters).hexes.flatMap(hex =>
+      [hex, ...hexNeighbors(hex)].map(hexKey),
+    ),
   );
   const observerCovers = [...covers].filter(coverKey => {
     const [q, r] = coverKey.split(',').map(Number);

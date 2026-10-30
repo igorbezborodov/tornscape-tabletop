@@ -67,8 +67,9 @@ const findAt = (distance: number) =>
   plain.find(hex => hexDistance(hex, unitHex) === distance);
 const atThree = findAt(3);
 const atFour = findAt(4);
+const atFive = findAt(5);
 const atTwo = findAt(2);
-if (!unitHex || !atThree || !atFour || !atTwo) {
+if (!unitHex || !atThree || !atFour || !atFive || !atTwo) {
   throw new Error('Не найдены Гексы на нужных дистанциях');
 }
 
@@ -133,10 +134,11 @@ const opened = (state: ReturnType<typeof setup>) =>
 
 if (!opened(setup(atTwo))) throw new Error('Дальность 2 Гекса должна работать');
 if (!opened(setup(atThree))) throw new Error('Дальность 3 Гекса должна работать');
+if (!opened(setup(atFour))) throw new Error('Дальность 4 Гекса до центра Вихря должна работать (3 до его Гекса)');
 
-const four = setup(atFour);
-if (opened(four)) throw new Error('Дальность 4 Гекса не должна работать');
-if (!four.logs.some(entry => entry.text.includes('не находится в пределах дистанции'))) {
+const five = setup(atFive);
+if (opened(five)) throw new Error('Дальность 5 Гексов до центра Вихря не должна работать');
+if (!five.logs.some(entry => entry.text.includes('не находится в пределах дистанции'))) {
   throw new Error('Нет записи журнала о нехватке дистанции Исследования');
 }
 

@@ -44,10 +44,11 @@ export const officerKeywords = (
     .filter(Boolean);
 };
 
-/** «Фанатик» и подобные способности: Маркер «Паника» не применяется. */
+/** «Фанатик», «Бесстрашие» и «Техника»: Маркер «Паника» не применяется. */
 export const isPanicImmune = (unit: Unit): boolean =>
   hasAbility(unit, 'ФАНАТИК') ||
-  hasAbility(unit, 'БЕССТРАШИЕ');
+  hasAbility(unit, 'БЕССТРАШИЕ') ||
+  hasAbility(unit, 'ТЕХНИКА');
 
 const withinHexsons = (
   a: Unit,
@@ -271,9 +272,11 @@ export const defensiveLinkBonus = (
 export const hasDustShield = (unit: Unit): boolean =>
   hasAbility(unit, 'ПЫЛЕВОЙ ЩИТ');
 
-/** «Механизм»: иммунитет к ментальным источникам, Отравлению и Кровотечению. */
+/** «Механизм»/«Техника»: иммунитет к ментальным источникам, Отравлению и Кровотечению. */
 export const hasMachineImmunity = (unit: Unit): boolean =>
-  hasAbility(unit, 'МЕХАНИЗМ');
+  unit.technique === true ||
+  hasAbility(unit, 'МЕХАНИЗМ') ||
+  hasAbility(unit, 'ТЕХНИКА');
 
 /** «Защитная Маска»: иммунитет к Отравлению. */
 export const hasDefenseMask = (unit: Unit): boolean =>

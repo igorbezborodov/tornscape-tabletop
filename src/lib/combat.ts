@@ -788,18 +788,11 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
         ? defenseDice.filter(die => die.face === 'success')
         : defenseDice.filter(die => die.type === 'defense' && die.face === 'success');
 
-  // Успех Защиты отменяет только обычный Успех Атаки.
-  let cancelBudget = defenseSuccesses.length;
-  for (let i = 0; i < remaining.length && cancelBudget > 0; i++) {
-    const die = remaining[i];
-    if (die.type !== 'attack' || die.face !== 'success') continue;
-    remaining.splice(i, 1);
-    i -= 1;
-    cancelBudget -= 1;
-  }
-
-  // Критический Успех Защиты отменяет любой успех Атаки (в том числе критический).
+  // Критический Успех Защиты отменяет любой успех Атаки (в том числе
+  // критический). Пары разбираются до обычных Успехов Защиты: иначе
+  // обычный успех мог быть потрачен на Крит Защиты, и тот бил в ответ.
   let counterDamage = 0;
+  let canceledByDefense = 0;
   const defenderMelee = ctx.defender?.meleeAction;
   const canCounter =
     isMelee &&
@@ -817,24 +810,39 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     const critIndex = remaining.findIndex(
       die => die.type === 'attack' && die.face === 'critical',
     );
-
     if (critIndex >= 0) {
-      // Сначала гасим критический Успех Атаки — он наносит урон, который нельзя отменить иначе.
       remaining.splice(critIndex, 1);
+      canceledByDefense += 1;
       continue;
     }
 
-    // Если критических успехов атаки не осталось, Критический Успех Защиты
-    // может нанести ответный урон (даже не отменяя кубик) — в ближнем бою.
-    if (canCounter) {
-      counterDamage += defenderMelee?.damage ?? 0;
-      continue;
-    }
-
+    // Если критических успехов атаки не осталось, Крит Защиты отменяет
+    // обычный Успех Атаки — и в этом случае ответного урона не наносит.
     const normalIndex = remaining.findIndex(
       die => die.type === 'attack' && die.face === 'success',
     );
-    if (normalIndex >= 0) remaining.splice(normalIndex, 1);
+    if (normalIndex >= 0) {
+      remaining.splice(normalIndex, 1);
+      canceledByDefense += 1;
+      continue;
+    }
+
+    // Непогашенный Крит Защиты наносит ответный урон в ближнем бою.
+    if (canCounter) {
+      counterDamage += defenderMelee?.damage ?? 0;
+    }
+  }
+
+  // Обычный Успех Защиты отменяет только обычный Успех Атаки и разбирается
+  // после Критов Защиты.
+  let cancelBudget = defenseSuccesses.length;
+  for (let i = 0; i < remaining.length && cancelBudget > 0; i++) {
+    const die = remaining[i];
+    if (die.type !== 'attack' || die.face !== 'success') continue;
+    remaining.splice(i, 1);
+    i -= 1;
+    cancelBudget -= 1;
+    canceledByDefense += 1;
   }
 
   const survivingAttacks = remaining.filter(die => die.type === 'attack' && die.face !== 'blank');
@@ -851,7 +859,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     title: 'Сравнение значений кубиков',
     detail: ctx.noDefense
       ? `Атака без Урона: Бросок Защиты не совершался; успешных Кубиков Атаки: ${survivingAttacks.length}.`
-      : `Отменено Защитой: ${defenseSuccesses.length}; ` +
+      : `Отменено Защитой: ${canceledByDefense}; ` +
         `осталось Кубиков Атаки: ${survivingAttacks.length}; ` +
         `Критических Защиты: ${defenseCriticals.length}; ` +
         `Мастерских Кубиков: ${masteredDice}.`,

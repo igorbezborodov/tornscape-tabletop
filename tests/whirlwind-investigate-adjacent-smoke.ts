@@ -55,7 +55,7 @@ const nearHex = hexNeighbors(center).find(next =>
 )!;
 const farHex = plain.find(
   hex =>
-    hexDistance(hex, center) === 2 && hexKey(hex) !== hexKey(nearHex),
+    hexDistance(hex, center) === 3 && hexKey(hex) !== hexKey(nearHex),
 );
 if (!center || !nearHex || !farHex) throw new Error('Не найдены Гексы для проверки');
 const vortex = createWhirlwind(center, { domain: 'torgvar' });
@@ -129,7 +129,7 @@ if (!state.pendingActionRoll) {
   throw new Error('После выбора Вихря не начался бросок Исследования');
 }
 
-// Без напечатанной дальности второй Гекс уже вне дистанции.
+// Без напечатанной дальности Гекс через один от Вихря уже вне дистанции.
 state = setup(farHex);
 const blocked = state.selectionStack.find(
   item => item.payload?.purpose === 'investigateWhirlwind',

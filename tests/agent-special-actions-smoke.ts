@@ -73,6 +73,8 @@ const runner = new AgentRunner({
   maxSteps: 100,
 });
 
+const originalRandom = Math.random;
+Math.random = () => 0; // лечение: успехи на кубиках
 let choseHeal = false;
 for (let step = 0; step < 20; step += 1) {
   const state = store.getState();
@@ -82,6 +84,7 @@ for (let step = 0; step < 20; step += 1) {
   }
   if (!runner.step()) break;
 }
+Math.random = originalRandom;
 
 const final = store.getState();
 const healed = final.units.find(item => item.id === patient.id)!;

@@ -654,6 +654,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
   if (state.godStack.length > 0 || state.pendingGodCard) {
     const player =
       state.resolvingGodCardPlayer ??
+      state.pendingGodCardPlayer ??
       state.godPriority ??
       state.currentPlayer;
     const pending = state.pendingGodCard;

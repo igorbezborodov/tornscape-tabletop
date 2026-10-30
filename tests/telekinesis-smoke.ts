@@ -40,6 +40,14 @@ const marker: ScenarioMarker = {
   carrierUnitId: null,
   revealed: true,
 };
+const commonMarker: ScenarioMarker = {
+  id: 'test-common-marker',
+  kind: 'common',
+  position: base.grid[3]!,
+  owner: null,
+  carrierUnitId: null,
+  revealed: true,
+};
 
 store.setState({
   ...base,
@@ -53,7 +61,7 @@ store.setState({
       ? { ...item, position: base.grid[0]!, deployed: true, reserve: false }
       : { ...item, position: base.grid[2]!, deployed: true, reserve: false },
   ),
-  scenarioMarkers: [marker],
+  scenarioMarkers: [marker, commonMarker],
   terrain: new Map(),
   whirlwinds: [],
   poisonClouds: [],
@@ -68,7 +76,10 @@ if (state.pendingAbilityChoice?.id !== 'specialAction') {
   throw new Error('Телекинез не открыл выбор Маркера');
 }
 if (!state.pendingAbilityChoice.options.some(option => option.id === `take:${marker.id}`)) {
-  throw new Error('Маркер на поле не попал в варианты Телекинеза');
+  throw new Error('Переносимый Маркер не попал в варианты Телекинеза');
+}
+if (!state.pendingAbilityChoice.options.some(option => option.id === `take:${commonMarker.id}`)) {
+  throw new Error('Общий Маркер Сценария не попал в варианты Телекинеза');
 }
 store.getState().resolveAbilityChoice(`take:${marker.id}`);
 state = store.getState();

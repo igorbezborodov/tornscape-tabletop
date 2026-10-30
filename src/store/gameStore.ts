@@ -2340,7 +2340,9 @@ const etherealFootprintWithin = (
 /**
  * «Исследовать» измеряется в Гексах (см. раздел «Компоненты игры»):
  * дальность на плитке действия — это число Гексов, а не Гексонов.
- * Без напечатанной дальности доступен смежный Гекс.
+ * Вихрь занимает целый Гексон, поэтому расстояние считается до его Гексов,
+ * а не до одного центрального Гекса. Без напечатанной дальности доступен
+ * смежный с Вихрем Гекс.
  */
 export const investigateReaches = (
   state: GameState,
@@ -2349,8 +2351,11 @@ export const investigateReaches = (
   range: number,
 ): boolean => {
   const reach = Math.max(1, range);
-  return unitFootprint(unit, state.hexsonCenters).hexes.some(
-    hex => hexDistance(hex, center) <= reach,
+  const whirlwindHexes = hexesOfHexson(center);
+  return unitFootprint(unit, state.hexsonCenters).hexes.some(unitHex =>
+    whirlwindHexes.some(
+      whirlwindHex => hexDistance(unitHex, whirlwindHex) <= reach,
+    ),
   );
 };
 
@@ -3853,6 +3858,10 @@ export type GameState = {
   godDiscard: Record<PlayerId, GodCardInput[]>;
   /** Карта из руки, для которой сейчас выбирается цель. */
   pendingGodCard: GodCardInput | null;
+  /** Кто разыграл pendingGodCard: он же выбирает цель. */
+  pendingGodCardPlayer: PlayerId | null;
+  /** «Взмах Хвоста» уже предложен/разрешён при текущем выходе на поверхность. */
+  tailSweepSkip?: boolean;
   /** Окно реакции неактивного игрока на начало/конец Активации. */
   godReactionWindow?: {
     player: PlayerId;
@@ -4787,72 +4796,6 @@ const pendingLinkedMembers = (units: Unit[], leader: Unit): Unit[] =>
       !item.dead &&
       item.hp > 0,
   );
-
-/**
- * Ставит Хвост Составной миниатюры рядом с выставленной Головой.
- * По правилам во время расстановки выставляется только Голова, поэтому
- * вторая часть появляется автоматически в соседнем свободном Гексоне.
- */
-const placeCompositeTails = (
-  state: GameState,
-  sourceUnits: Unit[],
-): { units: Unit[]; logs: string[] } => {
-  let units = sourceUnits;
-  const logs: string[] = [];
-  const heads = sourceUnits.filter(
-    unit =>
-      unit.compositeRole === 'head' &&
-      unit.deployed &&
-      !unit.underground &&
-      !unit.dead &&
-      unit.hp > 0,
-  );
-  for (const head of heads) {
-    const tail = units.find(
-      unit =>
-        unit.compositeRole === 'tail' &&
-        unit.compositeGroupId === head.compositeGroupId,
-    );
-    if (!tail || tail.deployed || tail.dead || tail.hp <= 0) continue;
-    const occupied = occupiedHexKeys(
-      deployedUnits(units).filter(unit => unit.id !== tail.id),
-      state.hexsonCenters,
-    );
-    const center = hexsonNeighbors(head.position).find(candidate => {
-      if (!state.hexsonCenters.has(hexKey(candidate))) return false;
-      const footprint = footprintAt(tail, candidate, state.hexsonCenters);
-      if (!footprint.hexes.every(inBounds)) return false;
-      if (footprint.hexes.some(hex => occupied.has(hexKey(hex)))) return false;
-      if (footprint.hexes.some(hex => isCoverCell(state.terrain, hex))) return false;
-      return true;
-    });
-    if (!center) {
-      logs.push(
-        `Хвост «${head.name}» не поместился рядом с Головой: свободного Гексона нет.`,
-      );
-      continue;
-    }
-    units = units.map(unit =>
-      unit.id === tail.id
-        ? {
-            ...unit,
-            deployed: true,
-            reserve: false,
-            flankReady: false,
-            ambushReady: false,
-            position: center,
-            orientation: 0,
-            hp: head.hp,
-            maxHp: head.maxHp,
-            dead: head.dead,
-            activated: false,
-          }
-        : unit,
-    );
-    logs.push(`Хвост «${head.name}» выставлен в соседнем Гексоне.`);
-  }
-  return { units, logs };
-};
 
 /**
  * Связанные миниатюры, которых игрок обязан выставить следующими.
@@ -8961,6 +8904,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   godHand: { player1: [], player2: [] },
   godDiscard: { player1: [], player2: [] },
   pendingGodCard: null,
+
+  pendingGodCardPlayer: null,
   godReactionWindow: null,
   godReactionSkipKey: null,
   pendingFaithChoices: [],
@@ -9188,6 +9133,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       godHand: { player1: hand1, player2: hand2 },
       godDiscard: { player1: [], player2: [] },
       pendingGodCard: null,
+
+      pendingGodCardPlayer: null,
       godReactionWindow: null,
       godReactionSkipKey: null,
       pendingFaithChoices: [],
@@ -9259,7 +9206,20 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   godCardStatus: slug => {
     const state = get();
-    const player = state.godPriority ?? state.currentPlayer;
+    const preferred =
+      state.godReactionWindow?.player ??
+      state.godPriority ??
+      state.currentPlayer;
+    const player = (
+      [
+        preferred,
+        otherPlayer(preferred),
+        'player1',
+        'player2',
+      ] as PlayerId[]
+    ).find(candidate =>
+      state.godHand[candidate].some(item => item.slug === slug),
+    ) ?? preferred;
     const card = state.godHand[player].find(item => item.slug === slug);
     if (!card) return { allowed: false, reason: 'Этой Карты Бога нет в руке.' };
     if (!SUPPORTED_GOD_CARDS.has(card.slug)) {
@@ -9332,7 +9292,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите выбор текущей Карты Богов.', 'Карты Богов');
       return;
     }
-    const player = state.godPriority ?? state.currentPlayer;
+    const preferred =
+      state.godReactionWindow?.player ??
+      state.godPriority ??
+      state.currentPlayer;
+    const player = (
+      [
+        preferred,
+        otherPlayer(preferred),
+        'player1',
+        'player2',
+      ] as PlayerId[]
+    ).find(candidate =>
+      state.godHand[candidate].some(item => item.slug === slug),
+    ) ?? preferred;
     const card = state.godHand[player].find(item => item.slug === slug);
     if (!card) {
       log('Этой Карты Бога нет в руке.', 'Карты Богов');
@@ -9365,13 +9338,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('«' + card.name + '»: ' + window.reason, 'Карты Богов');
       return;
     }
-    set({ pendingGodCard: card });
+    set({ pendingGodCard: card, pendingGodCardPlayer: player });
     log('«' + card.name + '»: выберите цель карты (стоимость ' + cost + ' Веры).', 'Карты Богов');
   },
 
   cancelGodCard: () => {
     if (!get().pendingGodCard) return;
-    set({ pendingGodCard: null });
+    set({ pendingGodCard: null, pendingGodCardPlayer: null });
     log('Розыгрыш Карты Бога отменён.', 'Карты Богов');
   },
 
@@ -10220,6 +10193,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
       units = state.units.map(item =>
         item.id === unit.id ? movedUnit : item,
+      );
+    }
+
+    const tailPart = state.units.find(
+      item =>
+        item.compositeRole === 'tail' &&
+        item.compositeGroupId === unit.compositeGroupId &&
+        item.deployed,
+    );
+    if (tailPart) {
+      units = units.map(item =>
+        item.id === tailPart.id
+          ? { ...item, deployed: false, reserve: false, onPlatform: false }
+          : item,
       );
     }
 
@@ -11367,7 +11354,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     const resolving = Boolean(state.resolvingGodCardPlayer);
-    const player = state.resolvingGodCardPlayer ?? state.godPriority ?? state.currentPlayer;
+    const player =
+      state.resolvingGodCardPlayer ??
+      state.pendingGodCardPlayer ??
+      state.godPriority ??
+      state.currentPlayer;
     const target = targetId ? state.units.find(unit => unit.id === targetId) : undefined;
     const amuletReduction =
       target && hasEquipmentSlug(target, 'amulet_divine_gaze') ? 1 : 0;
@@ -11430,6 +11421,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           [player]: cardIndex >= 0 ? hand.filter((_, index) => index !== cardIndex) : hand,
         },
         pendingGodCard: null,
+
+        pendingGodCardPlayer: null,
       });
       log(
         `«${card.name}» отправлена в «Ожидающие срабатывания». Приоритет ответа: ${playerTitle(otherPlayer(player))}.`,
@@ -13374,6 +13367,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         [player]: [...godDiscard[player], card],
       },
       pendingGodCard: null,
+
+      pendingGodCardPlayer: null,
       resolvingGodCardPlayer: null,
     });
     if (godHexChoice) {
@@ -13584,6 +13579,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   godHand: { player1: [], player2: [] },
   godDiscard: { player1: [], player2: [] },
       pendingGodCard: null,
+
+      pendingGodCardPlayer: null,
       godReactionWindow: null,
       godReactionSkipKey: null,
       pendingFaithChoices: [],
@@ -14017,11 +14014,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         ? { ...item, position: footprint.anchor, orientation: footprint.orientation, deployed: true, reserve: false }
         : item,
     );
-    const withComposite = placeCompositeTails(state, units);
 
-    const nextPlayer = nextDeployingPlayer(withComposite.units, unit.player);
+    const nextPlayer = nextDeployingPlayer(units, unit.player);
     set({
-      units: withComposite.units,
+      units,
       deployingPlayer: nextPlayer,
       selectionStack: state.selectionStack.filter(
         request => request.payload?.purpose !== 'deployHex',
@@ -14033,7 +14029,6 @@ export const useGameStore = create<GameState>((set, get) => ({
         text: `«${unit.name}» выставлена${nextPlayer ? '' : ' — все Миниатюры на поле'}.`,
         step: 'Шаг 3',
       },
-      ...withComposite.logs.map(text => ({ text, step: 'Шаг 3' as const })),
     ]);
 
     recordJournalEvent({
@@ -14500,15 +14495,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (itemDeployment.units !== state.units) {
       set({ units: itemDeployment.units });
-      state = get();
-    }
-
-    const compositeDeployment = placeCompositeTails(state, state.units);
-    if (compositeDeployment.units !== state.units) {
-      set({ units: compositeDeployment.units });
-      addLogs(
-        compositeDeployment.logs.map(text => ({ text, step: 'Шаг 3' })),
-      );
       state = get();
     }
 
@@ -16855,6 +16841,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
     const opticalController = unitsForActivation.find(
       item =>
+        item.id !== working.id &&
         item.player === working.player &&
         (item.abilities ?? []).some(candidate =>
           candidate.name.toUpperCase().includes('ОПТИЧЕСКИЙ КОНТРОЛЕР'),
@@ -17151,6 +17138,41 @@ export const useGameStore = create<GameState>((set, get) => ({
     const unit = state.units.find(item => item.id === choice.unitId);
     if (!unit) {
       set({ pendingAbilityChoice: null });
+      return;
+    }
+    if (choice.payload?.category === 'tailSweep') {
+      let units = state.units;
+      let stats = state.stats;
+      const logs: string[] = [];
+      if (optionId === 'perform') {
+        const tail = state.units.find(
+          item => item.id === String(choice.payload?.tailId ?? ''),
+        );
+        const sweep = tail ? tailSweep(state, tail) : null;
+        if (sweep) {
+          units = sweep.units;
+          stats = sweep.stats;
+          logs.push(...sweep.logs);
+        }
+      }
+      set({
+        units,
+        stats,
+        pendingAbilityChoice: null,
+        tailSweepSkip: true,
+      });
+      if (logs.length > 0) {
+        addLogs(logs.map(text => ({ text, step: 'Способность' })));
+      }
+      const headPart = state.units.find(
+        item =>
+          item.compositeRole === 'head' &&
+          item.compositeGroupId === unit.compositeGroupId,
+      );
+      const surfaceAction = headPart?.attackTiles.find(
+        item => item.kind === 'surface',
+      );
+      get().selectAction(surfaceAction?.id ?? 'surface');
       return;
     }
     if (optionId === 'skip') {
@@ -18766,7 +18788,9 @@ export const useGameStore = create<GameState>((set, get) => ({
                 unitDistance(unit, carrier, state.hexsonCenters) <= tile.range,
             );
           }
-          if (marker.kind === 'common') return false;
+          if (marker.kind === 'common') {
+            return hexDistance(unit.position, marker.position) <= tile.range;
+          }
           if (
             marker.kind === 'bound' &&
             marker.homeOwner &&
@@ -19207,13 +19231,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         item =>
           item.compositeRole === 'tail' &&
           item.compositeGroupId === unit.compositeGroupId &&
-          item.deployed &&
           !item.dead,
       );
-      // Хвост покидает свой Гексон, занимая место ушедшей Головы: перед
-      // этим он может провести «Взмах Хвоста».
-      const sweep = compositeTail ? tailSweep(state, compositeTail) : null;
-      const units = (sweep?.units ?? state.units).map(item => {
+      const units = state.units.map(item => {
         if (item.id === unit.id) {
           return {
             ...item,
@@ -19222,11 +19242,15 @@ export const useGameStore = create<GameState>((set, get) => ({
             burrowOriginOrientation: item.orientation,
           };
         }
-        // Хвост Составной миниатюры занимает место ушедшей под землю Головы.
+        // Хвост Составной миниатюры появляется вместо ушедшей под землю
+        // Головы и занимает её Гексон.
         if (compositeTail && item.id === compositeTail.id) {
           return {
             ...item,
+            deployed: true,
+            reserve: false,
             position: unit.position,
+            orientation: unit.orientation,
             hp: unit.hp,
             maxHp: unit.maxHp,
             dead: unit.dead,
@@ -19278,12 +19302,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           : scenarioMarkers;
       set({
         units,
-        ...(sweep ? { stats: sweep.stats } : {}),
         scenarioMarkers: withTail,
       });
-      if (sweep?.logs.length) {
-        addLogs(sweep.logs.map(text => ({ text, step: 'Способность' })));
-      }
       log(
         `«${unit.name}» уходит под землю (${hexKey(unit.position)}). Активация завершается; первым действием следующей Активации будет «Выйти на поверхность».` +
           (compositeTail || lindwurm
@@ -19320,6 +19340,32 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
+      const tailOnField = state.units.find(
+        item =>
+          item.compositeRole === 'tail' &&
+          item.compositeGroupId === unit.compositeGroupId &&
+          item.deployed &&
+          !item.dead,
+      );
+      if (tailOnField && !state.tailSweepSkip) {
+        set({
+          pendingAbilityChoice: {
+            id: 'specialAction',
+            unitId: tailOnField.id,
+            player: unit.player,
+            title: '«Взмах Хвоста»',
+            description:
+              'Хвост покидает Гексон. Провести Круговую атаку: 2 Кубика Атаки + 1 Мастерство, 3 урона, яд?',
+            options: [
+              { id: 'perform', label: 'Провести «Взмах Хвоста»' },
+              { id: 'skip', label: 'Пропустить' },
+            ],
+            payload: { category: 'tailSweep', tailId: tailOnField.id },
+          },
+        });
+        return;
+      }
+      if (state.tailSweepSkip) set({ tailSweepSkip: false });
       const lindwurm = hasLindwurmBody(unit);
       const tail = state.scenarioMarkers.find(
         marker =>
@@ -21017,13 +21063,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       // Полёт-Уровень 2 не провоцирует Свободные Атаки при перелёте.
       if (flightLevel(unit) >= 2 || tile.kind === 'leap') break;
       const passHex = path[stepIndex];
+      const previousHex = path[stepIndex - 1] ?? unit.position;
       const movingAtPass = moveUnits.find(item => item.id === unit.id);
       if (!movingAtPass) break;
       const hypothetical = { ...movingAtPass, position: passHex };
+      const wasAdjacent = { ...movingAtPass, position: previousHex };
       const enemies = deployedUnits(moveUnits).filter(
         enemy =>
           enemy.player !== unit.player &&
-          unitsAdjacent(enemy, hypothetical, state.hexsonCenters) &&
+          unitsAdjacent(enemy, wasAdjacent, state.hexsonCenters) &&
+          !unitsAdjacent(enemy, hypothetical, state.hexsonCenters) &&
           !enemy.freeAttacksUsed.includes(unit.id),
       );
       for (const enemy of enemies) {
@@ -21040,8 +21089,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           moveUnits.find(item => item.id === enemy.id) ?? enemy,
           moving,
           unit.id,
-          `проход через ${hexKey(passHex)}`,
-          passHex,
+          `выход из ${hexKey(previousHex)}`,
+          previousHex,
         );
         if (!outcome) continue;
         moveUnits = outcome.units;
@@ -24647,7 +24696,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const killer = units.find(unit => unit.id === pending.attackerId);
     for (const unitId of pending.dyingIds) {
       const dead = units.find(unit => unit.id === unitId);
-      if (!dead || !isUnitDead(dead)) continue;
+      if (!dead || !isUnitDead(dead) || dead.deathJournalRecorded) continue;
       recordJournalEvent({
         type: 'death',
         step: 'Шаг 11',
@@ -24660,6 +24709,13 @@ export const useGameStore = create<GameState>((set, get) => ({
           attackSuccesses: pending.attackSuccesses,
         },
       });
+      useGameStore.setState(current => ({
+        units: current.units.map(unit =>
+          unit.id === dead.id
+            ? { ...unit, deathJournalRecorded: true }
+            : unit,
+        ),
+      }));
     }
     if (isSideWiped(units) && !get().pendingDeathConduit) {
       get().finishMatch();
@@ -29954,15 +30010,34 @@ const syncCompositeHealth = (
     let canonical: number | null = null;
     if (prevHead && head.hp !== prevHead.hp) canonical = head.hp;
     else if (prevTail && tail.hp !== prevTail.hp) canonical = tail.hp;
-    if (canonical === null) return unit;
+    let canonicalTime: number | null = null;
+    if (prevHead && head.timeMarkers !== prevHead.timeMarkers) {
+      canonicalTime = head.timeMarkers;
+    } else if (prevTail && tail.timeMarkers !== prevTail.timeMarkers) {
+      canonicalTime = tail.timeMarkers;
+    }
+    if (canonical === null && canonicalTime === null) return unit;
     const maxHp = Math.max(head.maxHp, tail.maxHp);
-    canonical = Math.max(0, Math.min(canonical, maxHp));
-    const dead = canonical <= 0 || head.dead || tail.dead;
-    if (unit.hp === canonical && unit.maxHp === maxHp && unit.dead === dead) {
+    const nextHp = canonical === null ? unit.hp : canonical;
+    const clampedHp = Math.max(0, Math.min(nextHp, maxHp));
+    const dead = clampedHp <= 0 || head.dead || tail.dead;
+    const nextTime = canonicalTime ?? unit.timeMarkers;
+    if (
+      unit.hp === clampedHp &&
+      unit.maxHp === maxHp &&
+      unit.dead === dead &&
+      unit.timeMarkers === nextTime
+    ) {
       return unit;
     }
     changed = true;
-    return { ...unit, hp: canonical, maxHp, dead };
+    return {
+      ...unit,
+      hp: clampedHp,
+      maxHp,
+      dead,
+      timeMarkers: nextTime,
+    };
   });
   return changed ? units : null;
 };
@@ -29976,5 +30051,63 @@ useGameStore.subscribe((state, prev) => {
     useGameStore.setState({ units: synced });
   } finally {
     syncingCompositeHealth = false;
+  }
+});
+
+// --- Структурированный журнал: урон и гибели ---
+// Урон и смерть применяются в разных местах движка. Центральный наблюдатель
+// сравнивает состояние до и после и пишет события в battleJournal, поэтому
+// пост-игровой разбор видит результаты атак, ландшафта и эффектов.
+let recordingJournalChanges = false;
+
+useGameStore.subscribe((state, prev) => {
+  if (recordingJournalChanges) return;
+  if (!prev || !Array.isArray(prev.units)) return;
+  const previous = new Map(prev.units.map(unit => [unit.id, unit]));
+  const damageEvents: Array<{ unit: Unit; amount: number }> = [];
+  const deathEvents: Unit[] = [];
+  for (const unit of state.units) {
+    if (unit.isItem || unit.compositeRole === 'tail') continue;
+    const before = previous.get(unit.id);
+    if (before && before.hp > 0 && unit.hp < before.hp) {
+      damageEvents.push({ unit, amount: before.hp - unit.hp });
+    }
+    if (unit.dead && !unit.deathJournalRecorded) {
+      deathEvents.push(unit);
+    }
+  }
+  if (damageEvents.length === 0 && deathEvents.length === 0) return;
+  recordingJournalChanges = true;
+  try {
+    for (const { unit, amount } of damageEvents) {
+      recordJournalEvent({
+        type: 'damage',
+        step: 'Урон',
+        player: unit.player,
+        target: journalUnitRef(unit),
+        amount,
+        data: { hp: unit.hp, maxHp: unit.maxHp },
+      });
+    }
+    for (const unit of deathEvents) {
+      recordJournalEvent({
+        type: 'death',
+        step: 'Смерть',
+        player: unit.player,
+        target: journalUnitRef(unit),
+        data: { hp: unit.hp, maxHp: unit.maxHp },
+      });
+    }
+    if (deathEvents.length > 0) {
+      useGameStore.setState(current => ({
+        units: current.units.map(unit =>
+          unit.dead && !unit.deathJournalRecorded
+            ? { ...unit, deathJournalRecorded: true }
+            : unit,
+        ),
+      }));
+    }
+  } finally {
+    recordingJournalChanges = false;
   }
 });

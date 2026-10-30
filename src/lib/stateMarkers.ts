@@ -33,6 +33,7 @@ import type {
 import { MINI_STATUS_LABEL, STATE_MARKER_LABEL, STATE_MARKER_ORDER } from '../types/game';
 import {
   flightLevel,
+  hasAbility,
   hasDefenseMask,
   hasDustShield,
   hasMachineImmunity,
@@ -93,8 +94,24 @@ export const addStateMarker = (
     return {
       unit,
       applied: false,
-      reason: `«${unit.name}» не получает Маркер «Паника» (Фанатик/Бесстрашие).`,
+      reason: `«${unit.name}» не получает Маркер «Паника» (Фанатик/Бесстрашие/Техника).`,
     };
+  }
+
+  // «Техника»: против Оглушения, Горения и Замедления — бросок 1 Кубика
+  // Защиты; при успехе Маркер не накладывается.
+  if (
+    (unit.technique === true || hasAbility(unit, 'ТЕХНИКА')) &&
+    (marker === 'stunned' || marker === 'burning' || marker === 'slowed')
+  ) {
+    const save = rollPool({ attack: 0, mastery: 0, agility: 0, defense: 1 });
+    if (countAnySuccess(save) > 0) {
+      return {
+        unit,
+        applied: false,
+        reason: `«${unit.name}» — «Техника»: ${describeDice(save)}, Маркер «${STATE_MARKER_LABEL[marker]}» не получен.`,
+      };
+    }
   }
 
   if (

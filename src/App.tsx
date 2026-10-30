@@ -122,6 +122,17 @@ function App() {
   const [logOpen, setLogOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  // На узких экранах боковые панели превращаются в выдвижные.
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window === 'undefined' ? 1440 : window.innerWidth,
+  );
+  const [drawer, setDrawer] = useState<'left' | 'right' | null>(null);
+  const compact = viewportWidth < 1200;
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const [savedGame, setSavedGame] = useState(loadGameSave);
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(
     savedGame?.savedAt ?? null,
@@ -780,6 +791,31 @@ function App() {
     pendingAttack ||
       (pendingTargetId && selectedTarget && selectedAttackTile),
   );
+  const compactChipStyle: React.CSSProperties = {
+    width: 'auto',
+    flex: '0 0 auto',
+    padding: '5px 10px',
+    fontSize: 13,
+    borderRadius: 6,
+    border: '1px solid #55708a',
+    background: '#3a4a5d',
+    color: '#fff',
+    cursor: 'pointer',
+  };
+  const drawerStyle: React.CSSProperties = {
+    position: 'fixed',
+    top: 72,
+    bottom: 132,
+    right: 8,
+    zIndex: 950,
+    width: 'min(92vw, 380px)',
+    background: '#0a1220',
+    border: '1px solid #3a4a5d',
+    borderRadius: 12,
+    padding: 10,
+    overflowY: 'auto',
+    boxShadow: '0 18px 50px rgba(0, 0, 0, 0.6)',
+  };
 
   return (
     <div style={{ boxSizing: 'border-box', height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: '10px 14px 0', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', color: '#fff' }}>
@@ -797,7 +833,17 @@ function App() {
 
       <div style={{ flex: '1 1 0%', minHeight: 0, width: '100%', display: 'flex', gap: 12, flexWrap: 'nowrap', marginTop: 8, alignItems: 'stretch', overflow: 'hidden' }}>
         {/* Левая колонка: активная миниатюра */}
-        {renderActiveUnitPanel()}
+        {(!compact || drawer === 'left') && (
+          <div
+            style={
+              compact
+                ? { ...drawerStyle, left: 8, right: 'auto' }
+                : undefined
+            }
+          >
+            {renderActiveUnitPanel()}
+          </div>
+        )}
 
         <div
           style={{
@@ -810,6 +856,45 @@ function App() {
           }}
         >
           <HexGrid />
+          {compact && (
+            <div
+              style={{
+                display: 'flex',
+                gap: 6,
+                flexShrink: 0,
+                padding: '4px 4px 0',
+                flexWrap: 'wrap',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setDrawer(current => (current === 'left' ? null : 'left'))
+                }
+                style={compactChipStyle}
+              >
+                Миниатюра
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDrawer(current => (current === 'right' ? null : 'right'))
+                }
+                style={compactChipStyle}
+              >
+                Цель и сценарий
+              </button>
+              {drawer && (
+                <button
+                  type="button"
+                  onClick={() => setDrawer(null)}
+                  style={{ ...compactChipStyle, background: '#4a3f1f' }}
+                >
+                  Закрыть панель
+                </button>
+              )}
+            </div>
+          )}
           {!pendingAttack && pendingTargetId && selectedTarget && selectedAttackTile && (
             <CombatDock
               tile={selectedAttackTile}
@@ -1053,7 +1138,7 @@ function App() {
 
         <div
           style={{
-            display: 'flex',
+            display: compact && drawer !== 'right' ? 'none' : 'flex',
             flexDirection: 'column',
             gap: 10,
             width: 320,
@@ -1064,6 +1149,7 @@ function App() {
             overflowX: 'hidden',
             overscrollBehavior: 'contain',
             paddingRight: 2,
+            ...(compact ? drawerStyle : {}),
           }}
         >
           {/* Сценарий: условия и текущие Победные Очки */}
