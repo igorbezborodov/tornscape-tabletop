@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "./src/generated/prisma/client.js";
+import { cardSlugForUnit } from "./src/lib/cardAliases.js";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const catalogPath = path.resolve(projectRoot, "data", "torn-catalog.json");
@@ -456,7 +457,10 @@ async function main() {
   console.log(`Карточные данные лидеров: ${heroCards.size} из data/hero-cards.json`);
 
   for (const unit of unitSeeds.values()) {
-    const card = unitCards.get(unit.slug);
+    const sourceCard = unitCards.get(cardSlugForUnit(unit.slug));
+    const card = sourceCard
+      ? { ...sourceCard, slug: unit.slug }
+      : undefined;
 
     const cardFields = card
       ? {
