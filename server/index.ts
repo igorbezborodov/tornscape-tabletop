@@ -61,6 +61,7 @@ type UnitWithCardRelations = {
   moveRun: number | null;
   size: string | null;
   faithJson: string | null;
+  cardDataJson?: string | null;
   actions?: Array<{
     id: string;
     source: string;
@@ -83,6 +84,51 @@ type UnitWithCardRelations = {
 };
 
 /** Карточные поля в том виде, в котором их ждёт фронтенд. */
+const secondCardDto = (unit: UnitWithCardRelations) => {
+  const raw = parseJson<{ secondCard?: Record<string, any> }>(
+    unit.cardDataJson,
+    {},
+  );
+  const card = raw.secondCard;
+  if (!card) return null;
+  return {
+    name: card.name ?? 'Вторая карточка',
+    cardName: card.name ?? null,
+    cardImageUrl: card.cardImageUrl ?? null,
+    cardBackImageUrl: card.cardBackImageUrl ?? null,
+    iconUrl: card.iconUrl ?? null,
+    health: card.health ?? null,
+    defenseDice: card.defenseDice ?? null,
+    agilityDice: card.agilityDice ?? null,
+    moveStep: card.moveStep ?? null,
+    moveRun: card.moveRun ?? null,
+    size: card.size ?? null,
+    faith: Array.isArray(card.faith) ? card.faith : [],
+    actions: (card.actions ?? []).map((action: Record<string, any>, index: number) => ({
+      id: `second-action-${index}`,
+      source: action.source ?? 'front',
+      row: action.row ?? 1,
+      sortOrder: action.sortOrder ?? index,
+      name: action.name ?? '',
+      kind: action.kind ?? 'action',
+      timeCost: action.timeCost ?? null,
+      range: action.range ?? null,
+      damage: action.damage ?? null,
+      damageType: action.damageType ?? null,
+      pool: action.pool ?? { attack: 0, mastery: 0, agility: 0 },
+      properties: Array.isArray(action.properties) ? action.properties : [],
+      text: action.text ?? null,
+    })),
+    abilities: (card.abilities ?? []).map((ability: Record<string, any>, index: number) => ({
+      id: `second-ability-${index}`,
+      name: ability.name ?? '',
+      text: ability.text ?? '',
+      sortOrder: ability.sortOrder ?? index,
+    })),
+    keywords: Array.isArray(card.keywords) ? card.keywords : [],
+  };
+};
+
 const unitCardDto = (unit: UnitWithCardRelations) => ({
   cardName: unit.cardName,
   health: unit.health,
@@ -92,6 +138,7 @@ const unitCardDto = (unit: UnitWithCardRelations) => ({
   moveRun: unit.moveRun,
   size: unit.size,
   faith: parseJson<string[]>(unit.faithJson, []),
+  secondCard: secondCardDto(unit),
   actions: (unit.actions ?? []).map((action) => ({
     id: action.id,
     source: action.source,

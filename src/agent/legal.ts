@@ -3,9 +3,11 @@ import {
   autoMovePathFor,
   canSeeInState,
   fitsInDeploymentZone,
+  investigateReaches,
   pendingLinkedDeploymentIds,
   specialActionAvailable,
   specialActionCategory,
+  takeItemCandidates,
   useGameStore,
   type GameState,
 } from '../store/gameStore';
@@ -20,7 +22,7 @@ import {
 import { checkActionLegality } from '../lib/actions';
 import { hasPrayerWallProtection, isProtectedByDefenderOfWeak, targetMaxRange } from '../lib/abilities';
 import { defenseArcFor } from '../lib/technique';
-import { hexDistance, hexKey, hexNeighbors } from '../lib/hex';
+import { hexKey, hexNeighbors } from '../lib/hex';
 import type {
   DeploymentZoneId,
   DomainSlug,
@@ -65,45 +67,7 @@ const actionUseful = (
   tile: GameState['units'][number]['attackTiles'][number],
 ): boolean => {
   if (tile.kind === 'takeItem') {
-    const footprint = unitFootprint(unit, state.hexsonCenters);
-    const pickupKeys = new Set([
-      ...footprint.hexes.map(hexKey),
-      ...hexNeighbors(unit.position).map(hexKey),
-    ]);
-    const markerTakeable = state.scenarioMarkers.some(marker => {
-      if (!pickupKeys.has(hexKey(marker.position))) return false;
-      if (marker.carrierUnitId) return false;
-      if (
-        marker.kind === 'common' ||
-        marker.kind === 'undead' ||
-        marker.kind === 'lindwurmTail'
-      ) {
-        return false;
-      }
-      if (marker.kind === 'bound' && marker.homeOwner !== unit.player) {
-        return false;
-      }
-      if (marker.kind === 'portable') {
-        return !state.scenarioMarkers.some(
-          item =>
-            item.carrierUnitId === unit.id &&
-            item.kind === 'portable',
-        );
-      }
-      return !state.scenarioMarkers.some(
-        item => item.carrierUnitId === unit.id,
-      );
-    });
-    const itemTakeable = state.units.some(
-      item =>
-        item.isItem &&
-        !item.boundToUnitId &&
-        !item.dead &&
-        item.hp > 0 &&
-        item.deployed &&
-        pickupKeys.has(hexKey(item.position)),
-    );
-    return markerTakeable || itemTakeable;
+    return takeItemCandidates(state, unit).length > 0;
   }
   if (tile.kind === 'healWounds') {
     return unit.stateMarkers.includes('bleeding');
@@ -112,10 +76,8 @@ const actionUseful = (
     return state.smokeCharges.length > 0 || state.poisonClouds.length > 0;
   }
   if (tile.kind === 'investigate') {
-    return state.whirlwinds.some(
-      whirlwind =>
-        hexDistance(unit.position, whirlwind.position) <=
-        Math.max(1, tile.range) * 3,
+    return state.whirlwinds.some(whirlwind =>
+      investigateReaches(state, unit, whirlwind.position, tile.range),
     );
   }
   if (
@@ -540,9 +502,13 @@ const commandsForDeployment = (
   }
 
   if (commands.length === 0) {
-    return pendingUnits
-      .filter(unit => unit.linkRole !== 'member')
-      .map(unit => ({ type: 'deployToReserve', unitId: unit.id }));
+    // У связанных спутников не осталось мест рядом с Лидером. Отправляем
+    // в Резерв именно спутника: движок уведёт всю связку целиком. Если
+    // доступных мест нет у обычных миниатюр — их тоже можно отправить в
+    // Резерв напрямую.
+    const reservable = pendingUnits.filter(unit => unit.linkRole !== 'member');
+    const targets = reservable.length > 0 ? reservable : pendingUnits;
+    return targets.map(unit => ({ type: 'deployToReserve', unitId: unit.id }));
   }
   return commands;
 };

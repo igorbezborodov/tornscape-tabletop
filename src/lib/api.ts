@@ -83,6 +83,14 @@ export type UnitAbilityDto = {
   sortOrder: number;
 };
 
+/** Вторая карточка Составной миниатюры (например, Хвост Линдвурма). */
+export type UnitSecondCardDto = UnitCardDto & {
+  name: string;
+  cardImageUrl: string | null;
+  cardBackImageUrl: string | null;
+  iconUrl: string | null;
+};
+
 /** Распознанные данные лицевой и оборотной стороны карты. */
 export type UnitCardDto = {
   cardName: string | null;
@@ -96,6 +104,7 @@ export type UnitCardDto = {
   actions: UnitActionDto[];
   abilities: UnitAbilityDto[];
   keywords: string[];
+  secondCard?: UnitSecondCardDto | null;
 };
 
 export type HeroUnitDto = UnitCardDto & {

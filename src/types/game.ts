@@ -416,6 +416,10 @@ export type Unit = {
   linkGroupId?: string;
   /** Роль в связанной группе: лидер выставляет и ведёт связку. */
   linkRole?: 'leader' | 'member';
+  /** Составная миниатюра: одинаковый id у Головы и Хвоста. */
+  compositeGroupId?: string;
+  /** Роль части Составной миниатюры. */
+  compositeRole?: 'head' | 'tail';
   /** Общая Активация: одинаковый id у всех миниатюр одной группы. */
   coActivationGroupId?: string;
   /** Временная группа, заявленная «Офицером» на текущую Активацию. */
@@ -698,6 +702,9 @@ export type RosterUnitInput = {
   /** Связанная группа: значение задаёт `expandUnitsForBattle`. */
   linkGroupId?: string;
   linkRole?: 'leader' | 'member';
+  /** Составная миниатюра: одинаковый id у Головы и Хвоста. */
+  compositeGroupId?: string;
+  compositeRole?: 'head' | 'tail';
   /** Группа «Совместная Активация»: значение задаёт `expandUnitsForBattle`. */
   coActivationGroupId?: string;
   isLeader?: boolean;

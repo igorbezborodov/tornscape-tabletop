@@ -304,6 +304,7 @@ const summonTemplates: Record<
   | 'marauder'
   | 'succubus'
   | 'pilot'
+  | 'heraldOfPrelats'
   | 'valafar'
   | 'kellantra'
   | 'thicketGuardian',
@@ -499,6 +500,50 @@ const summonTemplates: Record<
       },
     ],
     keywords: ['Живой', 'Человек', 'Ангельн', 'Инженер'],
+    canInvestigate: true,
+    points: 0,
+  },
+  heraldOfPrelats: {
+    id: 'transform-herald',
+    name: 'Глашатай Прелатов',
+    factionSlug: 'castilla',
+    size: 'infantry',
+    maxHp: 5,
+    movement: 3,
+    runMovement: 6,
+    defensePool: { defense: 1, agility: 1 },
+    attackTiles: [
+      {
+        id: 'herald-flame',
+        name: 'Поток Пламени',
+        kind: 'rangedAttack',
+        timeCost: 1,
+        range: 1,
+        damage: 1,
+        damageType: 'fire',
+        pool: { attack: 4, mastery: 0, agility: 0 },
+        area: 'region',
+        assault: true,
+      },
+      {
+        id: 'herald-mass',
+        name: 'Месса Разрушения',
+        kind: 'special',
+        timeCost: 1,
+        range: 0,
+        damage: 0,
+        pool: { attack: 0, mastery: 0, agility: 0 },
+        description:
+          'Враги в пределах 1 Гексона проходят Тест на Панику, союзники снимают Маркер Паника и Оглушение.',
+      },
+    ],
+    keywords: ['Живой', 'Человек', 'Кастилия', 'Клирик', 'Огнемет'],
+    abilities: [
+      {
+        name: 'ФАНАТИК',
+        text: 'Не получает Маркер Паника и не может двигаться, когда Связан в Ближнем Бою.',
+      },
+    ],
     canInvestigate: true,
     points: 0,
   },
@@ -959,6 +1004,12 @@ const unitFromRoster = (
     ? {
         linkGroupId: `${player}:${template.linkGroupId}`,
         linkRole: template.linkRole,
+      }
+    : {}),
+  ...(template.compositeGroupId
+    ? {
+        compositeGroupId: `${player}:${template.compositeGroupId}`,
+        compositeRole: template.compositeRole,
       }
     : {}),
   ...(template.coActivationGroupId
@@ -2285,6 +2336,23 @@ const etherealFootprintWithin = (
   unitFootprint(unit, state.hexsonCenters).hexsons.some(
     hexson => hexsonDistance(hexson, center) <= radius,
   );
+
+/**
+ * «Исследовать» измеряется в Гексах (см. раздел «Компоненты игры»):
+ * дальность на плитке действия — это число Гексов, а не Гексонов.
+ * Без напечатанной дальности доступен смежный Гекс.
+ */
+export const investigateReaches = (
+  state: GameState,
+  unit: Unit,
+  center: HexCoord,
+  range: number,
+): boolean => {
+  const reach = Math.max(1, range);
+  return unitFootprint(unit, state.hexsonCenters).hexes.some(
+    hex => hexDistance(hex, center) <= reach,
+  );
+};
 
 /**
  * Swaps anchor of a unit without pathfinding: the caller already checked the
@@ -3718,13 +3786,7 @@ export type GameState = {
     player: PlayerId;
     unitId: string;
     actionId: string;
-    candidates: Array<{
-      id: string;
-      targetId: string;
-      kind: 'marker' | 'item';
-      hex: HexCoord;
-      label: string;
-    }>;
+    candidates: TakeItemCandidate[];
     selectedId: string | null;
   } | null;
   /** «Разгул»: можно отменить полученный Маркер Состояния и потерять статус. */
@@ -4718,12 +4780,79 @@ const linkedGroupMembers = (units: Unit[], unit: Unit): Unit[] =>
 const pendingLinkedMembers = (units: Unit[], leader: Unit): Unit[] =>
   linkedGroupMembers(units, leader).filter(
     item =>
+      item.compositeRole !== 'tail' &&
       !item.deployed &&
       !item.reserve &&
       !item.flankReady &&
       !item.dead &&
       item.hp > 0,
   );
+
+/**
+ * Ставит Хвост Составной миниатюры рядом с выставленной Головой.
+ * По правилам во время расстановки выставляется только Голова, поэтому
+ * вторая часть появляется автоматически в соседнем свободном Гексоне.
+ */
+const placeCompositeTails = (
+  state: GameState,
+  sourceUnits: Unit[],
+): { units: Unit[]; logs: string[] } => {
+  let units = sourceUnits;
+  const logs: string[] = [];
+  const heads = sourceUnits.filter(
+    unit =>
+      unit.compositeRole === 'head' &&
+      unit.deployed &&
+      !unit.underground &&
+      !unit.dead &&
+      unit.hp > 0,
+  );
+  for (const head of heads) {
+    const tail = units.find(
+      unit =>
+        unit.compositeRole === 'tail' &&
+        unit.compositeGroupId === head.compositeGroupId,
+    );
+    if (!tail || tail.deployed || tail.dead || tail.hp <= 0) continue;
+    const occupied = occupiedHexKeys(
+      deployedUnits(units).filter(unit => unit.id !== tail.id),
+      state.hexsonCenters,
+    );
+    const center = hexsonNeighbors(head.position).find(candidate => {
+      if (!state.hexsonCenters.has(hexKey(candidate))) return false;
+      const footprint = footprintAt(tail, candidate, state.hexsonCenters);
+      if (!footprint.hexes.every(inBounds)) return false;
+      if (footprint.hexes.some(hex => occupied.has(hexKey(hex)))) return false;
+      if (footprint.hexes.some(hex => isCoverCell(state.terrain, hex))) return false;
+      return true;
+    });
+    if (!center) {
+      logs.push(
+        `Хвост «${head.name}» не поместился рядом с Головой: свободного Гексона нет.`,
+      );
+      continue;
+    }
+    units = units.map(unit =>
+      unit.id === tail.id
+        ? {
+            ...unit,
+            deployed: true,
+            reserve: false,
+            flankReady: false,
+            ambushReady: false,
+            position: center,
+            orientation: 0,
+            hp: head.hp,
+            maxHp: head.maxHp,
+            dead: head.dead,
+            activated: false,
+          }
+        : unit,
+    );
+    logs.push(`Хвост «${head.name}» выставлен в соседнем Гексоне.`);
+  }
+  return { units, logs };
+};
 
 /**
  * Связанные миниатюры, которых игрок обязан выставить следующими.
@@ -4744,7 +4873,8 @@ export const pendingLinkedDeploymentIds = (
       item.ambushReady ||
       item.dead ||
       item.hp <= 0 ||
-      item.linkRole !== 'member'
+      item.linkRole !== 'member' ||
+      item.compositeRole === 'tail'
     ) {
       continue;
     }
@@ -6245,22 +6375,40 @@ const damageUnit = (
     };
   }
 
-  // «Пилотируемый»: вместо смерти появляется Пилот-инженер.
+  // «Пилотируемый»: вместо смерти появляется Пилот-инженер или Глашатай.
   if (hasAbility(target, 'ПИЛОТИРУЕМЫЙ') && !target.transformed) {
+    const pilotAbility = (target.abilities ?? []).find(ability =>
+      /ПИЛОТИРУЕМЫЙ/i.test(ability.name),
+    );
+    const isHerald = /Глашата/i.test(pilotAbility?.text ?? '');
+    const template = isHerald
+      ? summonTemplates.heraldOfPrelats
+      : summonTemplates.pilot;
     const roll = rollPool({ attack: 5, agility: 0, mastery: 0 });
-    const pilotHp = Math.max(1, 5 - countAnySuccess(roll));
+    const hits = countAnySuccess(roll);
+    const transformedHp = 5 - hits;
+    if (transformedHp <= 0) {
+      return {
+        units: state.units.filter(unit => unit.id !== unitId),
+        stats: state.stats,
+        logs: [
+          ...logs,
+          `«Пилотируемый»: «${target.name}» уничтожен; ${describeDice(roll)} — ${hits} успехов, «${template.name}» погибает.`,
+        ],
+      };
+    }
     const pilot = makeTransformedUnit(
-      summonTemplates.pilot,
+      template,
       target,
       target.position,
-      { hp: pilotHp },
+      { hp: transformedHp },
     );
     return {
       units: state.units.map(unit => (unit.id === unitId ? pilot : unit)),
       stats: state.stats,
       logs: [
         ...logs,
-        `«Пилотируемый»: «${target.name}» уничтожен; ${describeDice(roll)} — Пилот-инженер Ангельна появляется с ${pilotHp} Жизнями.`,
+        `«Пилотируемый»: «${target.name}» уничтожен; ${describeDice(roll)} — «${template.name}» появляется с ${transformedHp} Жизнями.`,
       ],
     };
   }
@@ -6341,6 +6489,59 @@ const damageUnit = (
     logs,
     Boolean(options.killer && hasAbility(options.killer, 'КРЕПКИЕ ЧЕЛЮСТИ')),
   );
+};
+
+/**
+ * «Взмах Хвоста»: перед тем как Хвост покидает Гексон, он атакует всех
+ * врагов вокруг себя. Профиль карточки: Круговая атака, 2 Кубика Атаки
+ * и 1 Мастерство, 3 урона, яд.
+ */
+const tailSweep = (
+  state: GameState,
+  tail: Unit,
+): { units: Unit[]; stats: Record<PlayerId, PlayerScenarioStats>; logs: string[] } | null => {
+  if (!hasAbility(tail, 'ВЗМАХ ХВОСТА')) return null;
+  const tailFootprint = unitFootprint(tail, state.hexsonCenters);
+  const enemies = deployedUnits(state.units).filter(enemy => {
+    if (enemy.player === tail.player) return false;
+    return (
+      minHexDistanceBetween(
+        tailFootprint,
+        unitFootprint(enemy, state.hexsonCenters),
+      ) <= 1
+    );
+  });
+  if (enemies.length === 0) return null;
+  let units = state.units;
+  let stats = state.stats;
+  const logs: string[] = [];
+  for (const enemy of enemies) {
+    const attack = rollPool({ attack: 2, mastery: 1, agility: 0 });
+    const defense = rollPool({
+      attack: 0,
+      mastery: 0,
+      defense: enemy.defensePool.defense,
+      agility: enemy.defensePool.agility,
+    });
+    const hits = Math.max(0, countAnySuccess(attack) - countAnySuccess(defense));
+    if (hits <= 0) {
+      logs.push(`«Взмах Хвоста»: «${enemy.name}» отбивает атаку.`);
+      continue;
+    }
+    const result = damageUnit(
+      { ...state, units, stats },
+      enemy.id,
+      hits * 3,
+      { damageType: 'poison' },
+    );
+    units = result.units;
+    stats = result.stats;
+    logs.push(
+      ...result.logs,
+      `«Взмах Хвоста»: «${enemy.name}» получает ${hits * 3} урона (яд).`,
+    );
+  }
+  return { units, stats, logs };
 };
 
 /**
@@ -7495,6 +7696,126 @@ const canCarryMarker = (marker: ScenarioMarker, unit: Unit, markers: ScenarioMar
     return carriedPortable < markerCarryLimit(unit);
   }
   return !markers.some(item => markerCarrierBusy(item, unit.id));
+};
+
+export type TakeItemCandidate = {
+  id: string;
+  targetId: string;
+  kind: 'marker' | 'item';
+  hex: HexCoord;
+  label: string;
+};
+
+/**
+ * Свободный Гекс для связанного предмета рядом с Миниатюрой.
+ * Для Больших и Огромных миниатюр учитывается весь след, а не только
+ * якорь: иначе предмет, лежащий под своим же следом, нельзя взять.
+ */
+const itemSlotFor = (
+  state: GameState,
+  unit: Unit,
+  item: Unit,
+): HexCoord | null => {
+  const occupied = occupiedHexKeys(
+    deployedUnits(state.units).filter(entry => entry.id !== item.id),
+    state.hexsonCenters,
+  );
+  const footprint = unitFootprint(unit, state.hexsonCenters);
+  const ownKeys = new Set(footprint.hexes.map(hexKey));
+  const ring: HexCoord[] = [];
+  for (const hex of footprint.hexes) {
+    for (const next of hexNeighbors(hex)) {
+      if (ownKeys.has(hexKey(next))) continue;
+      if (ring.some(entry => hexKey(entry) === hexKey(next))) continue;
+      ring.push(next);
+    }
+  }
+  return (
+    ring.find(hex => {
+      if (!inBounds(hex)) return false;
+      if (occupied.has(hexKey(hex))) return false;
+      if (isCoverCell(state.terrain, hex)) return false;
+      return !state.units.some(
+        entry =>
+          entry.id !== item.id &&
+          !entry.dead &&
+          entry.deployed &&
+          hexKey(entry.position) === hexKey(hex),
+      );
+    }) ?? null
+  );
+};
+
+/**
+ * Объекты, которые «Взять предмет» реально может взять. Используется и
+ * движком при открытии окна, и ботом при выборе действия — иначе бот видит
+ * действие доступным, а разрешение каждый раз проваливается.
+ */
+export const takeItemCandidates = (
+  state: GameState,
+  unit: Unit,
+): TakeItemCandidate[] => {
+  const footprintKeys = new Set(
+    unitFootprint(unit, state.hexsonCenters).hexes.map(hexKey),
+  );
+  // Объект нельзя ставить под миниатюру, поэтому «Взять предмет»
+  // ищет его в следе или в смежном гексе.
+  const pickupKeys = new Set([
+    ...footprintKeys,
+    ...hexNeighbors(unit.position).map(hexKey),
+  ]);
+  const occupied = new Set(
+    occupiedHexKeys(
+      deployedUnits(state.units).filter(item => item.id !== unit.id),
+      state.hexsonCenters,
+    ),
+  );
+  const candidates: TakeItemCandidate[] = [];
+  for (const marker of state.scenarioMarkers) {
+    if (
+      !markerOnField(marker) ||
+      !pickupKeys.has(hexKey(marker.position)) ||
+      occupied.has(hexKey(marker.position)) ||
+      !canCarryMarker(marker, unit, state.scenarioMarkers)
+    ) {
+      continue;
+    }
+    candidates.push({
+      id: `marker:${marker.id}`,
+      targetId: marker.id,
+      kind: 'marker',
+      hex: { ...marker.position },
+      label:
+        marker.artifactId
+          ? ARTIFACT_NAME[marker.artifactId]
+          : marker.kind === 'portable'
+            ? 'Переносимый маркер'
+            : marker.kind === 'bound'
+              ? 'Связанный маркер'
+              : 'Пленник',
+    });
+  }
+  for (const item of state.units) {
+    if (
+      !item.isItem ||
+      item.boundToUnitId ||
+      item.hp <= 0 ||
+      item.dead ||
+      !item.deployed ||
+      !pickupKeys.has(hexKey(item.position)) ||
+      !itemSlotFor(state, unit, item)
+    ) {
+      continue;
+    }
+    candidates.push({
+      id: `item:${item.id}`,
+      targetId: item.id,
+      kind: 'item',
+      hex: { ...item.position },
+      label: `Предмет: «${item.name}»`,
+    });
+  }
+  return candidates;
 };
 
 /**
@@ -10705,23 +11026,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         log('«Взять предмет»: объект больше нельзя взять.', 'Шаг 6');
         return;
       }
-      const occupied = occupiedHexKeys(
-        deployedUnits(units).filter(entry => entry.id !== item.id),
-        state.hexsonCenters,
-      );
-      const slot = hexNeighbors(unit.position).find(
-        hex =>
-          inBounds(hex) &&
-          !occupied.has(hexKey(hex)) &&
-          !isCoverCell(state.terrain, hex) &&
-          !units.some(
-            entry =>
-              entry.id !== item.id &&
-              !entry.dead &&
-              entry.deployed &&
-              hexKey(entry.position) === hexKey(hex),
-          ),
-      );
+      const slot = itemSlotFor(state, unit, item);
       if (!slot) {
         set({ pendingTakeItem: null });
         log(
@@ -13712,10 +14017,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         ? { ...item, position: footprint.anchor, orientation: footprint.orientation, deployed: true, reserve: false }
         : item,
     );
+    const withComposite = placeCompositeTails(state, units);
 
-    const nextPlayer = nextDeployingPlayer(units, unit.player);
+    const nextPlayer = nextDeployingPlayer(withComposite.units, unit.player);
     set({
-      units,
+      units: withComposite.units,
       deployingPlayer: nextPlayer,
       selectionStack: state.selectionStack.filter(
         request => request.payload?.purpose !== 'deployHex',
@@ -13727,6 +14033,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         text: `«${unit.name}» выставлена${nextPlayer ? '' : ' — все Миниатюры на поле'}.`,
         step: 'Шаг 3',
       },
+      ...withComposite.logs.map(text => ({ text, step: 'Шаг 3' as const })),
     ]);
 
     recordJournalEvent({
@@ -13842,10 +14149,48 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     if (unit.linkRole === 'member') {
+      const leader = linkedGroupLeader(state.units, unit);
+      if (!leader) {
+        log(
+          `«${unit.name}» — связанная миниатюра без Лидера связки.`,
+          'Шаг 3',
+        );
+        return;
+      }
+      // Если Лидер уже выставлен, но спутнику не хватило места, связка
+      // должна иметь возможность уйти в Резерв целиком — иначе расстановка
+      // зависает на требовании выставить спутника.
+      const group = [leader, ...linkedGroupMembers(state.units, leader)];
+      const reserveIds = new Set(group.map(item => item.id));
+      const units = state.units.map(item =>
+        reserveIds.has(item.id)
+          ? { ...item, reserve: true, deployed: false }
+          : item,
+      );
+      const nextPlayer = nextDeployingPlayer(units, unit.player);
+      set({
+        units,
+        deployingPlayer: nextPlayer,
+        selectionStack: state.selectionStack.filter(
+          request => request.payload?.purpose !== 'deployHex',
+        ),
+      });
       log(
-        `«${unit.name}» — связанная миниатюра: в Резерв её отправляет Лидер связки вместе с группой.`,
+        `Связка «${leader.name}» отправлена в Резерв целиком: Лидер и ${group.length - 1} связанных миниатюр.`,
         'Шаг 3',
       );
+      recordJournalEvent({
+        type: 'deployment',
+        step: 'Шаг 3',
+        player: unit.player,
+        actor: journalUnitRef(unit),
+        data: {
+          reserve: true,
+          linkedGroup: group.length,
+          linkedLeader: leader.id,
+          nextPlayer,
+        },
+      });
       return;
     }
     const linkedMembers = pendingLinkedMembers(state.units, unit);
@@ -14158,9 +14503,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       state = get();
     }
 
+    const compositeDeployment = placeCompositeTails(state, state.units);
+    if (compositeDeployment.units !== state.units) {
+      set({ units: compositeDeployment.units });
+      addLogs(
+        compositeDeployment.logs.map(text => ({ text, step: 'Шаг 3' })),
+      );
+      state = get();
+    }
+
     const undeployed = state.units.filter(
       item =>
         !item.isItem &&
+        item.compositeRole !== 'tail' &&
         !item.deployed &&
         !item.reserve &&
         !item.flankReady &&
@@ -16066,7 +16421,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       quickReloadUsed: false,
     };
     logs.push({
-      text: `Шаг 3: выдано ${timeGain} Маркера Времени (всего ${working.timeMarkers}, максимум ${MAX_TIME_MARKERS}).`,
+      text:
+        `Шаг 3: выдано ${timeGain} Маркера Времени (всего ${working.timeMarkers}, максимум ${MAX_TIME_MARKERS})` +
+        (hasHadirLabas(working) ? ' — включая +1 по «Хадир-Лабас».' : '.'),
       step: 'Шаг 3',
     });
 
@@ -18846,13 +19203,33 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
-      const units = state.units.map(item => {
+      const compositeTail = state.units.find(
+        item =>
+          item.compositeRole === 'tail' &&
+          item.compositeGroupId === unit.compositeGroupId &&
+          item.deployed &&
+          !item.dead,
+      );
+      // Хвост покидает свой Гексон, занимая место ушедшей Головы: перед
+      // этим он может провести «Взмах Хвоста».
+      const sweep = compositeTail ? tailSweep(state, compositeTail) : null;
+      const units = (sweep?.units ?? state.units).map(item => {
         if (item.id === unit.id) {
           return {
             ...item,
             underground: true,
             burrowOrigin: item.position,
             burrowOriginOrientation: item.orientation,
+          };
+        }
+        // Хвост Составной миниатюры занимает место ушедшей под землю Головы.
+        if (compositeTail && item.id === compositeTail.id) {
+          return {
+            ...item,
+            position: unit.position,
+            hp: unit.hp,
+            maxHp: unit.maxHp,
+            dead: unit.dead,
           };
         }
         // «Походное Снаряжение» остаётся на поле, даже если носитель ушёл
@@ -18883,25 +19260,35 @@ export const useGameStore = create<GameState>((set, get) => ({
         item => item.isItem && item.boundToUnitId === unit.id,
       ).length;
       const lindwurm = hasLindwurmBody(unit);
-      const withTail = lindwurm
-        ? [
-            ...scenarioMarkers.filter(
-              marker => marker.id !== `lindwurm-tail-${unit.id}`,
-            ),
-            {
-              id: `lindwurm-tail-${unit.id}`,
-              kind: 'lindwurmTail' as const,
-              position: unit.position,
-              owner: unit.player,
-              carrierUnitId: null,
-              revealed: true,
-            },
-          ]
-        : scenarioMarkers;
-      set({ units, scenarioMarkers: withTail });
+      const withTail =
+        lindwurm && !compositeTail
+          ? [
+              ...scenarioMarkers.filter(
+                marker => marker.id !== `lindwurm-tail-${unit.id}`,
+              ),
+              {
+                id: `lindwurm-tail-${unit.id}`,
+                kind: 'lindwurmTail' as const,
+                position: unit.position,
+                owner: unit.player,
+                carrierUnitId: null,
+                revealed: true,
+              },
+            ]
+          : scenarioMarkers;
+      set({
+        units,
+        ...(sweep ? { stats: sweep.stats } : {}),
+        scenarioMarkers: withTail,
+      });
+      if (sweep?.logs.length) {
+        addLogs(sweep.logs.map(text => ({ text, step: 'Способность' })));
+      }
       log(
         `«${unit.name}» уходит под землю (${hexKey(unit.position)}). Активация завершается; первым действием следующей Активации будет «Выйти на поверхность».` +
-          (lindwurm ? ' На поле остаётся Хвост Линдвурма.' : '') +
+          (compositeTail || lindwurm
+            ? ' На поле остаётся Хвост Линдвурма.'
+            : '') +
           (releasedMarkers > 0 || releasedItems > 0
             ? ' Маркеры и походное снаряжение остаются на поле.'
             : ''),
@@ -18939,7 +19326,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           marker.id === `lindwurm-tail-${unit.id}` &&
           marker.kind === 'lindwurmTail',
       );
-      const origin = tail?.position ?? unit.burrowOrigin;
+      const compositeTail = state.units.find(
+        item =>
+          item.compositeRole === 'tail' &&
+          item.compositeGroupId === unit.compositeGroupId &&
+          item.deployed &&
+          !item.dead,
+      );
+      const origin = tail?.position ?? compositeTail?.position ?? unit.burrowOrigin;
       const originCenter = hexsonOf(origin, state.hexsonCenters);
       const occupied = occupiedHexKeys(
         deployedUnits(state.units),
@@ -19847,11 +20241,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
       if (tile.kind === 'investigate') {
         const candidates = state.whirlwinds.filter(item =>
-          tile.range > 0
-            ? etherealFootprintWithin(state, unit, item.position, tile.range)
-            : // «Исследовать» доступно из своего или соседнего Гексона;
-              // Попадание в Вихрь при этом не срабатывает.
-              etherealFootprintWithin(state, unit, item.position, 1),
+          investigateReaches(state, unit, item.position, tile.range),
         );
         if (candidates.length === 0) {
           log(
@@ -20199,71 +20589,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           };
         }
       } else {
-        const footprintKeys = new Set(
-          unitFootprint(unit, state.hexsonCenters).hexes.map(hexKey),
-        );
-        // Объект нельзя ставить под миниатюру, поэтому «Взять предмет»
-        // ищет его в следе или в смежном гексе.
-        const pickupKeys = new Set([
-          ...footprintKeys,
-          ...hexNeighbors(unit.position).map(hexKey),
-        ]);
-        const occupied = new Set(
-          occupiedHexKeys(
-            deployedUnits(state.units).filter(item => item.id !== unit.id),
-            state.hexsonCenters,
-          ),
-        );
-        const candidates: Array<{
-          id: string;
-          targetId: string;
-          kind: 'marker' | 'item';
-          hex: HexCoord;
-          label: string;
-        }> = [];
-        for (const marker of state.scenarioMarkers) {
-          if (
-            !markerOnField(marker) ||
-            !pickupKeys.has(hexKey(marker.position)) ||
-            occupied.has(hexKey(marker.position)) ||
-            !canCarryMarker(marker, unit, state.scenarioMarkers)
-          ) {
-            continue;
-          }
-          candidates.push({
-            id: `marker:${marker.id}`,
-            targetId: marker.id,
-            kind: 'marker',
-            hex: { ...marker.position },
-            label:
-              marker.artifactId
-                ? ARTIFACT_NAME[marker.artifactId]
-                : marker.kind === 'portable'
-                  ? 'Переносимый маркер'
-                  : marker.kind === 'bound'
-                    ? 'Связанный маркер'
-                    : 'Пленник',
-          });
-        }
-        for (const item of state.units) {
-          if (
-            !item.isItem ||
-            item.boundToUnitId ||
-            item.hp <= 0 ||
-            item.dead ||
-            !item.deployed ||
-            !pickupKeys.has(hexKey(item.position))
-          ) {
-            continue;
-          }
-          candidates.push({
-            id: `item:${item.id}`,
-            targetId: item.id,
-            kind: 'item',
-            hex: { ...item.position },
-            label: `Предмет: «${item.name}»`,
-          });
-        }
+        const candidates = takeItemCandidates(state, unit);
         if (candidates.length === 0) {
           log(
             state.scenarioMarkers.some(item => markerCarrierBusy(item, unit.id))
@@ -29595,4 +29921,60 @@ setStateMarkerAppliedListener((unit, marker) => {
       ],
     };
   });
+});
+
+// --- Составная миниатюра: общий запас Жизней ---
+// Голова и Хвост — две карточки одной миниатюры. Урон или лечение, полученные
+// любой частью, меняют общий запас Жизней; Маркеры и эффекты при этом
+// остаются только на той части, в которую они пришли.
+let syncingCompositeHealth = false;
+
+const syncCompositeHealth = (
+  state: GameState,
+  prev: GameState,
+): Unit[] | null => {
+  const hasComposite = state.units.some(unit => unit.compositeGroupId);
+  if (!hasComposite) return null;
+  let changed = false;
+  const units = state.units.map(unit => {
+    if (!unit.compositeGroupId) return unit;
+    const head = state.units.find(
+      item =>
+        item.compositeGroupId === unit.compositeGroupId &&
+        item.compositeRole === 'head',
+    );
+    const tail = state.units.find(
+      item =>
+        item.compositeGroupId === unit.compositeGroupId &&
+        item.compositeRole === 'tail',
+    );
+    if (!head || !tail) return unit;
+    const prevHead = prev.units.find(item => item.id === head.id);
+    const prevTail = prev.units.find(item => item.id === tail.id);
+    let canonical: number | null = null;
+    if (prevHead && head.hp !== prevHead.hp) canonical = head.hp;
+    else if (prevTail && tail.hp !== prevTail.hp) canonical = tail.hp;
+    if (canonical === null) return unit;
+    const maxHp = Math.max(head.maxHp, tail.maxHp);
+    canonical = Math.max(0, Math.min(canonical, maxHp));
+    const dead = canonical <= 0 || head.dead || tail.dead;
+    if (unit.hp === canonical && unit.maxHp === maxHp && unit.dead === dead) {
+      return unit;
+    }
+    changed = true;
+    return { ...unit, hp: canonical, maxHp, dead };
+  });
+  return changed ? units : null;
+};
+
+useGameStore.subscribe((state, prev) => {
+  if (syncingCompositeHealth) return;
+  const synced = syncCompositeHealth(state, prev);
+  if (!synced) return;
+  syncingCompositeHealth = true;
+  try {
+    useGameStore.setState({ units: synced });
+  } finally {
+    syncingCompositeHealth = false;
+  }
 });

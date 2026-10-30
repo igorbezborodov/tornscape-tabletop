@@ -392,6 +392,20 @@ const scoreAction = (
     return 2 + equipmentInvestigateScore(unit) * 2;
   }
   if (tile.kind === 'takeItem') return 2;
+  if (tile.kind === 'burrow') {
+    const enemies = enemiesOf(state, player);
+    const closest = enemies.length
+      ? Math.min(
+          ...enemies.map(enemy =>
+            unitDistance(unit, enemy, state.hexsonCenters),
+          ),
+        )
+      : Number.POSITIVE_INFINITY;
+    // Неподвижная миниатюра уходит под землю, только если рядом нет цели:
+    // это её единственный способ сменить позицию.
+    return closest <= 2 ? 0.5 : 2;
+  }
+  if (tile.kind === 'surface') return 3;
   if (tile.kind === 'concentrate') return 1;
   if (tile.kind === 'defend') return 1;
   if (tile.kind === 'summon') return 2;
@@ -466,7 +480,7 @@ const scoreDeployment = (
   const cohesion = allies.length
     ? -Math.min(...allies.map(ally => hexDistance(ally.position, hex))) * 0.8
     : 0;
-  const objective = -nearestObjectiveDistance(state, hex) * 0.5;
+  const objective = -nearestObjectiveDistance(state, hex) * (unit.canStep === false ? 1.2 : 0.5);
   const compass = equipmentInvestigateScore(unit);
   const whirlwindDistance = state.whirlwinds.reduce(
     (best, whirlwind) =>
@@ -488,7 +502,7 @@ const scoreDeployment = (
           : 0
       : 0;
   return (
-    -enemyDistance * 1.5 +
+    -enemyDistance * (unit.canStep === false ? 0.9 : 1.5) +
     objective +
     terrainScore(state, hex) +
     cohesion +
@@ -728,6 +742,14 @@ const scoreCommand = (
         }
         if (command.optionId.startsWith('card:')) return 2;
         return command.optionId === 'pass' ? 1 : 0;
+      }
+      if (prompt.kind === 'takeItem') {
+        // «Подтвердить» без выбранного объекта — пустое действие: движок
+        // оставляет окно открытым, и бот зацикливается. Сначала объект.
+        const selected = Boolean(prompt.payload?.selectedId);
+        if (command.optionId === 'resolve') return selected ? 3 : 0;
+        if (command.optionId === 'cancel') return selected ? 0.5 : 0;
+        return 2;
       }
       return optionScore(command.optionId);
     }

@@ -74,6 +74,14 @@ export type RosterHeroCard = {
   keywords: string[];
 };
 
+/** Вторая карточка Составной миниатюры (Хвост Линдвурма). */
+export type RosterSecondCard = RosterHeroCard & {
+  name: string;
+  cardImageUrl: string | null;
+  cardBackImageUrl: string | null;
+  iconUrl: string | null;
+};
+
 export type RosterUnitOption = {
   optionId: string;
   unitId: string;
@@ -103,6 +111,8 @@ export type RosterUnitOption = {
   actions?: RosterUnitAction[];
   abilities?: RosterUnitAbility[];
   keywords?: string[];
+  /** Вторая карточка Составной миниатюры, если карта её печатает. */
+  secondCard?: RosterSecondCard | null;
   requires: UnitRequirement[];
 };
 
@@ -1122,7 +1132,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
       : undefined;
 
   return {
-    id: action.id,
+    id: action.id ?? `card:${action.name}:${action.row}:${action.sortOrder}`,
     name: action.name,
     kind,
     timeCost: isReactionCard ? (action.timeCost ?? 2) : (action.timeCost ?? 1),
@@ -1651,6 +1661,14 @@ export const expandUnitsForBattle = (
         .filter((item): item is ActionTile => Boolean(item));
       const modifiers = equipmentModifiers(equipment);
       const defenseArcs = DEFENSE_ARCS[unit.slug];
+      const hasSecondCard =
+        Boolean(unit.secondCard) &&
+        (unit.abilities ?? []).some(ability =>
+          /СОСТАВНАЯ\s+МИНИАТЮРА/i.test(ability.name),
+        );
+      const compositeGroupId = hasSecondCard
+        ? `composite:${unit.unitId}:${copyIndex}`
+        : undefined;
       return {
         id: unit.unitId,
         slug: unit.slug,
@@ -1696,12 +1714,64 @@ export const expandUnitsForBattle = (
               linkRole: 'leader' as const,
             }
           : {}),
+        ...(compositeGroupId
+          ? {
+              compositeGroupId,
+              compositeRole: 'head' as const,
+              linkGroupId: compositeGroupId,
+              linkRole: 'leader' as const,
+            }
+          : {}),
         ...(coActivationGroupId ? { coActivationGroupId } : {}),
         isLeader: false,
         points:
           unit.points + equipment.reduce((sum, item) => sum + item.points, 0),
       };
     });
+  });
+
+  // Вторая часть Составной миниатюры (Хвост Линдвурма): отдельная карточка,
+  // но та же миниатюра, поэтому очков она не стоит и активируется вместе
+  // с Головой через общую связанную группу.
+  const compositeTails: RosterUnitInput[] = units.flatMap(head => {
+    if (head.compositeRole !== 'head' || !head.compositeGroupId) return [];
+    const source = selection.units.find(item => item.unitId === head.id);
+    const card = source?.secondCard;
+    if (!card) return [];
+    const derived = deriveCombatStats(0);
+    const stats = cardCombatStats(card, derived) ?? derived;
+    return [
+      {
+        id: `${head.id}:tail`,
+        slug: `${head.slug ?? head.id}_tail`,
+        name: card.name,
+        factionSlug: head.factionSlug,
+        domain: head.domain,
+        faithDomains: faithDomainsOf(card.faith),
+        imageUrl: card.iconUrl ?? card.cardImageUrl ?? undefined,
+        cardImageUrl: card.cardImageUrl ?? undefined,
+        cardBackImageUrl: card.cardBackImageUrl ?? undefined,
+        size: stats.size,
+        maxHp: card.health ?? head.maxHp,
+        movement: stats.movement,
+        runMovement: stats.runMovement,
+        canStep: false,
+        canRun: false,
+        defensePool: stats.defensePool,
+        attackTiles: stats.attackTiles,
+        cardActions: stats.cardActions ?? false,
+        canInvestigate: false,
+        canTakeItem: false,
+        keywords: card.keywords ?? [],
+        abilities: card.abilities ?? [],
+        compositeGroupId: head.compositeGroupId,
+        compositeRole: 'tail' as const,
+        linkGroupId: head.compositeGroupId,
+        linkRole: 'member' as const,
+        isLeader: false,
+        points: 0,
+      },
+    ];
   });
 
   // Спутники выходят на поле вместе с родителем. Если для спутника
@@ -1808,7 +1878,12 @@ export const expandUnitsForBattle = (
     };
   })();
 
-  const all = [...(heroUnit ? [heroUnit] : []), ...units, ...companions];
+  const all = [
+    ...(heroUnit ? [heroUnit] : []),
+    ...units,
+    ...compositeTails,
+    ...companions,
+  ];
 
   if (heroUnit) return all;
 

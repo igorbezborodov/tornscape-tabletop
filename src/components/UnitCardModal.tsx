@@ -51,8 +51,13 @@ const UnitCardModal = ({
 }: UnitCardModalProps) => {
   /** Какая сторона карты показана. */
   const [side, setSide] = useState<'front' | 'back'>('front');
+  /** Какая часть Составной миниатюры показана. */
+  const [part, setPart] = useState<'head' | 'tail'>('head');
   /** Показывать ли изображение стороны карты на весь экран (чтобы прочитать теги). */
   const [zoomed, setZoomed] = useState(false);
+  const second = unit.secondCard;
+  const hasSecond = Boolean(second);
+  const shownPart = part === 'tail' && second ? second : unit;
 
   // Escape сначала закрывает увеличенное изображение, затем саму карточку.
   useEffect(() => {
@@ -70,31 +75,31 @@ const UnitCardModal = ({
   }, [onClose, zoomed]);
 
   const derived = deriveCombatStats(unit.points);
-  const health = unit.health ?? derived.maxHp;
-  const defenseDice = unit.defenseDice ?? derived.defensePool.defense;
-  const agilityDice = unit.agilityDice ?? derived.defensePool.agility;
-  const actions = unit.actions ?? [];
-  const abilities = unit.abilities ?? [];
+  const health = shownPart.health ?? derived.maxHp;
+  const defenseDice = shownPart.defenseDice ?? derived.defensePool.defense;
+  const agilityDice = shownPart.agilityDice ?? derived.defensePool.agility;
+  const actions = shownPart.actions ?? [];
+  const abilities = shownPart.abilities ?? [];
   const hasCardProfile =
-    unit.health != null ||
-    unit.defenseDice != null ||
-    unit.moveStep != null ||
-    unit.moveRun != null ||
+    shownPart.health != null ||
+    shownPart.defenseDice != null ||
+    shownPart.moveStep != null ||
+    shownPart.moveRun != null ||
     actions.length > 0 ||
     abilities.length > 0;
   const moveStep = hasCardProfile
-    ? unit.moveStep != null
-      ? String(unit.moveStep)
+    ? shownPart.moveStep != null
+      ? String(shownPart.moveStep)
       : '—'
     : String(derived.movement);
   const moveRun = hasCardProfile
-    ? unit.moveRun != null
-      ? String(unit.moveRun)
+    ? shownPart.moveRun != null
+      ? String(shownPart.moveRun)
       : '—'
     : String(derived.movement * 2);
-  const size = (unit.size as MiniSize | null) ?? derived.size;
-  const faith = unit.faith ?? [];
-  const tags = unit.keywords ?? [];
+  const size = (shownPart.size as MiniSize | null) ?? derived.size;
+  const faith = shownPart.faith ?? [];
+  const tags = shownPart.keywords ?? [];
   const profile: Array<{ label: string; value: ReactNode }> = [
     { label: 'Жизни', value: String(health) },
     {
@@ -110,8 +115,8 @@ const UnitCardModal = ({
     { label: 'Бег', value: moveRun },
     { label: 'Размер', value: MINI_SIZE_LABEL[size] },
   ];
-  const frontImage = unit.cardImageUrl ?? unit.imageUrl;
-  const backImage = unit.cardBackImageUrl;
+  const frontImage = shownPart.cardImageUrl ?? (part === 'tail' ? second?.iconUrl ?? null : unit.imageUrl);
+  const backImage = shownPart.cardBackImageUrl;
   const hasBack = Boolean(backImage);
   const shownSide: 'front' | 'back' = hasBack && side === 'back' ? 'back' : 'front';
   const card = shownSide === 'back' ? backImage : frontImage;
@@ -186,7 +191,7 @@ const UnitCardModal = ({
             {card ? (
               <img
                 src={card}
-                alt={`${unit.name} — ${shownSide === 'back' ? 'обратная сторона' : 'лицевая сторона'}`}
+                alt={`${shownPart.name} — ${shownSide === 'back' ? 'обратная сторона' : 'лицевая сторона'}`}
                 style={{
                   width: '100%',
                   maxWidth: 320,
@@ -238,13 +243,39 @@ const UnitCardModal = ({
               Перевернуть
             </button>
           </div>
+
+          {hasSecond && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+              <span style={{ opacity: 0.6 }}>Часть:</span>
+              {(['head', 'tail'] as const).map(value => (
+                <button
+                  key={value}
+                  onClick={() => {
+                    setPart(value);
+                    setSide('front');
+                  }}
+                  style={{
+                    padding: '6px 12px',
+                    fontSize: 13,
+                    borderRadius: 8,
+                    border: '1px solid #55708a',
+                    background: part === value ? '#8a6d2f' : '#3a4a5d',
+                    color: '#fff',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {value === 'head' ? 'Голова' : 'Хвост'}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div style={{ flex: '2 1 320px', minWidth: 260, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
             <div>
               <h2 id="unit-card-title" style={{ margin: 0, fontSize: 24 }}>
-                {unit.name}
+                {part === 'tail' && second ? `${unit.name} — Хвост` : unit.name}
               </h2>
               <div style={{ marginTop: 4, fontSize: 13, opacity: 0.75 }}>
                 {[factionName, heroName].filter(Boolean).join(' · ') || 'Без лидера'}
@@ -348,9 +379,9 @@ const UnitCardModal = ({
                 ))}
               </div>
             )}
-            {unit.cardName && unit.cardName !== unit.name && (
+            {shownPart.cardName && shownPart.cardName !== shownPart.name && (
               <div style={{ marginTop: 6, fontSize: 12, opacity: 0.6 }}>
-                На карте: {unit.cardName}
+                На карте: {shownPart.cardName}
               </div>
             )}
           </div>
@@ -551,7 +582,7 @@ const UnitCardModal = ({
           >
             <img
               src={card}
-              alt={`${unit.name} — ${shownSide === 'back' ? 'обратная сторона' : 'лицевая сторона'} крупно`}
+              alt={`${shownPart.name} — ${shownSide === 'back' ? 'обратная сторона' : 'лицевая сторона'} крупно`}
               style={{
                 maxWidth: '98vw',
                 maxHeight: '96vh',

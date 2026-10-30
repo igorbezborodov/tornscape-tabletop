@@ -72,7 +72,7 @@ const investigate: ActionTile = {
   name: 'Исследовать',
   kind: 'investigate',
   timeCost: 1,
-  range: 1,
+  range: 3,
   pool: { attack: 1, agility: 0, mastery: 0 },
 };
 const researcher: Unit = {

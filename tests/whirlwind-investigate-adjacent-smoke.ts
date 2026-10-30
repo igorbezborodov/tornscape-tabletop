@@ -4,7 +4,7 @@ import {
   type RosterSelection,
 } from '../src/lib/rosterRules';
 import { emptyEtherealState } from '../src/lib/etherealPhenomena';
-import { hexKey, hexsonNeighbors } from '../src/lib/hex';
+import { hexDistance, hexKey, hexNeighbors } from '../src/lib/hex';
 import { createWhirlwind } from '../src/lib/whirlwinds';
 import { useGameStore } from '../src/store/gameStore';
 
@@ -42,69 +42,79 @@ store.getState().startGameWithRosters(
 const base = store.getState();
 const active = base.units.find(unit => unit.player === 'player1')!;
 const enemy = base.units.find(unit => unit.player === 'player2')!;
-const center = [...base.hexsonCenters]
-  .map(key => {
-    const [q, r] = key.split(',').map(Number);
-    return { q, r };
-  })
-  .find(hex =>
-    hexsonNeighbors(hex).some(next => base.hexsonCenters.has(hexKey(next))),
-  )!;
-const adjacentCenter = hexsonNeighbors(center).find(next =>
-  base.hexsonCenters.has(hexKey(next)),
+const plain = base.grid.filter(
+  hex =>
+    !base.terrain.has(hexKey(hex)) &&
+    !base.whirlwinds.some(whirlwind => hexKey(whirlwind.position) === hexKey(hex)),
+);
+const center = plain.find(hex =>
+  hexNeighbors(hex).some(next => plain.some(cell => hexKey(cell) === hexKey(next))),
 )!;
+const nearHex = hexNeighbors(center).find(next =>
+  plain.some(cell => hexKey(cell) === hexKey(next)),
+)!;
+const farHex = plain.find(
+  hex =>
+    hexDistance(hex, center) === 2 && hexKey(hex) !== hexKey(nearHex),
+);
+if (!center || !nearHex || !farHex) throw new Error('Не найдены Гексы для проверки');
 const vortex = createWhirlwind(center, { domain: 'torgvar' });
 
-store.setState({
-  ...base,
-  units: base.units.map(unit => {
-    if (unit.id === active.id) {
-      return {
-        ...unit,
-        position: adjacentCenter,
-        deployed: true,
-        reserve: false,
-        activated: false,
-        hp: 10,
-        maxHp: 10,
-        timeMarkers: 2,
-        stateMarkers: [],
-        statuses: [],
-      };
-    }
-    if (unit.id === enemy.id) {
-      return {
-        ...unit,
-        deployed: true,
-        reserve: false,
-        position: { q: 40, r: -40 },
-      };
-    }
-    return { ...unit, deployed: false, reserve: false };
-  }),
-  terrain: new Map(),
-  whirlwinds: [vortex],
-  ethereal: { ...emptyEtherealState(), deck: [], unreturned: [] },
-  scenarioMarkers: [],
-  setupStage: 'complete',
-  phase: 'activation',
-  currentPlayer: 'player1',
-  activeUnitId: null,
-  activation: null,
-  selectionStack: [],
-  reachable: [],
-  logs: [],
-  matchFinished: false,
-});
-const originalRandom = Math.random;
-Math.random = () => 0;
-try {
-  store.getState().beginActivation(active.id);
-  store.getState().selectAction('investigate');
-} finally {
-  Math.random = originalRandom;
-}
-let state = store.getState();
+const setup = (position: { q: number; r: number }) => {
+  store.setState({
+    ...base,
+    units: base.units.map(unit => {
+      if (unit.id === active.id) {
+        return {
+          ...unit,
+          position,
+          deployed: true,
+          reserve: false,
+          activated: false,
+          hp: 10,
+          maxHp: 10,
+          timeMarkers: 2,
+          stateMarkers: [],
+          statuses: [],
+        };
+      }
+      if (unit.id === enemy.id) {
+        return {
+          ...unit,
+          deployed: true,
+          reserve: false,
+          position: { q: 40, r: -40 },
+        };
+      }
+      return { ...unit, deployed: false, reserve: false };
+    }),
+    terrain: new Map(),
+    whirlwinds: [vortex],
+    ethereal: { ...emptyEtherealState(), deck: [], unreturned: [] },
+    scenarioMarkers: [],
+    setupStage: 'complete',
+    phase: 'activation',
+    currentPlayer: 'player1',
+    activeUnitId: null,
+    activation: null,
+    selectionStack: [],
+    reachable: [],
+    logs: [],
+    matchFinished: false,
+  });
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    store.getState().beginActivation(active.id);
+    store.getState().selectAction('investigate');
+  } finally {
+    Math.random = originalRandom;
+  }
+  return store.getState();
+};
+
+// Смежный Гекс: действие доступно, и выбор единственного Вихря всё равно открыт.
+let state = setup(nearHex);
 const request = [...state.selectionStack]
   .reverse()
   .find(item => item.payload?.purpose === 'investigateWhirlwind');
@@ -118,4 +128,15 @@ state = store.getState();
 if (!state.pendingActionRoll) {
   throw new Error('После выбора Вихря не начался бросок Исследования');
 }
-console.log('OK investigate from adjacent hexson');
+
+// Без напечатанной дальности второй Гекс уже вне дистанции.
+state = setup(farHex);
+const blocked = state.selectionStack.find(
+  item => item.payload?.purpose === 'investigateWhirlwind',
+);
+if (blocked) throw new Error('«Исследовать» открылось с двух Гексов без дальности');
+if (!state.logs.some(entry => entry.text.includes('не находится в пределах дистанции'))) {
+  throw new Error('Нет записи журнала о нехватке дистанции Исследования');
+}
+
+console.log('whirlwind-investigate-adjacent-smoke: ok');

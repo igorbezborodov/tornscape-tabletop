@@ -38899,7 +38899,92 @@
         "СОСТАВНАЯ МИНИАТЮРА, ПРОВОДНИК СМЕРТИ - УРОВЕНЬ 2, ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ and УЯЗВИМОСТЬ К ОГНЮ УРОВЕНЬ 1 are banner-only with no printed rules text.",
         "The УЯЗВИМОСТЬ К ОГНЮ banner prints a flame icon between «ОГНЮ» and «УРОВЕНЬ 1»; omitted from the name.",
         "No «Линейная Пехота» keyword, so size is null."
-      ]
+      ],
+      "secondCard": {
+        "name": "Линдвурм Терновника Хвост",
+        "catalogName": "Линдвурм Терновника",
+        "health": 30,
+        "defenseDice": 2,
+        "agilityDice": null,
+        "moveStep": null,
+        "moveRun": null,
+        "size": "big",
+        "faith": [
+          "life",
+          "death"
+        ],
+        "cardImageUrl": "https://assets.torn-world.com/images/cards/units/lindwurm_blackthorn_2.webp",
+        "cardBackImageUrl": "https://assets.torn-world.com/images/cards/units/back_images/lindwurm_blackthorn_2.webp",
+        "iconUrl": "/lindwurm-tail.png",
+        "actions": [
+          {
+            "source": "front",
+            "row": 1,
+            "sortOrder": 0,
+            "name": "УДАР ХВОСТОМ",
+            "kind": "meleeAttack",
+            "timeCost": 1,
+            "costGems": 1,
+            "range": 1,
+            "damage": 4,
+            "damageType": "poison",
+            "pool": {
+              "attack": 2,
+              "mastery": 0,
+              "agility": 0
+            },
+            "properties": [],
+            "text": null
+          },
+          {
+            "source": "front",
+            "row": 2,
+            "sortOrder": 1,
+            "name": "КОНЦЕНТРАЦИЯ",
+            "kind": "action",
+            "timeCost": 1,
+            "costGems": 1,
+            "range": null,
+            "damage": null,
+            "damageType": null,
+            "pool": {
+              "attack": 0,
+              "mastery": 0,
+              "agility": 1
+            },
+            "properties": [],
+            "text": null
+          }
+        ],
+        "abilities": [
+          {
+            "name": "ВЗМАХ ХВОСТА",
+            "text": "Перед тем, как Хвост Линдвурма покидает Гексон, можете провести атаку: Круговая атака, 3 урона, 2 Кубика Атаки + 1 Мастерство, яд."
+          },
+          {
+            "name": "СОСТАВНАЯ МИНИАТЮРА",
+            "text": "Голова и Хвост Линдвурма являются одной Составной Миниатюрой с двумя карточками. Составные Миниатюры имеют общий запас Жизней и активируются в течение одной активации в любой последовательности. Во время расстановки игрок выставляет только Голову Линдвурма."
+          },
+          {
+            "name": "ПРОВОДНИК СМЕРТИ - УРОВЕНЬ 2",
+            "text": "Получив урон от атаки, может нанести 2 урона врагу в пределах 1 Гексона от себя или союзника с Проводником Смерти, если между союзником и этой миниатюрой есть цепь из миниатюр с Проводником Смерти, находящихся в пределах 1 Гексона друг от друга."
+          },
+          {
+            "name": "ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ",
+            "text": "Не получает Урон и игнорирует эффекты от Ментальных источников. Не получает Маркер Паника."
+          },
+          {
+            "name": "УЯЗВИМОСТЬ К ОГНЮ УРОВЕНЬ 1",
+            "text": ""
+          }
+        ],
+        "keywords": [
+          "Живой",
+          "Древесный",
+          "Зверь",
+          "Великий Терновника"
+        ]
+      }
     },
     {
       "slug": "qwarrn",
