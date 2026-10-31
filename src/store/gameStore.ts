@@ -8207,11 +8207,12 @@ export const canPayGodCard = (
   player: PlayerId,
   card: GodCardInput,
   faithByDomain: Record<PlayerId, Record<DomainSlug, number>>,
+  /** Скидка «Амулета Божественного Взора»; 0, пока цель не выбрана. */
+  reduction = 0,
 ): boolean =>
-  canPayDomainCost(player, godCardDomainCost(card), faithByDomain) ||
   canPayDomainCost(
     player,
-    reduceDomainCost(godCardDomainCost(card), 1),
+    reduceDomainCost(godCardDomainCost(card), reduction),
     faithByDomain,
   );
 
@@ -8428,7 +8429,12 @@ const godCombatWindowFor = (
     card =>
       pattern.test(card.conditionText ?? '') &&
       SUPPORTED_GOD_CARDS.has(card.slug) &&
-      canPayGodCard(target.player, card, state.faithByDomain),
+      canPayGodCard(
+        target.player,
+        card,
+        state.faithByDomain,
+        hasEquipmentSlug(target, 'amulet_divine_gaze') ? 1 : 0,
+      ),
   );
   if (cards.length === 0) return null;
   return {
@@ -9268,6 +9274,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   prepareGodCard: slug => {
     const state = get();
+    if (state.resolvingGodCardPlayer && state.pendingGodCard) {
+      log('Сначала завершите разрешение текущей Карты Бога.', 'Карты Богов');
+      return;
+    }
     if (state.pendingFeast) {
       log('Сначала разрешите перенос Маркера по «Пиру».', 'Карты Богов');
       return;
@@ -9345,8 +9355,19 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   cancelGodCard: () => {
-    if (!get().pendingGodCard) return;
-    set({ pendingGodCard: null, pendingGodCardPlayer: null });
+    const state = get();
+    if (!state.pendingGodCard) return;
+    set({
+      pendingGodCard: null,
+      pendingGodCardPlayer: null,
+      resolvingGodCardPlayer: null,
+      selectionStack: state.selectionStack.filter(
+        request => request.payload?.source !== 'godCard',
+      ),
+      ...(state.godStack.length === 0
+        ? { godPriority: null, godPasses: 0 }
+        : {}),
+    });
     log('Розыгрыш Карты Бога отменён.', 'Карты Богов');
   },
 
@@ -11328,7 +11349,16 @@ export const useGameStore = create<GameState>((set, get) => ({
   playGodCard: targetId => {
     const state = get();
     const card = state.pendingGodCard;
-    if (!card) return;
+    if (!card) {
+      if (state.resolvingGodCardPlayer) {
+        set({ resolvingGodCardPlayer: null });
+        log(
+          'Разрешение Карты Бога сброшено: карта уже не ожидает выбора.',
+          'Карты Богов',
+        );
+      }
+      return;
+    }
     if (state.pendingFeast) {
       log('Сначала разрешите перенос Маркера по «Пиру».', 'Карты Богов');
       return;
@@ -15890,6 +15920,13 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || unit.hp <= 0) return;
+    if (unit.linkRole === 'member' && !state.pendingActivationGroupId) {
+      log(
+        `«${unit.name}» — связанная миниатюра: она активируется вместе с Лидером связки.`,
+        'Фаза IV',
+      );
+      return;
+    }
 
     if (unit.isItem) {
       log(

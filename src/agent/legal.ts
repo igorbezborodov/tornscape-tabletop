@@ -207,11 +207,17 @@ export const commandsForPrompt = (
       const available = state.units.filter(
         unit =>
           canActivate(unit, prompt.player) &&
-          (!groupId || groupOf(unit) === groupId),
+          (!groupId || groupOf(unit) === groupId) &&
+          // Связанный участник активируется только в окне своей группы,
+          // а не отдельной Активацией.
+          (unit.linkRole !== 'member' ||
+            Boolean(groupId && groupOf(unit) === groupId)),
       );
       const fromReserve = state.units.filter(
         unit =>
           canActivateReserve(unit, prompt.player) &&
+          // В Резерв связанный участник входит только с Лидером связки.
+          unit.linkRole !== 'member' &&
           (!groupId || groupOf(unit) === groupId),
       );
       const commands: AgentCommand[] = [

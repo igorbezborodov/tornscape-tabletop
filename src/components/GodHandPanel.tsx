@@ -61,6 +61,8 @@ const GodHandPanel = () => {
     turn,
     units,
     pendingGodCard,
+    pendingGodCardPlayer,
+    resolvingGodCardPlayer,
     pendingStep11,
     chooseGodChoice,
     chooseForcedActionTarget,
@@ -83,7 +85,13 @@ const GodHandPanel = () => {
     cancelGodCard,
   } = useGameStore();
   const controllers = useAgentConfigStore(state => state.controllers);
-  const actor = godPriority ?? currentPlayer;
+  // Пока карта ждёт цель или разрешается, панель принадлежит её владельцу,
+  // а не игроку с приоритетом ответа.
+  const actor =
+    resolvingGodCardPlayer ??
+    pendingGodCardPlayer ??
+    godPriority ??
+    currentPlayer;
   const hand = godHand[actor];
   const observerMode =
     controllers.player1.kind === 'bot' &&
