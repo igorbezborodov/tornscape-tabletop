@@ -99,7 +99,7 @@ const CombatDock = ({
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ opacity: 0.8, fontSize: 11 }}>
-            Панель атаки · Шаг 6
+            Панель атаки · Шаг 6: Бросок Защиты
           </span>
           <button
             type="button"

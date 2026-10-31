@@ -54,6 +54,17 @@ try {
         Boolean(reason?.includes('Торгвар — 2') && reason.includes('Торгвар 1')),
         `Нет точной причины блокировки: ${reason ?? '—'}`,
       );
+      const scenarioButton = page.getByRole('button', { name: /Сценарий 1:/ }).first();
+      check(await scenarioButton.count() === 1, 'Нет кнопки сценария в шапке');
+      await scenarioButton.click();
+      await page.getByRole('dialog').waitFor({ timeout: 5000 });
+      const scenarioText = await page.getByRole('dialog').innerText();
+      check(scenarioText.includes('Условия победы'), 'В окне сценария нет условий победы');
+      check(
+        scenarioText.includes('Игрок 1:') && scenarioText.includes('Игрок 2:'),
+        'В окне сценария нет текущего счёта',
+      );
+      await page.getByRole('button', { name: 'Закрыть информацию о сценарии' }).click();
     } else {
       check(
         disabled[0] === false && disabled[1] === false,

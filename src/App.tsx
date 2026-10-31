@@ -122,6 +122,7 @@ function App() {
   const [logOpen, setLogOpen] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [scenarioOpen, setScenarioOpen] = useState(false);
   // На узких экранах боковые панели превращаются в выдвижные.
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === 'undefined' ? 1440 : window.innerWidth,
@@ -844,6 +845,23 @@ function App() {
             ? TURN_PHASE_LABEL[phase]
             : `Подготовка · ${SETUP_STAGE_LABEL[setupStage]}`}
         </span>
+        <button
+          type="button"
+          onClick={() => setScenarioOpen(true)}
+          title="Открыть условия победы и текущий счёт"
+          style={{
+            padding: '6px 12px',
+            borderRadius: 8,
+            border: '1px solid #55708a',
+            background: '#24384d',
+            color: '#fff',
+            cursor: 'pointer',
+            fontSize: 15,
+            fontWeight: 600,
+          }}
+        >
+          Сценарий {scenarioInfo.number}: {scenarioInfo.name}
+        </button>
       </h1>
 
       <div style={{ flex: '1 1 0%', minHeight: 0, width: '100%', display: 'flex', gap: 12, flexWrap: 'nowrap', marginTop: 8, alignItems: 'stretch', overflow: 'hidden' }}>
@@ -897,7 +915,7 @@ function App() {
                 }
                 style={compactChipStyle}
               >
-                Цель и сценарий
+                Цель атаки
               </button>
               {drawer && (
                 <button
@@ -990,7 +1008,10 @@ function App() {
               >
                 {pendingAttack.result.steps.map(step => (
                   <li key={`${step.step}-${step.title}`}>
-                    <b>Шаг {step.step}: {step.title}</b>
+                    <b>{step.title}</b>
+                    <span style={{ opacity: 0.55, marginLeft: 6, fontSize: 11 }}>
+                      Шаг {step.step}
+                    </span>
                     <div style={{ opacity: 0.8 }}>{step.detail}</div>
                   </li>
                 ))}
@@ -1008,28 +1029,66 @@ function App() {
                     (pendingAttackStage.phase === 'defenderDefenseReroll' &&
                       !pendingAttackStage.staged.defenseCrystalUsed)) &&
                   actorCrystals > 0;
-                const stageTitle: Record<string, string> = {
-                  attackAgility: 'Шаг 3: Ловкость атакующего',
-                  attackerReroll: 'Шаг 4: перебросы атакующего',
-                  defenderReroll: 'Шаг 5: перебросы защищающегося',
-                  defenseRoll: 'Шаг 6: Бросок Защиты',
-                  defenseAgility: 'Шаг 7: Ловкость защищающегося',
-                  defenderDefenseReroll: 'Шаг 8: перебросы защищающегося',
-                  attackerDefenseReroll: 'Шаг 9: перебросы атакующего',
-                  comparison: 'Шаги 10–11: сравнение кубиков',
-                  damage: 'Шаг 11: урон рассчитан, но не применён',
+                const stageInfo: Record<
+                  string,
+                  { title: string; hint: string; action: string; rule: string }
+                > = {
+                  attackAgility: {
+                    title: 'Ловкость атакующего',
+                    hint: 'Каждый успех Ловкости позволяет перебросить один пустой кубик Атаки.',
+                    action: 'Перебросить Ловкость',
+                    rule: 'Шаг 3',
+                  },
+                  attackerReroll: {
+                    title: 'Перебросы атакующего',
+                    hint: 'Можно применить способности и Кристаллы Эфира, затем подтвердить результат.',
+                    action: 'Завершить перебросы и продолжить',
+                    rule: 'Шаг 4',
+                  },
+                  defenderReroll: {
+                    title: 'Перебросы защищающегося',
+                    hint: 'Защитник может перебросить кубики Защиты или Ловкости за способности и эффекты.',
+                    action: 'Завершить перебросы защитника',
+                    rule: 'Шаг 5',
+                  },
+                  defenseRoll: {
+                    title: 'Бросок Защиты',
+                    hint: 'Защитник бросает белые кубики Защиты; зелёные кубики Ловкости дают перебросы.',
+                    action: 'Бросить защиту',
+                    rule: 'Шаг 6',
+                  },
+                  defenseAgility: {
+                    title: 'Ловкость защищающегося',
+                    hint: 'Каждый успех Ловкости позволяет перебросить один кубик Защиты.',
+                    action: 'Перебросить Ловкость защитника',
+                    rule: 'Шаг 7',
+                  },
+                  defenderDefenseReroll: {
+                    title: 'Перебросы защищающегося',
+                    hint: 'Защитник может использовать способности, эффекты и Кристаллы Эфира.',
+                    action: 'Завершить перебросы защитника',
+                    rule: 'Шаг 8',
+                  },
+                  attackerDefenseReroll: {
+                    title: 'Перебросы атакующего',
+                    hint: 'Атакующий может перебросить успехи Защиты способностями или Кристаллами Эфира.',
+                    action: 'Завершить перебросы атакующего',
+                    rule: 'Шаг 9',
+                  },
+                  comparison: {
+                    title: 'Сравнение кубиков',
+                    hint: 'Криты атаки гасят криты Защиты, обычные успехи — оставшиеся криты; непогашенные криты Защиты бьют в ответ.',
+                    action: 'Рассчитать урон',
+                    rule: 'Шаги 10–11',
+                  },
+                  damage: {
+                    title: 'Нанесение урона',
+                    hint: 'Проверьте урон, смерти и эффекты «в момент смерти», затем завершите атаку.',
+                    action: 'Применить урон и завершить атаку',
+                    rule: 'Шаг 11',
+                  },
                 };
-                const stageAction: Record<string, string> = {
-                  attackAgility: 'Выполнить Шаг 3 и продолжить',
-                  attackerReroll: 'Подтвердить Шаг 4 и продолжить',
-                  defenderReroll: 'Подтвердить Шаг 5 и продолжить',
-                  defenseRoll: 'Выполнить Бросок Защиты',
-                  defenseAgility: 'Выполнить Шаг 7 и продолжить',
-                  defenderDefenseReroll: 'Подтвердить Шаг 8 и продолжить',
-                  attackerDefenseReroll: 'Подтвердить Шаг 9 и продолжить',
-                  comparison: 'Рассчитать урон (Шаги 10–11)',
-                  damage: 'Применить урон и завершить Шаг 11',
-                };
+                const stage = stageInfo[pendingAttackStage.phase];
                 return (
                   <div
                     style={{
@@ -1042,7 +1101,19 @@ function App() {
                       gap: 8,
                     }}
                   >
-                    <b>{stageTitle[pendingAttackStage.phase]}</b>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                      <b>{stage?.title ?? 'Ход боя'}</b>
+                      {stage && (
+                        <span style={{ fontSize: 11, opacity: 0.6 }}>
+                          Правила: {stage.rule}
+                        </span>
+                      )}
+                    </div>
+                    {stage && (
+                      <div style={{ fontSize: 13, opacity: 0.85, lineHeight: 1.4 }}>
+                        {stage.hint}
+                      </div>
+                    )}
                     <div style={{ fontSize: 13 }}>
                       Атака: {describeDice(pendingAttackStage.attackDice)}
                     </div>
@@ -1119,7 +1190,7 @@ function App() {
                       onClick={() => continueAttack()}
                       style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px' }}
                     >
-                      {stageAction[pendingAttackStage.phase]}
+                      {stage?.action ?? 'Продолжить'}
                     </button>
                     {(pendingAttackStage.phase === 'attackAgility' ||
                       pendingAttackStage.phase === 'defenseAgility') && (
@@ -1168,51 +1239,9 @@ function App() {
             ...(compact ? drawerStyle : {}),
           }}
         >
-          {/* Сценарий: условия и текущие Победные Очки */}
-        <div style={{ ...panelStyle, width: '100%', maxWidth: '100%', fontSize: 15 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-            <b>Сценарий {scenarioInfo.number}: {scenarioInfo.name}</b>
+          <div style={{ fontSize: 11, opacity: 0.65, textAlign: 'right', lineHeight: 1.35 }}>
+            💾 {lastSavedAt ? `Сохранено ${formatSaveTime(lastSavedAt)}` : 'Автосохранение включено'}
           </div>
-          <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 6 }}>
-            Условия победы:
-          </div>
-          <ul style={{ margin: '0 0 10px 0', paddingLeft: 18, fontSize: 13, opacity: 0.85 }}>
-            {scenarioInfo.conditions.map(condition => (
-              <li key={condition}>{condition}</li>
-            ))}
-          </ul>
-
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 14 }}>
-            <span>
-              Игрок 1: <b>{currentScore.player1}</b> ПО
-            </span>
-            <span>
-              Игрок 2: <b>{currentScore.player2}</b> ПО
-            </span>
-          </div>
-
-          <div
-            style={{
-              marginTop: 10,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              fontSize: 12,
-              opacity: 0.85,
-            }}
-          >
-            <span title="Партия сохраняется в localStorage после каждого изменения">
-              💾 {lastSavedAt ? `Сохранено ${formatSaveTime(lastSavedAt)}` : 'Автосохранение включено'}
-            </span>
-            <span
-              title={logSaveStatus}
-              style={{ fontSize: 11, opacity: 0.7, maxWidth: 220, textAlign: 'right' }}
-            >
-              {logSaveStatus}
-            </span>
-          </div>
-        </div>
 
           {renderPhaseControls()}
 
@@ -1828,6 +1857,108 @@ function App() {
               </div>
             ))}
             {logs.length === 0 && <div style={{ opacity: 0.6 }}>Журнал пуст</div>}
+          </div>
+        </div>
+      )}
+
+      {scenarioOpen && (
+        <div
+          role="presentation"
+          onClick={() => setScenarioOpen(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1100,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+            background: 'rgba(6, 12, 20, 0.78)',
+            overflowY: 'auto',
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Сценарий ${scenarioInfo.number}: ${scenarioInfo.name}`}
+            onClick={event => event.stopPropagation()}
+            style={{
+              width: 'min(560px, calc(100vw - 40px))',
+              padding: 18,
+              borderRadius: 12,
+              border: '1px solid #55708a',
+              background: '#1a2634',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.6)',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: 12,
+                marginBottom: 12,
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: 20 }}>
+                Сценарий {scenarioInfo.number}: {scenarioInfo.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setScenarioOpen(false)}
+                aria-label="Закрыть информацию о сценарии"
+                style={{
+                  width: 30,
+                  height: 30,
+                  border: 'none',
+                  borderRadius: 6,
+                  background: '#3a4a5d',
+                  color: '#fff',
+                  fontSize: 17,
+                  lineHeight: 1,
+                  cursor: 'pointer',
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <div style={{ fontSize: 14, opacity: 0.8, marginBottom: 6 }}>
+              Условия победы:
+            </div>
+            <ul
+              style={{
+                margin: '0 0 14px 0',
+                paddingLeft: 20,
+                fontSize: 14,
+                lineHeight: 1.5,
+                opacity: 0.9,
+              }}
+            >
+              {scenarioInfo.conditions.map(condition => (
+                <li key={condition}>{condition}</li>
+              ))}
+            </ul>
+            <div
+              style={{
+                display: 'flex',
+                gap: 10,
+                flexWrap: 'wrap',
+                padding: '10px 12px',
+                borderRadius: 8,
+                background: '#24384d',
+                fontSize: 15,
+              }}
+            >
+              <span>
+                Игрок 1: <b>{currentScore.player1}</b> ПО
+              </span>
+              <span>
+                Игрок 2: <b>{currentScore.player2}</b> ПО
+              </span>
+            </div>
+            <div style={{ marginTop: 10, fontSize: 11, opacity: 0.65 }}>
+              💾 {lastSavedAt ? `Сохранено ${formatSaveTime(lastSavedAt)}` : 'Автосохранение включено'}
+            </div>
           </div>
         </div>
       )}
