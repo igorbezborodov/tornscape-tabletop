@@ -3,18 +3,21 @@ import {
   DAMAGE_TYPE_LABEL,
   DOMAIN_LABEL,
   type ActionTile,
+  type Unit,
 } from '../types/game';
 import { isAttackAction } from '../lib/actions';
 import {
   ACTION_KIND_ICON,
   DAMAGE_TYPE_STYLE,
   actionTags,
-  formatDicePool,
+  formatDicePoolDetailed,
+  formatRangeDistance,
 } from '../lib/actionPresentation';
 import DicePool from './DicePool';
 
 type ActionCardProps = {
   tile: ActionTile;
+  unit?: Unit;
   enabled: boolean;
   selected: boolean;
   disabledReason?: string;
@@ -36,6 +39,7 @@ const chipStyle = {
 
 const ActionCard = ({
   tile,
+  unit,
   enabled,
   selected,
   disabledReason,
@@ -44,7 +48,8 @@ const ActionCard = ({
   const attack = isAttackAction(tile);
   const damageStyle = DAMAGE_TYPE_STYLE[tile.damageType ?? 'physical'];
   const tags = actionTags(tile);
-  const poolText = formatDicePool(tile.pool);
+  const poolText = formatDicePoolDetailed(tile.pool);
+  const rangeText = formatRangeDistance(tile.range, tile.kind, unit?.size);
   return (
     <button
       type="button"
@@ -115,25 +120,45 @@ const ActionCard = ({
                 {DAMAGE_TYPE_LABEL[tile.damageType ?? 'physical']}
               </span>
             )}
-            <span style={chipStyle}>Дист. {tile.range}</span>
+            {rangeText && <span style={chipStyle}>Дист. {rangeText}</span>}
           </span>
         </>
       ) : (
-        <span
-          style={{
-            display: 'flex',
-            gap: 5,
-            flexWrap: 'wrap',
-            fontSize: 12,
-          }}
-        >
-          <span style={chipStyle}>Дист. {tile.range}</span>
-          {tile.description && (
-            <span style={{ opacity: 0.8, lineHeight: 1.35 }}>
-              {tile.description}
-            </span>
-          )}
-        </span>
+        <>
+          <span
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 7,
+              flexWrap: 'wrap',
+              fontSize: 12,
+            }}
+          >
+            {poolText ? (
+              <>
+                <DicePool pool={tile.pool ?? {}} size={10} />
+                <span style={{ opacity: 0.85 }}>Пул: {poolText}</span>
+              </>
+            ) : tile.reaction || tile.kind === 'defend' ? null : (
+              <span style={{ opacity: 0.7 }}>Бросок не требуется</span>
+            )}
+          </span>
+          <span
+            style={{
+              display: 'flex',
+              gap: 5,
+              flexWrap: 'wrap',
+              fontSize: 12,
+            }}
+          >
+            {rangeText && <span style={chipStyle}>Дист. {rangeText}</span>}
+            {tile.description && (
+              <span style={{ opacity: 0.8, lineHeight: 1.35 }}>
+                {tile.description}
+              </span>
+            )}
+          </span>
+        </>
       )}
 
       {(tags.length > 0 || tile.faithCost) && (

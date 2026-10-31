@@ -1,5 +1,6 @@
 import { isAttackAction } from './actions';
-import type { ActionKind, ActionTile, DamageType } from '../types/game';
+import { isHexsonMover } from './footprint';
+import type { ActionKind, ActionTile, DamageType, MiniSize } from '../types/game';
 
 /** Короткая пиктограмма вида Действия для карточек и боевой панели. */
 export const ACTION_KIND_ICON: Record<ActionKind, string> = {
@@ -50,6 +51,59 @@ export const formatDicePool = (
   if ((pool.mastery ?? 0) > 0) parts.push(`Маст. ${pool.mastery}`);
   if ((pool.defense ?? 0) > 0) parts.push(`Защ. ${pool.defense}`);
   return parts.join(' · ');
+};
+
+const DIE_COLOR_FORMS = {
+  attack: { one: 'красный', many: 'красных', label: 'Атаки' },
+  agility: { one: 'зелёный', many: 'зелёных', label: 'Ловкости' },
+  mastery: { one: 'чёрный', many: 'чёрных', label: 'Мастерства' },
+  defense: { one: 'белый', many: 'белых', label: 'Защиты' },
+} as const;
+
+const cubeWord = (count: number): string =>
+  count % 10 === 1 && count % 100 !== 11
+    ? 'кубик'
+    : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100)
+      ? 'кубика'
+      : 'кубиков';
+
+/** Подробный пул: «2 красных кубика Атаки · 1 зелёный кубик Ловкости». */
+export const formatDicePoolDetailed = (
+  pool: Partial<Record<'attack' | 'agility' | 'mastery' | 'defense', number>> | undefined,
+): string => {
+  if (!pool) return '';
+  return (['attack', 'agility', 'mastery', 'defense'] as const)
+    .filter(type => (pool[type] ?? 0) > 0)
+    .map(type => {
+      const count = pool[type] ?? 0;
+      const form = DIE_COLOR_FORMS[type];
+      return `${count} ${count === 1 ? form.one : form.many} ${cubeWord(count)} ${form.label}`;
+    })
+    .join(' · ');
+};
+
+/**
+ * Дальность с единицей измерения. Дистанционные атаки всегда считаются в
+ * Гексонах; остальные действия — по размеру активной миниатюры.
+ */
+export const formatRangeDistance = (
+  range: number | null | undefined,
+  kind: ActionKind | string,
+  size?: MiniSize | null,
+): string | null => {
+  if (range === null || range === undefined || range <= 0) return null;
+  const hexsons =
+    kind === 'rangedAttack' || Boolean(size && isHexsonMover(size as MiniSize));
+  const forms = hexsons
+    ? ['гексон', 'гексона', 'гексонов']
+    : ['гекс', 'гекса', 'гексов'];
+  const word =
+    range % 10 === 1 && range % 100 !== 11
+      ? forms[0]
+      : [2, 3, 4].includes(range % 10) && ![12, 13, 14].includes(range % 100)
+        ? forms[1]
+        : forms[2];
+  return `${range} ${word}`;
 };
 
 /** Правила Плитки, которые полезно видеть до выбора цели. */

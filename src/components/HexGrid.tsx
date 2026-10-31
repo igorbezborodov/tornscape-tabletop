@@ -12,6 +12,7 @@ import {
   unitFootprint,
 } from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
+import { formatDicePoolDetailed } from '../lib/actionPresentation';
 import {
   SCENARIO_MARKER_ICON,
   STATE_MARKER_ICON,
@@ -1246,7 +1247,7 @@ const HexGrid = () => {
       : hexToPixel(hovered.position);
     const iconRadius = circle?.radius ?? UNIT_RADIUS;
     const lines = [
-      `Кубики атакующего: Атака ${previewForecast.attack.attack} · Ловкость ${previewForecast.attack.agility} · Мастерство ${previewForecast.attack.mastery}`,
+      `Кубики атакующего: ${formatDicePoolDetailed(previewForecast.attack)}`,
       `Урон: ${previewForecast.damage} · ${
         previewForecast.kind === 'melee' ? 'Ближний бой' : 'Дистанционная'
       } · ${DAMAGE_TYPE_LABEL[previewForecast.damageType]}` +
@@ -1256,9 +1257,13 @@ const HexGrid = () => {
         (previewForecast.breaching ? ' · Пробивание' : ''),
       previewForecast.mustEvade
         ? 'Защита цели: недоступна (Сокрушительный Урон)'
-        : `Защита цели: Защита ${previewForecast.defense} · Ловкость ${previewForecast.agility}`,
-      `Уклонение: Ловкость ${previewForecast.evasionAgility}` +
-        (previewForecast.mustEvade ? ' (обязательно)' : ''),
+        : `Защита цели: ${formatDicePoolDetailed({
+            defense: previewForecast.defense,
+            agility: previewForecast.agility,
+          })}`,
+      `Уклонение: ${formatDicePoolDetailed({
+        agility: previewForecast.evasionAgility,
+      })}` + (previewForecast.mustEvade ? ' (обязательно)' : ''),
     ];
     if (targetPreview) {
       lines.push(

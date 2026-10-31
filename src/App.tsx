@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import HexGrid from './components/HexGrid';
 import SetupPanel from './components/SetupPanel';
 import type { RosterMap } from './components/ArmyBuilder';
@@ -38,7 +38,7 @@ import ActionCard from './components/ActionCard';
 import CombatDock from './components/CombatDock';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, secondaryTargetCandidates, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
-import { ACTION_GROUP_LABEL, actionGroupFor } from './lib/actionPresentation';
+import { ACTION_GROUP_LABEL, actionGroupFor, formatDicePoolDetailed } from './lib/actionPresentation';
 import { scenarioById, scoreMatch } from './lib/scenarios';
 import {
   DOMAIN_LABEL,
@@ -144,6 +144,7 @@ function App() {
     Record<string, 'defend' | 'evasion'>
   >({});
   const [secondaryStep, setSecondaryStep] = useState(0);
+  const logScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isGameStarted) return;
@@ -226,6 +227,15 @@ function App() {
       cancelled = true;
     };
   }, [battleJournal.finishedAt]);
+
+  useEffect(() => {
+    if (!logOpen) return;
+    const frame = requestAnimationFrame(() => {
+      const element = logScrollRef.current;
+      if (element) element.scrollTop = element.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [logOpen, logs]);
 
   const active = units.find(u => u.id === activeUnitId);
   // Реакции (Защита, Встречная Атака) заявляются в ход оппонента,
@@ -510,7 +520,11 @@ function App() {
       <div><b>{unit.name}</b> {unit.isLeader ? '· Лидер' : ''}</div>
       <div>Жизни: {unit.hp}/{unit.maxHp} · Движение: {unit.movement}</div>
       <div>
-        Защита: {unit.defensePool.defense} щит + {unit.defensePool.agility} ловк.
+        Защита:{' '}
+        {formatDicePoolDetailed({
+          defense: unit.defensePool.defense,
+          agility: unit.defensePool.agility,
+        }) || 'нет кубиков'}
         {unit.id === activeUnitId && unit.defenseBonus > 0 ? ` (+${unit.defenseBonus} от Реакции)` : ''}
       </div>
       <div>
@@ -684,6 +698,7 @@ function App() {
                           <ActionCard
                             key={tile.id}
                             tile={tile}
+                            unit={active}
                             enabled={affordable}
                             selected={isSelected}
                             disabledReason={disabledReason}
@@ -898,6 +913,7 @@ function App() {
           {!pendingAttack && pendingTargetId && selectedTarget && selectedAttackTile && (
             <CombatDock
               tile={selectedAttackTile}
+              attacker={active}
               target={selectedTarget}
               targetConfirmed={targetConfirmed}
               forecast={attackForecast}
@@ -1779,14 +1795,20 @@ function App() {
           <div style={{ fontSize: 12, opacity: 0.72, marginBottom: 6 }}>
             {logSaveStatus}
           </div>
+          <div style={{ fontSize: 11, opacity: 0.6, marginBottom: 6 }}>
+            Порядок: старые записи сверху → новые снизу.
+          </div>
           {battleJournal.entries.length > logs.length && (
             <div style={{ fontSize: 12, opacity: 0.7, marginBottom: 6 }}>
               В окне — последние {logs.length} записей; полный лог сохраняется
               на сервере при завершении партии.
             </div>
           )}
-          <div style={{ overflowY: 'auto', fontSize: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {logs.map(entry => (
+          <div
+            ref={logScrollRef}
+            style={{ overflowY: 'auto', fontSize: 14, display: 'flex', flexDirection: 'column', gap: 6 }}
+          >
+            {logs.slice().reverse().map(entry => (
               <div key={entry.id} style={{ borderBottom: '1px solid #3a4a5d', paddingBottom: 4 }}>
                 {entry.step && (
                   <span

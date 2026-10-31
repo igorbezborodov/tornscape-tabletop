@@ -12,6 +12,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import DicePool from './DicePool';
 import { deriveCombatStats, type RosterUnitOption } from '../lib/rosterRules';
 import { DAMAGE_TYPE_LABEL, MINI_SIZE_LABEL, type DamageType, type MiniSize } from '../types/game';
+import { formatDicePoolDetailed, formatRangeDistance } from '../lib/actionPresentation';
 
 type UnitCardModalProps = {
   unit: RosterUnitOption;
@@ -410,7 +411,14 @@ const UnitCardModal = ({
                     </div>
                     <div style={{ marginTop: 3, fontSize: 12, opacity: 0.75 }}>
                       {[
-                        action.range !== null ? `Дистанция ${action.range}` : null,
+                        (() => {
+                          const range = formatRangeDistance(
+                            action.range,
+                            action.kind,
+                            size,
+                          );
+                          return range ? `Дистанция ${range}` : null;
+                        })(),
                         action.damage !== null ? `Урон ${action.damage}` : 'Без урона',
                         damageLabel(action.damageType),
                       ]
@@ -426,9 +434,11 @@ const UnitCardModal = ({
                             alignItems: 'center',
                             gap: 5,
                             marginLeft: 6,
+                            flexWrap: 'wrap',
                           }}
                         >
-                          · Пул <DicePool pool={action.pool} size={12} />
+                          · Пул <DicePool pool={action.pool} size={12} />{' '}
+                          {formatDicePoolDetailed(action.pool)}
                         </span>
                       )}
                     </div>

@@ -10,11 +10,14 @@ import {
   DAMAGE_TYPE_STYLE,
   actionTags,
   formatDicePool,
+  formatDicePoolDetailed,
+  formatRangeDistance,
 } from '../lib/actionPresentation';
 import type { AttackForecast } from '../store/gameStore';
 
 type CombatDockProps = {
   tile: ActionTile;
+  attacker?: Unit;
   target: Unit;
   targetConfirmed: boolean;
   forecast: AttackForecast | null;
@@ -40,6 +43,7 @@ const chipStyle = {
 
 const CombatDock = ({
   tile,
+  attacker,
   target,
   targetConfirmed,
   forecast,
@@ -52,6 +56,7 @@ const CombatDock = ({
 }: CombatDockProps) => {
   const damageStyle = DAMAGE_TYPE_STYLE[tile.damageType ?? 'physical'];
   const tags = actionTags(tile);
+  const rangeText = formatRangeDistance(tile.range, tile.kind, attacker?.size);
   const shownAttack = forecast
     ? forecast.attack
     : tile.pool ?? { attack: 0, mastery: 0, agility: 0 };
@@ -119,7 +124,7 @@ const CombatDock = ({
         <span style={chipStyle}>
           {ACTION_LABEL[tile.kind]} · ◆{tile.timeCost}
         </span>
-        <span style={chipStyle}>Дист. {tile.range}</span>
+        {rangeText && <span style={chipStyle}>Дист. {rangeText}</span>}
         {tile.noDamageAttack ? (
           <span style={chipStyle}>Без урона</span>
         ) : (
@@ -153,7 +158,9 @@ const CombatDock = ({
         }}
       >
         <DicePool pool={shownAttack} size={11} />
-        <span style={{ opacity: 0.9 }}>{formatDicePool(shownAttack)}</span>
+        <span style={{ opacity: 0.9 }}>
+          {formatDicePoolDetailed(shownAttack)}
+        </span>
         {attackChanged && (
           <span style={{ opacity: 0.7, fontSize: 11 }}>
             база {formatDicePool(attackBase)}
@@ -183,8 +190,14 @@ const CombatDock = ({
           </div>
           {targetConfirmed && forecast ? (
             <div style={{ opacity: 0.9 }}>
-              Защита {forecast.defense}🛡 + {forecast.agility}🌀 · Уклонение{' '}
-              {forecast.evasionAgility}🌀
+              Защита цели:{' '}
+              {formatDicePoolDetailed({
+                defense: forecast.defense,
+                agility: forecast.agility,
+              }) || 'нет кубиков'}{' '}
+              · Уклонение:{' '}
+              {formatDicePoolDetailed({ agility: forecast.evasionAgility }) ||
+                'нет кубиков'}
               {forecast.appliedPiercing > 0
                 ? ` · Бронебойность −${forecast.appliedPiercing}`
                 : ''}

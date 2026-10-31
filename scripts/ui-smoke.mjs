@@ -113,7 +113,41 @@ try {
     console.log(`PASS layout ${width}px`);
     await context.close();
   }
+
+  // Подсказка броска для «Исследовать» и единицы дальности.
+  const investigateSave = readFileSync('tests/fixtures/investigate-ui.json', 'utf8');
+  const investigateContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const investigatePage = await investigateContext.newPage();
+  await investigatePage.addInitScript(value => {
+    localStorage.setItem('tornscape:save', value);
+  }, investigateSave);
+  await investigatePage.goto(SERVER);
+  await investigatePage.getByRole('button', { name: 'Продолжить' }).waitFor({ timeout: 10000 });
+  await investigatePage.getByRole('button', { name: 'Продолжить' }).click();
+  await investigatePage.getByText('ИССЛЕДОВАТЬ', { exact: true }).waitFor({ timeout: 10000 });
+  const investigateText = await investigatePage.locator('body').innerText();
+  check(
+    investigateText.includes('Пул: 2 красных кубика Атаки'),
+    'У «Исследовать» не показан цвет и количество кубиков',
+  );
+  check(
+    investigateText.includes('Дист. 3 гекса'),
+    'У «Исследовать» не указаны гексы в дальности',
+  );
+  console.log('PASS investigate dice/range');
+  const journalButton = investigatePage.getByRole('button', { name: /Журнал партии/ }).first();
+  if (await journalButton.count()) {
+    await journalButton.click();
+    await investigatePage.getByText('ПЕРВАЯ ЗАПИСЬ (старая)', { exact: true }).waitFor({ timeout: 5000 });
+    const journalText = await investigatePage.locator('body').innerText();
+    const first = journalText.indexOf('ПЕРВАЯ ЗАПИСЬ (старая)');
+    const middle = journalText.indexOf('ВТОРАЯ ЗАПИСЬ');
+    const newest = journalText.indexOf('ТРЕТЬЯ ЗАПИСЬ (новая)');
+    check(first >= 0 && first < middle && middle < newest, 'Журнал не идёт от старых записей к новым');
+    console.log('PASS journal chronological order');
+  }
+  await investigateContext.close();
 } finally {
   await browser.close();
 }
-console.log('UI smoke: Карты Богов — 2/2');
+console.log('UI smoke: 6/6');
