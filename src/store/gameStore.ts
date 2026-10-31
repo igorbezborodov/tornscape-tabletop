@@ -14098,12 +14098,22 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Поворот доступен только Крупной Пехоте и Огромным Миниатюрам.', 'Шаг 3');
       return;
     }
-    if (unit.deployed && state.setupStage !== 'deployment' && !unit.defenseArcs) {
-      log('Поворот следа доступен при расстановке.', 'Шаг 3');
+    if (
+      unit.deployed &&
+      state.setupStage !== 'deployment' &&
+      !unit.defenseArcs &&
+      !(
+        (unit.size === 'largeInfantry' || unit.size === 'huge') &&
+        state.phase === 'activation' &&
+        state.activation?.unitId === unit.id
+      )
+    ) {
+      log('Поворот доступен при расстановке или активной Крупной/Огромной миниатюре при движении.', 'Шаг 3');
       return;
     }
 
     const orientations = unit.defenseArcs ? 6 : orientationCount(unit.size);
+    const rotateStep = state.setupStage === 'deployment' ? 'Шаг 3' : 'Шаг 7';
     const orientation = unit.defenseArcs
       ? nextTechniqueOrientation(unit)
       : (unit.orientation + 1) % orientations;
@@ -14120,14 +14130,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const footprint = unitFootprint(rotated, state.hexsonCenters);
     if (!footprint.hexes.every(inBounds)) {
-      log('Повёрнутый след выходит за пределы поля.', 'Шаг 3');
+      log('Повёрнутый след выходит за пределы поля.', rotateStep);
       return;
     }
     const overlap = deployedUnits(state.units).some(
       item => item.id !== unit.id && unitsOverlap(item, rotated, state.hexsonCenters),
     );
     if (overlap) {
-      log('Повёрнутый след пересекается с другой Миниатюрой.', 'Шаг 3');
+      log('Повёрнутый след пересекается с другой Миниатюрой.', rotateStep);
       return;
     }
     if (state.setupStage === 'deployment' && unit.deployed) {
@@ -14142,7 +14152,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           orientation,
         )
       ) {
-        log('Повёрнутый след не помещается в Зоне Расстановки.', 'Шаг 3');
+        log('Повёрнутый след не помещается в Зоне Расстановки.', rotateStep);
         return;
       }
     }
@@ -14152,7 +14162,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
     log(
       `«${unit.name}» поворачивает след (ориентация ${orientation + 1}/${orientationCount(unit.size)}).`,
-      'Шаг 3',
+      rotateStep,
     );
   },
 

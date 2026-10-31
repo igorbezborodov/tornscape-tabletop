@@ -556,6 +556,13 @@ function App() {
   // Панель активной миниатюры: карточка с переворотом, состояние и Действия.
   const renderActiveUnitPanel = () => {
     if (setupStage !== 'complete') return null;
+    const canRotateActive = Boolean(
+      active &&
+        (active.defenseArcs ||
+          ((active.size === 'largeInfantry' || active.size === 'huge') &&
+            phase === 'activation' &&
+            activation?.unitId === active.id)),
+    );
 
     return (
       <div
@@ -588,7 +595,7 @@ function App() {
 
               {renderUnitStateInfo(active)}
 
-              {active.defenseArcs && (
+              {canRotateActive && active && (
                 <button
                   type="button"
                   onClick={() => rotateUnit(active.id)}
@@ -602,7 +609,9 @@ function App() {
                     fontSize: 12,
                   }}
                 >
-                  Повернуть: арка {(active.orientation ?? 0) + 1}/6
+                  {active.defenseArcs
+                    ? `Повернуть: арка ${(active.orientation ?? 0) + 1}/6`
+                    : `Повернуть след: ${(active.orientation ?? 0) + 1}/6`}
                 </button>
               )}
 
