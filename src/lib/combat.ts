@@ -1327,30 +1327,43 @@ export const stagedAttackPreview = (state: StagedAttack): AttackResult => {
 export const spendCrystalReroll = (
   state: StagedAttack,
   side: 'attack' | 'defense',
-  dieId?: string,
+  dieIds?: string[],
 ): StagedAttack => {
+  const rerollSelected = (
+    dice: DieResult[],
+    type: DieResult['type'],
+  ): { dice: DieResult[]; count: number } => {
+    const ids = dieIds?.length
+      ? dieIds
+      : dice
+          .filter(die => die.type === type && die.face === 'blank')
+          .slice(0, 1)
+          .map(die => die.id);
+    if (ids.length === 0) return { dice, count: 0 };
+    const next = [...dice];
+    let count = 0;
+    for (const id of ids) {
+      const index = next.findIndex(die => die.id === id && die.type === type);
+      if (index < 0) continue;
+      next[index] = rerollDie(next[index]);
+      count += 1;
+    }
+    return { dice: next, count };
+  };
+
   if (side === 'attack' && state.phase === 'attackerReroll' && !state.attackCrystalUsed) {
-    const index = dieId
-      ? state.attackDice.findIndex(
-          die => die.id === dieId && die.type === 'attack',
-        )
-      : state.attackDice.findIndex(
-          die => die.type === 'attack' && die.face === 'blank',
-        );
-    if (index < 0) return state;
-    const attackDice = [...state.attackDice];
-    const before = attackDice[index];
-    attackDice[index] = rerollDie(before);
+    const rerolled = rerollSelected(state.attackDice, 'attack');
+    if (rerolled.count === 0) return state;
     return {
       ...state,
-      attackDice,
+      attackDice: rerolled.dice,
       attackCrystalUsed: true,
       steps: [
         ...state.steps,
         {
           step: 4,
           title: 'Кристалл Эфира',
-          detail: `Переброшен Кубик Атаки за 1 Кристалл Эфира: ${describeDice([before])} → ${describeDice([attackDice[index]])}. Дальнейшие перебросы этого броска запрещены.`,
+          detail: `Переброшено Кубиков Атаки: ${rerolled.count} за ${rerolled.count} Кристалл(ов) Эфира. Дальнейшие перебросы этого броска запрещены.`,
         },
       ],
     };
@@ -1360,27 +1373,18 @@ export const spendCrystalReroll = (
     state.phase === 'defenderDefenseReroll' &&
     !state.defenseCrystalUsed
   ) {
-    const index = dieId
-      ? state.defenseDice.findIndex(
-          die => die.id === dieId && die.type === 'defense',
-        )
-      : state.defenseDice.findIndex(
-          die => die.type === 'defense' && die.face === 'blank',
-        );
-    if (index < 0) return state;
-    const defenseDice = [...state.defenseDice];
-    const before = defenseDice[index];
-    defenseDice[index] = rerollDie(before);
+    const rerolled = rerollSelected(state.defenseDice, 'defense');
+    if (rerolled.count === 0) return state;
     return {
       ...state,
-      defenseDice,
+      defenseDice: rerolled.dice,
       defenseCrystalUsed: true,
       steps: [
         ...state.steps,
         {
           step: 8,
           title: 'Кристалл Эфира',
-          detail: `Переброшен Кубик Защиты за 1 Кристалл Эфира: ${describeDice([before])} → ${describeDice([defenseDice[index]])}. Дальнейшие перебросы этого броска запрещены.`,
+          detail: `Переброшено Кубиков Защиты: ${rerolled.count} за ${rerolled.count} Кристалл(ов) Эфира. Дальнейшие перебросы этого броска запрещены.`,
         },
       ],
     };

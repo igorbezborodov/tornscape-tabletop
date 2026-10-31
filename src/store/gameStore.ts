@@ -3963,8 +3963,8 @@ export type GameState = {
   selectAttackTarget: (targetId: string) => void;
   /** Подтвердить текущий этап; skipAgility — отказаться от Шага 3/7. */
   continueAttack: (skipAgility?: boolean, agilityRerollIds?: string[]) => void;
-  /** Потратить Кристалл Эфира на выбранный кубик (или первый пустой). */
-  spendEtherCrystalReroll: (dieId?: string) => void;
+  /** Потратить Кристаллы Эфира на выбранные кубики (или первый пустой). */
+  spendEtherCrystalReroll: (dieIds?: string[]) => void;
   /** Шаг 10: как защищающийся использует Критические Успехи Защиты. */
   setDefenseCriticalStrategy: (strategy: 'cancelCritical' | 'counter') => void;
   confirmAttack: (
@@ -21582,7 +21582,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
   },
 
-  spendEtherCrystalReroll: dieId => {
+  spendEtherCrystalReroll: dieIds => {
     const state = get();
     const stage = state.pendingAttackStage;
     if (!stage) return;
@@ -21594,15 +21594,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Кристаллы Эфира тратятся только на Шагах 4 и 8.', 'Шаг 4');
       return;
     }
-    if ((state.crystals[actor.player] ?? 0) <= 0) {
-      log(`У «${actor.name}» нет Кристаллов Эфира.`, 'Шаг 4');
+    const side = stage.phase === 'attackerReroll' ? 'attack' : 'defense';
+    const dice = side === 'attack' ? stage.staged.attackDice : stage.staged.defenseDice;
+    const selected = dieIds?.filter(id =>
+      dice.some(die => die.id === id && die.type === side),
+    );
+    const selectedIds = selected?.length ? selected : undefined;
+    const count = selectedIds?.length ?? 1;
+    if ((state.crystals[actor.player] ?? 0) < count) {
+      log(
+        `У «${actor.name}» не хватает Кристаллов Эфира: нужно ${count}, есть ${state.crystals[actor.player] ?? 0}.`,
+        'Шаг 4',
+      );
       return;
     }
-    const next = spendCrystalReroll(
-      stage.staged,
-      stage.phase === 'attackerReroll' ? 'attack' : 'defense',
-      dieId,
-    );
+    const next = spendCrystalReroll(stage.staged, side, selectedIds);
     if (next === stage.staged) {
       log('Нет подходящего кубика для переброса за Кристалл Эфира.', 'Шаг 4');
       return;
@@ -21611,7 +21617,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       crystals: {
         ...state.crystals,
-        [actor.player]: state.crystals[actor.player] - 1,
+        [actor.player]: state.crystals[actor.player] - count,
       },
       pendingAttackStage: {
         ...stage,
@@ -21626,7 +21632,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         : state.pendingAttack,
     });
     log(
-      `«${actor.name}» тратит 1 Кристалл Эфира на переброс. Дальнейшие перебросы этого броска запрещены.`,
+      `«${actor.name}» тратит ${count} Кристалл(ов) Эфира на переброс ${count} кубик(ов). Дальнейшие перебросы этого броска запрещены.`,
       stage.phase === 'attackerReroll' ? 'Шаг 4' : 'Шаг 8',
     );
   },

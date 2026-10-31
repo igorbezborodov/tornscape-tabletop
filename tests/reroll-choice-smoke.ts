@@ -64,7 +64,7 @@ try {
       ],
     },
     'attack',
-    'success2',
+    ['success2'],
   );
   const crystalPicked = crystal.attackDice.find(item => item.id === 'success2')!;
   const crystalOther = crystal.attackDice.find(item => item.id === 'blank2')!;
@@ -76,6 +76,25 @@ try {
   }
   if (!crystal.attackCrystalUsed) {
     throw new Error('Кристалл не отмечен использованным');
+  }
+  const multi = spendCrystalReroll(
+    {
+      ...advanced.state,
+      phase: 'attackerReroll',
+      attackDice: [
+        die('multi-a', 'attack', 'success'),
+        die('multi-b', 'attack', 'blank'),
+      ],
+      attackCrystalUsed: false,
+    },
+    'attack',
+    ['multi-a', 'multi-b'],
+  );
+  if (
+    multi.attackDice.find(item => item.id === 'multi-a')!.face !== 'critical' ||
+    multi.attackDice.find(item => item.id === 'multi-b')!.face !== 'critical'
+  ) {
+    throw new Error('За несколько Кристаллов переброшены не все выбранные кубики');
   }
 } finally {
   Math.random = originalRandom;

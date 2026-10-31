@@ -1121,17 +1121,21 @@ function App() {
                   pendingAttackStage.phase === 'attackerReroll'
                     ? pendingAttackStage.staged.attackCrystalUsed
                     : pendingAttackStage.staged.defenseCrystalUsed;
+                const crystalBudget =
+                  crystalPhase && canSpendCrystal && !crystalUsed
+                    ? actorCrystals
+                    : 0;
                 const selectableRerollDice = agilityPhase
                   ? agilityDice.filter(die => agilityTypes.includes(die.type))
-                  : crystalPhase && canSpendCrystal && !crystalUsed
+                  : crystalPhase && crystalBudget > 0
                     ? crystalDice.filter(die => die.type === crystalType)
                     : [];
-                const toggleRerollDie = (id: string) => {
+                const toggleRerollDie = (id: string, budget: number) => {
                   setSelectedRerollIds(current => {
                     if (current.includes(id)) {
                       return current.filter(value => value !== id);
                     }
-                    if (current.length >= agilityBudget) return current;
+                    if (current.length >= budget) return current;
                     return [...current, id];
                   });
                 };
@@ -1182,7 +1186,7 @@ function App() {
                               <button
                                 key={die.id}
                                 type="button"
-                                onClick={() => toggleRerollDie(die.id)}
+                                onClick={() => toggleRerollDie(die.id, agilityBudget)}
                                 disabled={!selected && selectedRerollIds.length >= agilityBudget}
                                 style={{
                                   padding: '7px 9px',
@@ -1210,28 +1214,41 @@ function App() {
                     )}
                     {crystalPhase && (
                       <div style={{ fontSize: 12, opacity: 0.9 }}>
-                        {canSpendCrystal && !crystalUsed
-                          ? 'Выберите кубик для переброса за 1 Кристалл Эфира.'
+                        {crystalBudget > 0
+                          ? `Можно потратить до ${crystalBudget} Кристалл(ов) Эфира. Отметьте кубики для переброса.`
                           : 'Кристалл Эфира для этого броска недоступен или уже использован.'}
                         {selectableRerollDice.length > 0 && (
                           <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6 }}>
                             {selectableRerollDice.map(die => {
                               const meta = DIE_META[die.type];
+                              const selected = selectedRerollIds.includes(die.id);
                               return (
                                 <button
                                   key={die.id}
                                   type="button"
-                                  onClick={() => {
-                                    spendEtherCrystalReroll(die.id);
-                                    setSelectedRerollIds([]);
-                                  }}
+                                  onClick={() => toggleRerollDie(die.id, crystalBudget)}
+                                  disabled={
+                                    !selected &&
+                                    selectedRerollIds.length >= crystalBudget
+                                  }
                                   style={{
                                     padding: '7px 9px',
                                     borderRadius: 6,
-                                    border: '1px solid #4b647d',
-                                    background: meta.color,
+                                    border: selected
+                                      ? '2px solid #c9a227'
+                                      : '1px solid #4b647d',
+                                    background: selected ? '#4a5a2f' : meta.color,
                                     color: die.type === 'defense' ? '#101820' : '#fff',
-                                    cursor: 'pointer',
+                                    cursor:
+                                      !selected &&
+                                      selectedRerollIds.length >= crystalBudget
+                                        ? 'not-allowed'
+                                        : 'pointer',
+                                    opacity:
+                                      !selected &&
+                                      selectedRerollIds.length >= crystalBudget
+                                        ? 0.55
+                                        : 1,
                                     fontSize: 12,
                                   }}
                                 >
@@ -1290,6 +1307,29 @@ function App() {
                           </button>
                         </div>
                       )}
+                    {crystalPhase && crystalBudget > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ids = selectedRerollIds;
+                          setSelectedRerollIds([]);
+                          spendEtherCrystalReroll(ids);
+                        }}
+                        disabled={selectedRerollIds.length === 0}
+                        style={{
+                          ...phaseButtonStyle,
+                          fontSize: 15,
+                          padding: '10px',
+                          background: '#6b5bb5',
+                          opacity: selectedRerollIds.length === 0 ? 0.5 : 1,
+                          cursor:
+                            selectedRerollIds.length === 0 ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        Перебросить выбранные ({selectedRerollIds.length} за{' '}
+                        {selectedRerollIds.length} эфира)
+                      </button>
+                    )}
                     {agilityPhase ? (
                       <button
                         type="button"
