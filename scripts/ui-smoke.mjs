@@ -84,6 +84,35 @@ try {
     console.log(`PASS UI ${fixture.name}`);
     await context.close();
   }
+
+  // Адаптивность: на 1024 px компактные панели не должны давать
+  // горизонтальную прокрутку; на 1440 px панель Карт Богов видна целиком.
+  const layoutSave = readFileSync('tests/fixtures/lightning-faith-1.json', 'utf8');
+  for (const width of [1024, 1440]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    const page = await context.newPage();
+    await page.addInitScript(value => {
+      localStorage.setItem('tornscape:save', value);
+    }, layoutSave);
+    await page.goto(SERVER);
+    await page.getByRole('button', { name: 'Продолжить' }).waitFor({ timeout: 10000 });
+    await page.getByRole('button', { name: 'Продолжить' }).click();
+    await page.getByText('Карты Богов', { exact: true }).waitFor({ timeout: 10000 });
+    const layout = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      cards: [...document.querySelectorAll('button')].filter(
+        button => button.textContent?.trim() === 'Разыграть',
+      ).length,
+    }));
+    check(
+      layout.scrollWidth <= layout.innerWidth + 1,
+      `${width}px: горизонтальная прокрутка ${layout.scrollWidth} > ${layout.innerWidth}`,
+    );
+    check(layout.cards === 3, `${width}px: найдено карт ${layout.cards}`);
+    console.log(`PASS layout ${width}px`);
+    await context.close();
+  }
 } finally {
   await browser.close();
 }

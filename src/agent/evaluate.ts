@@ -88,15 +88,15 @@ export const expectedAttackValue = (
   return expected + kill + wounded;
 };
 
-const bestAttackFrom = (
+const attackOptionsFrom = (
   state: GameState,
   unit: Unit,
   position: HexCoord,
-): number => {
+): Array<{ value: number; targetId: string; timeCost: number; lethal: boolean }> => {
   const moved = { ...unit, position };
   return state.units
     .filter(enemy => enemy.player !== unit.player && alive(enemy))
-    .reduce((best, enemy) => {
+    .flatMap(enemy => {
       const tile = (unit.attackTiles ?? []).find(candidate => {
         if (
           candidate.kind !== 'meleeAttack' &&
@@ -114,9 +114,47 @@ const bestAttackFrom = (
         );
       });
       return tile
-        ? Math.max(best, expectedAttackValue(state, moved, enemy, tile))
-        : best;
-    }, 0);
+        ? [{
+            value: expectedAttackValue(state, moved, enemy, tile),
+            targetId: enemy.id,
+            timeCost: Math.max(1, tile.timeCost ?? 1),
+            lethal: (tile.damage ?? 0) >= enemy.hp,
+          }]
+        : [];
+    });
+};
+
+/**
+ * Двухшаговый темп hard: лучшая атака из позиции и, если после неё остаётся
+ * Маркер Времени, ещё одна атака. Вторая атака оценивается ниже первой,
+ * чтобы бот не жертвовал позицией только ради гипотетического темпа.
+ */
+const bestAttackSequenceFrom = (
+  state: GameState,
+  unit: Unit,
+  position: HexCoord,
+  budget: number,
+): number => {
+  const options = attackOptionsFrom(state, unit, position);
+  if (options.length === 0 || budget < 1) return 0;
+  let remaining = budget;
+  let total = 0;
+  const killedTargets = new Set<string>();
+  for (let step = 0; step < 2; step += 1) {
+    const available = options.filter(
+      option =>
+        option.timeCost <= remaining &&
+        !(option.lethal && killedTargets.has(option.targetId)),
+    );
+    if (available.length === 0) break;
+    const best = available.reduce((current, option) =>
+      option.value > current.value ? option : current,
+    );
+    total += best.value * (step === 0 ? 1 : 0.45);
+    remaining -= best.timeCost;
+    if (best.lethal) killedTargets.add(best.targetId);
+  }
+  return total;
 };
 
 const nearestMarkerDistance = (
@@ -137,9 +175,11 @@ const nearestMarkerDistance = (
 };
 
 // Веса подобраны self-play-регрессией hard vs normal (200 партий).
-const HARD_ATTACK_MOVE_WEIGHT = 0.6;
+const HARD_ATTACK_MOVE_WEIGHT_DUEL = 0.8;
+const HARD_ATTACK_MOVE_WEIGHT_TACTICAL = 1.2;
 const HARD_ADJACENCY_PENALTY = 0.3;
-const HARD_THREAT_WEIGHT = 0.6;
+const HARD_THREAT_WEIGHT_DUEL = 0.8;
+const HARD_THREAT_WEIGHT_TACTICAL = 0.8;
 const HARD_TARGET_WEIGHT = 2.2;
 const HARD_LEADER_TARGET_BONUS = 20;
 
@@ -175,13 +215,21 @@ const movementBonus = (
     tile => tile.id === state.activation?.selectedActionId,
   );
   const remaining = active.timeMarkers - (moveTile?.timeCost ?? 0);
+  const ownCount = state.units.filter(
+    unit => unit.player === active.player && alive(unit),
+  ).length;
+  const duel = ownCount <= 2;
   let bonus = 0;
   if (remaining >= 1) {
-    bonus += bestAttackFrom(state, active, to) * HARD_ATTACK_MOVE_WEIGHT;
+    bonus +=
+      bestAttackSequenceFrom(state, active, to, remaining) *
+      (duel
+        ? HARD_ATTACK_MOVE_WEIGHT_DUEL
+        : HARD_ATTACK_MOVE_WEIGHT_TACTICAL);
   }
   const moved = { ...active, position: to };
   const threatScale =
-    HARD_THREAT_WEIGHT *
+    (duel ? HARD_THREAT_WEIGHT_DUEL : HARD_THREAT_WEIGHT_TACTICAL) *
     (active.isLeader ? 1.5 : active.hp <= 3 ? 1.25 : 1);
   bonus -= threatAt(state, moved) * threatScale;
   const adjacentEnemies = state.units.filter(
@@ -230,6 +278,22 @@ export const lookaheadBonus = (
   let bonus = 0;
   if (command.type === 'move' && active) {
     bonus += movementBonus(state, active, command.to, profile);
+  }
+  if (command.type === 'selectAction' && active) {
+    const tile = activeActions(state).find(
+      item => item.id === command.actionId,
+    );
+    if (
+      tile &&
+      (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack')
+    ) {
+      const remaining = active.timeMarkers - (tile.timeCost ?? 1);
+      // Второй шаг hard: после выбранной атаки проверить, остаётся ли
+      // Маркер Времени на ещё одну атаку из той же позиции.
+      bonus +=
+        bestAttackSequenceFrom(state, active, active.position, remaining) *
+        0.25;
+    }
   }
   if (command.type === 'selectAttackTarget' && active) {
     const target = state.units.find(unit => unit.id === command.targetId);
