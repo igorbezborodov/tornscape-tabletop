@@ -14124,11 +14124,28 @@ export const useGameStore = create<GameState>((set, get) => ({
       const moved = usage?.movementDistance ?? 0;
       const spent = usage?.rotationCost ?? 0;
       const range = usage?.movementRange ?? 0;
-      if (moved <= 0) {
-        log('Сначала переместите миниатюру: поворот тратит 1 от дистанции движения.', 'Шаг 7');
+      const selectedMovement = state.activation?.selectedActionId
+        ? actionById(
+            unit,
+            state.activation.selectedActionId,
+            terrainAt(state.terrain, unit.position),
+          )
+        : undefined;
+      if (
+        moved <= 0 &&
+        selectedMovement &&
+        (selectedMovement.kind === 'step' ||
+          selectedMovement.kind === 'run' ||
+          selectedMovement.kind === 'rush' ||
+          selectedMovement.kind === 'leap')
+      ) {
+        log(
+          'Поворот доступен до заявления движения или после перемещения — сейчас маршрут уже выбран.',
+          'Шаг 7',
+        );
         return;
       }
-      if (moved + spent + 1 > range) {
+      if (moved > 0 && moved + spent + 1 > range) {
         log('Для поворота не хватает дистанции движения: он стоит 1 Гекс/Гексон.', 'Шаг 7');
         return;
       }
@@ -20824,12 +20841,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       tile.kind === 'leap'
     ) {
       const profile = movementProfile(state, unit, tile.kind === 'leap');
-      const range =
+      const movementRange =
         tile.kind === 'rush' || tile.kind === 'leap'
           ? Math.max(0, tile.range)
           : tile.kind === 'run'
             ? effectiveRunMovement(unit, terrain)
             : effectiveMovement(unit, terrain);
+      const range = Math.max(
+        0,
+        movementRange - (activation.usage.rotationCost ?? 0),
+      );
       const reachable = reachableAnchors(
         unit.position,
         range,
@@ -20851,7 +20872,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           ...activation,
           usage: {
             ...activation.usage,
-            movementRange: range,
+            movementRange,
             movementDistance: activation.usage.movementDistance ?? 0,
             rotationCost: activation.usage.rotationCost ?? 0,
           },
