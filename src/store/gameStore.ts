@@ -3962,9 +3962,9 @@ export type GameState = {
   moveActiveUnit: (to: HexCoord, path?: HexCoord[]) => boolean;
   selectAttackTarget: (targetId: string) => void;
   /** Подтвердить текущий этап; skipAgility — отказаться от Шага 3/7. */
-  continueAttack: (skipAgility?: boolean) => void;
-  /** Потратить 1 Кристалл Эфира на переброс кубика на Шаге 4 или 8. */
-  spendEtherCrystalReroll: () => void;
+  continueAttack: (skipAgility?: boolean, agilityRerollIds?: string[]) => void;
+  /** Потратить Кристалл Эфира на выбранный кубик (или первый пустой). */
+  spendEtherCrystalReroll: (dieId?: string) => void;
   /** Шаг 10: как защищающийся использует Критические Успехи Защиты. */
   setDefenseCriticalStrategy: (strategy: 'cancelCritical' | 'counter') => void;
   confirmAttack: (
@@ -3973,6 +3973,7 @@ export type GameState = {
       evasion?: boolean;
       skipReactions?: boolean;
       skipAgility?: boolean;
+      agilityRerollIds?: string[];
       /** Способ Защиты для каждой вторичной цели, выбранный до броска. */
       secondaryDefense?: Record<string, 'defend' | 'evasion'>;
       /** Вторичные цели, зафиксированные до броска атакующего. */
@@ -21536,7 +21537,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     return true;
   },
 
-  continueAttack: (skipAgility = false) => {
+  continueAttack: (skipAgility = false, agilityRerollIds) => {
     const state = get();
     const stage = state.pendingAttackStage;
     if (!stage) return;
@@ -21557,7 +21558,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         return;
       }
     }
-    get().confirmAttack(stage.targetId, { skipReactions: true, skipAgility });
+    get().confirmAttack(stage.targetId, {
+      skipReactions: true,
+      skipAgility,
+      agilityRerollIds,
+    });
   },
 
   setDefenseCriticalStrategy: strategy => {
@@ -21577,7 +21582,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
   },
 
-  spendEtherCrystalReroll: () => {
+  spendEtherCrystalReroll: dieId => {
     const state = get();
     const stage = state.pendingAttackStage;
     if (!stage) return;
@@ -21596,6 +21601,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const next = spendCrystalReroll(
       stage.staged,
       stage.phase === 'attackerReroll' ? 'attack' : 'defense',
+      dieId,
     );
     if (next === stage.staged) {
       log('Нет подходящего кубика для переброса за Кристалл Эфира.', 'Шаг 4');
@@ -22160,6 +22166,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const advanced = advanceStagedAttack(refreshedStaged, {
       skipAgility: options.skipAgility,
+      agilityRerollIds: options.agilityRerollIds,
     });
     const nextStage = advanced.state;
 

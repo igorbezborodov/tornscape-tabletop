@@ -2625,7 +2625,9 @@ const HexGrid = () => {
               </button>
             )}
           {activeDeployUnit &&
-            (activeDeployUnit.size === 'largeInfantry' || activeDeployUnit.size === 'huge') && (
+            (activeDeployUnit.size === 'largeInfantry' ||
+              activeDeployUnit.size === 'huge' ||
+              Boolean(activeDeployUnit.defenseArcs)) && (
               <button
                 type="button"
                 onClick={() => rotateUnit(activeDeployUnit.id)}

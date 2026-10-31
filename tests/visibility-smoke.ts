@@ -36,11 +36,11 @@ const terrain = new Map([
 // Цель стоит в Гексе, который действительно смежен с укрытием.
 const target = unit('target', { q: 5, r: -1 });
 
-// Атакующий на той же Линии Гексонов, что и цель, видит её, даже если
-// формально находится в секторе Слепой Зоны или рядом с укрытием.
+// Атакующий на одной Линии Гексонов с целью, но укрытие находится между
+// ними — цель скрыта.
 const sameLine = unit('same-line', { q: 0, r: 0 });
-if (!canSee(sameLine, target, terrain, centers).visible) {
-  throw new Error('Цель на одной Линии Гексонов не должна быть скрыта');
+if (canSee(sameLine, target, terrain, centers).visible) {
+  throw new Error('Цель за укрытием на одной Линии Гексонов должна быть скрыта');
 }
 
 // Атакующий с противоположной от укрытия стороны — в Слепой Зоне.
@@ -61,10 +61,6 @@ if (!canSee(behindCover, farInAdjacentHexson, terrain, centers).visible) {
 // Если укрытие у самого стрелка, его Слепая Зона тоже скрывает цель.
 if (canSee(target, behindCover, terrain, centers).visible) {
   throw new Error('Стрелок у укрытия не должен видеть цель в своей Слепой Зоне');
-}
-
-if (!canSee(sameLine, target, terrain, centers).visible) {
-  throw new Error('Проверка линии видимости нестабильна');
 }
 
 const vortex = createWhirlwind({ q: 0, r: 0 });

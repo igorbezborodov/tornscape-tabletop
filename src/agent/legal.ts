@@ -20,7 +20,7 @@ import {
   unitsAdjacent,
 } from '../lib/footprint';
 import { checkActionLegality } from '../lib/actions';
-import { hasPrayerWallProtection, isProtectedByDefenderOfWeak, targetMaxRange } from '../lib/abilities';
+import { hasAbility, hasPrayerWallProtection, isProtectedByDefenderOfWeak, targetMaxRange } from '../lib/abilities';
 import { defenseArcFor } from '../lib/technique';
 import { hexKey, hexNeighbors } from '../lib/hex';
 import type {
@@ -68,6 +68,35 @@ const actionUseful = (
 ): boolean => {
   if (tile.kind === 'takeItem') {
     return takeItemCandidates(state, unit).length > 0;
+  }
+  if (
+    (tile.kind === 'step' || tile.kind === 'run') &&
+    hasAbility(unit, 'ФАНАТИК') &&
+    state.units.some(
+      enemy =>
+        enemy.player !== unit.player &&
+        !enemy.dead &&
+        enemy.hp > 0 &&
+        enemy.deployed &&
+        unitsAdjacent(enemy, unit, state.hexsonCenters),
+    )
+  ) {
+    return false;
+  }
+  if (
+    (tile.kind === 'step' || tile.kind === 'run') &&
+    (unit.size === 'infantry' || unit.size === 'largeInfantry') &&
+    state.units.some(
+      enemy =>
+        enemy.player !== unit.player &&
+        !enemy.dead &&
+        enemy.hp > 0 &&
+        enemy.deployed &&
+        hasAbility(enemy, 'УДУШАЮЩИЕ ОБЪЯТЬЯ') &&
+        unitsAdjacent(enemy, unit, state.hexsonCenters),
+    )
+  ) {
+    return false;
   }
   if (tile.kind === 'healWounds') {
     return unit.stateMarkers.includes('bleeding');

@@ -258,6 +258,7 @@ const applyAgility = (
   dice: DieResult[],
   targetTypes: Array<DieResult['type']>,
   onReroll?: (die: DieResult, next: DieResult) => void,
+  selectedIds?: string[],
 ): DieResult[] => {
   const result = [...dice];
   const agilitySuccesses = result.filter(
@@ -265,6 +266,24 @@ const applyAgility = (
   ).length;
 
   if (agilitySuccesses === 0) return result;
+
+  // Явный выбор игрока: перебрасываем ровно отмеченные кубики, не трогая
+  // успехи, которые он хочет сохранить.
+  if (selectedIds) {
+    let budget = agilitySuccesses;
+    for (const id of selectedIds) {
+      if (budget <= 0) break;
+      const index = result.findIndex(die => die.id === id);
+      if (index < 0) continue;
+      const before = result[index];
+      if (!targetTypes.includes(before.type)) continue;
+      const after = rerollDie(before);
+      result[index] = after;
+      budget -= 1;
+      onReroll?.(before, after);
+    }
+    return result;
+  }
 
   const rerollable = () =>
     result
@@ -1308,11 +1327,16 @@ export const stagedAttackPreview = (state: StagedAttack): AttackResult => {
 export const spendCrystalReroll = (
   state: StagedAttack,
   side: 'attack' | 'defense',
+  dieId?: string,
 ): StagedAttack => {
   if (side === 'attack' && state.phase === 'attackerReroll' && !state.attackCrystalUsed) {
-    const index = state.attackDice.findIndex(
-      die => die.type === 'attack' && die.face === 'blank',
-    );
+    const index = dieId
+      ? state.attackDice.findIndex(
+          die => die.id === dieId && die.type === 'attack',
+        )
+      : state.attackDice.findIndex(
+          die => die.type === 'attack' && die.face === 'blank',
+        );
     if (index < 0) return state;
     const attackDice = [...state.attackDice];
     const before = attackDice[index];
@@ -1336,9 +1360,13 @@ export const spendCrystalReroll = (
     state.phase === 'defenderDefenseReroll' &&
     !state.defenseCrystalUsed
   ) {
-    const index = state.defenseDice.findIndex(
-      die => die.type === 'defense' && die.face === 'blank',
-    );
+    const index = dieId
+      ? state.defenseDice.findIndex(
+          die => die.id === dieId && die.type === 'defense',
+        )
+      : state.defenseDice.findIndex(
+          die => die.type === 'defense' && die.face === 'blank',
+        );
     if (index < 0) return state;
     const defenseDice = [...state.defenseDice];
     const before = defenseDice[index];
@@ -1366,7 +1394,7 @@ export const spendCrystalReroll = (
  */
 export const advanceStagedAttack = (
   state: StagedAttack,
-  options: { skipAgility?: boolean } = {},
+  options: { skipAgility?: boolean; agilityRerollIds?: string[] } = {},
 ): { state: StagedAttack; result?: AttackResult } => {
   const next: StagedAttack = { ...state, steps: [...state.steps] };
   const setup = effectSetup(next.ctx);
@@ -1374,7 +1402,12 @@ export const advanceStagedAttack = (
   switch (state.phase) {
     case 'attackAgility': {
       if (!options.skipAgility) {
-        next.attackDice = applyAgility(state.attackDice, ['attack', 'mastery']);
+        next.attackDice = applyAgility(
+          state.attackDice,
+          ['attack', 'mastery'],
+          undefined,
+          options.agilityRerollIds,
+        );
       }
       next.attackAfterAgility = [...next.attackDice];
       next.steps.push({
@@ -1520,6 +1553,8 @@ export const advanceStagedAttack = (
         next.defenseDice = applyAgility(
           next.defenseDice,
           next.ctx.evasion ? [] : ['defense'],
+          undefined,
+          options.agilityRerollIds,
         );
       }
       next.steps.push({

@@ -137,15 +137,6 @@ export type VisibilityResult = {
  *  - Большая: Слепая Зона — одна Линия Гексонов (узкий сектор);
  *  - Огромная: Укрытия не получает, её видят все.
  */
-const onSameHexsonLine = (a: HexCoord, b: HexCoord): boolean => {
-  const delta = { q: a.q - b.q, r: a.r - b.r };
-  return HEXSON_DIRS.some(
-    direction =>
-      delta.q * direction.r - delta.r * direction.q === 0 &&
-      delta.q * direction.q + delta.r * direction.r > 0,
-  );
-};
-
 /** Скрыт ли `other` от `observer` укрытием, за которым стоит сам observer. */
 const blindedByOwnCover = (
   observer: Unit,
@@ -157,12 +148,6 @@ const blindedByOwnCover = (
   if (observer.size === 'huge') return false;
   const observerCenter = hexsonOf(observer.position, hexsonCenters);
   const otherCenter = hexsonOf(other.position, hexsonCenters);
-  if (
-    hexKey(observerCenter) === hexKey(otherCenter) ||
-    onSameHexsonLine(observerCenter, otherCenter)
-  ) {
-    return false;
-  }
   const observerNeighbourHexes = new Set(
     unitFootprint(observer, hexsonCenters).hexes.flatMap(hex =>
       [hex, ...hexNeighbors(hex)].map(hexKey),
@@ -227,11 +212,8 @@ export const canSee = (
   }
   const attackerCenter = hexsonOf(attacker.position, hexsonCenters);
   const targetCenter = hexsonOf(target.position, hexsonCenters);
-  if (
-    hexKey(attackerCenter) === hexKey(targetCenter) ||
-    onSameHexsonLine(attackerCenter, targetCenter)
-  ) {
-    // В одном Гексоне или на одной Линии Гексонов укрытие не мешает.
+  if (hexKey(attackerCenter) === hexKey(targetCenter)) {
+    // В одном Гексоне укрытие между миниатюрами невозможно.
     return { visible: true, hidden: false, inBlindZone: false };
   }
 
