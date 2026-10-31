@@ -26,7 +26,8 @@
     "browser:open": "node scripts/browser.mjs open",
     "browser:see": "node scripts/browser.mjs see",
     "browser:shot": "node scripts/browser.mjs screenshot",
-    "postinstall": "prisma skills sync || exit 0"
+    "postinstall": "prisma skills sync || exit 0",
+    "ui:smoke": "node scripts/ui-smoke.mjs"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.10.1",
