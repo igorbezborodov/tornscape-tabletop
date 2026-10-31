@@ -599,6 +599,11 @@ function App() {
                 <button
                   type="button"
                   onClick={() => rotateUnit(active.id)}
+                  title={
+                    active.defenseArcs
+                      ? 'Повернуть арки Техники'
+                      : 'Поворот тратит 1 от дистанции движения; сначала переместите миниатюру.'
+                  }
                   style={{
                     padding: '5px 9px',
                     borderRadius: 5,
@@ -611,7 +616,7 @@ function App() {
                 >
                   {active.defenseArcs
                     ? `Повернуть: арка ${(active.orientation ?? 0) + 1}/6`
-                    : `Повернуть след: ${(active.orientation ?? 0) + 1}/6`}
+                    : `Повернуть след (−1): ${(active.orientation ?? 0) + 1}/6`}
                 </button>
               )}
 

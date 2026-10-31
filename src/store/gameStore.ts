@@ -14114,6 +14114,25 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const orientations = unit.defenseArcs ? 6 : orientationCount(unit.size);
     const rotateStep = state.setupStage === 'deployment' ? 'Шаг 3' : 'Шаг 7';
+    const battleTraceRotation =
+      unit.deployed &&
+      state.setupStage !== 'deployment' &&
+      !unit.defenseArcs &&
+      (unit.size === 'largeInfantry' || unit.size === 'huge');
+    if (battleTraceRotation) {
+      const usage = state.activation?.usage;
+      const moved = usage?.movementDistance ?? 0;
+      const spent = usage?.rotationCost ?? 0;
+      const range = usage?.movementRange ?? 0;
+      if (moved <= 0) {
+        log('Сначала переместите миниатюру: поворот тратит 1 от дистанции движения.', 'Шаг 7');
+        return;
+      }
+      if (moved + spent + 1 > range) {
+        log('Для поворота не хватает дистанции движения: он стоит 1 Гекс/Гексон.', 'Шаг 7');
+        return;
+      }
+    }
     const orientation = unit.defenseArcs
       ? nextTechniqueOrientation(unit)
       : (unit.orientation + 1) % orientations;
@@ -14159,9 +14178,21 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     set({
       units: state.units.map(item => (item.id === unit.id ? rotated : item)),
+      ...(battleTraceRotation && state.activation
+        ? {
+            activation: {
+              ...state.activation,
+              usage: {
+                ...state.activation.usage,
+                rotationCost:
+                  (state.activation.usage.rotationCost ?? 0) + 1,
+              },
+            },
+          }
+        : {}),
     });
     log(
-      `«${unit.name}» поворачивает след (ориентация ${orientation + 1}/${orientationCount(unit.size)}).`,
+      `«${unit.name}» поворачивает след (ориентация ${orientation + 1}/${orientationCount(unit.size)})${battleTraceRotation ? ': −1 от дистанции движения' : ''}.`,
       rotateStep,
     );
   },
@@ -20818,6 +20849,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({
         activation: {
           ...activation,
+          usage: {
+            ...activation.usage,
+            movementRange: range,
+            movementDistance: activation.usage.movementDistance ?? 0,
+            rotationCost: activation.usage.rotationCost ?? 0,
+          },
           selectedActionId: tile.id,
           reachable,
           targetIds: [],
@@ -21501,6 +21538,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           actionIds: [...activation.usage.actionIds, tile.id],
           attackUsed: activation.usage.attackUsed,
           timeSpent: activation.usage.timeSpent + tile.timeCost,
+          rotationCost: activation.usage.rotationCost ?? 0,
+          movementRange:
+            activation.usage.movementRange ?? Math.max(0, path.length - 1),
+          movementDistance:
+            (activation.usage.movementDistance ?? 0) +
+            Math.max(0, path.length - 1),
         },
         selectedActionId: null,
         reachable: [],

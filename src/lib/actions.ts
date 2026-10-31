@@ -261,6 +261,12 @@ export type ActivationUsage = {
   attackUsed: boolean;
   /** Потрачено Маркеров Времени на действия (без учёта штрафов). */
   timeSpent: number;
+  /** Повороты Крупной/Огромной миниатюры, потраченные из дистанции движения. */
+  rotationCost?: number;
+  /** Пройденная дистанция движения в Гексах/Гексонах. */
+  movementDistance?: number;
+  /** Полная дистанция выбранного движения. */
+  movementRange?: number;
 };
 
 export type ActionLegality = { allowed: boolean; reason?: string };
