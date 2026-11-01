@@ -139,7 +139,10 @@ const HexGrid = () => {
     resolveSurfacePlacement,
     pendingBellyEmptying,
     resolveBellyEmptying,
+    pendingSmokeCharge,
+    resolveSmokeCharge,
     resolveDisplacement,
+    chooseEquipmentChoice,
     selectTakeItemTarget,
     deployUnit,
     deployToReserve,
@@ -599,6 +602,54 @@ const HexGrid = () => {
   const bellyOptionKeys = useMemo(
     () => new Set(pendingBellyEmptying?.options.map(hexKey) ?? []),
     [pendingBellyEmptying],
+  );
+
+  const equipmentChoiceRequest = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(
+          request =>
+            request.payload?.purpose === 'equipmentChoice' &&
+            request.kind === 'option',
+        ),
+    [selectionStack],
+  );
+  const equipmentHexOptionByHex = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!equipmentChoiceRequest) return map;
+    const kind = String(equipmentChoiceRequest.payload?.kind ?? '');
+    for (const option of equipmentChoiceRequest.options) {
+      if (kind === 'stasisPendant') {
+        const whirlwind = whirlwinds.find(item => item.id === option.id);
+        if (!whirlwind) continue;
+        for (const hex of hexesOfHexson(whirlwind.position)) {
+          map.set(hexKey(hex), option.id);
+        }
+        continue;
+      }
+      if (kind === 'wildForce' && /^-?\d+,-?\d+$/.test(option.id)) {
+        const [q, r] = option.id.split(',').map(Number);
+        const anchor = { q, r };
+        const cell = terrain.get(option.id);
+        const elementHexes =
+          cell && (cell.type === 'ruins' || cell.type === 'etherCrystals')
+            ? hexesOfHexson(hexsonOf(anchor, hexsonCenters)).filter(
+                hex => terrain.get(hexKey(hex))?.type === cell.type,
+              )
+            : [anchor];
+        for (const hex of elementHexes) map.set(hexKey(hex), option.id);
+      }
+    }
+    return map;
+  }, [equipmentChoiceRequest, hexsonCenters, terrain, whirlwinds]);
+  const equipmentHexKeys = useMemo(
+    () => new Set(equipmentHexOptionByHex.keys()),
+    [equipmentHexOptionByHex],
+  );
+  const smokeChargeKeys = useMemo(
+    () => new Set(pendingSmokeCharge?.candidateHexes.map(hexKey) ?? []),
+    [pendingSmokeCharge],
   );
 
   useEffect(() => {
@@ -1142,9 +1193,22 @@ const HexGrid = () => {
       return;
     }
 
+    // 0д. Снаряжение с выбором Вихря/ландшафта на поле.
+    if (equipmentChoiceRequest) {
+      const optionId = equipmentHexOptionByHex.get(key);
+      if (optionId) chooseEquipmentChoice(optionId);
+      return;
+    }
+
     // 0д. «Опустошение Брюха»: клик по подсвеченному Гексу.
     if (pendingBellyEmptying) {
       if (bellyOptionKeys.has(key)) resolveBellyEmptying(hex);
+      return;
+    }
+
+    // 0д. «Дымовой заряд»: клик по подсвеченному Гексу ставит жетон.
+    if (pendingSmokeCharge) {
+      if (smokeChargeKeys.has(key)) resolveSmokeCharge(hex);
       return;
     }
 
@@ -1305,6 +1369,8 @@ const HexGrid = () => {
     if (pendingFootprintKeys.has(key)) fill = '#4f7a4f';
     if (surfaceOptionKeys.has(key)) fill = '#3f6a5a';
     if (bellyOptionKeys.has(key)) fill = '#7a5a2f';
+    if (equipmentHexKeys.has(key)) fill = '#6a4f8a';
+    if (smokeChargeKeys.has(key)) fill = '#5a6a78';
     if (isTarget) fill = '#7a2a2a';
     // «Смещение»: все Гексы, куда цель может уйти.
     if (displacementOptionKeys.has(key)) fill = '#8a6a2f';

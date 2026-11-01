@@ -89,7 +89,8 @@ const WhirlwindMovementPanel = () => {
       {!pending && (
         <>
           <div style={{ fontSize: 13, opacity: 0.8 }}>
-            Выберите Вихрь, затем бросьте 2 Кубика Атаки.
+            Кликните Вихрь на поле или выберите его ниже, затем бросьте 2 Кубика
+            Атаки.
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {remainingWhirlwinds.map((whirlwind, index) => {
@@ -116,7 +117,7 @@ const WhirlwindMovementPanel = () => {
                 >
                   {whirlwind.isMaelstrom
                     ? `Эфирный Смерч · движение ${moveNumber}/${totalMoves}`
-                    : `Вихрь ${index + 1} · Гексон ${whirlwind.position.q},${whirlwind.position.r}`}
+                    : `Вихрь ${index + 1} · движение ${moveNumber}/${totalMoves} · Эфир ${whirlwind.etherCrystals}`}
                 </button>
               );
             })}

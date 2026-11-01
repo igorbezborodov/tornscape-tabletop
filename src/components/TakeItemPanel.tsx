@@ -50,7 +50,7 @@ const TakeItemPanel = () => {
               textAlign: 'left',
             }}
           >
-            {candidate.label} · {candidate.hex.q},{candidate.hex.r}
+            {candidate.label}
           </button>
         ))}
       </div>
