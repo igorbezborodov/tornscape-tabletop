@@ -22,6 +22,7 @@ import {
   isHazardTerrain,
   type DomainSlug,
   type HexCoord,
+  type PlayerId,
   type TerrainData,
   type TerrainType,
   type Unit,
@@ -65,6 +66,12 @@ const DOMAIN_COLOR: Record<DomainSlug, string> = {
   otraaks: '#c0392b',
   rouna: '#4a9a55',
   noktiis: '#7a6a9a',
+};
+
+/** Подсветка занятых Гексов — по цвету игрока, как жетоны сторон. */
+const PLAYER_FOOTPRINT_COLOR: Record<PlayerId, string> = {
+  player1: '#4d8fd6',
+  player2: '#d95757',
 };
 
 // Зум относительно точки (px, py) в координатах viewBox
@@ -722,16 +729,14 @@ const HexGrid = () => {
     return m;
   }, [units, hexsonCenters]);
 
-  /** Цвета Гексов, занятых Крупными/Большими/Огромными миниатюрами. */
-  const largeFootprintTints = useMemo(() => {
+  /** Цвета Гексов, занятых миниатюрами: цвет игрока. */
+  const unitFootprintTints = useMemo(() => {
     const m = new Map<string, string>();
     for (const unit of units) {
       if (unit.isItem || unit.hp <= 0 || !unit.deployed || unit.underground) {
         continue;
       }
-      if (unit.size === 'infantry') continue;
-      const domain = unit.domain ?? unit.faithDomains?.[0];
-      const color = domain ? DOMAIN_COLOR[domain] : '#8a7aa8';
+      const color = PLAYER_FOOTPRINT_COLOR[unit.player];
       for (const hex of unitFootprint(unit, hexsonCenters).hexes) {
         m.set(hexKey(hex), color);
       }
@@ -1684,27 +1689,6 @@ const HexGrid = () => {
             );
           })}
 
-          {/* Следы крупных миниатюр: цвет домена фракции. */}
-          <g pointerEvents="none">
-            {grid.map(hex => {
-              const key = hexKey(hex);
-              const color = largeFootprintTints.get(key);
-              if (!color) return null;
-              const { x, y } = hexToPixel(hex);
-              return (
-                <path
-                  key={`large-footprint-${key}`}
-                  d={hexPath(x, y, HEX_SIZE - HEX_INSET)}
-                  fill={color}
-                  fillOpacity={0.2}
-                  stroke={color}
-                  strokeOpacity={0.55}
-                  strokeWidth={GRID_STROKE * 1.5}
-                />
-              );
-            })}
-          </g>
-
           {/* Фоновые PNG-текстуры Объёмного Ландшафта и Эфирных Вихрей. */}
           <g pointerEvents="none">
             {coverHexsons.map(cover => {
@@ -1741,6 +1725,27 @@ const HexGrid = () => {
                     transform={`rotate(${whirlwind.angle} ${x} ${y})`}
                   />
                 </g>
+              );
+            })}
+          </g>
+
+          {/* Следы миниатюр: занятые Гексы подсвечены цветом игрока. */}
+          <g pointerEvents="none">
+            {grid.map(hex => {
+              const key = hexKey(hex);
+              const color = unitFootprintTints.get(key);
+              if (!color) return null;
+              const { x, y } = hexToPixel(hex);
+              return (
+                <path
+                  key={`unit-footprint-${key}`}
+                  d={hexPath(x, y, HEX_SIZE - HEX_INSET)}
+                  fill={color}
+                  fillOpacity={0.26}
+                  stroke={color}
+                  strokeOpacity={0.7}
+                  strokeWidth={GRID_STROKE * 1.5}
+                />
               );
             })}
           </g>
