@@ -100,4 +100,27 @@ if (!state.units.find(unit => unit.id === target.id)?.dead) {
   throw new Error('Цель не отмечена мёртвой');
 }
 
+// Журнал показывается старыми записями вверх: шаги одной атаки должны идти
+// сверху вниз в том же порядке, в котором они происходили.
+const displayedLogs = state.logs.slice().reverse().map(entry => entry.text);
+const attackStart = displayedLogs.findIndex(
+  text => text.includes('атакует') && text.includes('Тестовая атака'),
+);
+if (attackStart < 0) throw new Error('В журнале нет записи об объявлении атаки');
+const attackStepNumbers = displayedLogs
+  .slice(attackStart + 1)
+  .map(text => /^Шаг (\d+)/.exec(text))
+  .filter((match): match is RegExpExecArray => Boolean(match))
+  .map(match => Number(match[1]));
+if (attackStepNumbers.length < 2) {
+  throw new Error('После объявления атаки в журнале нет шагов расчёта');
+}
+for (let index = 1; index < attackStepNumbers.length; index += 1) {
+  if (attackStepNumbers[index]! < attackStepNumbers[index - 1]!) {
+    throw new Error(
+      `Шаги атаки в журнале идут не сверху вниз: ${attackStepNumbers.join(', ')}`,
+    );
+  }
+}
+
 console.log('journal-damage-death-smoke: ok');

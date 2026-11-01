@@ -3653,7 +3653,9 @@ function addLogs(entries: Array<string | { text: string; step?: string }>): void
       typeof entry === 'string' ? createNewLog(entry) : createNewLog(entry.text, entry.step),
     );
     return {
-      logs: [...created, ...state.logs].slice(0, 300),
+      // Журнал хранит записи новыми сверху; пачка приходит в хронологическом
+      // порядке, поэтому в начало кладём её в обратном порядке.
+      logs: [...created.slice().reverse(), ...state.logs].slice(0, 300),
       battleJournal: appendBattleJournalEntries(
         state.battleJournal ?? emptyBattleJournal(),
         created.map(entry => ({
@@ -24574,7 +24576,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             'Шаг 11: урон применён. Разыграйте Карты Богов «в момент смерти» или завершите Шаг 11.',
             'Шаг 11',
           ),
-          ...entries,
+          // Журнал хранит записи новыми сверху, а шаги атаки собраны по порядку.
+          ...entries.slice().reverse(),
           ...state.logs,
         ].slice(0, 300),
       });
@@ -25055,7 +25058,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             ),
             selection,
           ],
-          logs: [...entries, ...state.logs].slice(0, 300),
+          // Журнал хранит записи новыми сверху, а шаги атаки собраны по порядку.
+          logs: [...entries.slice().reverse(), ...state.logs].slice(0, 300),
         });
         return;
       }
@@ -25085,7 +25089,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingCounterPlan: null,
       activation: nextActivation,
       reachable: [],
-      logs: [...entries, ...state.logs].slice(0, 300),
+      // Журнал хранит записи новыми сверху, а шаги атаки собраны по порядку.
+      logs: [...entries.slice().reverse(), ...state.logs].slice(0, 300),
     });
 
     const targetAfterAttack = units.find(item => item.id === target.id);
