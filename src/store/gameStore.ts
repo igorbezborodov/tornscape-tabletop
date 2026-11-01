@@ -8086,6 +8086,24 @@ const godCardWindow = (
         '«Не-Жизнь» разыгрывается в отдельном окне после провального броска «Зомби» или «Сыворотки Не-Жизни».',
     };
   }
+  if (card.slug === 'luck' || card.slug === 'interference') {
+    const attackStage = state.pendingAttackStage;
+    const attackPhaseOk =
+      attackStage &&
+      ['attackAgility', 'attackerReroll', 'defenderReroll'].includes(
+        attackStage.phase,
+      );
+    const actionRoll = card.slug === 'luck' ? state.pendingActionRoll : null;
+    return actionRoll || attackPhaseOk
+      ? { allowed: true, reason: null }
+      : {
+          allowed: false,
+          reason:
+            card.slug === 'luck'
+              ? '«Удача»: только после броска кубиков Действия.'
+              : '«Помеха»: только после Броска Атаки.',
+        };
+  }
   if (state.pendingStep11 && !/момент смерти|конце шага 11/.test(text)) {
     return {
       allowed: false,
@@ -8328,13 +8346,16 @@ const godCardPlayGuard = (
   }
   if (card.slug === 'interference' || card.slug === 'luck') {
     const attackStage = state.pendingAttackStage;
-    if (
-      !attackStage ||
-      !['attackAgility', 'attackerReroll', 'defenderReroll'].includes(
+    const attackPhaseOk =
+      attackStage &&
+      ['attackAgility', 'attackerReroll', 'defenderReroll'].includes(
         attackStage.phase,
-      )
-    ) {
-      return `«${card.name}»: играется после Броска Атаки, до Броска Защиты.`;
+      );
+    const actionRoll = card.slug === 'luck' ? state.pendingActionRoll : null;
+    if (!actionRoll && !attackPhaseOk) {
+      return card.slug === 'luck'
+        ? '«Удача»: играется после Броска Атаки или броска Действия.'
+        : `«${card.name}»: играется после Броска Атаки, до Броска Защиты.`;
     }
   }
   if (card.slug === 'shield_of_fire') {
@@ -11936,7 +11957,25 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (operation.op === 'rerollAttackDice') {
           const stage = state.pendingAttackStage;
           if (!stage) {
-            entries.push(`«${card.name}»: нет активной атаки.`);
+            const pendingRoll = state.pendingActionRoll;
+            if (!pendingRoll) {
+              entries.push(`«${card.name}»: нет активной атаки или броска действия.`);
+              continue;
+            }
+            const dice = pendingRoll.dice.map(die => {
+              if (die.type !== 'attack') return die;
+              const successful =
+                die.face === 'success' || die.face === 'critical';
+              return successful === operation.successful
+                ? rerollDie(die)
+                : die;
+            });
+            set({
+              pendingActionRoll: { ...pendingRoll, dice },
+            });
+            entries.push(
+              `«${card.name}»: переброшены ${operation.successful ? 'успешные' : 'неуспешные'} Кубики Атаки действия → ${describeDice(dice)}.`,
+            );
             continue;
           }
           const attackDice = stage.attackDice.map(die => {
