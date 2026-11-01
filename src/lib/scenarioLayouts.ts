@@ -52,13 +52,16 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.299, y: 0.628 },
       { x: 0.533, y: 0.497 },
     ],
+    // Официальная схема: все шесть Вихрей стоят в среднем ряду
+    // 3/3/6 · Укрытие · 6/3/3. Координаты — центры Гексонов этого ряда;
+    // иначе крайние точки схемы «съезжают» на соседний ряд.
     whirlwinds: [
-      { x: 0.102, y: 0.503, ether: 3, orientation: 0 },
-      { x: 0.235, y: 0.496, ether: 3, orientation: 3 },
-      { x: 0.368, y: 0.503, ether: 6, orientation: 0 },
-      { x: 0.634, y: 0.497, ether: 6, orientation: 2 },
-      { x: 0.769, y: 0.501, ether: 3, orientation: 0 },
-      { x: 0.903, y: 0.496, ether: 3, orientation: 3 },
+      { x: 0.004, y: 0.491, ether: 3, orientation: 0 },
+      { x: 0.17, y: 0.494, ether: 3, orientation: 3 },
+      { x: 0.335, y: 0.497, ether: 6, orientation: 0 },
+      { x: 0.665, y: 0.503, ether: 6, orientation: 2 },
+      { x: 0.83, y: 0.506, ether: 3, orientation: 0 },
+      { x: 0.996, y: 0.509, ether: 3, orientation: 3 },
     ],
   },
 
@@ -206,7 +209,9 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
     ],
     whirlwinds: [
       { x: 0.438, y: 0.132, ether: 2, orientation: 2 },
-      { x: 0.568, y: 0.128, ether: 3, orientation: 1 },
+      // Верхняя пара Вихрей должна оставаться в верхнем ряду: точка
+      // привязана к соседнему Гексону, иначе Вихрь уходит за край поля.
+      { x: 0.67, y: 0.175, ether: 3, orientation: 1 },
       { x: 0.377, y: 0.506, ether: 3, orientation: 4 },
       { x: 0.501, y: 0.506, ether: 2, orientation: 0 },
       { x: 0.501, y: 0.755, ether: 3, orientation: 0 },

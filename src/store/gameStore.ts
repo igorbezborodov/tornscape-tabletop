@@ -13973,12 +13973,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     activationStartUnitId = null;
     set(data as Partial<GameState>);
 
-    // Старые сохранения сценария 10 могли быть созданы до исправления
-    // схемы. До выбора зон безопасно пересобрать поле по актуальной схеме;
-    // в идущей партии координаты не трогаем.
+    // Старые сохранения сценариев, схема которых исправлялась, могли быть
+    // созданы до исправления. До выбора зон безопасно пересобрать поле по
+    // актуальной схеме; в идущей партии координаты не трогаем.
     const hydrated = get();
     if (
-      hydrated.scenario === 'godsHearUs' &&
+      (hydrated.scenario === 'godsHearUs' ||
+        hydrated.scenario === 'lostRelic') &&
       (hydrated.setupStage === 'scenario' ||
         hydrated.setupStage === 'initiative' ||
         hydrated.setupStage === 'attacker')
@@ -13998,7 +13999,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         return { q, r };
       });
       const field = prepareScenarioField(
-        'godsHearUs',
+        hydrated.scenario,
         initialHexes,
         centers,
         { hazard },
@@ -14010,7 +14011,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         deploymentZones: field.zones,
       });
       log(
-        'Сценарий 10: поле пересобрано по актуальной схеме расстановки.',
+        `«${SCENARIOS[hydrated.scenario].name}»: поле пересобрано по актуальной схеме расстановки.`,
         'Загрузка',
       );
     }

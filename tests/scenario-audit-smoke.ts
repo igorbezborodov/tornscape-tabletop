@@ -1,6 +1,8 @@
-import { generateHexsonGrid } from '../src/lib/hex';
+import { generateHexsonGrid, hexKey } from '../src/lib/hex';
 import { prepareScenarioField } from '../src/lib/setup';
 import { SCENARIOS, emptyStats } from '../src/lib/scenarios';
+import { SCENARIO_LAYOUTS, SCENARIO_MARKERS } from '../src/lib/scenarioLayouts';
+import type { ScenarioId } from '../src/lib/scenarios';
 
 // «В Объятия Смерти»: пока Эфирная Нежить жива, оба игрока не получают
 // очки за её «уничтожение» — 0 убийств не равно ничьей по урону.
@@ -54,6 +56,74 @@ if (ethers.join('/') !== '3/2/6/2/6/2/3') {
   throw new Error(`Сценарий 10: неверный запас Эфира ${ethers.join('/')}`);
 }
 
+// Сценарий 2: шесть Вихрей стоят в среднем ряду по схеме
+// 3/3/6 · Укрытие · 6/3/3, без смещения на соседний ряд.
+const relicField = prepareScenarioField('lostRelic', grid.hexes, centers);
+const relicWhirlwinds = relicField.whirlwinds.map(
+  whirlwind =>
+    `${whirlwind.position.q},${whirlwind.position.r}:${whirlwind.etherCrystals}`,
+);
+const expectedRelic = '7,-7:3/8,-5:3/9,-3:6/11,1:6/12,3:3/13,5:3';
+if (relicWhirlwinds.join('/') !== expectedRelic) {
+  throw new Error(
+    `Сценарий 2: неверная расстановка Вихрей ${relicWhirlwinds.join('/')}`,
+  );
+}
+const relicRows = new Set(
+  relicField.whirlwinds.map(whirlwind => 2 * whirlwind.position.q - whirlwind.position.r),
+);
+if (relicRows.size !== 1) {
+  throw new Error('Сценарий 2: Вихри расставлены не в один ряд');
+}
+if (!relicField.terrain.has('10,-1')) {
+  throw new Error('Сценарий 2: центральное Укрытие не на месте');
+}
+
+// Все сценарии: Вихри, Укрытия и Маркеры должны расставляться без потерь,
+// дублей и наложений на Укрывающий Ландшафт.
+for (const [scenarioId, layout] of Object.entries(SCENARIO_LAYOUTS) as [
+  ScenarioId,
+  (typeof SCENARIO_LAYOUTS)[ScenarioId],
+][]) {
+  const scenarioField = prepareScenarioField(scenarioId, grid.hexes, centers);
+  if (scenarioField.whirlwinds.length !== layout.whirlwinds.length) {
+    throw new Error(
+      `${scenarioId}: ожидалось ${layout.whirlwinds.length} Вихрей, расставлено ${scenarioField.whirlwinds.length}`,
+    );
+  }
+  const placedEthers = scenarioField.whirlwinds.map(
+    whirlwind => whirlwind.etherCrystals,
+  );
+  const layoutEthers = layout.whirlwinds.map(point => point.ether);
+  if (placedEthers.join('/') !== layoutEthers.join('/')) {
+    throw new Error(
+      `${scenarioId}: запас Эфира ${placedEthers.join('/')} не совпадает со схемой ${layoutEthers.join('/')}`,
+    );
+  }
+  if (scenarioField.terrain.size !== layout.covers.length * 7) {
+    throw new Error(`${scenarioId}: не все Укрытия расставлены`);
+  }
+  const expectedMarkers = SCENARIO_MARKERS[scenarioId]?.length ?? 0;
+  if (scenarioField.markers.length !== expectedMarkers) {
+    throw new Error(
+      `${scenarioId}: ожидалось ${expectedMarkers} Маркеров, расставлено ${scenarioField.markers.length}`,
+    );
+  }
+  const whirlwindKeys = scenarioField.whirlwinds.map(whirlwind =>
+    hexKey(whirlwind.position),
+  );
+  if (new Set(whirlwindKeys).size !== whirlwindKeys.length) {
+    throw new Error(`${scenarioId}: два Вихря стоят на одном Гексоне`);
+  }
+  if (
+    scenarioField.whirlwinds.some(whirlwind =>
+      scenarioField.terrain.has(hexKey(whirlwind.position)),
+    )
+  ) {
+    throw new Error(`${scenarioId}: Вихрь стоит на Укрывающем Ландшафте`);
+  }
+}
+
 console.log(
-  'OK: сценарии 10 и 11 — Вихри, Эфирная Нежить и схема расстановки',
+  'OK: все 16 сценариев — Вихри, Укрытия и Маркеры; сценарии 2, 10 и 11 — схема и ПО',
 );
