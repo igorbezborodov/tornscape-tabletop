@@ -733,7 +733,7 @@ const HexGrid = () => {
   const unitFootprintTints = useMemo(() => {
     const m = new Map<string, string>();
     for (const unit of units) {
-      if (unit.isItem || unit.hp <= 0 || !unit.deployed || unit.underground) {
+      if (unit.hp <= 0 || !unit.deployed || unit.underground) {
         continue;
       }
       const color = PLAYER_FOOTPRINT_COLOR[unit.player];
