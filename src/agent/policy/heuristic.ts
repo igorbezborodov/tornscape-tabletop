@@ -711,6 +711,23 @@ const scoreCommand = (
         return command.optionId === 'confirm' ? 1 : 0;
       }
       if (prompt.kind === 'attackStage') {
+        const stage = state.pendingAttackStage;
+        if (
+          stage?.phase === 'comparison' &&
+          stage.ctx.kind === 'melee' &&
+          !stage.ctx.defenseCriticalStrategy
+        ) {
+          const attackCriticals = stage.attackDice.filter(
+            die => die.type === 'attack' && die.face === 'critical',
+          ).length;
+          const preferred =
+            attackCriticals > 0
+              ? 'defenseCritical:cancelCritical'
+              : 'defenseCritical:counter';
+          if (command.optionId === preferred) return 3;
+          if (command.optionId.startsWith('defenseCritical:')) return 2.5;
+          if (command.optionId === 'continue') return 1;
+        }
         if (command.optionId === 'continue') return 2;
         if (command.optionId === 'skipAgility') return 0;
         return 1;

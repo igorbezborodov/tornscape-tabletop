@@ -556,9 +556,21 @@ const commandsForAttackStage = (
 ): AgentCommand[] => {
   const stage = state.pendingAttackStage;
   if (!stage) return [];
-  const commands: AgentCommand[] = [
-    { type: 'promptOption', optionId: 'continue' },
-  ];
+  const commands: AgentCommand[] = [];
+  if (
+    stage.phase === 'comparison' &&
+    stage.ctx.kind === 'melee' &&
+    !stage.ctx.defenseCriticalStrategy
+  ) {
+    commands.push(
+      {
+        type: 'promptOption',
+        optionId: 'defenseCritical:cancelCritical',
+      },
+      { type: 'promptOption', optionId: 'defenseCritical:counter' },
+    );
+  }
+  commands.push({ type: 'promptOption', optionId: 'continue' });
   if (stage.phase === 'attackAgility' || stage.phase === 'defenseAgility') {
     commands.push({ type: 'promptOption', optionId: 'skipAgility' });
   }

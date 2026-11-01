@@ -108,11 +108,27 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     const attacker = state.units.find(unit => unit.id === stage.attackerId);
     const target = state.units.find(unit => unit.id === stage.targetId);
     const defenderOwns =
+      stage.phase === 'comparison' ||
       stage.phase === 'defenderReroll' ||
       stage.phase === 'defenseRoll' ||
       stage.phase === 'defenseAgility' ||
       stage.phase === 'defenderDefenseReroll';
     const owner = defenderOwns ? (target?.player ?? state.currentPlayer) : (attacker?.player ?? state.currentPlayer);
+    const defenseCriticalOptions =
+      stage.phase === 'comparison' &&
+      stage.ctx.kind === 'melee' &&
+      !stage.ctx.defenseCriticalStrategy
+        ? [
+            {
+              id: 'defenseCritical:cancelCritical',
+              label: 'Отменить критическую атаку',
+            },
+            {
+              id: 'defenseCritical:counter',
+              label: 'Наносить ответный урон',
+            },
+          ]
+        : [];
     return makePrompt(state, {
       kind: 'attackStage',
       player: owner,
@@ -122,7 +138,14 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
           : `Атака: этап «${stage.phase}»`,
       required: true,
       options: [
-        { id: 'continue', label: 'Продолжить атаку' },
+        ...defenseCriticalOptions,
+        {
+          id: 'continue',
+          label:
+            stage.phase === 'comparison'
+              ? 'Рассчитать урон'
+              : 'Продолжить атаку',
+        },
         { id: 'skipAgility', label: 'Отказаться от Ловкости' },
       ],
       payload: {
