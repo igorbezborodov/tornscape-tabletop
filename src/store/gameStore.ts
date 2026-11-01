@@ -14093,6 +14093,24 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
       }
     }
+
+    // В старых сохранениях мог остаться результат атаки исчезнувшей копии
+    // Кристального Двойника. Он перекрывает окно атаки оригинала.
+    const staleCopyAttack = afterHydrate.pendingAttack;
+    if (
+      staleCopyAttack &&
+      /^Копия «/.test(staleCopyAttack.attackerName) &&
+      !afterHydrate.units.some(
+        unit => unit.id === staleCopyAttack.attackerId,
+      ) &&
+      !afterHydrate.ethereal.copyActivation
+    ) {
+      set({ pendingAttack: null, pendingAttackStage: null });
+      log(
+        'Окно атаки Кристального Двойника снято: копия больше не на поле.',
+        'Загрузка',
+      );
+    }
   },
 
   setScenario: scenario => {
@@ -29574,6 +29592,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         pendingActivationGroupId: saved.pendingActivationGroupId,
         reachable: [],
         selectionStack: [],
+        // Результат атаки копии не должен перекрывать окно атаки оригинала.
+        pendingAttack: null,
+        pendingAttackStage: null,
         ethereal: nextEthereal,
       });
       log(
