@@ -28209,9 +28209,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         const portalDestinations = destinations(
           hex => {
             const footprint = footprintAt(unit, hex, state.hexsonCenters);
-            return footprint.hexes.some(cell =>
-              wwPositions.some(pos => hexDistance(cell, pos) === 1),
+            // «Смежный Гекс» — вне Гексона Вихря. Внутренние Гексоны
+            // находятся на расстоянии 1 от его центра, соседние — на 2.
+            const touchesWhirlwind = footprint.hexes.some(cell =>
+              wwPositions.some(pos => hexDistance(cell, pos) === 2),
             );
+            const insideWhirlwind = footprint.hexes.some(cell =>
+              wwPositions.some(pos => hexDistance(cell, pos) <= 1),
+            );
+            return touchesWhirlwind && !insideWhirlwind;
           },
           true,
         );
