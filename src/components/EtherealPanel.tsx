@@ -86,7 +86,8 @@ const EtherealPanel = () => {
     </button>
   );
   const specialHexOptions = (request?.options ?? []).filter(
-    option => !HEX_OPTION_ID.test(option.id),
+    option =>
+      !HEX_OPTION_ID.test(option.id) && !option.id.startsWith('whirlwind:'),
   );
 
   return (

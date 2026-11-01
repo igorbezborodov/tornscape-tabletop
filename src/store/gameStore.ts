@@ -2990,6 +2990,8 @@ type ActivationState = {
   selectedTargetId: string | null;
   /** Цель подтверждена; теперь можно заявлять Реакции и разрешать атаку. */
   targetConfirmed?: boolean;
+  /** Окно Реакций защитника-человека, пока атакующий — бот. */
+  humanReactionPending?: PlayerId;
   /** Кто может заявить Встречную Атаку по активной миниатюре. */
   counterOptions: CounterOption[];
   /** Заявленные Встречные Атаки — разрешаются одновременно с основной. */
@@ -22557,6 +22559,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         targetConfirmed: false,
         counterOptions: [],
         pendingCounters: [],
+        humanReactionPending: undefined,
       },
       // Новый выбор цели — новый выбор защищающегося.
       defenseChoice: 'defend',
@@ -22594,6 +22597,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(
         `«${target?.name ?? (markerTarget?.kind === 'undead' ? 'Эфирная Нежить' : 'Связанный Маркер')}» не является легальной целью.`,
         'Шаг 1',
+      );
+      return;
+    }
+
+    if (
+      activation.humanReactionPending &&
+      !options.skipReactions &&
+      activation.selectedTargetId === targetId
+    ) {
+      log(
+        'Сначала защитник должен объявить Реакцию или продолжить атаку.',
+        'Шаг 6',
       );
       return;
     }
@@ -22742,6 +22757,19 @@ export const useGameStore = create<GameState>((set, get) => ({
         !markerTarget && tile.kind === 'meleeAttack'
           ? counterOptionsFor(state, attacker)
           : [];
+      const controllers = useAgentConfigStore.getState().controllers;
+      const targetReactions = target
+        ? reactionChoicesFor(state).filter(
+            choice => choice.unitId === target.id,
+          )
+        : [];
+      const humanReactionPending =
+        target &&
+        (counterOptions.length > 0 || targetReactions.length > 0) &&
+        controllers[attacker.player]?.kind === 'bot' &&
+        controllers[target.player]?.kind === 'human'
+          ? target.player
+          : undefined;
       set({
         activation: {
           ...activation,
@@ -22752,6 +22780,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           counterDefenseChoice: undefined,
           pushFreeAttackChoice: undefined,
           protectorFreeAttackChoice: undefined,
+          humanReactionPending,
         },
         reachable: [],
       });
@@ -24430,6 +24459,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       counterDefenseChoice: undefined,
       pushFreeAttackChoice: undefined,
       protectorFreeAttackChoice: undefined,
+      humanReactionPending: undefined,
     };
 
     // «Ядовитое Облако»: успешная атака с правилом оставляет облако
@@ -26029,6 +26059,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           selectedTargetId: null,
           counterOptions: [],
           pendingCounters: [],
+          humanReactionPending: undefined,
         }
       : null;
 
@@ -28010,6 +28041,50 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     };
 
+    /**
+     * Выбор Эфирного Вихря на поле: подсвечивается весь Гексон Вихря,
+     * клик по любому его Гексу выбирает этот Вихрь.
+     */
+    const openWhirlwindChoice = (
+      stage: string,
+      title: string,
+      list: GameState['whirlwinds'],
+      payload: Record<string, unknown> = {},
+    ): void => {
+      if (list.length === 0) {
+        logs.push(
+          'Подходящих Эфирных Вихрей нет — эффект не применяется.',
+        );
+        finish();
+        return;
+      }
+      addLogs([
+        { text: `${intro}: ${effectText}.`, step: 'Эфирные Явления' },
+        ...logs.map(text => ({ text, step: 'Эфирные Явления' })),
+      ]);
+      get().openSelection({
+        kind: 'hex',
+        title,
+        required: true,
+        options: list.map(item => ({
+          id: `whirlwind:${item.id}`,
+          label: `Эфирный Вихрь ${hexKey(item.position)} · Эфир ${item.etherCrystals}`,
+        })),
+        payload: {
+          purpose: 'ethereal',
+          drawId: draw.id,
+          stage,
+          unitId: unit.id,
+          whirlwindId: context.whirlwindId,
+          ...payload,
+          player:
+            payload.chosenByOpponent === true
+              ? otherPlayer(context.player)
+              : context.player,
+        },
+      });
+    };
+
     /** Свободные окончания движения с проверкой следа и занятости. */
     const destinations = (
       predicate: (hex: HexCoord) => boolean,
@@ -28365,13 +28440,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
       case 'flow_of_chaos': {
         if (draw.side === 'positive') {
-          openChoice(
+          openWhirlwindChoice(
             'vortexTarget',
-            `${card.name}: выберите Эфирный Вихрь для движения`,
-            whirlwinds.map(item => ({
-              id: item.id,
-              label: `${item.position.q},${item.position.r} — Эфир ${item.etherCrystals}`,
-            })),
+            `${card.name}: выберите Эфирный Вихрь на поле`,
+            whirlwinds,
           );
           break;
         }
@@ -29237,7 +29309,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     if (payload.stage === 'vortexTarget') {
-      const vortex = state.whirlwinds.find(item => item.id === optionId);
+      const vortexId = optionId.startsWith('whirlwind:')
+        ? optionId.slice('whirlwind:'.length)
+        : optionId;
+      const vortex = state.whirlwinds.find(item => item.id === vortexId);
       if (!vortex) {
         finishChoice();
         return;

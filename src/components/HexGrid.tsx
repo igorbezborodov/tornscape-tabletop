@@ -135,6 +135,10 @@ const HexGrid = () => {
     pendingTakeItem,
     pendingDisplacement,
     pendingFreeAttackPlan,
+    pendingSurface,
+    resolveSurfacePlacement,
+    pendingBellyEmptying,
+    resolveBellyEmptying,
     resolveDisplacement,
     selectTakeItemTarget,
     deployUnit,
@@ -508,6 +512,15 @@ const HexGrid = () => {
       etherealHexRequest?.payload?.stage === 'etherealCopySpawn' &&
       Boolean(source && isHexsonMover(source.size));
     for (const option of etherealHexRequest?.options ?? []) {
+      if (option.id.startsWith('whirlwind:')) {
+        const id = option.id.slice('whirlwind:'.length);
+        const whirlwind = whirlwinds.find(item => item.id === id);
+        if (!whirlwind) continue;
+        for (const hex of hexesOfHexson(whirlwind.position)) {
+          map.set(hexKey(hex), option.id);
+        }
+        continue;
+      }
       const [qPart, rPart] = option.id.split(',');
       const q = Number(qPart);
       const r = Number(rPart);
@@ -519,7 +532,7 @@ const HexGrid = () => {
       for (const key of keys) map.set(key, option.id);
     }
     return map;
-  }, [etherealHexRequest, units]);
+  }, [etherealHexRequest, units, whirlwinds]);
   const etherealHexKeys = useMemo(
     () => new Set(etherealHexOptionByHex.keys()),
     [etherealHexOptionByHex],
@@ -577,6 +590,15 @@ const HexGrid = () => {
   const ambushHexKeys = useMemo(
     () => new Set(ambushHexRequest?.options.map(option => option.id) ?? []),
     [ambushHexRequest],
+  );
+
+  const surfaceOptionKeys = useMemo(
+    () => new Set(pendingSurface?.options.map(hexKey) ?? []),
+    [pendingSurface],
+  );
+  const bellyOptionKeys = useMemo(
+    () => new Set(pendingBellyEmptying?.options.map(hexKey) ?? []),
+    [pendingBellyEmptying],
   );
 
   useEffect(() => {
@@ -1114,6 +1136,18 @@ const HexGrid = () => {
       return;
     }
 
+    // 0д. «Выйти на поверхность»: клик по подсвеченному Гексу.
+    if (pendingSurface) {
+      if (surfaceOptionKeys.has(key)) resolveSurfacePlacement(hex);
+      return;
+    }
+
+    // 0д. «Опустошение Брюха»: клик по подсвеченному Гексу.
+    if (pendingBellyEmptying) {
+      if (bellyOptionKeys.has(key)) resolveBellyEmptying(hex);
+      return;
+    }
+
     // 0в. «Смещение»: выберите подсвеченный Гекс/Гексон.
     if (pendingDisplacement) {
       if (pendingDisplacement.phase !== 'hex') return;
@@ -1269,6 +1303,8 @@ const HexGrid = () => {
     if (movePathOptionKeys.has(key)) fill = '#3f7a5a';
     if (moveRouteKeys.has(key)) fill = '#7a6a35';
     if (pendingFootprintKeys.has(key)) fill = '#4f7a4f';
+    if (surfaceOptionKeys.has(key)) fill = '#3f6a5a';
+    if (bellyOptionKeys.has(key)) fill = '#7a5a2f';
     if (isTarget) fill = '#7a2a2a';
     // «Смещение»: все Гексы, куда цель может уйти.
     if (displacementOptionKeys.has(key)) fill = '#8a6a2f';

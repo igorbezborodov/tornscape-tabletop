@@ -149,9 +149,18 @@ let request = [...store.getState().selectionStack]
 if (!request || request.payload?.stage !== 'vortexTarget') {
   throw new Error('Течение Хаоса не предложило выбрать Вихрь');
 }
+if (request.kind !== 'hex') {
+  throw new Error('Течение Хаоса открыло список, а не выбор на поле');
+}
+const vortexOption = request.options.find(
+  option => option.id === `whirlwind:${whirlwind.id}`,
+);
+if (!vortexOption) {
+  throw new Error('Течение Хаоса не подсветило Вихрь на поле');
+}
 Math.random = () => 0.9;
 try {
-  store.getState().chooseEtherealOption(whirlwind.id);
+  store.getState().chooseEtherealOption(vortexOption.id);
 } finally {
   Math.random = originalRandom;
 }

@@ -701,6 +701,32 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
 
+  const reactionPending = state.activation?.humanReactionPending;
+  const reactionTargetId = state.activation?.selectedTargetId;
+  if (
+    reactionPending &&
+    reactionTargetId &&
+    !state.pendingAttack &&
+    !state.pendingAttackStage
+  ) {
+    const reactionTarget = state.units.find(
+      unit => unit.id === reactionTargetId,
+    );
+    return makePrompt(state, {
+      kind: 'selection',
+      player: reactionPending,
+      title: `Шаг 6: «${reactionTarget?.name ?? 'цель'}» может объявить Встречную Атаку или Реакцию`,
+      required: true,
+      options: [
+        { id: 'continue', label: 'Продолжить атаку без Встречной Атаки' },
+      ],
+      payload: {
+        purpose: 'humanReaction',
+        targetId: reactionTargetId,
+      },
+    });
+  }
+
   const selection = currentSelection(state.selectionStack);
   if (selection) {
     const payload = selection.payload ?? {};
