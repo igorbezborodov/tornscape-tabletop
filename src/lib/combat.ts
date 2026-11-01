@@ -190,6 +190,8 @@ export type AttackContext = {
     technique?: boolean;
     /** Атакующий находится в передней арке защищающегося. */
     frontArc?: boolean;
+    /** Дистанция от защищающегося до атакующего для ответного Крита Защиты. */
+    distanceToAttacker?: number;
   };
 };
 
@@ -312,6 +314,28 @@ const applyAgility = (
   }
 
   return result;
+};
+
+/**
+ * Переброс конкретных кубиков, выбранных игроком на Шагах 4/5/8/9.
+ * Если ids передан (в том числе пустым), автоматический выбор не делается:
+ * пустой список означает отказ от переброса.
+ */
+const rerollChosen = (
+  dice: DieResult[],
+  type: DieResult['type'],
+  count: number,
+  ids: string[] | undefined,
+): DieResult[] => {
+  if (ids === undefined) return dice;
+  if (count <= 0) return dice;
+  const chosen = new Set(
+    dice
+      .filter(die => die.type === type && ids.includes(die.id))
+      .slice(0, count)
+      .map(die => die.id),
+  );
+  return dice.map(die => (chosen.has(die.id) ? rerollDie(die) : die));
 };
 
 /** Переброс выбранных кубиков (шаги 4/5/8/9 и правило Плохой Видимости). */
@@ -813,16 +837,33 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   let counterDamage = 0;
   let canceledByDefense = 0;
   const defenderMelee = ctx.defender?.meleeAction;
+  const counterRange = defenderMelee?.range ?? 0;
+  const counterInRange =
+    ctx.defender?.distanceToAttacker === undefined ||
+    ctx.defender.distanceToAttacker <= counterRange;
   const canCounter =
     isMelee &&
     !ctx.freeAttack &&
     Boolean(defenderMelee) &&
     (defenderMelee?.damage ?? 0) > 0 &&
-    ctx.defender?.frontArc !== false;
+    ctx.defender?.frontArc !== false &&
+    counterInRange;
 
   for (let i = 0; i < defenseCriticals.length; i++) {
-    if (ctx.defenseCriticalStrategy === 'counter' && canCounter) {
-      counterDamage += defenderMelee?.damage ?? 0;
+    if (ctx.defenseCriticalStrategy === 'counter') {
+      // Игрок выбрал ответный урон вместо отмены критической атаки.
+      // Обычный Успех Атаки Крит Защиты всё равно может отменить:
+      // правило разрешает и отмену, и урон одним Критом.
+      const normalIndex = remaining.findIndex(
+        die => die.type === 'attack' && die.face === 'success',
+      );
+      if (normalIndex >= 0) {
+        remaining.splice(normalIndex, 1);
+        canceledByDefense += 1;
+      }
+      if (canCounter) {
+        counterDamage += defenderMelee?.damage ?? 0;
+      }
       continue;
     }
 
@@ -835,18 +876,15 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       continue;
     }
 
-    // Если критических успехов атаки не осталось, Крит Защиты отменяет
-    // обычный Успех Атаки — и в этом случае ответного урона не наносит.
+    // Крит Защиты отменяет обычный Успех Атаки и, по желанию защищающегося,
+    // наносит ответный урон (правила, Шаг 10, пример Ноктиис).
     const normalIndex = remaining.findIndex(
       die => die.type === 'attack' && die.face === 'success',
     );
     if (normalIndex >= 0) {
       remaining.splice(normalIndex, 1);
       canceledByDefense += 1;
-      continue;
     }
-
-    // Непогашенный Крит Защиты наносит ответный урон в ближнем бою.
     if (canCounter) {
       counterDamage += defenderMelee?.damage ?? 0;
     }
@@ -903,10 +941,9 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       ? action.effectOnCritical
       : null;
   const vulnerabilityStateMarker = vulnerabilityMarker(defenderProperties, sources);
-  const stateMarker =
-    immune || damageToDefender <= 0
-      ? null
-      : actionMarker ?? vulnerabilityStateMarker;
+  const damageApplied = !immune && damageToDefender > 0;
+  const stateMarker = damageApplied ? actionMarker : null;
+  const vulnerabilityToApply = damageApplied ? vulnerabilityStateMarker : null;
 
   const damageEffectOperations =
     damageToDefender > 0 && !immune
@@ -922,14 +959,17 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
         ]
       : [];
   const effectMarkers = [
-    ...new Set(
-      damageEffectOperations
+    ...new Set([
+      ...damageEffectOperations
         .filter(
           (operation): operation is Extract<EffectOperation, { op: 'stateMarker' }> =>
             operation.op === 'stateMarker',
         )
         .map(operation => operation.marker),
-    ),
+      // Уязвимость и эффект Критического Успеха — разные источники Маркеров;
+      // при уроне применяются оба, если это разные Маркеры.
+      ...(vulnerabilityToApply ? [vulnerabilityToApply] : []),
+    ]),
   ];
   const effectStatuses = [
     ...new Set(
@@ -1398,7 +1438,12 @@ export const spendCrystalReroll = (
  */
 export const advanceStagedAttack = (
   state: StagedAttack,
-  options: { skipAgility?: boolean; agilityRerollIds?: string[] } = {},
+  options: {
+    skipAgility?: boolean;
+    agilityRerollIds?: string[];
+    /** Ручной выбор кубиков для перебросов способностей/эффектов. */
+    abilityRerollIds?: string[];
+  } = {},
 ): { state: StagedAttack; result?: AttackResult } => {
   const next: StagedAttack = { ...state, steps: [...state.steps] };
   const setup = effectSetup(next.ctx);
@@ -1444,7 +1489,17 @@ export const advanceStagedAttack = (
     }
     case 'attackerReroll': {
       const count = next.attackCrystalUsed ? 0 : next.attackerStep4;
-      if (count > 0) next.attackDice = rerollFaces(next.attackDice, 'attack', ['blank'], count);
+      if (count > 0) {
+        next.attackDice =
+          options.abilityRerollIds !== undefined
+            ? rerollChosen(
+                next.attackDice,
+                'attack',
+                count,
+                options.abilityRerollIds,
+              )
+            : rerollFaces(next.attackDice, 'attack', ['blank'], count);
+      }
       next.steps.push({
         step: 4,
         title: 'Переброс атакующего за способности и эфир',
@@ -1459,7 +1514,17 @@ export const advanceStagedAttack = (
     }
     case 'defenderReroll': {
       const count = next.defenderStep5;
-      if (count > 0) next.attackDice = rerollFaces(next.attackDice, 'attack', ['success'], count);
+      if (count > 0) {
+        next.attackDice =
+          options.abilityRerollIds !== undefined
+            ? rerollChosen(
+                next.attackDice,
+                'attack',
+                count,
+                options.abilityRerollIds,
+              )
+            : rerollFaces(next.attackDice, 'attack', ['success'], count);
+      }
       next.steps.push({
         step: 5,
         title: 'Переброс защищающегося за способности и эффекты',
@@ -1589,7 +1654,17 @@ export const advanceStagedAttack = (
     }
     case 'defenderDefenseReroll': {
       const count = next.defenseCrystalUsed ? 0 : next.defenderStep8;
-      if (count > 0) next.defenseDice = rerollFaces(next.defenseDice, 'defense', ['blank'], count);
+      if (count > 0) {
+        next.defenseDice =
+          options.abilityRerollIds !== undefined
+            ? rerollChosen(
+                next.defenseDice,
+                'defense',
+                count,
+                options.abilityRerollIds,
+              )
+            : rerollFaces(next.defenseDice, 'defense', ['blank'], count);
+      }
       next.steps.push({
         step: 8,
         title: 'Переброс защищающегося за способности и эфир',
@@ -1604,7 +1679,17 @@ export const advanceStagedAttack = (
     }
     case 'attackerDefenseReroll': {
       const count = next.attackerStep9;
-      if (count > 0) next.defenseDice = rerollFaces(next.defenseDice, 'defense', ['success'], count);
+      if (count > 0) {
+        next.defenseDice =
+          options.abilityRerollIds !== undefined
+            ? rerollChosen(
+                next.defenseDice,
+                'defense',
+                count,
+                options.abilityRerollIds,
+              )
+            : rerollFaces(next.defenseDice, 'defense', ['success'], count);
+      }
       next.steps.push({
         step: 9,
         title: 'Переброс атакующего за способности и эффекты',

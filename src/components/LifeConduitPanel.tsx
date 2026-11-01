@@ -1,31 +1,18 @@
-import { useGameStore } from '../store/gameStore';
-import { unitDistance } from '../lib/footprint';
-
-const hasLifeConduit = (unit: { abilities?: Array<{ name: string }>; keywords?: string[] }) =>
-  [...(unit.abilities ?? []).map(ability => ability.name), ...(unit.keywords ?? [])]
-    .some(text => /ПРОВОДНИК\s+ЖИЗНИ/i.test(text));
+import {
+  lifeConduitAlliesFor,
+  lifeConduitTransferableAmount,
+  useGameStore,
+} from '../store/gameStore';
 
 const LifeConduitPanel = () => {
-  const {
-    pendingLifeConduit,
-    units,
-    hexsonCenters,
-    resolveLifeConduit,
-  } = useGameStore();
+  const state = useGameStore();
+  const { pendingLifeConduit, resolveLifeConduit } = state;
   if (!pendingLifeConduit) return null;
 
-  const source = units.find(unit => unit.id === pendingLifeConduit.unitId);
-  const allies = source
-    ? units.filter(
-        unit =>
-          unit.player === source.player &&
-          unit.id !== source.id &&
-          unit.hp > 0 &&
-          !unit.dead &&
-          hasLifeConduit(unit) &&
-          unitDistance(unit, source, hexsonCenters) <= 1,
-      )
-    : [];
+  const source = state.units.find(
+    unit => unit.id === pendingLifeConduit.unitId,
+  );
+  const allies = source ? lifeConduitAlliesFor(state, source) : [];
 
   const buttonStyle = {
     padding: '7px 9px',
@@ -57,21 +44,28 @@ const LifeConduitPanel = () => {
         союзнику-Проводнику?
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {allies.flatMap(ally =>
-          Array.from({ length: pendingLifeConduit.amountMax }, (_, index) => {
-            const amount = index + 1;
-            return (
-              <button
-                key={`${ally.id}:${amount}`}
-                type="button"
-                onClick={() => resolveLifeConduit(`${ally.id}:${amount}`)}
-                style={buttonStyle}
-              >
-                «{ally.name}» — передать {amount} Жизни
-              </button>
+        {source &&
+          allies.flatMap(ally => {
+            const max = lifeConduitTransferableAmount(
+              pendingLifeConduit,
+              source,
+              ally,
             );
-          }),
-        )}
+            return Array.from({ length: max }, (_, index) => {
+              const amount = index + 1;
+              return (
+                <button
+                  key={`${ally.id}:${amount}`}
+                  type="button"
+                  onClick={() => resolveLifeConduit(`${ally.id}:${amount}`)}
+                  style={buttonStyle}
+                >
+                  «{ally.name}» — передать {amount}{' '}
+                  {amount === 1 ? 'Жизнь' : 'Жизни'}
+                </button>
+              );
+            });
+          })}
         <button
           type="button"
           onClick={() => resolveLifeConduit('cancel')}
@@ -84,6 +78,14 @@ const LifeConduitPanel = () => {
           Не передавать
         </button>
       </div>
+      {(state.pendingLifeConduitQueue?.length ?? 0) > 0 && (
+        <div style={{ marginTop: 8, fontSize: 12, opacity: 0.65 }}>
+          После этого — ещё {state.pendingLifeConduitQueue.length}{' '}
+          {state.pendingLifeConduitQueue.length === 1
+            ? 'срабатывание'
+            : 'срабатывания'}.
+        </div>
+      )}
     </div>
   );
 };

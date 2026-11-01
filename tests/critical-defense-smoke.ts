@@ -1,6 +1,7 @@
 /**
- * Критический Успех Защиты гасится любым Успехом Атаки: сначала критическим,
- * затем обычным. Только непогашенный Крит Защиты наносит ответный урон.
+ * Крит Защиты отменяет Крит Атаки; на обычный Успех Атаки он может ответить
+ * уроном (и отменить этот Успех). Ответный урон — только в дистанции
+ * Действия Ближнего Боя защищающегося.
  */
 import { resolveAttack, type AttackContext } from '../src/lib/combat';
 import type { ActionTile, DieResult, DieFace, DieType } from '../src/types/game';
@@ -16,6 +17,7 @@ const die = (type: DieType, face: DieFace, index: number): DieResult => ({
 const context = (
   attack: DieResult[],
   defense: DieResult[],
+  distanceToAttacker?: number,
 ): AttackContext => ({
   action,
   kind: 'melee',
@@ -34,36 +36,42 @@ const context = (
       pool: { attack: 2, agility: 0, mastery: 0 },
     },
     frontArc: true,
+    distanceToAttacker,
   },
 });
 
 // Атака: Успех + Крит. Защита: два Крита + пустая Ловкость.
-// Крит атаки гасит первый Крит Защиты, успех — второй. Урона нет никому.
-const bothCanceled = resolveAttack(
+// Первый Крит Защиты гасит Крит Атаки, второй отменяет обычный Успех
+// и наносит ответный урон.
+const bothApplied = resolveAttack(
   context(
     [die('attack', 'success', 1), die('attack', 'critical', 2)],
     [die('agility', 'blank', 3), die('defense', 'critical', 4), die('defense', 'critical', 5)],
   ),
   'Защитник',
 );
-console.log('both canceled', bothCanceled.damageToDefender, bothCanceled.damageToAttacker);
-if (bothCanceled.damageToDefender !== 0) {
+console.log('both applied', bothApplied.damageToDefender, bothApplied.damageToAttacker);
+if (bothApplied.damageToDefender !== 0) {
   throw new Error('Защитник получил урон, хотя его Криты погашены');
 }
-if (bothCanceled.damageToAttacker !== 0) {
-  throw new Error('Защитник ударил в ответ, хотя его Криты погашены');
+if (bothApplied.damageToAttacker !== 3) {
+  throw new Error('Крит Защиты не нанёс ответный урон после отмены обычного Успеха');
 }
 
-// Атака: один обычный Успех, Защита: один Крит. Обычный успех гасит Крит.
-const successCancelsCrit = resolveAttack(
+// Атака: один обычный Успех, Защита: один Крит.
+// Крит отменяет Успех и бьёт в ответ (пример из правил, Шаг 10).
+const critCancelsSuccess = resolveAttack(
   context(
     [die('attack', 'success', 6)],
     [die('defense', 'critical', 7)],
   ),
   'Защитник',
 );
-if (successCancelsCrit.damageToDefender !== 0 || successCancelsCrit.damageToAttacker !== 0) {
-  throw new Error('Обычный Успех Атаки не погасил Крит Защиты без ответного урона');
+if (
+  critCancelsSuccess.damageToDefender !== 0 ||
+  critCancelsSuccess.damageToAttacker !== 3
+) {
+  throw new Error('Крит Защиты должен отменить обычный Успех и нанести ответный урон');
 }
 
 // Атака: один Крит, Защита: три Крита. Первый погашен, два бьют в ответ.
@@ -83,6 +91,23 @@ if (survivingCrits.damageToDefender !== 0) {
 }
 if (survivingCrits.damageToAttacker !== 6) {
   throw new Error(`Ожидался ответ на 6 урона, получено ${survivingCrits.damageToAttacker}`);
+}
+
+// Ответный урон возможен только в пределах дистанции Действия Ближнего Боя
+// защищающегося. С дистанции 2 удар с дальностью 1 не бьёт в ответ.
+const outOfCounterRange = resolveAttack(
+  context(
+    [die('attack', 'success', 12)],
+    [die('defense', 'critical', 13)],
+    2,
+  ),
+  'Защитник',
+);
+if (
+  outOfCounterRange.damageToDefender !== 0 ||
+  outOfCounterRange.damageToAttacker !== 0
+) {
+  throw new Error('Крит Защиты нанёс ответный урон вне дистанции своего действия');
 }
 
 console.log('critical-defense-smoke: ok');

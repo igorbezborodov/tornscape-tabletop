@@ -57,6 +57,7 @@ const GodHandPanel = () => {
     godDeck,
     faithByDomain,
     crystals,
+    blackCrystals,
     currentPlayer,
     turn,
     units,
@@ -311,6 +312,19 @@ const GodHandPanel = () => {
           >
             💎 Эфир: <b>{crystals[actor] ?? 0}</b>
           </span>
+          {(blackCrystals?.[actor] ?? 0) > 0 && (
+            <span
+              style={{
+                padding: '3px 10px',
+                borderRadius: 999,
+                background: '#26384a',
+                border: '1px solid #3a5068',
+              }}
+              title="Чёрные Кристаллы Эфира"
+            >
+              🖤 Эфир: <b>{blackCrystals[actor] ?? 0}</b>
+            </span>
+          )}
         </div>
       </div>
 

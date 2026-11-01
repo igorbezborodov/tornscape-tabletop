@@ -1,3 +1,4 @@
+import { hasAbility } from '../lib/abilities';
 import { playerTitle, useGameStore } from '../store/gameStore';
 
 const FlankEntryPanel = () => {
@@ -7,7 +8,12 @@ const FlankEntryPanel = () => {
     unit => unit.flankReady && !unit.dead && unit.hp > 0,
   );
   const ambush = units.filter(
-    unit => unit.ambushReady && !unit.dead && unit.hp > 0,
+    unit =>
+      !unit.dead &&
+      unit.hp > 0 &&
+      (unit.ambushReady ||
+        (unit.reserve &&
+          (hasAbility(unit, 'ЗАСАДА') || hasAbility(unit, 'ЛЕСНАЯ ЗАСАДА')))),
   );
   if (ready.length === 0 && ambush.length === 0) return null;
 

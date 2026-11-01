@@ -1,4 +1,9 @@
-import { godCardNeedsTarget, type GameState } from '../store/gameStore';
+import {
+  godCardNeedsTarget,
+  lifeConduitAlliesFor,
+  lifeConduitTransferableAmount,
+  type GameState,
+} from '../store/gameStore';
 import {
   DOMAIN_LABEL,
   STATE_MARKER_LABEL,
@@ -111,7 +116,10 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     return makePrompt(state, {
       kind: 'attackStage',
       player: owner,
-      title: `Атака: этап «${stage.phase}»`,
+      title:
+        stage.role === 'counter'
+          ? `Встречная Атака: этап «${stage.phase}»`
+          : `Атака: этап «${stage.phase}»`,
       required: true,
       options: [
         { id: 'continue', label: 'Продолжить атаку' },
@@ -138,6 +146,29 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
         attackerId: state.pendingStep11.attackerId,
         targetId: state.pendingStep11.targetId,
         dyingIds: state.pendingStep11.dyingIds,
+      },
+    });
+  }
+
+  const freeAttackPlan = state.pendingFreeAttackPlan;
+  if (freeAttackPlan) {
+    return makePrompt(state, {
+      kind: 'freeAttackPlan',
+      player: freeAttackPlan.player,
+      title: 'Свободные Атаки: провести или отказаться',
+      required: true,
+      options: [
+        { id: 'all', label: 'Провести все Свободные Атаки' },
+        { id: 'none', label: 'Отказаться от всех' },
+      ],
+      payload: {
+        kind: freeAttackPlan.kind,
+        opportunities: freeAttackPlan.opportunities.map(item => ({
+          key: item.key,
+          attackerName: item.attackerName,
+          targetName: item.targetName,
+          reason: item.reason,
+        })),
       },
     });
   }
@@ -266,6 +297,48 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
 
+  const scenarioRole = state.pendingScenarioRole;
+  if (scenarioRole) {
+    return makePrompt(state, {
+      kind: 'scenarioRole',
+      player: scenarioRole.player,
+      title: `Выберите роль «${scenarioRole.label}»`,
+      required: true,
+      options: scenarioRole.candidates.map(candidate => ({
+        id: candidate.id,
+        label: candidate.name,
+        detail: `${candidate.points} очков`,
+      })),
+      payload: {
+        role: scenarioRole.role,
+        remaining: scenarioRole.remaining.map(item => item.role),
+      },
+    });
+  }
+
+  const hunterMark = state.pendingHunterMark;
+  if (hunterMark) {
+    return makePrompt(state, {
+      kind: 'hunterMark',
+      player: hunterMark.player,
+      title: `«${hunterMark.unitName}»: выберите цель «Метки Охотника»`,
+      required: true,
+      options: [
+        ...hunterMark.candidates.map(candidate => ({
+          id: candidate.id,
+          label: candidate.name,
+          detail: `${candidate.points} очков`,
+        })),
+        { id: 'none', label: 'Не отмечать' },
+      ],
+      payload: {
+        unitId: hunterMark.unitId,
+        minPoints: hunterMark.minPoints,
+        remaining: hunterMark.remaining.length,
+      },
+    });
+  }
+
   const whirlwindDomain = state.pendingWhirlwindDomain;
   if (whirlwindDomain) {
     const unit = state.units.find(item => item.id === whirlwindDomain.unitId);
@@ -345,15 +418,10 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
 
   const lifeConduit = state.pendingLifeConduit;
   if (lifeConduit) {
-    const allies = state.units.filter(
-      unit =>
-        unit.player === lifeConduit.player &&
-        unit.id !== lifeConduit.unitId &&
-        unit.hp > 0 &&
-        !unit.dead &&
-        unit.deployed &&
-        !unit.reserve,
+    const source = state.units.find(
+      unit => unit.id === lifeConduit.unitId,
     );
+    const allies = source ? lifeConduitAlliesFor(state, source) : [];
     return makePrompt(state, {
       kind: 'lifeConduit',
       player: lifeConduit.player,
@@ -361,13 +429,24 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
       required: true,
       options: [
         ...allies.flatMap(ally =>
-          Array.from({ length: lifeConduit.amountMax }, (_, index) => {
-            const amount = index + 1;
-            return {
-              id: `${ally.id}:${amount}`,
-              label: `${ally.name}: ${amount} Жизн.`,
-            };
-          }),
+          Array.from(
+            {
+              length: source
+                ? lifeConduitTransferableAmount(
+                    lifeConduit,
+                    source,
+                    ally,
+                  )
+                : 0,
+            },
+            (_, index) => {
+              const amount = index + 1;
+              return {
+                id: `${ally.id}:${amount}`,
+                label: `${ally.name}: ${amount} Жизн.`,
+              };
+            },
+          ),
         ),
         { id: 'cancel', label: 'Не передавать' },
       ],
@@ -395,15 +474,27 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
 
   const deathConduit = state.pendingDeathConduit;
   if (deathConduit) {
+    const candidates = deathConduit.candidateIds
+      .map(id => state.units.find(unit => unit.id === id))
+      .filter(
+        (unit): unit is NonNullable<typeof unit> =>
+          Boolean(
+            unit &&
+              unit.hp > 0 &&
+              !unit.dead &&
+              unit.deployed &&
+              !unit.reserve,
+          ),
+      );
     return makePrompt(state, {
       kind: 'deathConduit',
       player: deathConduit.player,
       title: `«${deathConduit.sourceName}»: выберите цель ответного урона`,
       required: true,
       options: [
-        ...deathConduit.candidateIds.map(id => ({
-          id,
-          label: state.units.find(unit => unit.id === id)?.name ?? id,
+        ...candidates.map(candidate => ({
+          id: candidate.id,
+          label: candidate.name,
         })),
         { id: 'cancel', label: 'Не наносить урон' },
       ],

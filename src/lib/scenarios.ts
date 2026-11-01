@@ -341,12 +341,10 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
             ? 3
             : 0;
       const removed = Math.min(3, own.whirlwindsRemoved);
+      // «В случае равного количества оба игрока получают +1 ПО» —
+      // это относится и к нулевому счёту снятых Вихрей.
       const race =
-        own.whirlwindsRemoved > opp.whirlwindsRemoved ||
-        (own.whirlwindsRemoved === opp.whirlwindsRemoved &&
-          own.whirlwindsRemoved > 0)
-          ? 1
-          : 0;
+        own.whirlwindsRemoved >= opp.whirlwindsRemoved ? 1 : 0;
       return markers + removed + race + moreLossesVp(own, opp, 3);
     },
   },
@@ -364,11 +362,13 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
     ],
     vp: (own, opp) => {
       const undead =
-        own.etherUndeadKills === opp.etherUndeadKills
-          ? 1
-          : own.etherUndeadKills > opp.etherUndeadKills
-            ? 2
-            : 0;
+        Math.max(own.etherUndeadKills, opp.etherUndeadKills) === 0
+          ? 0
+          : own.etherUndeadKills === opp.etherUndeadKills
+            ? 1
+            : own.etherUndeadKills > opp.etherUndeadKills
+              ? 2
+              : 0;
       return moreLossesVp(own, opp, 3) + undead + (!opp.leaderAlive ? 2 : 0) + crystalsVp(own.crystals, 2, 3);
     },
   },

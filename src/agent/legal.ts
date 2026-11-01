@@ -358,9 +358,12 @@ export const commandsForPrompt = (
       }
       return commands;
     }
+    case 'freeAttackPlan':
     case 'selection':
     case 'abilityChoice':
     case 'officer':
+    case 'scenarioRole':
+    case 'hunterMark':
     case 'mulLink':
     case 'whirlwindDomain':
     case 'potion':
@@ -767,6 +770,12 @@ const applyPromptOption = (optionId: string): boolean => {
         return true;
       }
       return false;
+    case 'scenarioRole':
+      state.chooseScenarioRole(optionId);
+      return true;
+    case 'hunterMark':
+      state.chooseHunterMark(optionId);
+      return true;
     case 'mulLink':
       state.confirmMulLink(optionId);
       return true;
@@ -922,6 +931,10 @@ const applyPromptOption = (optionId: string): boolean => {
         return true;
       }
       return false;
+    case 'freeAttackPlan':
+      if (optionId !== 'all' && optionId !== 'none') return false;
+      state.resolveFreeAttackPlan(optionId);
+      return true;
     case 'selection':
       return applySelectionOption(state, prompt, optionId);
     default:
@@ -1030,6 +1043,12 @@ const applySelectionOption = (
     if (!hex) return false;
     const path = autoMovePathFor(state, hex) ?? undefined;
     return state.moveActiveUnit(hex, path);
+  }
+  if (purpose === 'displacementHex') {
+    const hex = parseHex(optionId);
+    if (!hex) return false;
+    state.resolveDisplacement(hex);
+    return true;
   }
   if (purpose === 'deployHex') {
     const unitId =

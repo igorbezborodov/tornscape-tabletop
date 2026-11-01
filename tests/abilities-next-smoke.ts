@@ -337,7 +337,7 @@ store.setState({
 
 Math.random = () => 0;
 store.getState().confirmAttack(reactorUnit.id, { skipReactions: true });
-for (let step = 0; step < 12 && store.getState().pendingAttackStage; step += 1) {
+for (let step = 0; step < 40 && store.getState().pendingAttackStage; step += 1) {
   store.getState().continueAttack(true);
 }
 Math.random = originalRandom;

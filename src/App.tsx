@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import HexGrid from './components/HexGrid';
 import SetupPanel from './components/SetupPanel';
+import ScenarioRolePanel from './components/ScenarioRolePanel';
+import HunterMarkPanel from './components/HunterMarkPanel';
 import type { RosterMap } from './components/ArmyBuilder';
 
 const ArmyBuilder = lazy(() => import('./components/ArmyBuilder'));
@@ -167,7 +169,17 @@ function App() {
     activeUnitId,
     activation,
     pendingAttack,
+    pendingDisplacement,
+    attemptDisplacementEvasion,
+    acceptDisplacement,
+    pendingFreeAttackPlan,
+    setFreeAttackDecision,
+    setFreeAttackTile,
+    moveFreeAttackInOrder,
+    setFreeAttackEvasion,
+    resolveFreeAttackPlan,
     pendingAttackStage,
+    pendingCounterPlan,
     pendingStep11,
     phase,
     turn,
@@ -197,14 +209,25 @@ function App() {
     finishStep11,
     spendEtherCrystalReroll,
     setDefenseCriticalStrategy,
+    setCounterDefenseChoice,
+    setPushFreeAttackChoice,
+    setProtectorFreeAttackChoice,
+    prisonerGuardPolicy,
+    setPrisonerGuardPolicy,
     declareReaction,
     finishActivation,
     endTurn,
+    passActivation,
     finishMatch,
     discardEquipment,
     rotateUnit,
     resetGame,
   } = state;
+
+  // Выбор кубиков для переброса относится к текущему этапу боя.
+  useEffect(() => {
+    setSelectedRerollIds([]);
+  }, [pendingAttackStage?.phase]);
 
   // Итоговый лог отправляется на сервер только при завершении партии.
   useEffect(() => {
@@ -471,7 +494,7 @@ function App() {
                 type="button"
                 onClick={() => {
                   if (activation) finishActivation();
-                  else endTurn();
+                  else passActivation();
                 }}
                 style={{
                   ...phaseButtonStyle,
@@ -982,7 +1005,10 @@ function App() {
                 }}
               >
                 <h3 style={{ margin: 0, fontSize: 19 }}>
-                  Атака: {pendingAttack.attackerName} → {pendingAttack.targetName}
+                  {pendingAttackStage?.role === 'counter'
+                    ? `Встречная Атака ${(pendingAttackStage.counterIndex ?? 0) + 1}/${pendingCounterPlan?.entries.length ?? 1}`
+                    : 'Атака'}
+                  : {pendingAttack.attackerName} → {pendingAttack.targetName}
                 </h3>
                 <button
                   type="button"
@@ -1006,7 +1032,9 @@ function App() {
                 </button>
               </div>
               <div style={{ fontSize: 14, opacity: 0.85, marginBottom: 8 }}>
-                {pendingAttack.result.summary}
+                {pendingAttackStage?.role === 'counter'
+                  ? 'Встречная Атака проходит свои этапы; после неё начнётся основная атака.'
+                  : pendingAttack.result.summary}
               </div>
               <ol
                 style={{
@@ -1139,6 +1167,37 @@ function App() {
                   crystalPhase && canSpendCrystal && !crystalUsed
                     ? actorCrystals
                     : 0;
+                const abilityPhase =
+                  pendingAttackStage.phase === 'attackerReroll' ||
+                  pendingAttackStage.phase === 'defenderReroll' ||
+                  pendingAttackStage.phase === 'defenderDefenseReroll' ||
+                  pendingAttackStage.phase === 'attackerDefenseReroll';
+                const abilityDice =
+                  pendingAttackStage.phase === 'attackerReroll' ||
+                  pendingAttackStage.phase === 'defenderReroll'
+                    ? pendingAttackStage.attackDice
+                    : pendingAttackStage.defenseDice ?? [];
+                const abilityType =
+                  pendingAttackStage.phase === 'attackerReroll' ||
+                  pendingAttackStage.phase === 'defenderReroll'
+                    ? 'attack'
+                    : 'defense';
+                const abilityBudget = !abilityPhase
+                  ? 0
+                  : pendingAttackStage.phase === 'attackerReroll'
+                    ? pendingAttackStage.staged.attackCrystalUsed
+                      ? 0
+                      : pendingAttackStage.staged.attackerStep4
+                    : pendingAttackStage.phase === 'defenderReroll'
+                      ? pendingAttackStage.staged.defenderStep5
+                      : pendingAttackStage.phase === 'defenderDefenseReroll'
+                        ? pendingAttackStage.staged.defenseCrystalUsed
+                          ? 0
+                          : pendingAttackStage.staged.defenderStep8
+                        : pendingAttackStage.staged.attackerStep9;
+                const abilitySelectableDice = abilityDice.filter(
+                  die => die.type === abilityType,
+                );
                 const selectableRerollDice = agilityPhase
                   ? agilityDice.filter(die => agilityTypes.includes(die.type))
                   : crystalPhase && crystalBudget > 0
@@ -1274,6 +1333,51 @@ function App() {
                         )}
                       </div>
                     )}
+                    {abilityPhase && abilityBudget > 0 && (
+                      <div style={{ fontSize: 12, opacity: 0.9 }}>
+                        Перебросы за способности/эффекты: {abilityBudget}. Отметьте
+                        кубики или продолжите без переброса.
+                        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6 }}>
+                          {abilitySelectableDice.map(die => {
+                            const meta = DIE_META[die.type];
+                            const selected = selectedRerollIds.includes(die.id);
+                            return (
+                              <button
+                                key={die.id}
+                                type="button"
+                                onClick={() => toggleRerollDie(die.id, abilityBudget)}
+                                disabled={
+                                  !selected &&
+                                  selectedRerollIds.length >= abilityBudget
+                                }
+                                style={{
+                                  padding: '7px 9px',
+                                  borderRadius: 6,
+                                  border: selected
+                                    ? '2px solid #c9a227'
+                                    : '1px solid #4b647d',
+                                  background: selected ? '#4a5a2f' : meta.color,
+                                  color: die.type === 'defense' ? '#101820' : '#fff',
+                                  cursor:
+                                    !selected &&
+                                    selectedRerollIds.length >= abilityBudget
+                                      ? 'not-allowed'
+                                      : 'pointer',
+                                  opacity:
+                                    !selected &&
+                                    selectedRerollIds.length >= abilityBudget
+                                      ? 0.55
+                                      : 1,
+                                  fontSize: 12,
+                                }}
+                              >
+                                {meta.glyph} {FACE_LABEL[die.face]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     {pendingAttackStage.phase === 'comparison' &&
                       pendingAttackStage.ctx.kind === 'melee' && (
                         <div
@@ -1368,12 +1472,19 @@ function App() {
                       <button
                         type="button"
                         onClick={() => {
+                          const ids = selectedRerollIds;
                           setSelectedRerollIds([]);
-                          continueAttack();
+                          continueAttack(
+                            false,
+                            undefined,
+                            abilityPhase ? ids : undefined,
+                          );
                         }}
                         style={{ ...phaseButtonStyle, fontSize: 15, padding: '10px' }}
                       >
-                        {stage?.action ?? 'Продолжить'}
+                        {abilityPhase && selectedRerollIds.length > 0
+                          ? `Перебросить выбранные (${selectedRerollIds.length}/${abilityBudget})`
+                          : stage?.action ?? 'Продолжить'}
                       </button>
                     )}
                     {(pendingAttackStage.phase === 'attackAgility' ||
@@ -1432,6 +1543,275 @@ function App() {
 
           {renderPhaseControls()}
 
+          {pendingFreeAttackPlan && (
+            <div style={{ ...panelStyle, border: '2px solid #b8593e' }}>
+              <div style={{ fontSize: 13, opacity: 0.75 }}>
+                {pendingFreeAttackPlan.kind === 'panic'
+                  ? 'Шаг 4 · Паника'
+                  : pendingFreeAttackPlan.kind === 'ethereal'
+                    ? 'Эфирные Явления'
+                    : 'Шаг 6 · Свободные Атаки'}
+              </div>
+              <div style={{ marginTop: 6, fontSize: 14, lineHeight: 1.4 }}>
+                {playerTitle(pendingFreeAttackPlan.player)} решает, какие Свободные
+                Атаки объявить. Отказ по каждому случаю.
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  marginTop: 8,
+                }}
+              >
+                {pendingFreeAttackPlan.opportunities
+                  .slice()
+                  .sort((a, b) => {
+                    const order =
+                      pendingFreeAttackPlan.order ??
+                      pendingFreeAttackPlan.opportunities.map(item => item.key);
+                    return (
+                      order.indexOf(a.key) - order.indexOf(b.key)
+                    );
+                  })
+                  .map(item => {
+                  const allow =
+                    pendingFreeAttackPlan.decisions[item.key] !== false;
+                  const selectedTile =
+                    pendingFreeAttackPlan.tileChoices?.[item.key] ??
+                    item.tiles?.[0]?.id;
+                  return (
+                    <div key={item.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <button
+                        type="button"
+                        onClick={() => setFreeAttackDecision(item.key, !allow)}
+                        style={{
+                          padding: '7px 8px',
+                          borderRadius: 6,
+                          border: allow
+                            ? '1px solid #b06a4a'
+                            : '1px solid #4b647d',
+                          background: allow ? '#5a3a32' : '#2f3f50',
+                          color: '#fff',
+                          cursor: 'pointer',
+                          fontSize: 12,
+                          textAlign: 'left',
+                        }}
+                      >
+                        {allow ? '⚔️ Атаковать' : '⛔ Отказаться'}: «
+                        {item.attackerName}» → «{item.targetName}»{' '}
+                        <span style={{ opacity: 0.7 }}>({item.reason})</span>
+                      </button>
+                      <div style={{ display: 'flex', gap: 4, alignItems: 'center', paddingLeft: 8 }}>
+                        <button
+                          type="button"
+                          onClick={() => moveFreeAttackInOrder(item.key, -1)}
+                          style={{ padding: '2px 6px', fontSize: 11 }}
+                          title="Выше в порядке"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveFreeAttackInOrder(item.key, 1)}
+                          style={{ padding: '2px 6px', fontSize: 11 }}
+                          title="Ниже в порядке"
+                        >
+                          ↓
+                        </button>
+                        <span style={{ fontSize: 10, opacity: 0.6 }}>порядок</span>
+                      </div>
+                      {allow && (item.tiles?.length ?? 0) > 1 && (
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', paddingLeft: 8 }}>
+                          {item.tiles.map(tile => (
+                            <button
+                              key={tile.id}
+                              type="button"
+                              onClick={() => setFreeAttackTile(item.key, tile.id)}
+                              style={{
+                                padding: '4px 6px',
+                                borderRadius: 5,
+                                border:
+                                  selectedTile === tile.id
+                                    ? '2px solid #c9a227'
+                                    : '1px solid #55708a',
+                                background:
+                                  selectedTile === tile.id ? '#4a5a2f' : '#2f4560',
+                                color: '#fff',
+                                cursor: 'pointer',
+                                fontSize: 11,
+                              }}
+                            >
+                              {tile.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  marginTop: 8,
+                  fontSize: 12,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(pendingFreeAttackPlan.defenderEvasion)}
+                  onChange={event =>
+                    setFreeAttackEvasion(event.target.checked)
+                  }
+                />
+                Защищающийся от Свободных Атак уклоняется
+              </label>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => resolveFreeAttackPlan('all')}
+                  style={{
+                    flex: 1,
+                    minWidth: 130,
+                    padding: '9px',
+                    borderRadius: 6,
+                    border: '1px solid #b06a4a',
+                    background: '#7a3f2f',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    fontSize: 13,
+                  }}
+                >
+                  Провести все
+                </button>
+                <button
+                  type="button"
+                  onClick={() => resolveFreeAttackPlan('none')}
+                  style={{
+                    flex: 1,
+                    minWidth: 130,
+                    padding: '9px',
+                    borderRadius: 6,
+                    border: '1px solid #4b647d',
+                    background: '#34465a',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    fontSize: 13,
+                  }}
+                >
+                  Отказаться от всех
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => resolveFreeAttackPlan()}
+                style={{
+                  width: '100%',
+                  marginTop: 6,
+                  padding: '9px',
+                  borderRadius: 6,
+                  border: '1px solid #55708a',
+                  background: '#3f6b4f',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  fontSize: 13,
+                }}
+              >
+                Применить выбор
+              </button>
+            </div>
+          )}
+
+          <div style={{ ...panelStyle, border: '1px solid #3f5a6a' }}>
+            <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 6 }}>
+              Урон по союзному Пленнику
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {(['player1', 'player2'] as const).map(player => {
+                const decline =
+                  prisonerGuardPolicy?.[player] === 'decline';
+                return (
+                  <button
+                    key={`prisoner-${player}`}
+                    type="button"
+                    onClick={() =>
+                      setPrisonerGuardPolicy(
+                        player,
+                        decline ? 'auto' : 'decline',
+                      )
+                    }
+                    style={{
+                      padding: '5px 7px',
+                      borderRadius: 6,
+                      border: '1px solid #55708a',
+                      background: decline ? '#5a4a4a' : '#33506d',
+                      color: '#fff',
+                      cursor: 'pointer',
+                      fontSize: 11,
+                    }}
+                  >
+                    {playerTitle(player)}: {decline ? 'на Пленника' : 'на защитника'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {pendingDisplacement && (
+            <div style={{ ...panelStyle, border: '1px solid #b08a3e' }}>
+              <div style={{ fontSize: 13, opacity: 0.75 }}>Шаг 11 · Смещение</div>
+              <div style={{ marginTop: 6, fontSize: 14 }}>
+                «
+                {units.find(unit => unit.id === pendingDisplacement.targetId)?.name ??
+                  'Цель'}
+                » смещается на {pendingDisplacement.distance}{' '}
+                {pendingDisplacement.candidates.length === 1 ? 'Гекс' : 'Гекса/Гексона'}.
+              </div>
+              {pendingDisplacement.phase === 'choice' ? (
+                <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={attemptDisplacementEvasion}
+                    style={{
+                      padding: '7px 9px',
+                      borderRadius: 6,
+                      border: '1px solid #55708a',
+                      background: '#33506d',
+                      color: '#fff',
+                      cursor: 'pointer',
+                      fontSize: 12,
+                    }}
+                  >
+                    Уклониться и выбрать Гекс
+                  </button>
+                  <button
+                    type="button"
+                    onClick={acceptDisplacement}
+                    style={{
+                      padding: '7px 9px',
+                      borderRadius: 6,
+                      border: '1px solid #55708a',
+                      background: '#3a4a5d',
+                      color: '#fff',
+                      cursor: 'pointer',
+                      fontSize: 12,
+                    }}
+                  >
+                    Принять смещение
+                  </button>
+                </div>
+              ) : (
+                <div style={{ marginTop: 6, fontSize: 13, opacity: 0.8 }}>
+                  Уклонение успешно: выберите подсвеченный Гекс на поле.
+                  Свободные Атаки при Смещении не провоцируются.
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Шаг 6: цель атаки — карточка, состояние и заявление Встречных Атак */}
           {pendingTargetId && selectedTarget && (
             <div style={{ ...panelStyle, border: '1px solid #c9a227', maxHeight: '80vh', overflowY: 'auto' }}>
@@ -1487,6 +1867,156 @@ function App() {
                           )}
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {pendingCounterIds.size > 0 && (
+                    <div style={{ marginTop: 10, fontSize: 13 }}>
+                      <div style={{ opacity: 0.85, marginBottom: 5 }}>
+                        Ответ атакующего на Встречные Атаки:
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => setCounterDefenseChoice('defend')}
+                          style={{
+                            padding: '6px 8px',
+                            borderRadius: 6,
+                            border: '1px solid #55708a',
+                            background:
+                              (activation?.counterDefenseChoice ?? 'defend') ===
+                              'defend'
+                                ? '#3f6b4f'
+                                : '#3a4a5d',
+                            color: '#fff',
+                            cursor: 'pointer',
+                            fontSize: 12,
+                          }}
+                        >
+                          Защита
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCounterDefenseChoice('evasion')}
+                          style={{
+                            padding: '6px 8px',
+                            borderRadius: 6,
+                            border: '1px solid #55708a',
+                            background:
+                              activation?.counterDefenseChoice === 'evasion'
+                                ? '#8a4a4a'
+                                : '#3a4a5d',
+                            color: '#fff',
+                            cursor: 'pointer',
+                            fontSize: 12,
+                          }}
+                        >
+                          Уклонение
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {(selectedAttackTile?.push ||
+                    (selectedTarget &&
+                      /ЧАЗЗ|АБГОРР/i.test(selectedTarget.name))) && (
+                    <div style={{ marginTop: 10, fontSize: 12 }}>
+                      {selectedAttackTile?.push && (
+                        <div style={{ marginBottom: 6 }}>
+                          <div style={{ opacity: 0.85, marginBottom: 4 }}>
+                            Свободная Атака от Толчка:
+                          </div>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              onClick={() => setPushFreeAttackChoice('allow')}
+                              style={{
+                                padding: '6px 8px',
+                                borderRadius: 6,
+                                border: '1px solid #55708a',
+                                background:
+                                  (activation?.pushFreeAttackChoice ??
+                                    'allow') === 'allow'
+                                    ? '#3f6b4f'
+                                    : '#3a4a5d',
+                                color: '#fff',
+                                cursor: 'pointer',
+                                fontSize: 12,
+                              }}
+                            >
+                              Проводить
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPushFreeAttackChoice('decline')}
+                              style={{
+                                padding: '6px 8px',
+                                borderRadius: 6,
+                                border: '1px solid #55708a',
+                                background:
+                                  activation?.pushFreeAttackChoice === 'decline'
+                                    ? '#8a4a4a'
+                                    : '#3a4a5d',
+                                color: '#fff',
+                                cursor: 'pointer',
+                                fontSize: 12,
+                              }}
+                            >
+                              Отказ
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {selectedTarget &&
+                        /ЧАЗЗ|АБГОРР/i.test(selectedTarget.name) && (
+                          <div>
+                            <div style={{ opacity: 0.85, marginBottom: 4 }}>
+                              Защитник союзника:
+                            </div>
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProtectorFreeAttackChoice('allow')
+                                }
+                                style={{
+                                  padding: '6px 8px',
+                                  borderRadius: 6,
+                                  border: '1px solid #55708a',
+                                  background:
+                                    (activation?.protectorFreeAttackChoice ??
+                                      'allow') === 'allow'
+                                      ? '#3f6b4f'
+                                      : '#3a4a5d',
+                                  color: '#fff',
+                                  cursor: 'pointer',
+                                  fontSize: 12,
+                                }}
+                              >
+                                Атаковать
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProtectorFreeAttackChoice('decline')
+                                }
+                                style={{
+                                  padding: '6px 8px',
+                                  borderRadius: 6,
+                                  border: '1px solid #55708a',
+                                  background:
+                                    activation?.protectorFreeAttackChoice ===
+                                    'decline'
+                                      ? '#8a4a4a'
+                                      : '#3a4a5d',
+                                  color: '#fff',
+                                  cursor: 'pointer',
+                                  fontSize: 12,
+                                }}
+                              >
+                                Отказ
+                              </button>
+                            </div>
+                          </div>
+                        )}
                     </div>
                   )}
                   {targetReactionChoices.length > 0 ? (
@@ -1789,6 +2319,9 @@ function App() {
           )}
         </div>
       </div>
+
+      <ScenarioRolePanel />
+      <HunterMarkPanel />
 
       {/* Карты Богов — нижняя часть экрана, на всю ширину */}
       <GodHandPanel />

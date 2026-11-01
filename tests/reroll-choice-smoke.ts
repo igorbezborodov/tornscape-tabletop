@@ -96,6 +96,46 @@ try {
   ) {
     throw new Error('За несколько Кристаллов переброшены не все выбранные кубики');
   }
+
+  // Переброс за способность на Шаге 4: выбран только второй кубик.
+  const ability = advanceStagedAttack(
+    {
+      ...staged,
+      phase: 'attackerReroll',
+      attackDice: [
+        die('ability-a', 'attack', 'blank'),
+        die('ability-b', 'attack', 'blank'),
+      ],
+      attackerStep4: 1,
+    },
+    { abilityRerollIds: ['ability-b'] },
+  );
+  const abilityPicked = ability.state.attackDice.find(
+    item => item.id === 'ability-b',
+  )!;
+  const abilityOther = ability.state.attackDice.find(
+    item => item.id === 'ability-a',
+  )!;
+  if (abilityPicked.face !== 'critical') {
+    throw new Error('Способность не перебросила выбранный кубик');
+  }
+  if (abilityOther.face !== 'blank') {
+    throw new Error('Способность перебросила невыбранный кубик');
+  }
+
+  // Отказ от переброса: передан пустой список.
+  const declined = advanceStagedAttack(
+    {
+      ...staged,
+      phase: 'attackerReroll',
+      attackDice: [die('skip-a', 'attack', 'blank')],
+      attackerStep4: 1,
+    },
+    { abilityRerollIds: [] },
+  );
+  if (declined.state.attackDice[0]!.face !== 'blank') {
+    throw new Error('Пустой список должен означать отказ от переброса');
+  }
 } finally {
   Math.random = originalRandom;
 }

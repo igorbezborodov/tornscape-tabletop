@@ -293,13 +293,18 @@ export class AgentRunner {
   step(): AgentDecision | null {
     const state = useGameStore.getState();
     if (state.matchFinished) return null;
-    const defense = this.evaluateDefenseChoice();
-    if (defense) return defense;
-    const consumable = this.evaluateConsumable();
-    if (consumable) return consumable;
-    if (this.config.reactions !== false) {
-      const reaction = this.evaluateReaction();
-      if (reaction) return reaction;
+    // Окно Свободных Атак блокирует остальные решения: сначала выбираем,
+    // какие атаки объявить, иначе оценки Реакций/Защиты будут крутиться
+    // вокруг старой цели и не дадут сдвинуть партию.
+    if (!state.pendingFreeAttackPlan) {
+      const defense = this.evaluateDefenseChoice();
+      if (defense) return defense;
+      const consumable = this.evaluateConsumable();
+      if (consumable) return consumable;
+      if (this.config.reactions !== false) {
+        const reaction = this.evaluateReaction();
+        if (reaction) return reaction;
+      }
     }
     const prompt = promptFor(state);
     if (!prompt) return null;
@@ -385,8 +390,39 @@ export class AgentRunner {
       if (state.matchFinished) {
         return { steps, finished: true, reason: 'finished', lastPromptId: lastPrompt?.id ?? null };
       }
+      // Бот-владелец Свободных Атак не должен застревать в окне выбора:
+      // для него автоматически объявляем все атаки. Людям окно оставляем.
+      if (
+        state.pendingFreeAttackPlan &&
+        this.config.controllers[state.pendingFreeAttackPlan.player].kind === 'bot'
+      ) {
+        const plan = state.pendingFreeAttackPlan;
+        useGameStore.getState().resolveFreeAttackPlan('all');
+        useGameStore.getState().logAgentDecision(
+          `Свободные Атаки: «${plan.player === 'player1' ? 'Игрок 1' : 'Игрок 2'}» объявляет все случаи.`,
+          {
+            promptId: `freeAttackPlan:${state.turn}:${state.phase}:${plan.player}`,
+            promptKind: 'freeAttackPlan',
+            player: plan.player,
+            commandType: 'resolveFreeAttackPlan',
+            command: { mode: 'all' },
+          },
+        );
+        steps += 1;
+        continue;
+      }
       const decision = this.step();
       if (!decision) {
+        const pendingPlan = useGameStore.getState().pendingFreeAttackPlan;
+        if (
+          pendingPlan &&
+          this.config.controllers[pendingPlan.player].kind === 'bot'
+        ) {
+          useGameStore.getState().resolveFreeAttackPlan('all');
+          samePromptCount = 0;
+          lastPrompt = null;
+          continue;
+        }
         const prompt = promptFor(useGameStore.getState());
         if (!prompt) {
           return {
@@ -405,6 +441,17 @@ export class AgentRunner {
         };
       }
       steps += 1;
+      const afterDecision = useGameStore.getState();
+      if (
+        afterDecision.pendingFreeAttackPlan &&
+        this.config.controllers[afterDecision.pendingFreeAttackPlan.player]
+          .kind === 'bot'
+      ) {
+        useGameStore.getState().resolveFreeAttackPlan('all');
+        samePromptCount = 0;
+        lastPrompt = null;
+        continue;
+      }
       const nextPrompt = promptFor(useGameStore.getState());
       if (lastPrompt && nextPrompt && lastPrompt.id === nextPrompt.id) {
         samePromptCount += 1;
@@ -501,9 +548,12 @@ const fallbackCommand = (prompt: AgentPrompt): AgentCommand | null => {
       const unitId = Array.isArray(ids) && typeof ids[0] === 'string' ? ids[0] : null;
       return unitId ? { type: 'deployToReserve', unitId } : { type: 'finishDeployment' };
     }
+    case 'freeAttackPlan':
     case 'selection':
     case 'abilityChoice':
     case 'officer':
+    case 'scenarioRole':
+    case 'hunterMark':
     case 'mulLink':
     case 'whirlwindDomain':
     case 'potion':

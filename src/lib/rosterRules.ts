@@ -1049,7 +1049,13 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
   }
   const damage = action.damage ?? 0;
   const isAttack = kind === 'meleeAttack' || kind === 'rangedAttack';
+  // На карточке Алдвина «Знание об эфире» напечатана дистанция 1 Гекс,
+  // хотя в данных карты поле range не заполнено.
+  const knowledgeOfEther = /ЗНАНИЕ\s+ОБ\s+ЭФИРЕ/i.test(action.name);
   const pushMatch = description.match(/Толчок\s*:\s*(\d+)/i);
+  // «Смещение: 1 Гекс» и «Малое Смещение: 1 Гекс» — цель выбирает Гекс сама.
+  const displacementMatch = description.match(/Смещение\s*:\s*(\d+)/i);
+  const displacementSmall = /Малое\s+Смещение/i.test(description);
   const armorPiercing: 1 | 2 | undefined = /Бронебойн\S*\s*(Ур\.?\s*2|Уровень\s*2)/i.test(
     description,
   )
@@ -1136,12 +1142,14 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     name: action.name,
     kind,
     timeCost: isReactionCard ? (action.timeCost ?? 2) : (action.timeCost ?? 1),
-    range: furiousRush
-      ? rushRange
-      : leapAction
-        ? leapRange
-        : action.range ??
-          (isReactionCard && kind === 'meleeAttack' ? 1 : 0),
+    range: knowledgeOfEther
+      ? 1
+      : furiousRush
+        ? rushRange
+        : leapAction
+          ? leapRange
+          : action.range ??
+            (isReactionCard && kind === 'meleeAttack' ? 1 : 0),
     reaction: isReactionCard || kind === 'defend',
     damage: isAttack ? damage : undefined,
     damageType: damageTypeOf(action.damageType),
@@ -1157,6 +1165,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     armorPiercing,
     breaching,
     push: pushMatch ? Number(pushMatch[1]) : undefined,
+    displacement: displacementMatch ? Number(displacementMatch[1]) : undefined,
+    displacementSmall: displacementSmall || undefined,
     pull: /Притянуть/i.test(description) ? true : undefined,
     charge: chargeBonusesOf(description),
     rushAttackNames,

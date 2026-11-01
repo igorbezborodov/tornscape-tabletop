@@ -13,7 +13,10 @@ const sword: ActionTile = {
   pool: { attack: 3, agility: 0, mastery: 0 },
 };
 const store = useGameStore;
-const run = (startAdjacent: boolean): { hp: number; logs: string[] } => {
+const run = (
+  startAdjacent: boolean,
+  declineFreeAttacks = false,
+): { hp: number; logs: string[] } => {
   store.getState().startGameWithRosters(
     [{ id: 'mover', name: 'Хадир-Шадар', size: 'infantry', maxHp: 10, movement: 3, runMovement: 6, defensePool: { defense: 0, agility: 0 }, attackTiles: [], points: 50, isLeader: true }],
     [{ id: 'enemy', name: 'Бессмертный', size: 'infantry', maxHp: 10, movement: 3, runMovement: 6, defensePool: { defense: 1, agility: 0 }, attackTiles: [], points: 50, isLeader: true }],
@@ -58,11 +61,20 @@ const run = (startAdjacent: boolean): { hp: number; logs: string[] } => {
       pendingCounters: [], startPosition: start,
     },
     pendingAbilityChoice: null, selectionStack: [], logs: [], matchFinished: false,
+    freeAttackPolicy: {
+      player1: 'allow',
+      player2: declineFreeAttacks ? 'decline' : 'allow',
+    },
   });
   const originalRandom = Math.random;
   Math.random = () => 0;
   try {
     store.getState().moveActiveUnit(target);
+    if (store.getState().pendingFreeAttackPlan) {
+      store
+        .getState()
+        .resolveFreeAttackPlan(declineFreeAttacks ? 'none' : 'all');
+    }
   } finally {
     Math.random = originalRandom;
   }
@@ -82,6 +94,14 @@ const retreat = run(true);
 if (retreat.hp >= 10) throw new Error('При выходе из ближнего боя Свободная Атака не сработала');
 if (!retreat.logs.some(text => text.includes('Свободная Атака'))) {
   throw new Error('Нет записи о Свободной Атаке при выходе');
+}
+
+const declined = run(true, true);
+if (declined.hp < 10) {
+  throw new Error('Свободная Атака сработала после отказа игрока');
+}
+if (declined.logs.some(text => text.includes('Свободная Атака'))) {
+  throw new Error('При отказе в журнале осталась Свободная Атака');
 }
 
 console.log('free-attack-approach-smoke: ok');

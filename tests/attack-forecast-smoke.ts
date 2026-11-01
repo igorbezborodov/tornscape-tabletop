@@ -57,6 +57,8 @@ const prepare = (patch: {
   targetIgnoreArmorRules?: boolean;
   targetIgnoreArmorPiercing?: boolean;
   targetDefense?: number;
+  targetAbilities?: { name: string; text: string }[];
+  targetArtifact?: 'stoneTorgvar';
   concentration?: number;
 } = {}): void => {
   const tile = { ...attackTile, ...patch.tile };
@@ -98,7 +100,7 @@ const prepare = (patch: {
     equipment: [],
     equipmentBonuses: undefined,
     keywords: [],
-    abilities: [],
+    abilities: patch.targetAbilities ?? [],
     effects: [],
     properties: undefined,
     defenseArcs: undefined,
@@ -107,6 +109,7 @@ const prepare = (patch: {
     ignoreArmorPiercing: patch.targetIgnoreArmorPiercing ?? false,
     defensePool: { defense: patch.targetDefense ?? 2, agility: 1 },
     defenseBonus: 0,
+    scenarioArtifact: patch.targetArtifact,
     attackTiles: [],
   };
   store.setState({
@@ -202,6 +205,37 @@ forecast = attackForecastFor(store.getState());
 console.log('thick skin', forecast?.mustEvade, forecast?.defense);
 if (forecast?.mustEvade || forecast.defense !== 2) {
   throw new Error('«Толстая Шкура» не отменила Сокрушительный Урон в прогнозе');
+}
+
+prepare({
+  tile: { damage: 5 },
+  targetMaxHp: 5,
+  targetAbilities: [{ name: 'ХОДЯЧАЯ БРОНЯ', text: '' }],
+});
+forecast = attackForecastFor(store.getState());
+console.log('walking armor', forecast?.mustEvade, forecast?.defense);
+if (forecast?.mustEvade || forecast.defense !== 2) {
+  throw new Error('«Ходячая Броня» не отменила Сокрушительный Урон в прогнозе');
+}
+
+prepare({
+  targetArtifact: 'stoneTorgvar',
+  tile: { damageType: 'physical' },
+});
+forecast = attackForecastFor(store.getState());
+console.log('stone Torgvar physical', forecast?.defense);
+if (forecast?.defense !== 3) {
+  throw new Error('Камень Торгвара не дал +1 Защиты от Физического Урона');
+}
+
+prepare({
+  targetArtifact: 'stoneTorgvar',
+  tile: { damageType: 'fire' },
+});
+forecast = attackForecastFor(store.getState());
+console.log('stone Torgvar fire', forecast?.defense);
+if (forecast?.defense !== 2) {
+  throw new Error('Камень Торгвара дал Защиту от нефизического урона');
 }
 
 // Проверяем, что выбор защищающегося действительно доходит до контекста атаки.

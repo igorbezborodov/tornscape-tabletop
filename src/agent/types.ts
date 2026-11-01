@@ -64,11 +64,14 @@ export type AgentPromptKind =
   | 'attackStage'
   | 'reaction'
   | 'step11'
+  | 'freeAttackPlan'
   | 'actionRoll'
   | 'godCard'
   | 'selection'
   | 'abilityChoice'
   | 'officer'
+  | 'scenarioRole'
+  | 'hunterMark'
   | 'mulLink'
   | 'whirlwindDomain'
   | 'whirlwindMovement'
@@ -153,6 +156,7 @@ export type AgentCommand =
   | { type: 'deployToFlank'; unitId: string }
   | { type: 'deployToAmbush'; unitId: string }
   | { type: 'finishDeployment' }
+  | { type: 'chooseHunterMark'; targetId: string }
   | { type: 'discardEquipment'; unitId: string; slug: string }
   | { type: 'selectAction'; actionId: string }
   | { type: 'move'; to: HexCoord; path?: HexCoord[] }

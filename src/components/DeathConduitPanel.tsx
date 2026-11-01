@@ -1,12 +1,16 @@
 import { useGameStore } from '../store/gameStore';
 
 const DeathConduitPanel = () => {
-  const { pendingDeathConduit, units, resolveDeathConduit } = useGameStore();
+  const { pendingDeathConduit, pendingDeathConduitQueue, units, resolveDeathConduit } =
+    useGameStore();
   if (!pendingDeathConduit) return null;
 
   const candidates = pendingDeathConduit.candidateIds
     .map(id => units.find(unit => unit.id === id))
-    .filter((unit): unit is NonNullable<typeof unit> => Boolean(unit));
+    .filter(
+      (unit): unit is NonNullable<typeof unit> =>
+        Boolean(unit && unit.hp > 0 && !unit.dead && unit.deployed && !unit.reserve),
+    );
 
   const buttonStyle = {
     padding: '7px 9px',
@@ -56,6 +60,14 @@ const DeathConduitPanel = () => {
           Не наносить
         </button>
       </div>
+      {(pendingDeathConduitQueue?.length ?? 0) > 0 && (
+        <div style={{ marginTop: 8, fontSize: 12, opacity: 0.65 }}>
+          После этого — ещё {pendingDeathConduitQueue.length}{' '}
+          {pendingDeathConduitQueue.length === 1
+            ? 'срабатывание'
+            : 'срабатывания'}.
+        </div>
+      )}
     </div>
   );
 };

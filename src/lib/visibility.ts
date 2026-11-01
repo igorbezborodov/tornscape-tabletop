@@ -60,7 +60,9 @@ export const coverHexsons = (
 export const blindZone = (
   unitCenter: HexCoord,
   coverCenter: HexCoord,
-  limit = 8,
+  // Слепая Зона не обрезается по дальности: она тянется через всё поле.
+  // Запас с большим числом шагов покрывает игровую карту целиком.
+  limit = 32,
 ): Set<string> => {
   const towardCover = hexsonDirectionIndex(unitCenter, coverCenter);
   if (towardCover < 0) return new Set();
@@ -71,20 +73,13 @@ export const blindZone = (
 
   const zone = new Set<string>();
 
-  const trace = (dir: HexCoord) => {
-    let current = unitCenter;
-    for (let i = 0; i <= limit; i++) {
-      current = { q: current.q + dir.q, r: current.r + dir.r };
-      zone.add(hexKey(current));
-    }
-  };
-
-  trace(sideA);
-  trace(sideB);
-
-  // Заполняем сектор между линиями: на каждом шаге удаления внутренние
-  // Гексоны получаются смешением векторов sideA и sideB, взятых с весами
-  // (step - offset) и offset. Крайние веса уже добавлены через trace().
+  // Границы угла — две Линии Гексонов, касательные к Укрытию. Миниатюра,
+  // стоящая на такой Линии, видна (в правилах: «Б видит А, находясь на
+  // Линии Гексонов с А»), поэтому в Слепую Зону входит только строгая
+  // внутренность угла, без самих лучей-границ.
+  //
+  // Внутренние Гексоны получаются смешением векторов sideA и sideB с
+  // положительными весами (step - offset) и offset.
   for (let step = 2; step <= limit; step++) {
     for (let offset = 1; offset < step; offset++) {
       const mixed: HexCoord = {
@@ -146,6 +141,7 @@ const blindedByOwnCover = (
   coverHexKeys: Set<string>,
 ): boolean => {
   if (observer.size === 'huge') return false;
+  const observerFootprint = unitFootprint(observer, hexsonCenters);
   const observerCenter = hexsonOf(observer.position, hexsonCenters);
   const otherCenter = hexsonOf(other.position, hexsonCenters);
   const observerNeighbourHexes = new Set(
@@ -182,7 +178,24 @@ const blindedByOwnCover = (
 
   return observerCovers.some(coverKey => {
     const [q, r] = coverKey.split(',').map(Number);
-    return blindZone(observerCenter, { q, r }).has(hexKey(otherCenter));
+    const cover = { q, r };
+    // Крупная Пехота занимает два Гексона. Если оба Гексона смежны с
+    // Укрытием, две Линии Гексонов ограничивают общий сектор: берём
+    // пересечение зон от обоих источников. Если один Гексон не смежен,
+    // его линия не может быть построена — используем доступную зону.
+    const zones = observerFootprint.hexsons.map(center =>
+      blindZone(center, cover),
+    );
+    const usable = zones.filter(zone => zone.size > 0);
+    if (usable.length === 0) return false;
+    const bothAdjacent = observerFootprint.hexsons.every(
+      center => hexsonDirectionIndex(center, cover) >= 0,
+    );
+    const targetKey = hexKey(otherCenter);
+    if (bothAdjacent && usable.length > 1) {
+      return usable.every(zone => zone.has(targetKey));
+    }
+    return usable.some(zone => zone.has(targetKey));
   });
 };
 

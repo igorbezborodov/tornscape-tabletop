@@ -133,6 +133,9 @@ const HexGrid = () => {
     chooseEtherealOption,
     chooseInvestigateWhirlwind,
     pendingTakeItem,
+    pendingDisplacement,
+    pendingFreeAttackPlan,
+    resolveDisplacement,
     selectTakeItemTarget,
     deployUnit,
     deployToReserve,
@@ -155,6 +158,31 @@ const HexGrid = () => {
     pendingMovePath.length > 0
       ? pendingMovePath[pendingMovePath.length - 1]!
       : null;
+
+  const displacementTarget = pendingDisplacement
+    ? units.find(unit => unit.id === pendingDisplacement.targetId)
+    : undefined;
+  const displacementAnchorByHex = useMemo(() => {
+    const map = new Map<string, HexCoord>();
+    if (!pendingDisplacement || !displacementTarget) return map;
+    for (const candidate of pendingDisplacement.candidates) {
+      const footprint = footprintAt(
+        displacementTarget,
+        candidate,
+        hexsonCenters,
+        displacementTarget.orientation ?? 0,
+      );
+      for (const hex of footprint.hexes) map.set(hexKey(hex), candidate);
+    }
+    return map;
+  }, [displacementTarget, hexsonCenters, pendingDisplacement]);
+  const displacementOptionKeys = useMemo(
+    () =>
+      pendingDisplacement?.phase === 'hex'
+        ? new Set(displacementAnchorByHex.keys())
+        : new Set<string>(),
+    [displacementAnchorByHex, pendingDisplacement?.phase],
+  );
 
   const [pendingReturnHex, setPendingReturnHex] = useState<HexCoord | null>(null);
   const [pendingGodHexChoice, setPendingGodHexChoice] = useState<HexCoord | null>(null);
@@ -1011,6 +1039,7 @@ const HexGrid = () => {
 
   const handleClick = (hex: HexCoord) => {
     if (!humanCanAct) return;
+    if (pendingFreeAttackPlan) return;
     const key = hexKey(hex);
     const unitAt = unitsByHex.get(key);
     setInspectedUnitId(
@@ -1059,6 +1088,14 @@ const HexGrid = () => {
     // 0д. «Засада»: клик по подсвеченному Гексу выставляет миниатюру.
     if (ambushHexRequest) {
       if (ambushHexKeys.has(key)) placeAmbushUnit(hex);
+      return;
+    }
+
+    // 0в. «Смещение»: выберите подсвеченный Гекс/Гексон.
+    if (pendingDisplacement) {
+      if (pendingDisplacement.phase !== 'hex') return;
+      const anchor = displacementAnchorByHex.get(key);
+      if (anchor) resolveDisplacement(anchor);
       return;
     }
 
@@ -1210,6 +1247,8 @@ const HexGrid = () => {
     if (moveRouteKeys.has(key)) fill = '#7a6a35';
     if (pendingFootprintKeys.has(key)) fill = '#4f7a4f';
     if (isTarget) fill = '#7a2a2a';
+    // «Смещение»: все Гексы, куда цель может уйти.
+    if (displacementOptionKeys.has(key)) fill = '#8a6a2f';
     if (isActive) fill = '#c9a227';
     // Обязательный выбор Гекса по Карте Эфирного Явления важнее прочих подсветок.
     if (etherealHexKeys.has(key)) fill = '#3f6a5a';
@@ -1849,6 +1888,44 @@ const HexGrid = () => {
                           </text>
                         </g>
                       )}
+                      {(() => {
+                        const markTarget = unit.hunterMarkTargetId
+                          ? units.find(
+                              item => item.id === unit.hunterMarkTargetId,
+                            )
+                          : undefined;
+                        const markedBy = units.find(
+                          item => item.hunterMarkTargetId === unit.id,
+                        );
+                        if (!markTarget && !markedBy) return null;
+                        return (
+                          <g>
+                            <title>
+                              {markTarget
+                                ? `Метка Охотника: цель — «${markTarget.name}»`
+                                : `Отмечен Охотником «${markedBy?.name ?? ''}»`}
+                            </title>
+                            <circle
+                              cx={centerX + iconRadius * 0.75}
+                              cy={centerY + iconRadius * 0.55}
+                              r={HEX_SIZE * 0.21}
+                              fill={markedBy ? '#c9a227' : '#4d8a64'}
+                              stroke="#0a1220"
+                              strokeWidth={HEX_SIZE * 0.025}
+                            />
+                            <text
+                              x={centerX + iconRadius * 0.75}
+                              y={centerY + iconRadius * 0.55 + HEX_SIZE * 0.08}
+                              textAnchor="middle"
+                              fontSize={HEX_SIZE * 0.22}
+                              fontWeight="bold"
+                              fill={markedBy ? '#1a1208' : '#fff'}
+                            >
+                              М
+                            </text>
+                          </g>
+                        );
+                      })()}
                       <text
                         x={centerX}
                         y={centerY + iconRadius * 0.95}

@@ -193,8 +193,8 @@ if (targetAfter.hp >= 20) throw new Error('Основная цель не пол
 if (secondaryAfter.hp >= 20) {
   throw new Error('Вторичная цель не получила урон от Атаки по Площади');
 }
-if (allyAfter.hp !== 20) {
-  throw new Error('Урон по площади задел союзника');
+if (allyAfter.hp >= 20) {
+  throw new Error('Урон по площади должен задеть союзника в той же зоне');
 }
 if (!state.logs.some(entry => entry.text.includes('вторично') || entry.text.includes('Атака по Площади'))) {
   throw new Error('Нет записи об Атаке по Площади');

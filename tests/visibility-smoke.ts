@@ -1,6 +1,12 @@
 import { canSee } from '../src/lib/visibility';
 import { createWhirlwind, poorVisibilityHexsons } from '../src/lib/whirlwinds';
-import { hexKey } from '../src/lib/hex';
+import {
+  generateHexsonGrid,
+  hexKey,
+  hexesOfHexson,
+  hexsonLine,
+  HEXSON_DIRS,
+} from '../src/lib/hex';
 import type { HexCoord, Unit } from '../src/types/game';
 
 const unit = (id: string, position: HexCoord): Unit =>
@@ -17,50 +23,68 @@ const unit = (id: string, position: HexCoord): Unit =>
     reserve: false,
   }) as Unit;
 
-const centers = new Set(
-  [
-    { q: 0, r: 0 },
-    { q: 3, r: -1 },
-    { q: 6, r: -2 },
-    { q: 2, r: -3 },
-    { q: 9, r: -3 },
-    { q: 10, r: -1 },
-    { q: 12, r: -4 },
-  ].map(hexKey),
+// Полная сетка Гексонов: важен именно стык Гексонов и Гексов.
+const { hexsonCenters } = generateHexsonGrid(9);
+
+// Цель A стоит Гексоне, смежном с Укрытием C. Её позиция — Гекс у края
+// Гексона, поэтому между Миниатюрой и Укрывающим Ландшафтом есть настоящее
+// соседство Гексов.
+const targetCenter: HexCoord = { q: 1, r: 2 };
+const coverCenter: HexCoord = { q: 4, r: 1 };
+const towardCover = 1; // направление targetCenter -> coverCenter
+const targetPosition = hexsonLine(targetCenter, coverCenter)[1];
+const target = unit('target', targetPosition);
+
+const terrain = new Map(
+  hexesOfHexson(coverCenter).map(hex => [
+    hexKey(hex),
+    { type: 'ruins' as const },
+  ]),
 );
-const terrain = new Map([
-  [hexKey({ q: 3, r: -1 }), { type: 'ruins' as const }],
-  [hexKey({ q: 4, r: -1 }), { type: 'ruins' as const }],
-]);
 
-// Цель стоит в Гексе, который действительно смежен с укрытием.
-const target = unit('target', { q: 5, r: -1 });
-
-// Атакующий на одной Линии Гексонов с целью, но укрытие находится между
-// ними — цель скрыта.
-const sameLine = unit('same-line', { q: 0, r: 0 });
-if (canSee(sameLine, target, terrain, centers).visible) {
-  throw new Error('Цель за укрытием на одной Линии Гексонов должна быть скрыта');
-}
-
-// Атакующий с противоположной от укрытия стороны — в Слепой Зоне.
-const behindCover = unit('behind-cover', { q: 2, r: -3 });
-if (canSee(behindCover, target, terrain, centers).visible) {
-  throw new Error('Цель за укрытием должна быть скрыта со стороны Слепой Зоны');
-}
-
-// Та же соседняя группа Гексонов, но конкретный Гекс цели не касается
-// укрытия — цель видна.
-const farInAdjacentHexson = unit('far', { q: 7, r: -2 });
-if (!canSee(behindCover, farInAdjacentHexson, terrain, centers).visible) {
+// Две точки на границах Слепой Зоны: по правилам Миниатюра, стоящая на
+// Линии Гексонов с A, видит A.
+const boundaryLeft = unit('boundary-left', {
+  q: targetCenter.q + 2 * HEXSON_DIRS[(towardCover + 5) % 6].q,
+  r: targetCenter.r + 2 * HEXSON_DIRS[(towardCover + 5) % 6].r,
+});
+const boundaryRight = unit('boundary-right', {
+  q: targetCenter.q + 2 * HEXSON_DIRS[(towardCover + 1) % 6].q,
+  r: targetCenter.r + 2 * HEXSON_DIRS[(towardCover + 1) % 6].r,
+});
+if (!canSee(boundaryLeft, target, terrain, hexsonCenters).visible) {
   throw new Error(
-    'Цель в соседнем Гексоне, но не в смежном с укрытием Гексе должна быть видна',
+    'Цель на Линии Гексонов с укрывшейся Миниатюрой должна быть видна (левая граница)',
+  );
+}
+if (!canSee(boundaryRight, target, terrain, hexsonCenters).visible) {
+  throw new Error(
+    'Цель на Линии Гексонов с укрывшейся Миниатюрой должна быть видна (правая граница)',
   );
 }
 
-// Если укрытие у самого стрелка, его Слепая Зона тоже скрывает цель.
-if (canSee(target, behindCover, terrain, centers).visible) {
-  throw new Error('Стрелок у укрытия не должен видеть цель в своей Слепой Зоне');
+// Точка внутри угла, за Укрытием: не видит.
+const inside = unit('inside', {
+  q: targetCenter.q + 2 * HEXSON_DIRS[towardCover].q,
+  r: targetCenter.r + 2 * HEXSON_DIRS[towardCover].r,
+});
+const insideResult = canSee(inside, target, terrain, hexsonCenters);
+if (insideResult.visible || !insideResult.inBlindZone) {
+  throw new Error('Цель за укрытием внутри Слепой Зоны должна быть скрыта');
+}
+
+// Снаружи угла — видит.
+const outside = unit('outside', {
+  q: targetCenter.q + 2 * HEXSON_DIRS[(towardCover + 3) % 6].q,
+  r: targetCenter.r + 2 * HEXSON_DIRS[(towardCover + 3) % 6].r,
+});
+if (!canSee(outside, target, terrain, hexsonCenters).visible) {
+  throw new Error('Миниатюра вне Слепой Зоны должна видеть цель');
+}
+
+// Видимость взаимна: из точки внутри Слепой Зоны цель тоже не видит.
+if (canSee(target, inside, terrain, hexsonCenters).visible) {
+  throw new Error('Стрелок не должен видеть Миниатюру в своей Слепой Зоне');
 }
 
 const vortex = createWhirlwind({ q: 0, r: 0 });
@@ -69,4 +93,4 @@ if (poorZones.length !== 1 || poorZones[0] !== hexKey({ q: 0, r: 0 })) {
   throw new Error('Плохая Видимость должна быть только в Гексоне Вихря');
 }
 
-console.log('OK: линия видимости, укрытие и Плохая Видимость');
+console.log('OK: границы Линий Гексонов, Укрытие и Плохая Видимость');
