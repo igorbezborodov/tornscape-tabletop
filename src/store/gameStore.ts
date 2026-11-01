@@ -14282,6 +14282,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
     if (
+      unit.size !== 'huge' &&
+      footprint.hexes.some(hex => isCoverCell(state.terrain, hex))
+    ) {
+      log(
+        `«${unit.name}» не может быть выставлена на Объёмный Ландшафт.`,
+        'Шаг 3',
+      );
+      return false;
+    }
+    if (
       !zone ||
       !fitsInDeploymentZone(
         state,
@@ -14455,6 +14465,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     const footprint = unitFootprint(rotated, state.hexsonCenters);
     if (!footprint.hexes.every(inBounds)) {
       log('Повёрнутый след выходит за пределы поля.', rotateStep);
+      return;
+    }
+    if (
+      unit.size !== 'huge' &&
+      footprint.hexes.some(hex => isCoverCell(state.terrain, hex))
+    ) {
+      log('Повёрнутый след заходит на Объёмный Ландшафт.', rotateStep);
       return;
     }
     const overlap = deployedUnits(state.units).some(
@@ -21045,6 +21062,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         const pool = {
           ...(tile.pool ?? { attack: 1, agility: 0, mastery: 0 }),
         };
+        // «Концентрация» даёт +1 Кубик Атаки следующему Действию,
+        // в том числе Исследованию, а не только атакам.
+        const concentrationBonus = unit.concentration > 0 ? 1 : 0;
+        pool.attack += concentrationBonus;
         pool.agility += inspiringBalladBonus(
           unit,
           state.units,
@@ -21090,6 +21111,9 @@ export const useGameStore = create<GameState>((set, get) => ({
             },
           });
           entries.push(`Бросок действия «${tile.name}»: ${describeDice(dice)}.`);
+          if (concentrationBonus > 0) {
+            entries.push('Концентрация: +1 Кубик Атаки к этому Действию.');
+          }
           addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
           return;
         }
@@ -21394,6 +21418,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           return {
             ...item,
             timeMarkers: item.timeMarkers - tile.timeCost,
+            concentration: 0,
             scenarioArtifact: carriedArtifact ?? item.scenarioArtifact,
             aetherCompassUsed:
               item.aetherCompassUsed ||
@@ -27836,9 +27861,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           drawId: draw.id,
           stage,
           unitId: unit.id,
-          player: context.player,
           whirlwindId: context.whirlwindId,
           ...payload,
+          // Если выбор делает противник, окно принадлежит ему: иначе бот
+          // не получит промпт, а человек не сможет выбрать за оппонента.
+          player:
+            payload.chosenByOpponent === true
+              ? otherPlayer(context.player)
+              : context.player,
         },
       });
     };
@@ -27872,9 +27902,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           drawId: draw.id,
           stage,
           unitId: unit.id,
-          player: context.player,
           whirlwindId: context.whirlwindId,
           ...payload,
+          // Если выбор делает противник, окно принадлежит ему: иначе бот
+          // не получит промпт, а человек не сможет выбрать за оппонента.
+          player:
+            payload.chosenByOpponent === true
+              ? otherPlayer(context.player)
+              : context.player,
         },
       });
     };

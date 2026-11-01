@@ -99,13 +99,10 @@ export const movementProfile = (
   const canStop = (anchor: HexCoord): boolean => {
     const footprint = footprintAtAnchor(anchor);
     if (!footprint.hexes.every(inBounds)) return false;
-    // Огромная может завершить движение на Объёмном Ландшафте, разрушив его;
-    // летающая миниатюра может приземлиться на ландшафт.
-    if (
-      coverAt(footprint) &&
-      unit.size !== 'huge' &&
-      flightLevel(unit) === 0
-    ) {
+    // Полёт позволяет пролетать над ландшафтом, но не заканчивать на нём
+    // движение. Огромная миниатюра может завершить движение на Объёмном
+    // Ландшафте, разрушив его.
+    if (coverAt(footprint) && unit.size !== 'huge') {
       return false;
     }
 

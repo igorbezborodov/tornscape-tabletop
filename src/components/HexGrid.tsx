@@ -643,6 +643,23 @@ const HexGrid = () => {
     return m;
   }, [units, hexsonCenters]);
 
+  /** Цвета Гексов, занятых Крупными/Большими/Огромными миниатюрами. */
+  const largeFootprintTints = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const unit of units) {
+      if (unit.isItem || unit.hp <= 0 || !unit.deployed || unit.underground) {
+        continue;
+      }
+      if (unit.size === 'infantry') continue;
+      const domain = unit.domain ?? unit.faithDomains?.[0];
+      const color = domain ? DOMAIN_COLOR[domain] : '#8a7aa8';
+      for (const hex of unitFootprint(unit, hexsonCenters).hexes) {
+        m.set(hexKey(hex), color);
+      }
+    }
+    return m;
+  }, [units, hexsonCenters]);
+
   /** Клик по любому Гексу следа ведёт к якорю выбранного перемещения. */
   const reachableAnchorByHex = useMemo(() => {
     const m = new Map<string, HexCoord>();
@@ -1558,6 +1575,27 @@ const HexGrid = () => {
               />
             );
           })}
+
+          {/* Следы крупных миниатюр: цвет домена фракции. */}
+          <g pointerEvents="none">
+            {grid.map(hex => {
+              const key = hexKey(hex);
+              const color = largeFootprintTints.get(key);
+              if (!color) return null;
+              const { x, y } = hexToPixel(hex);
+              return (
+                <path
+                  key={`large-footprint-${key}`}
+                  d={hexPath(x, y, HEX_SIZE - HEX_INSET)}
+                  fill={color}
+                  fillOpacity={0.2}
+                  stroke={color}
+                  strokeOpacity={0.55}
+                  strokeWidth={GRID_STROKE * 1.5}
+                />
+              );
+            })}
+          </g>
 
           {/* Фоновые PNG-текстуры Объёмного Ландшафта и Эфирных Вихрей. */}
           <g pointerEvents="none">

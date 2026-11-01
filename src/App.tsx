@@ -420,9 +420,13 @@ function App() {
       case 'initiative':
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <button type="button" onClick={rollInitiative} style={phaseButtonStyle}>
-              Фаза III: бросить инициативу (3 Кубика Атаки)
-            </button>
+            {!initiativeWinner &&
+              !pendingInitiativeChoice &&
+              initiativeRolls.length === 0 && (
+                <button type="button" onClick={rollInitiative} style={phaseButtonStyle}>
+                  Фаза III: бросить инициативу (3 Кубика Атаки)
+                </button>
+              )}
             {pendingInitiativeChoice && (
               <div
                 style={{
