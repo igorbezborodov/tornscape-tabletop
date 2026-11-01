@@ -6,10 +6,16 @@
  * обычный JSON превратил бы их в пустые объекты.
  */
 import { useGameStore } from '../store/gameStore';
+import {
+  useAgentConfigStore,
+  type AgentControllers,
+  type RosterMode,
+} from '../agent/configStore';
 import { SCENARIOS, type ScenarioId } from './scenarios';
 import {
   SETUP_STAGE_LABEL,
   TURN_PHASE_LABEL,
+  type PlayerId,
   type SetupStage,
   type TurnPhase,
 } from '../types/game';
@@ -23,10 +29,17 @@ const AUTO_SAVE_DELAY = 600;
 
 type SerializedState = Record<string, unknown>;
 
+export type SavedAgentConfig = {
+  controllers: AgentControllers;
+  rosterModes: Record<PlayerId, RosterMode>;
+};
+
 export type SavedGame = {
   version: number;
   savedAt: number;
   state: SerializedState;
+  /** Настройки «человек/бот» на момент сохранения. */
+  agent?: SavedAgentConfig;
 };
 
 export type SavedGameSummary = {
@@ -91,10 +104,15 @@ export const saveGameNow = (): number | null => {
     if (!Array.isArray(state.units) || state.units.length === 0) return null;
 
     const savedAt = Date.now();
+    const agentConfig = useAgentConfigStore.getState();
     const snapshot: SavedGame = {
       version: GAME_SAVE_VERSION,
       savedAt,
       state,
+      agent: {
+        controllers: agentConfig.controllers,
+        rosterModes: agentConfig.rosterModes,
+      },
     };
     localStorage.setItem(GAME_SAVE_KEY, JSON.stringify(snapshot, serializeReplacer));
     return savedAt;
@@ -134,6 +152,13 @@ export const loadGameSave = (): SavedGame | null => {
       version: GAME_SAVE_VERSION,
       savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
       state: state as SerializedState,
+      agent:
+        parsed.agent &&
+        parsed.agent.controllers?.player1 &&
+        parsed.agent.controllers?.player2 &&
+        parsed.agent.rosterModes
+          ? parsed.agent
+          : undefined,
     };
   } catch (error) {
     console.warn('Не удалось прочитать сохранённую партию:', error);
@@ -142,9 +167,55 @@ export const loadGameSave = (): SavedGame | null => {
   }
 };
 
+const inferAgentControllers = (state: SerializedState): PlayerId[] => {
+  const journal = (state as { battleJournal?: { events?: unknown[] } })
+    .battleJournal;
+  const events = Array.isArray(journal?.events) ? journal.events : [];
+  const players = new Set<PlayerId>();
+  for (const event of events) {
+    if (!event || typeof event !== 'object') continue;
+    const record = event as {
+      type?: unknown;
+      data?: { player?: unknown };
+    };
+    const player = record.data?.player;
+    if (
+      record.type === 'agent_decision' &&
+      (player === 'player1' || player === 'player2')
+    ) {
+      players.add(player);
+    }
+  }
+  return [...players];
+};
+
 export const restoreGameSave = (saved: SavedGame): boolean => {
   try {
     useGameStore.getState().hydrateGame(saved.state);
+    if (saved.agent) {
+      useAgentConfigStore.setState({
+        controllers: saved.agent.controllers,
+        rosterModes: saved.agent.rosterModes,
+      });
+    } else {
+      // Старые сохранения не содержали настройки контроллеров. Если в
+      // журнале есть решения агента, восстанавливаем бота для этого игрока.
+      const bots = inferAgentControllers(saved.state);
+      if (bots.length > 0) {
+        const controllers = {
+          ...useAgentConfigStore.getState().controllers,
+        };
+        for (const player of bots) {
+          controllers[player] = {
+            kind: 'bot',
+            profile: 'balanced',
+            difficulty: 'normal',
+            seed: 1,
+          };
+        }
+        useAgentConfigStore.setState({ controllers });
+      }
+    }
     return true;
   } catch (error) {
     console.warn('Не удалось восстановить сохранённую партию:', error);
