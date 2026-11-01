@@ -423,7 +423,11 @@ const HexGrid = () => {
   const whirlwindOptionByHex = useMemo(() => {
     const map = new Map<string, string>();
     for (const option of whirlwindOptions) {
-      map.set(hexKey(option.position), option.id);
+      // Вихрь занимает весь Гексон: клик по любому его Гексу должен
+      // выбирать Вихрь, а не пустую клетку или ландшафт под ним.
+      for (const hex of hexesOfHexson(option.position)) {
+        map.set(hexKey(hex), option.id);
+      }
     }
     return map;
   }, [whirlwindOptions]);
@@ -462,7 +466,9 @@ const HexGrid = () => {
       );
     }
     for (const option of whirlwindOptions) {
-      keys.add(hexKey(option.position));
+      for (const hex of hexesOfHexson(option.position)) {
+        keys.add(hexKey(hex));
+      }
     }
     return keys;
   }, [hexKind, hexOptions, hexRequest, hexsonCenters, whirlwindOptions]);

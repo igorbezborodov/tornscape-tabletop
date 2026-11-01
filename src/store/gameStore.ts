@@ -12303,7 +12303,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           let title = `${card.name}: выберите Гекс`;
           let targetId: string | undefined;
           if (operation.kind === 'rift' || operation.kind === 'decay') {
-            title = `${card.name}: выберите элемент ландшафта`;
+            title = `${card.name}: выберите элемент ландшафта или Эфирный Вихрь`;
             options = [
               ...[...state.terrain.entries()]
                 .filter(([, terrain]) =>
@@ -26736,7 +26736,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       ? state.whirlwinds.find(
           whirlwind =>
             whirlwind.id === whirlwindId &&
-            hexKey(whirlwind.position) === hexKey(hex),
+            hexKey(hexsonOf(hex, state.hexsonCenters)) ===
+              hexKey(whirlwind.position),
         )
       : undefined;
     if (whirlwindId && !targetWhirlwind) return;

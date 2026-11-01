@@ -208,6 +208,9 @@ const testWhirlwindTarget = (card: typeof rift, expectedDamage: number) => {
     currentGrid.has(hexKey(hex)),
   );
   if (nearCells.length < 2) throw new Error('Недостаточно гексов рядом с Вихрем');
+  const clickCell =
+    nearCells.find(hex => hexKey(hex) !== hexKey(whirlwind.position)) ??
+    whirlwind.position;
   const farCenter = Array.from(current.hexsonCenters)
     .map(key => {
       const [q, r] = key.split(',').map(Number);
@@ -234,7 +237,7 @@ const testWhirlwindTarget = (card: typeof rift, expectedDamage: number) => {
     player1: current.stats.player1.whirlwindsRemoved,
     player2: current.stats.player2.whirlwindsRemoved,
   };
-  store.getState().chooseGodHex(whirlwind.position, whirlwind.id);
+  store.getState().chooseGodHex(clickCell, whirlwind.id);
   const after = store.getState();
   if (after.whirlwinds.some(item => item.id === whirlwind.id)) {
     throw new Error(`${card.name} не уничтожил Эфирный Вихрь`);
