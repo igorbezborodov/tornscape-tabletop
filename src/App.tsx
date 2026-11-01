@@ -125,7 +125,6 @@ function App() {
   const [legendOpen, setLegendOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [scenarioOpen, setScenarioOpen] = useState(false);
-  const [selectedRerollIds, setSelectedRerollIds] = useState<string[]>([]);
   // На узких экранах боковые панели превращаются в выдвижные.
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === 'undefined' ? 1440 : window.innerWidth,
@@ -224,10 +223,27 @@ function App() {
     resetGame,
   } = state;
 
-  // Выбор кубиков для переброса относится к текущему этапу боя.
-  useEffect(() => {
-    setSelectedRerollIds([]);
-  }, [pendingAttackStage?.phase]);
+  // Выбор кубиков для переброса относится к текущему этапу боя:
+  // объект этапа создаётся заново при каждом переходе, поэтому выбор
+  // начинается с пустого списка без эффекта-сброса.
+  const rerollStage = pendingAttackStage;
+  const [rerollSelection, setRerollSelection] = useState<{
+    stage: typeof pendingAttackStage;
+    ids: string[];
+  }>({ stage: rerollStage, ids: [] });
+  const selectedRerollIds =
+    rerollSelection.stage === rerollStage ? rerollSelection.ids : [];
+  const setSelectedRerollIds = (
+    next: string[] | ((current: string[]) => string[]),
+  ) => {
+    setRerollSelection(previous => {
+      const current = previous.stage === rerollStage ? previous.ids : [];
+      return {
+        stage: rerollStage,
+        ids: typeof next === 'function' ? next(current) : next,
+      };
+    });
+  };
 
   // Итоговый лог отправляется на сервер только при завершении партии.
   useEffect(() => {

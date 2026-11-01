@@ -7,33 +7,32 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (
-            id.includes('node_modules/react') ||
-            id.includes('node_modules/scheduler')
-          ) {
-            return 'react-vendor'
-          }
-          if (id.includes('node_modules/zustand')) {
-            return 'state'
-          }
-          if (
-            id.includes('/src/store/gameStore') ||
-            id.includes('\\src\\store\\gameStore')
-          ) {
-            return 'game-store'
-          }
-          if (
-            /src[\\/]lib[\\/](rosterRules|etherealPhenomena|godCardEffects|scenarios|scenarioLayouts|setup)/.test(
-              id,
-            )
-          ) {
-            return 'game-content'
-          }
-          if (id.includes('/src/lib/') || id.includes('\\src\\lib\\')) {
-            return 'game-engine'
-          }
-          return undefined
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react-vendor',
+              test: /node_modules[\\/](react|scheduler)/,
+            },
+            {
+              name: 'state',
+              test: /node_modules[\\/]zustand/,
+            },
+            {
+              name: 'game-store',
+              // persistence импортирует стор, поэтому живёт в одном чанке с ним.
+              // Без рекурсивного захвата в чанк не попадают React и Zustand.
+              test: /src[\\/](store[\\/]gameStore|lib[\\/]persistence)/,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'game-content',
+              test: /src[\\/]lib[\\/](rosterRules|etherealPhenomena|godCardEffects|scenarios|scenarioLayouts|setup|summonTemplates)/,
+            },
+            {
+              name: 'game-engine',
+              test: /src[\\/]lib[\\/]/,
+            },
+          ],
         },
       },
     },
