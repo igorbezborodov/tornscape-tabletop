@@ -58,6 +58,22 @@ if (store.getState().pendingGodCard) {
   throw new Error('«Удача» подготовлена без броска кубиков');
 }
 
+// Уже подготовленная «Удача» из старой партии снимается при попытке
+// розыгрыша, иначе бот повторяет попытку и зависает.
+const decay = { ...luck, slug: 'decay', name: 'Тлен' };
+store.setState({
+  pendingGodCard: luck,
+  pendingGodCardPlayer: 'player1',
+  godPriority: 'player1',
+  godStack: [{ id: 'decay', card: decay, player: 'player2' }],
+  pendingAttackStage: null,
+  pendingActionRoll: null,
+});
+store.getState().playGodCard();
+if (store.getState().pendingGodCard) {
+  throw new Error('Недействительная «Удача» осталась в окне ожидания');
+}
+
 const dice = [
   { id: 'die-1', type: 'attack' as const, face: 'blank' as const },
   { id: 'die-2', type: 'attack' as const, face: 'success' as const },
@@ -83,6 +99,20 @@ if (rerolled[1]?.face !== 'success') {
 }
 if (!after.logs.some(entry => /переброшены неуспешные/i.test(entry.text))) {
   throw new Error('«Удача» не применилась к броску Действия');
+}
+
+// Снимок со «Удачей» без броска очищается при загрузке.
+store.getState().hydrateGame({
+  ...saved,
+  pendingGodCard: luck,
+  pendingGodCardPlayer: 'player2',
+  godPriority: 'player2',
+  godStack: [{ id: 'decay', card: decay, player: 'player1' }],
+  pendingAttackStage: null,
+  pendingActionRoll: null,
+});
+if (store.getState().pendingGodCard) {
+  throw new Error('Загрузка оставила зависшую «Удачу»');
 }
 
 console.log('OK: «Удача» доступна только после броска и работает с броском Действия');

@@ -11620,6 +11620,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     const playGuard = godCardPlayGuard(state, card, target, player);
     if (playGuard) {
       log(playGuard, 'Карты Богов');
+      if (state.pendingGodCard) {
+        // Не оставляем недействительную карту в окне ожидания — иначе
+        // агент повторяет попытку и партия зависает.
+        get().cancelGodCard();
+      }
       return;
     }
 
@@ -14054,6 +14059,39 @@ export const useGameStore = create<GameState>((set, get) => ({
         `«${SCENARIOS[hydrated.scenario].name}»: поле пересобрано по актуальной схеме расстановки.`,
         'Загрузка',
       );
+    }
+
+    // В старых сохранениях могла остаться подготовленная карта, которая
+    // больше не проходит проверку (например, «Удача» без броска). Иначе
+    // бот снова и снова пытается её разыграть и партия зависает.
+    const afterHydrate = get();
+    const staleGodCard = afterHydrate.pendingGodCard;
+    if (staleGodCard && !godCardNeedsTarget(staleGodCard)) {
+      const player =
+        afterHydrate.pendingGodCardPlayer ??
+        afterHydrate.godPriority ??
+        afterHydrate.currentPlayer;
+      const window = godCardWindow(staleGodCard, afterHydrate);
+      const guard = godCardPlayGuard(
+        afterHydrate,
+        staleGodCard,
+        undefined,
+        player,
+      );
+      if (guard || !window.allowed) {
+        set({
+          pendingGodCard: null,
+          pendingGodCardPlayer: null,
+          resolvingGodCardPlayer: null,
+          ...(afterHydrate.godStack.length === 0
+            ? { godPriority: null, godPasses: 0 }
+            : {}),
+        });
+        log(
+          `«${staleGodCard.name}» снята с ожидания: ${(guard ?? window.reason ?? 'условия розыгрыша не выполнены').replace(/\.$/, '')}.`,
+          'Карты Богов',
+        );
+      }
     }
   },
 
