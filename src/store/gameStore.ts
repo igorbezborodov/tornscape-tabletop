@@ -227,6 +227,7 @@ import {
   etherealCardFor,
   etherealTable,
   makeEtherealDraw,
+  orderEtherealDraws,
   rollStateMarker,
   shuffleEtherealDeck,
   type EtherealContext,
@@ -27235,12 +27236,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Колода Эфирных Явлений пуста — эффекты не разыграны.', 'Эфирные Явления');
       return;
     }
+    const orderedDraws = orderEtherealDraws(draws);
     set({
       ethereal: {
         ...state.ethereal,
         deck,
         unreturned,
-        draws,
+        draws: orderedDraws,
         context,
         resolving: true,
       },
@@ -27250,7 +27252,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     addLogs([
       {
         text:
-          `Карты Эфирных Явлений: ${draws
+          `Карты Эфирных Явлений: ${orderedDraws
             .map(draw => {
               const card = etherealCardFor(draw);
               return `«${card.name}» (${draw.side === 'positive' ? 'положительный' : 'отрицательный'} эффект)`;

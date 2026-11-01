@@ -237,7 +237,7 @@ export type EtherealState = {
   deck: EtherealPhenomenonSlug[];
   /** Вытянутые карты, которые вернутся в колоду после разрешения всей пачки. */
   unreturned: EtherealPhenomenonSlug[];
-  /** Очередь карт: разрешается сверху вниз, в порядке взятия. */
+  /** Очередь карт: сначала положительные эффекты, затем отрицательные. */
   draws: EtherealDraw[];
   context: EtherealContext | null;
   resolving: boolean;
@@ -291,6 +291,26 @@ export const etherealTable = (
   if (interaction === 'researchFailure') return ['negative'];
   return ['negative', 'negative'];
 };
+
+const ETHEREAL_SIDE_RANK: Record<EtherealSide, number> = {
+  positive: 0,
+  negative: 1,
+};
+
+/**
+ * Очередь розыгрыша Карт Эфирных Явлений: сначала все положительные
+ * эффекты, затем отрицательные. Внутри каждой группы сохраняется порядок
+ * взятия карт из колоды.
+ */
+export const orderEtherealDraws = (draws: EtherealDraw[]): EtherealDraw[] =>
+  draws
+    .map((draw, index) => ({ draw, index }))
+    .sort(
+      (a, b) =>
+        ETHEREAL_SIDE_RANK[a.draw.side] - ETHEREAL_SIDE_RANK[b.draw.side] ||
+        a.index - b.index,
+    )
+    .map(({ draw }) => draw);
 
 /** Бросок Кубика Состояний: одно из шести значений. */
 export const rollStateMarker = (): StateMarker =>
