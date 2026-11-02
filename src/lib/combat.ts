@@ -820,14 +820,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const remaining = [...attackDice];
   const fullEvasionSucceeded =
     Boolean(ctx.fullEvasion) && countAnySuccess(defenseDice) > 0;
-  if (fullEvasionSucceeded) {
-    // Даже полное Уклонение не отменяет Критический Успех Атаки: его
-    // может погасить только Критический Успех Защиты.
-    const criticals = remaining.filter(
-      die => die.type === 'attack' && die.face === 'critical',
-    );
-    remaining.splice(0, remaining.length, ...criticals);
-  }
+  if (fullEvasionSucceeded) remaining.length = 0;
   const defenseCriticals = ctx.noDefense || fullEvasionSucceeded
     ? []
     : ctx.defenseSuccessesAsCriticals
