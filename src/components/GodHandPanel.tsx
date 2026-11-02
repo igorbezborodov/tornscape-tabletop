@@ -93,21 +93,26 @@ const GodHandPanel = () => {
     pendingGodCardPlayer ??
     godPriority ??
     currentPlayer;
-  const hand = godHand[actor];
   const observerMode =
     controllers.player1.kind === 'bot' &&
     controllers.player2.kind === 'bot';
   const humanPlayers = (['player1', 'player2'] as const).filter(
     player => controllers[player]?.kind === 'human',
   );
-  // В игре «человек против бота» панель всегда показывает запас человека,
-  // даже когда очередь и рука принадлежат боту. За столом на двоих —
-  // ресурсы активного игрока.
+  // В игре «человек против бота» панель всегда показывает ресурсы и руку
+  // человека, даже когда очередь принадлежит боту. За столом на двоих —
+  // ресурсы и рука активного игрока. Отдельных боковых окон для рук нет.
   const resourcePlayer =
     humanPlayers.length === 1 ? humanPlayers[0] : actor;
+  const hand = godHand[resourcePlayer];
   // В «человек против бота» рука бота скрыта. В режиме наблюдателя
   // (оба игрока — боты) обе руки открыты для разбора партии.
-  const hideHand = !observerMode && controllers[actor]?.kind === 'bot';
+  const hideHand =
+    !observerMode && controllers[resourcePlayer]?.kind === 'bot';
+  const canUseHand =
+    observerMode ||
+    resourcePlayer === actor ||
+    godReactionWindow?.player === resourcePlayer;
   const targets = useMemo(() => {
     if (!pendingGodCard) return [];
     const ally =
@@ -245,8 +250,8 @@ const GodHandPanel = () => {
               ? ' рука бота скрыта'
               : observerMode
                 ? ' руки обоих ботов открыты'
-                : ` рука ${hand.length}`} · колода{' '}
-            {godDeck[actor].length}
+                : ` рука ${playerTitle(resourcePlayer)}: ${hand.length}`} · колода{' '}
+            {godDeck[resourcePlayer].length}
           </span>
         </div>
         {godReactionWindow && (
@@ -594,6 +599,11 @@ const GodHandPanel = () => {
 
             {!hideHand && !pendingGodCard && hand.map(card => {
               const status = godCardStatus(card.slug);
+              const disabledReason = !canUseHand
+                ? 'Сейчас ход другого игрока — карту можно только просмотреть.'
+                : !status.allowed
+                  ? status.reason
+                  : null;
               return (
               <div
                 key={card.slug}
@@ -615,7 +625,7 @@ const GodHandPanel = () => {
                 <button
                   type="button"
                   onClick={() => prepareGodCard(card.slug)}
-                  disabled={!status.allowed}
+                  disabled={!canUseHand || !status.allowed}
                   style={{
                     marginTop: 6,
                     padding: '5px 10px',
@@ -623,14 +633,20 @@ const GodHandPanel = () => {
                     border: '1px solid #55708a',
                     background: '#33506d',
                     color: '#fff',
-                    cursor: status.allowed ? 'pointer' : 'not-allowed',
-                    opacity: status.allowed ? 1 : 0.5,
+                    cursor:
+                      canUseHand && status.allowed
+                        ? 'pointer'
+                        : 'not-allowed',
+                    opacity:
+                      canUseHand && status.allowed ? 1 : 0.5,
                   }}
                 >
                   Разыграть
                 </button>
-                {!status.allowed && status.reason && (
-                  <div style={{ marginTop: 4, fontSize: 11, color: '#e0a0a0' }}>{status.reason}</div>
+                {disabledReason && (
+                  <div style={{ marginTop: 4, fontSize: 11, color: '#e0a0a0' }}>
+                    {disabledReason}
+                  </div>
                 )}
               </div>
             );})}
