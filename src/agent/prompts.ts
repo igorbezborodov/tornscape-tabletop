@@ -2,6 +2,7 @@ import {
   godCardNeedsTarget,
   lifeConduitAlliesFor,
   lifeConduitTransferableAmount,
+  sealSacrificeCandidatesFor,
   type GameState,
 } from '../store/gameStore';
 import {
@@ -129,6 +130,26 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
             },
           ]
         : [];
+    const sealCandidates =
+      stage.phase === 'comparison'
+        ? sealSacrificeCandidatesFor(state, stage.targetId)
+        : [];
+    const sealOptions =
+      sealCandidates.length > 0 && stage.sealSacrificeId === undefined
+        ? [
+            ...sealCandidates.map(seal => ({
+              id: `sealSacrifice:${seal.id}`,
+              label: `Пожертвовать «${seal.name}»`,
+            })),
+            { id: 'sealSacrifice:none', label: 'Не жертвовать Печать' },
+          ]
+        : [];
+    const selectedSeal =
+      stage.sealSacrificeId === null
+        ? ['sealSacrifice:none']
+        : stage.sealSacrificeId
+          ? [`sealSacrifice:${stage.sealSacrificeId}`]
+          : undefined;
     return makePrompt(state, {
       kind: 'attackStage',
       player: owner,
@@ -137,8 +158,10 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
           ? `Встречная Атака: этап «${stage.phase}»`
           : `Атака: этап «${stage.phase}»`,
       required: true,
+      selectedIds: selectedSeal,
       options: [
         ...defenseCriticalOptions,
+        ...sealOptions,
         {
           id: 'continue',
           label:

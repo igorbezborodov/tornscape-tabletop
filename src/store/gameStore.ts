@@ -3191,6 +3191,8 @@ export type GameState = {
     /** Встречная Атака проходит те же этапы, но не завершает основную. */
     role?: 'main' | 'counter';
     counterIndex?: number;
+    /** Печать Запретного Имени: выбранная жертва или null — отказаться. */
+    sealSacrificeId?: string | null;
   } | null;
   /** Очередь пошаговых Встречных Атак (разрешаются до основной). */
   pendingCounterPlan: PendingCounterPlan | null;
@@ -3547,6 +3549,8 @@ export type GameState = {
   spendEtherCrystalReroll: (dieIds?: string[]) => void;
   /** Шаг 10: как защищающийся использует Критические Успехи Защиты. */
   setDefenseCriticalStrategy: (strategy: 'cancelCritical' | 'counter') => void;
+  /** «Печать Запретного Имени»: пожертвовать союзника или отказаться. */
+  chooseSealSacrifice: (sealId: string | null) => void;
   confirmAttack: (
     targetId: string,
     options?: {
@@ -5358,6 +5362,22 @@ const resolveDeathSave = (
 };
 
 /** Применяет повреждение к миниатюре и, при необходимости, смерть. */
+export const sealSacrificeCandidatesFor = (
+  state: GameState,
+  targetId: string,
+): Unit[] => {
+  const target = state.units.find(unit => unit.id === targetId);
+  if (!target || !hasAbility(target, 'АМУЛЕТ ЗАПРЕТНОГО ИМЕНИ')) return [];
+  return deployedUnits(state.units).filter(
+    ally =>
+      ally.player === target.player &&
+      ally.id !== target.id &&
+      ally.hp > 0 &&
+      !ally.dead &&
+      hasAbility(ally, 'ПЕЧАТЬ ЗАПРЕТНОГО ИМЕНИ'),
+  );
+};
+
 const damageUnit = (
   state: GameState,
   unitId: string,
@@ -5376,6 +5396,8 @@ const damageUnit = (
     attackKind?: 'melee' | 'ranged';
     /** Вид урона: учитывается Иммунитет цели. */
     damageType?: DamageType;
+    /** «Печать Запретного Имени»: явный выбор жертвы; null — отказаться. */
+    sealSacrificeId?: string | null;
   } = {},
 ): { units: Unit[]; stats: Record<PlayerId, PlayerScenarioStats>; logs: string[] } => {
   const target = state.units.find(unit => unit.id === unitId);
@@ -5406,32 +5428,28 @@ const damageUnit = (
     };
   }
 
-  if (
-    target.hp - damage <= 0 &&
-    hasAbility(target, 'АМУЛЕТ ЗАПРЕТНОГО ИМЕНИ')
-  ) {
-    const seal = deployedUnits(state.units).find(
-      ally =>
-        ally.player === target.player &&
-        ally.id !== target.id &&
-        ally.hp > 0 &&
-        !ally.dead &&
-        hasAbility(ally, 'ПЕЧАТЬ ЗАПРЕТНОГО ИМЕНИ'),
-    );
-    if (seal) {
-      const death = onUnitDeath(
-        { ...state, units: state.units },
-        seal,
-      );
-      return {
-        units: death.units,
-        stats: death.stats,
-        logs: [
-          `«Печать Запретного Имени»: «${seal.name}» пожертвована; урон по «${target.name}» игнорирован.`,
-          ...death.logs,
-        ],
-      };
-    }
+  // «Печать Запретного Имени»: носитель Амулета может пожертвовать союзника
+  // и полностью игнорировать урон. Для атаки выбор делается заранее, поэтому
+  // damageUnit больше не жертвует Печать автоматически. Вне атаки сохраняем
+  // прежнее автоматическое срабатывание только при смертельном уроне.
+  const explicitSealId = options.sealSacrificeId;
+  const sealCandidates = sealSacrificeCandidatesFor(state, target.id);
+  const seal =
+    explicitSealId === undefined
+      ? target.hp - damage <= 0
+        ? sealCandidates[0]
+        : undefined
+      : sealCandidates.find(candidate => candidate.id === explicitSealId);
+  if (seal) {
+    const death = onUnitDeath({ ...state, units: state.units }, seal);
+    return {
+      units: death.units,
+      stats: death.stats,
+      logs: [
+        `«Печать Запретного Имени»: «${seal.name}» пожертвована; урон по «${target.name}» игнорирован.`,
+        ...death.logs,
+      ],
+    };
   }
 
   if (damage <= 3 && hasEquipmentSlug(target, 'garkrand_seal')) {
@@ -22494,6 +22512,31 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
   },
 
+  chooseSealSacrifice: sealId => {
+    const state = get();
+    const stage = state.pendingAttackStage;
+    if (!stage || stage.phase !== 'comparison') return;
+    const candidates = sealSacrificeCandidatesFor(state, stage.targetId);
+    if (candidates.length === 0) return;
+    if (sealId !== null && !candidates.some(seal => seal.id === sealId)) return;
+    set({
+      pendingAttackStage: {
+        ...stage,
+        sealSacrificeId: sealId,
+      },
+    });
+    const target = state.units.find(unit => unit.id === stage.targetId);
+    const seal = sealId
+      ? candidates.find(candidate => candidate.id === sealId)
+      : null;
+    log(
+      seal
+        ? `«Печать Запретного Имени»: «${seal.name}» будет пожертвована, если «${target?.name ?? 'носитель Амулета'}» получит урон от этой атаки.`
+        : `«Печать Запретного Имени»: «${target?.name ?? 'носитель Амулета'}» не жертвует союзника.`,
+      'Шаг 10',
+    );
+  },
+
   spendEtherCrystalReroll: dieIds => {
     const state = get();
     const stage = state.pendingAttackStage;
@@ -23717,6 +23760,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           attackCritical: dealtCriticalDamage(result),
           fromAttack: true,
           attackKind: isMeleeAttack ? 'melee' : 'ranged',
+          sealSacrificeId: stage.sealSacrificeId ?? null,
         },
       );
       units = applied.units;

@@ -38,7 +38,7 @@ import UnitBattleCard from './components/UnitBattleCard';
 import BattleReviewPanel from './components/BattleReviewPanel';
 import ActionCard from './components/ActionCard';
 import CombatDock from './components/CombatDock';
-import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, secondaryTargetCandidates, useGameStore } from './store/gameStore';
+import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, secondaryTargetCandidates, sealSacrificeCandidatesFor, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
 import { ACTION_GROUP_LABEL, actionGroupFor, formatDicePoolDetailed } from './lib/actionPresentation';
 import { scenarioById, scoreMatch } from './lib/scenarios';
@@ -208,6 +208,7 @@ function App() {
     finishStep11,
     spendEtherCrystalReroll,
     setDefenseCriticalStrategy,
+    chooseSealSacrifice,
     setCounterDefenseChoice,
     setPushFreeAttackChoice,
     setProtectorFreeAttackChoice,
@@ -1152,6 +1153,13 @@ function App() {
                   },
                 };
                 const stage = stageInfo[pendingAttackStage.phase];
+                const sealCandidates =
+                  pendingAttackStage.phase === 'comparison'
+                    ? sealSacrificeCandidatesFor(
+                        useGameStore.getState(),
+                        pendingAttackStage.targetId,
+                      )
+                    : [];
                 const agilityPhase =
                   pendingAttackStage.phase === 'attackAgility' ||
                   pendingAttackStage.phase === 'defenseAgility';
@@ -1442,6 +1450,54 @@ function App() {
                             }}
                           >
                             Наносить ответный урон
+                          </button>
+                        </div>
+                      )}
+                    {pendingAttackStage.phase === 'comparison' &&
+                      sealCandidates.length > 0 && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: 6,
+                            flexDirection: 'column',
+                            fontSize: 13,
+                          }}
+                        >
+                          <span>Печать Запретного Имени:</span>
+                          {sealCandidates.map(seal => (
+                            <button
+                              key={seal.id}
+                              type="button"
+                              onClick={() => chooseSealSacrifice(seal.id)}
+                              style={{
+                                ...phaseButtonStyle,
+                                fontSize: 13,
+                                padding: '7px',
+                                background:
+                                  pendingAttackStage.sealSacrificeId === seal.id
+                                    ? '#5a4a2a'
+                                    : '#3a4a5d',
+                                color: '#fff',
+                              }}
+                            >
+                              Пожертвовать «{seal.name}»
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => chooseSealSacrifice(null)}
+                            style={{
+                              ...phaseButtonStyle,
+                              fontSize: 13,
+                              padding: '7px',
+                              background:
+                                pendingAttackStage.sealSacrificeId === null
+                                  ? '#3f6b4f'
+                                  : '#3a4a5d',
+                              color: '#fff',
+                            }}
+                          >
+                            Не жертвовать Печать
                           </button>
                         </div>
                       )}

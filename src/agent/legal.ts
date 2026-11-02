@@ -5,6 +5,7 @@ import {
   fitsInDeploymentZone,
   investigateReaches,
   pendingLinkedDeploymentIds,
+  sealSacrificeCandidatesFor,
   specialActionAvailable,
   specialActionCategory,
   takeItemCandidates,
@@ -589,6 +590,18 @@ const commandsForAttackStage = (
   if (stage.phase === 'attackAgility' || stage.phase === 'defenseAgility') {
     commands.push({ type: 'promptOption', optionId: 'skipAgility' });
   }
+  if (stage.phase === 'comparison' && stage.sealSacrificeId === undefined) {
+    const seals = sealSacrificeCandidatesFor(state, stage.targetId);
+    for (const seal of seals) {
+      commands.push({
+        type: 'promptOption',
+        optionId: `sealSacrifice:${seal.id}`,
+      });
+    }
+    if (seals.length > 0) {
+      commands.push({ type: 'promptOption', optionId: 'sealSacrifice:none' });
+    }
+  }
   const rerollPhase =
     stage.phase === 'attackerReroll' ||
     stage.phase === 'defenderDefenseReroll';
@@ -1002,6 +1015,11 @@ const applyAttackStageOption = (
           .filter(Boolean)
       : undefined;
     state.spendEtherCrystalReroll(dieIds);
+    return true;
+  }
+  if (optionId.startsWith('sealSacrifice:')) {
+    const sealId = optionId.slice('sealSacrifice:'.length);
+    state.chooseSealSacrifice(sealId === 'none' ? null : sealId);
     return true;
   }
   if (optionId.startsWith('defenseCritical:')) {

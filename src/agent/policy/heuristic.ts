@@ -762,6 +762,31 @@ const scoreCrystalSpend = (
   return -1;
 };
 
+const scoreSealSacrifice = (
+  state: GameState,
+  player: PlayerId,
+  optionId: string,
+): number => {
+  const stage = state.pendingAttackStage;
+  if (!stage || stage.phase !== 'comparison') return -1;
+  const target = state.units.find(unit => unit.id === stage.targetId);
+  if (!target || target.player !== player) return -Infinity;
+  if (optionId === 'sealSacrifice:none') return 2.5;
+  const sealId = optionId.slice('sealSacrifice:'.length);
+  const seal = state.units.find(unit => unit.id === sealId);
+  if (!seal) return -Infinity;
+  const result = resolveStagedWithDice(
+    state,
+    stage.attackDice,
+    stage.defenseDice ?? [],
+  );
+  if (!result || result.damageToDefender < target.hp) return -1;
+  const targetValue = combatUnitValue(state, target);
+  const sealValue = combatUnitValue(state, seal);
+  if (targetValue <= sealValue) return -1;
+  return 3 + targetValue - sealValue;
+};
+
 const scoreCommand = (
   state: GameState,
   prompt: AgentPrompt,
@@ -899,6 +924,9 @@ const scoreCommand = (
         const stage = state.pendingAttackStage;
         if (command.optionId.startsWith('spendCrystal')) {
           return scoreCrystalSpend(state, player, command.optionId);
+        }
+        if (command.optionId.startsWith('sealSacrifice:')) {
+          return scoreSealSacrifice(state, player, command.optionId);
         }
         if (
           stage?.phase === 'comparison' &&
