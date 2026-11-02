@@ -9550,17 +9550,27 @@ export const useGameStore = create<GameState>((set, get) => ({
       return { allowed: false, reason: 'Карта отсутствует в реестре эффектов.' };
     }
     if (state.godReactionWindow) {
-      const pattern =
-        state.godReactionWindow.timing === 'activationStart'
-          ? GOD_START_WINDOW_RE
-          : state.godReactionWindow.timing === 'activationEnd'
-            ? GOD_END_WINDOW_RE
-            : GOD_COMBAT_DEFENSE_RE;
-      if (!pattern.test(card.conditionText ?? '')) {
-        return {
-          allowed: false,
-          reason: 'Сейчас открыто окно Карт Богов для другого момента.',
-        };
+      // «Отказ» отвечает на уже заявленную Карту Бога. Его окно — стек
+      // разыгрывания, а не момент Активации, поэтому проверка окна
+      // начала/конца Активации к нему не применяется.
+      const respondsToOpponentCard =
+        /после заявления/i.test(card.conditionText ?? '') &&
+        state.godStack.some(entry => entry.player !== player);
+      if (respondsToOpponentCard) {
+        // Разрешение продолжается ниже через godCardWindow.
+      } else {
+        const pattern =
+          state.godReactionWindow.timing === 'activationStart'
+            ? GOD_START_WINDOW_RE
+            : state.godReactionWindow.timing === 'activationEnd'
+              ? GOD_END_WINDOW_RE
+              : GOD_COMBAT_DEFENSE_RE;
+        if (!pattern.test(card.conditionText ?? '')) {
+          return {
+            allowed: false,
+            reason: 'Сейчас открыто окно Карт Богов для другого момента.',
+          };
+        }
       }
     }
     if (!canPayGodCard(player, card, state.faithByDomain)) {
