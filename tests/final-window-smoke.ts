@@ -174,6 +174,14 @@ try {
 if (!store.getState().logs.some(entry => entry.text.includes('Щит Огня'))) {
   throw new Error('Щит Огня не ответил на атаку');
 }
+const shieldAttacker = store
+  .getState()
+  .units.find(item => item.id === 'a')!;
+if (shieldAttacker.hp !== 8) {
+  throw new Error(
+    `Щит Огня должен бросить X=1 кубик с уроном 2, сейчас у атакующего ${shieldAttacker.hp} Жизней`,
+  );
+}
 console.log('shield of fire Ok');
 
 // Внезапная Атака бьёт ближайшего врага.

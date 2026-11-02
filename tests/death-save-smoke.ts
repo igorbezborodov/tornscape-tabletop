@@ -111,6 +111,12 @@ const random = (value: number): void => {
   Math.random = () => value;
 };
 
+/** Последовательность для броска Атаки, Защиты и следующей проверки. */
+const randomSequence = (values: number[]): void => {
+  let index = 0;
+  Math.random = () => values[index++] ?? 0.99;
+};
+
 // 1. Провал Зомби: открывается окно «Не-Жизни».
 random(0.99);
 withPending(zombieBase, {
@@ -270,7 +276,7 @@ if (zombie.hp !== 1 || zombie.dead) {
 }
 
 // 7. Провал после урона Картой Бога оставляет окно «Не-Жизни».
-random(0.99);
+randomSequence([0.2, 0.2, 0.2]);
 withPending(zombieBase, {
   hp: 1,
   abilities: [{ name: 'ЗОМБИ', text: '' }],

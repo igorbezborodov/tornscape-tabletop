@@ -8180,7 +8180,7 @@ const NO_TARGET_GOD_CARDS = new Set([
   'dictates_of_life', 'feast_of_zurbags', 'word_of_war', 'punishment',
   'spoilage', 'counterattack', 'shield_of_fire',
   'interference', 'luck', 'reconnaissance',
-  'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist',
+  'quicksand', 'light_mirage', 'rift', 'decay',
   'call_of_the_aether', 'ritual_of_pain', 'providence', 'denial',
   'tornado', 'ghost_gate',
 ]);
@@ -8394,6 +8394,50 @@ const godCombatWindowFor = (
     resumeSkipAgility: false,
   };
 };
+
+/** Бросок атаки Карты Бога по конкретной цели. Карта не даёт Веру. */
+const resolveGodCardAttack = (
+  state: GameState,
+  defender: Unit,
+  action: ActionTile,
+  initialDice?: DieResult[],
+): AttackResult =>
+  resolveAttack(
+    {
+      action,
+      kind: action.kind === 'rangedAttack' ? 'ranged' : 'melee',
+      godCardAttack: true,
+      suppressAttackerFaith: true,
+      ...(initialDice
+        ? {
+            attackDiceReady: true,
+            initialAttackDice: [...initialDice],
+          }
+        : {}),
+      defenderEffects: defender.effects,
+      rerollSuccessfulAttackDice: symbolOfFaithProtects(state, defender),
+      defenderKeywords: defender.keywords,
+      defenderWounded: defender.hp < defender.maxHp,
+      defenderStatuses: defender.statuses,
+      defenseBonus:
+        defender.defenseBonus +
+        statusDefenseBonus(defender) +
+        (action.damageType
+          ? typedDefenseBonus(defender, action.damageType)
+          : 0),
+      defender: {
+        name: defender.name,
+        size: defender.size,
+        defensePool: scenarioDefensePool(defender),
+        maxHp: defender.maxHp,
+        properties: unitProperties(defender),
+        ignoreArmorRules: defender.ignoreArmorRules,
+        ignoreArmorPiercing: defender.ignoreArmorPiercing,
+        equipmentBonuses: defender.equipmentBonuses,
+      },
+    },
+    defender.name,
+  );
 
 /**
  * Целевые и фазовые проверки Карт Богов. Возвращает причину отказа
@@ -12273,8 +12317,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             kind: 'meleeAttack',
             timeCost: 0,
             range: 1,
-            damage: successes,
-            pool: { attack: 2, agility: 0, mastery: 0 },
+            damage: 2,
+            pool: { attack: successes, agility: 0, mastery: 0 },
           };
           const shieldResult = resolveAttack(
             {
@@ -12419,7 +12463,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           }
           continue;
         }
-        if ('target' in operation && operation.target === 'allUnits') {
+        if (
+          'target' in operation &&
+          operation.target === 'allUnits' &&
+          operation.op !== 'godAttack'
+        ) {
           for (const unit of deployedUnits(units)) {
             if (operation.op === 'damage') applyDamage(unit.id, operation.amount);
           }
@@ -12523,6 +12571,65 @@ export const useGameStore = create<GameState>((set, get) => ({
             targetId,
           };
           entries.push(`${title}.`);
+          continue;
+        }
+        // Карта «по всем Миниатюрам» (Огненный Дождь): общий бросок
+        // Атаки, отдельная Защита каждой миниатюры на поле.
+        if (
+          operation.op === 'godAttack' &&
+          operation.target === 'allUnits'
+        ) {
+          const attack: ActionTile = {
+            ...operation.action,
+            id: `${card.slug}-attack`,
+          };
+          const fieldDice = rollPool(
+            attack.pool ?? { attack: 0, agility: 0, mastery: 0 },
+          );
+          entries.push(
+            `Бросок атаки: ${describeDice(fieldDice)}. Атака по Полю.`,
+          );
+          for (const candidate of deployedUnits(units)) {
+            if (candidate.isItem) continue;
+            const current = units.find(unit => unit.id === candidate.id);
+            if (!current || current.hp <= 0 || current.dead) continue;
+            const result = resolveGodCardAttack(
+              state,
+              current,
+              attack,
+              fieldDice,
+            );
+            if (result.faithToDefender > 0) {
+              const credited = creditFaithMarkers(
+                faith,
+                faithByDomain,
+                stats,
+                current.player,
+                result.faithToDefender,
+                current.domain ?? 'torgvar',
+                current,
+              );
+              faith = credited.faithMarkers;
+              faithByDomain = credited.faithByDomain;
+              stats = credited.stats;
+            }
+            if (result.damageToDefender > 0) {
+              applyDamage(current.id, result.damageToDefender);
+            }
+            entries.push(
+              `Атака по Полю: ${result.summary}${
+                result.defenseDice.length > 0
+                  ? ` (защита: ${describeDice(result.defenseDice)})`
+                  : ''
+              }`,
+            );
+          }
+          const fieldSuccesses = countAnySuccess(fieldDice);
+          if (fieldSuccesses > 0) {
+            applyAreaDamageToMarkers(
+              (attack.damage ?? 0) * fieldSuccesses,
+            );
+          }
           continue;
         }
         if (!target) continue;
@@ -12883,112 +12990,268 @@ export const useGameStore = create<GameState>((set, get) => ({
             kind: 'rangedAttack',
             timeCost: 0,
             range: 1,
-            damage: 2,
+            damage: 1,
             damageType,
-            pool: { attack: 1, agility: 0, mastery: 0 },
+            pool: { attack: 2, agility: 0, mastery: 0 },
           };
-          const rayResult = resolveAttack(
-            {
-              action: ray,
-              kind: 'ranged',
-              godCardAttack: true,
-              suppressAttackerFaith: true,
-              defenderEffects: target.effects,
-              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, target),
-              defenderKeywords: target.keywords,
-              defenderWounded: target.hp < target.maxHp,
-              defenderStatuses: target.statuses,
-              defenseBonus:
-                target.defenseBonus +
-                statusDefenseBonus(target) +
-                typedDefenseBonus(target, damageType),
-              defender: {
-                name: target.name,
-                size: target.size,
-                defensePool: scenarioDefensePool(target),
-                maxHp: target.maxHp,
-                properties: unitProperties(target),
-                ignoreArmorRules: target.ignoreArmorRules,
-                ignoreArmorPiercing: target.ignoreArmorPiercing,
-                equipmentBonuses: target.equipmentBonuses,
-              },
-            },
-            target.name,
-          );
-          if (rayResult.damageToDefender > 0) {
-            applyDamage(target.id, rayResult.damageToDefender);
-          }
-          entries.push(rayResult.summary);
-          continue;
-        }
-        if (operation.op === 'godAttack') {
-          if (operation.markerBefore) {
-            addMarkers(target.id, operation.markerBefore);
-          }
-          const struck = units.find(unit => unit.id === target.id) ?? target;
-          const attack: ActionTile = {
-            ...operation.action,
-            id: `${card.slug}-attack`,
-          };
-          const result = resolveAttack(
-            {
-              action: attack,
-              kind: attack.kind === 'rangedAttack' ? 'ranged' : 'melee',
-              godCardAttack: true,
-              // Атакует Карта Бога, а не Миниатюра: у неё нет
-              // Приверженности, поэтому критические успехи не дают Веру.
-              suppressAttackerFaith: true,
-              defenderEffects: struck.effects,
-              rerollSuccessfulAttackDice: symbolOfFaithProtects(state, struck),
-              defenderKeywords: struck.keywords,
-              defenderWounded: struck.hp < struck.maxHp,
-              defenderStatuses: struck.statuses,
-              defenseBonus:
-                struck.defenseBonus +
-                statusDefenseBonus(struck) +
-                (attack.damageType
-                  ? typedDefenseBonus(struck, attack.damageType)
-                  : 0),
-              defender: {
-                name: struck.name,
-                size: struck.size,
-                defensePool: scenarioDefensePool(struck),
-                maxHp: struck.maxHp,
-                properties: unitProperties(struck),
-                ignoreArmorRules: struck.ignoreArmorRules,
-                ignoreArmorPiercing: struck.ignoreArmorPiercing,
-                equipmentBonuses: struck.equipmentBonuses,
-              },
-            },
-            struck.name,
-          );
-          if (result.damageToDefender > 0) {
-            applyDamage(struck.id, result.damageToDefender);
-          }
-          if (result.faithToDefender > 0) {
+          const rayResult = resolveGodCardAttack(state, target, ray);
+          if (rayResult.faithToDefender > 0) {
             const credited = creditFaithMarkers(
               faith,
               faithByDomain,
               stats,
-              struck.player,
-              result.faithToDefender,
-              struck.domain ?? 'torgvar',
-              struck,
+              target.player,
+              rayResult.faithToDefender,
+              target.domain ?? 'torgvar',
+              target,
             );
             faith = credited.faithMarkers;
             faithByDomain = credited.faithByDomain;
             stats = credited.stats;
           }
+          if (rayResult.damageToDefender > 0) {
+            applyDamage(target.id, rayResult.damageToDefender);
+          }
           entries.push(
-            `Бросок атаки: ${describeDice(result.attackDice)}${
-              result.defenseDice.length > 0
-                ? `; защита: ${describeDice(result.defenseDice)}`
+            `Бросок атаки: ${describeDice(rayResult.attackDice)}${
+              rayResult.defenseDice.length > 0
+                ? `; защита: ${describeDice(rayResult.defenseDice)}`
                 : ''
             }.`,
           );
-          entries.push(result.summary);
-          if (operation.panicAfter) {
-            const panicTarget = units.find(unit => unit.id === struck.id);
+          entries.push(rayResult.summary);
+          continue;
+        }
+        if (operation.op === 'godAttack') {
+          const attack: ActionTile = {
+            ...operation.action,
+            id: `${card.slug}-attack`,
+          };
+          const creditDefenderFaith = (defender: Unit, amount: number) => {
+            if (amount <= 0) return;
+            const credited = creditFaithMarkers(
+              faith,
+              faithByDomain,
+              stats,
+              defender.player,
+              amount,
+              defender.domain ?? 'torgvar',
+              defender,
+            );
+            faith = credited.faithMarkers;
+            faithByDomain = credited.faithByDomain;
+            stats = credited.stats;
+          };
+          const applyGodHit = (defender: Unit, result: AttackResult) => {
+            creditDefenderFaith(defender, result.faithToDefender);
+            if (result.damageToDefender > 0) {
+              applyDamage(defender.id, result.damageToDefender);
+            }
+          };
+          const rollGodAttack = (
+            defender: Unit,
+            action: ActionTile = attack,
+            initialDice?: DieResult[],
+          ) => resolveGodCardAttack(state, defender, action, initialDice);
+
+          let primaryTarget: Unit | undefined;
+          let primaryResult: AttackResult | null = null;
+          if (operation.target === 'target') {
+            primaryTarget = target
+              ? units.find(unit => unit.id === target.id) ?? target
+              : undefined;
+            if (!primaryTarget) {
+              entries.push(`«${card.name}»: цель не найдена.`);
+              continue;
+            }
+            if (operation.markerBefore) {
+              addMarkers(primaryTarget.id, operation.markerBefore);
+            }
+            primaryTarget =
+              units.find(unit => unit.id === primaryTarget!.id) ??
+              primaryTarget;
+            primaryResult = rollGodAttack(primaryTarget);
+            entries.push(
+              `Бросок атаки: ${describeDice(primaryResult.attackDice)}${
+                primaryResult.defenseDice.length > 0
+                  ? `; защита: ${describeDice(primaryResult.defenseDice)}`
+                  : ''
+              }.`,
+            );
+            applyGodHit(primaryTarget, primaryResult);
+            entries.push(primaryResult.summary);
+          }
+
+          // Площадь/Регион: общий бросок Атаки первичной цели, затем
+          // отдельная Защита каждой попавшей под зону миниатюры.
+          if (primaryTarget && primaryResult && attack.area) {
+            const areaLabel =
+              attack.area === 'field'
+                ? 'Атака по Полю'
+                : attack.area === 'region'
+                  ? 'Атака по Региону'
+                  : 'Атака по Площади';
+            const primaryHexson = hexKey(
+              hexsonOf(primaryTarget.position, state.hexsonCenters),
+            );
+            const secondaries = deployedUnits(units).filter(candidate => {
+              if (candidate.id === primaryTarget!.id || candidate.isItem) {
+                return false;
+              }
+              if (attack.area === 'field') return true;
+              if (attack.area === 'area') {
+                return (
+                  hexKey(hexsonOf(candidate.position, state.hexsonCenters)) ===
+                  primaryHexson
+                );
+              }
+              return (
+                minHexsonDistanceBetween(
+                  unitFootprint(primaryTarget!, state.hexsonCenters),
+                  unitFootprint(candidate, state.hexsonCenters),
+                ) <= 2
+              );
+            });
+            for (const candidate of secondaries) {
+              const current = units.find(unit => unit.id === candidate.id);
+              if (!current || current.hp <= 0 || current.dead) continue;
+              const result = rollGodAttack(
+                current,
+                attack,
+                primaryResult.attackDice,
+              );
+              applyGodHit(current, result);
+              entries.push(
+                `${areaLabel}: ${result.summary}${
+                  result.defenseDice.length > 0
+                    ? ` (защита: ${describeDice(result.defenseDice)})`
+                    : ''
+                }`,
+              );
+            }
+          }
+
+          // Атака по Цепи: каждое следующее звено бросает свой уменьшенный
+          // пул Атаки и может оборвать цепь, если урон не прошёл.
+          if (
+            primaryTarget &&
+            primaryResult &&
+            attack.chain &&
+            primaryResult.damageToDefender > 0
+          ) {
+            let previous = primaryTarget;
+            for (let step = 1; step <= 2; step += 1) {
+              const currentUnits = deployedUnits(units).filter(candidate => {
+                if (
+                  candidate.id === previous.id ||
+                  candidate.isItem
+                ) {
+                  return false;
+                }
+                if (
+                  attack.damageType === 'electric' &&
+                  unitProperties(candidate).chainImmuneElectric
+                ) {
+                  return false;
+                }
+                const distance =
+                  attack.chain === 'large'
+                    ? minHexsonDistanceBetween(
+                        unitFootprint(previous, state.hexsonCenters),
+                        unitFootprint(candidate, state.hexsonCenters),
+                      )
+                    : minHexDistanceBetween(
+                        unitFootprint(previous, state.hexsonCenters),
+                        unitFootprint(candidate, state.hexsonCenters),
+                      );
+                return distance <= (attack.chain === 'large' ? 1 : 2);
+              });
+              const nearest = currentUnits
+                .map(candidate => ({
+                  candidate,
+                  distance:
+                    attack.chain === 'large'
+                      ? minHexsonDistanceBetween(
+                          unitFootprint(previous, state.hexsonCenters),
+                          unitFootprint(candidate, state.hexsonCenters),
+                        )
+                      : minHexDistanceBetween(
+                          unitFootprint(previous, state.hexsonCenters),
+                          unitFootprint(candidate, state.hexsonCenters),
+                        ),
+                }))
+                .sort(
+                  (a, b) =>
+                    a.distance - b.distance ||
+                    a.candidate.id.localeCompare(b.candidate.id),
+                )[0]?.candidate;
+              if (!nearest) break;
+              const chainAttack: ActionTile = {
+                ...attack,
+                id: `${attack.id}-chain-${step}`,
+                pool: attack.pool
+                  ? {
+                      ...attack.pool,
+                      attack: Math.max(0, attack.pool.attack - step),
+                    }
+                  : attack.pool,
+              };
+              if ((chainAttack.pool?.attack ?? 0) <= 0) break;
+              const result = rollGodAttack(nearest, chainAttack);
+              entries.push(
+                `Цепь (${step}): бросок атаки ${describeDice(result.attackDice)}${
+                  result.defenseDice.length > 0
+                    ? `; защита: ${describeDice(result.defenseDice)}`
+                    : ''
+                }. ${result.summary}`,
+              );
+              applyGodHit(nearest, result);
+              if (result.damageToDefender <= 0) break;
+              previous = nearest;
+            }
+          }
+
+          if (
+            attack.lifeDrain &&
+            primaryTarget &&
+            primaryResult &&
+            primaryResult.damageToDefender > 0 &&
+            primaryTarget.keywords?.some(keyword => /Живой/i.test(keyword))
+          ) {
+            const healer = units.find(
+              unit =>
+                unit.player === player &&
+                unit.hp > 0 &&
+                !unit.dead &&
+                unit.deployed &&
+                unit.keywords?.some(keyword => /Живой/i.test(keyword)) &&
+                minHexsonDistanceBetween(
+                  unitFootprint(unit, state.hexsonCenters),
+                  unitFootprint(primaryTarget!, state.hexsonCenters),
+                ) <= 1,
+            );
+            if (healer) {
+              const healed = Math.min(
+                primaryResult.damageToDefender,
+                healer.maxHp - healer.hp,
+              );
+              if (healed > 0) {
+                const healedHealer = { ...healer, hp: healer.hp + healed };
+                units = units.map(unit =>
+                  unit.id === healer.id ? healedHealer : unit,
+                );
+                queueLifeConduitHeal(healedHealer, healed);
+                entries.push(
+                  `Вытягивание Жизни: «${healer.name}» восстанавливает ${healed} Жизней.`,
+                );
+              }
+            }
+          }
+
+          if (operation.panicAfter && primaryTarget) {
+            const panicTarget = units.find(
+              unit => unit.id === primaryTarget!.id,
+            );
             if (
               panicTarget &&
               panicTarget.hp > 0 &&
@@ -13032,14 +13295,14 @@ export const useGameStore = create<GameState>((set, get) => ({
               }
             }
           }
-          if (operation.blindNearby) {
+          if (operation.blindNearby && primaryTarget) {
             const nearby = units.filter(
               unit =>
-                unit.id !== struck.id &&
+                unit.id !== primaryTarget!.id &&
                 unit.player !== player &&
                 unit.hp > 0 &&
                 !unit.dead &&
-                hexDistance(unit.position, struck.position) <=
+                hexDistance(unit.position, primaryTarget!.position) <=
                   operation.blindNearby!,
             );
             for (const enemy of nearby) {
@@ -13063,14 +13326,16 @@ export const useGameStore = create<GameState>((set, get) => ({
               }
             }
           }
-          if (operation.burningIfFlammable) {
-            const after = units.find(unit => unit.id === struck.id);
+          if (operation.burningIfFlammable && primaryTarget) {
+            const after = units.find(
+              unit => unit.id === primaryTarget!.id,
+            );
             if (
               after &&
               after.hp > 0 &&
               after.statuses.includes('flammable')
             ) {
-              addMarkers(struck.id, ['burning']);
+              addMarkers(primaryTarget.id, ['burning']);
             }
           }
           continue;

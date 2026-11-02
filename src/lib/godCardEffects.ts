@@ -120,7 +120,7 @@ export type SimpleGodCardOperation =
   | { op: 'chaosRay'; target: 'target' }
   | {
       op: 'godAttack';
-      target: 'target';
+      target: 'target' | 'allUnits';
       action: Omit<ActionTile, 'id'>;
       markerBefore?: StateMarker[];
       blindNearby?: number;
@@ -152,8 +152,20 @@ export const SIMPLE_GOD_CARD_EFFECTS: Record<
   wave_of_life: [{ op: 'heal', amount: 1, target: 'allAllies' }],
   growth_of_faith: [{ op: 'faith', amount: 3 }],
   lightning: [
-    { op: 'marker', markers: ['stunned'], target: 'target' },
-    { op: 'damage', amount: 1, target: 'target' },
+    {
+      op: 'godAttack',
+      target: 'target',
+      markerBefore: ['stunned'],
+      action: {
+        name: 'Молния',
+        kind: 'rangedAttack',
+        timeCost: 0,
+        range: 99,
+        damage: 1,
+        damageType: 'electric',
+        pool: { attack: 1, agility: 0, mastery: 0 },
+      },
+    },
   ],
   disease: [
     {
@@ -170,8 +182,20 @@ export const SIMPLE_GOD_CARD_EFFECTS: Record<
   slow_down: [{ op: 'slow', amount: 2, target: 'target' }],
   blindness: [{ op: 'status', status: 'blinded', target: 'target' }],
   thorn: [
-    { op: 'marker', markers: ['poisoned'], target: 'target' },
-    { op: 'damage', amount: 1, target: 'target' },
+    {
+      op: 'godAttack',
+      target: 'target',
+      markerBefore: ['poisoned'],
+      action: {
+        name: 'Колючка',
+        kind: 'rangedAttack',
+        timeCost: 0,
+        range: 99,
+        damage: 1,
+        damageType: 'poison',
+        pool: { attack: 2, agility: 0, mastery: 0 },
+      },
+    },
   ],
   despair: [
     {
@@ -188,11 +212,85 @@ export const SIMPLE_GOD_CARD_EFFECTS: Record<
       },
     },
   ],
-  hellfire: [{ op: 'damage', amount: 4, target: 'target' }],
-  sphere_of_fire: [{ op: 'damage', amount: 3, target: 'target' }],
-  chain_lightning: [{ op: 'damage', amount: 3, target: 'target' }],
-  blackthorn_embrace: [{ op: 'damage', amount: 6, target: 'target' }],
-  fire_rain: [{ op: 'damage', amount: 6, target: 'allUnits' }],
+  hellfire: [
+    {
+      op: 'godAttack',
+      target: 'target',
+      action: {
+        name: 'Адское Пламя',
+        kind: 'rangedAttack',
+        timeCost: 0,
+        range: 99,
+        damage: 2,
+        damageType: 'fire',
+        area: 'region',
+        pool: { attack: 4, agility: 0, mastery: 0 },
+      },
+    },
+  ],
+  sphere_of_fire: [
+    {
+      op: 'godAttack',
+      target: 'target',
+      action: {
+        name: 'Сфера Огня',
+        kind: 'rangedAttack',
+        timeCost: 0,
+        range: 99,
+        damage: 2,
+        damageType: 'fire',
+        area: 'area',
+        pool: { attack: 3, agility: 0, mastery: 0 },
+      },
+    },
+  ],
+  chain_lightning: [
+    {
+      op: 'godAttack',
+      target: 'target',
+      action: {
+        name: 'Цепная Молния',
+        kind: 'rangedAttack',
+        timeCost: 0,
+        range: 99,
+        damage: 2,
+        damageType: 'electric',
+        chain: 'large',
+        pool: { attack: 3, agility: 0, mastery: 0 },
+      },
+    },
+  ],
+  blackthorn_embrace: [
+    {
+      op: 'godAttack',
+      target: 'target',
+      action: {
+        name: 'Объятия Терновника',
+        kind: 'rangedAttack',
+        timeCost: 0,
+        range: 99,
+        damage: 1,
+        lifeDrain: true,
+        pool: { attack: 6, agility: 0, mastery: 0 },
+      },
+    },
+  ],
+  fire_rain: [
+    {
+      op: 'godAttack',
+      target: 'allUnits',
+      action: {
+        name: 'Огненный Дождь',
+        kind: 'rangedAttack',
+        timeCost: 0,
+        range: 99,
+        damage: 1,
+        damageType: 'fire',
+        area: 'field',
+        pool: { attack: 6, agility: 0, mastery: 0 },
+      },
+    },
+  ],
   inspiration: [
     {
       op: 'concentration',
@@ -375,7 +473,21 @@ export const SIMPLE_GOD_CARD_EFFECTS: Record<
   light_mirage: [{ op: 'openGodHexChoice', kind: 'lightMirage' }],
   rift: [{ op: 'openGodHexChoice', kind: 'rift' }],
   decay: [{ op: 'openGodHexChoice', kind: 'decay' }],
-  dust_fist: [{ op: 'openGodHexChoice', kind: 'dustFist' }],
+  dust_fist: [
+    {
+      op: 'godAttack',
+      target: 'target',
+      action: {
+        name: 'Пылевой Кулак',
+        kind: 'rangedAttack',
+        timeCost: 0,
+        range: 99,
+        damage: 2,
+        area: 'region',
+        pool: { attack: 3, agility: 0, mastery: 0 },
+      },
+    },
+  ],
   call_of_the_aether: [{ op: 'openGodHexChoice', kind: 'callAether' }],
   ritual_of_pain: [{ op: 'openGodHexChoice', kind: 'ritualPain' }],
   tornado: [{ op: 'openGodHexChoice', kind: 'tornado' }],
@@ -397,12 +509,12 @@ export const SIMPLE_GOD_CARD_EFFECTS: Record<
       markerBefore: ['burning'],
       action: {
         name: 'Клинки Пламени',
-        kind: 'meleeAttack',
+        kind: 'rangedAttack',
         timeCost: 0,
-        range: 1,
-        damage: 5,
+        range: 99,
+        damage: 1,
         damageType: 'fire',
-        pool: { attack: 1, agility: 0, mastery: 0 },
+        pool: { attack: 5, agility: 0, mastery: 0 },
       },
     },
   ],
@@ -415,10 +527,11 @@ export const SIMPLE_GOD_CARD_EFFECTS: Record<
         name: 'Опаляющий Луч',
         kind: 'rangedAttack',
         timeCost: 0,
-        range: 3,
-        damage: 2,
+        range: 99,
+        damage: 3,
         damageType: 'fire',
-        pool: { attack: 3, agility: 0, mastery: 0 },
+        armorPiercing: 1,
+        pool: { attack: 2, agility: 0, mastery: 0 },
       },
     },
   ],
@@ -432,8 +545,8 @@ export const SIMPLE_GOD_CARD_EFFECTS: Record<
         kind: 'meleeAttack',
         timeCost: 0,
         range: 1,
-        damage: 3,
-        pool: { attack: 1, agility: 0, mastery: 0 },
+        damage: 1,
+        pool: { attack: 3, agility: 0, mastery: 0 },
       },
     },
   ],
