@@ -18,6 +18,7 @@ const context = (
   attack: DieResult[],
   defense: DieResult[],
   distanceToAttacker?: number,
+  extra: Partial<AttackContext> = {},
 ): AttackContext => ({
   action,
   kind: 'melee',
@@ -25,6 +26,7 @@ const context = (
   initialAttackDice: attack,
   defenseDiceReady: true,
   initialDefenseDice: defense,
+  ...extra,
   defender: {
     name: 'Защитник',
     size: 'infantry',
@@ -108,6 +110,39 @@ if (
   outOfCounterRange.damageToAttacker !== 0
 ) {
   throw new Error('Крит Защиты нанёс ответный урон вне дистанции своего действия');
+}
+
+// Уклонение: успех на зелёном Кубике Ловкости отменяет только обычный
+// Успех Атаки, но не Критический Успех на красном Кубике.
+const evasionGreen = resolveAttack(
+  context(
+    [die('attack', 'critical', 14)],
+    [die('agility', 'success', 15)],
+    undefined,
+    { evasion: true },
+  ),
+  'Защитник',
+);
+if (evasionGreen.damageToDefender !== 3) {
+  throw new Error(
+    `Зелёный успех при Уклонении погасил Крит Атаки: ${evasionGreen.damageToDefender}`,
+  );
+}
+
+// Даже полное Уклонение не отменяет Критический Успех Атаки.
+const fullEvasionGreen = resolveAttack(
+  context(
+    [die('attack', 'critical', 16)],
+    [die('agility', 'success', 17)],
+    undefined,
+    { evasion: true, fullEvasion: true },
+  ),
+  'Защитник',
+);
+if (fullEvasionGreen.damageToDefender !== 3) {
+  throw new Error(
+    `Полное Уклонение погасило Крит Атаки зелёным успехом: ${fullEvasionGreen.damageToDefender}`,
+  );
 }
 
 console.log('critical-defense-smoke: ok');
