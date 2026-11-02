@@ -168,6 +168,32 @@ const HexGrid = () => {
 
   const [selectedDeployId, setSelectedDeployId] = useState<string | null>(null);
   const [pendingMovePath, setPendingMovePath] = useState<HexCoord[]>([]);
+  const [moveAnimation, setMoveAnimation] = useState<{
+    unitId: string;
+    path: HexCoord[];
+    progress: number;
+  } | null>(null);
+  const moveAnimationRef = useRef<{ unitId: string; path: HexCoord[] } | null>(null);
+  const moveFrameRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (moveFrameRef.current !== null) cancelAnimationFrame(moveFrameRef.current);
+    },
+    [],
+  );
+  const moveAnimationPoint = useMemo(() => {
+    if (!moveAnimation || moveAnimation.path.length < 2) return null;
+    const segments = moveAnimation.path.length - 1;
+    const scaled = moveAnimation.progress * segments;
+    const segment = Math.min(segments - 1, Math.floor(scaled));
+    const local = Math.min(1, scaled - segment);
+    const from = hexToPixel(moveAnimation.path[segment]!);
+    const to = hexToPixel(moveAnimation.path[segment + 1]!);
+    return {
+      x: from.x + (to.x - from.x) * local,
+      y: from.y + (to.y - from.y) * local,
+    };
+  }, [moveAnimation]);
   const pendingMoveAnchor =
     pendingMovePath.length > 0
       ? pendingMovePath[pendingMovePath.length - 1]!
@@ -1140,6 +1166,7 @@ const HexGrid = () => {
 
   const handleClick = (hex: HexCoord) => {
     if (!humanCanAct) return;
+    if (moveAnimationRef.current) return;
     if (pendingFreeAttackPlan) return;
     const key = hexKey(hex);
     const unitAt = unitsByHex.get(key);
@@ -1339,6 +1366,35 @@ const HexGrid = () => {
       if (unitAt.player !== currentPlayer) return;
       beginActivation(unitAt.id);
     }
+  };
+
+  /**
+   * Плавно проводит миниатюру по маршруту и только затем применяет перемещение,
+   * чтобы Свободные Атаки и другие реакции сработали в конечной точке.
+   */
+  const playMoveAnimation = (
+    unitId: string,
+    path: HexCoord[],
+    target: HexCoord,
+  ) => {
+    if (moveAnimationRef.current || path.length < 2) return;
+    moveAnimationRef.current = { unitId, path };
+    const duration = Math.min(1000, Math.max(240, (path.length - 1) * 140));
+    const startedAt = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startedAt) / duration);
+      setMoveAnimation({ unitId, path, progress });
+      if (progress < 1) {
+        moveFrameRef.current = requestAnimationFrame(tick);
+        return;
+      }
+      moveFrameRef.current = null;
+      moveAnimationRef.current = null;
+      const moved = moveActiveUnit(target, path);
+      setMoveAnimation(null);
+      if (moved) setPendingMovePath([]);
+    };
+    moveFrameRef.current = requestAnimationFrame(tick);
   };
 
   const hexFill = (key: string, unit: Unit | undefined, terrainAt: TerrainData | undefined) => {
@@ -1905,8 +1961,25 @@ const HexGrid = () => {
                     unit.player === 'player1' ? '#a0c0e0' : '#e0b0b0';
                   const stroke =
                     unit.player === 'player1' ? '#1d3a5c' : '#6b2020';
+                  const moveOffset =
+                    moveAnimation?.unitId === unit.id && moveAnimationPoint
+                      ? {
+                          dx:
+                            moveAnimationPoint.x -
+                            hexToPixel(unit.position).x,
+                          dy:
+                            moveAnimationPoint.y -
+                            hexToPixel(unit.position).y,
+                        }
+                      : null;
                   return (
-                    <g transform={`rotate(${ICON_COUNTER_ROTATION} ${centerX} ${centerY})`}>
+                    <g
+                      transform={`${
+                        moveOffset
+                          ? `translate(${moveOffset.dx} ${moveOffset.dy}) `
+                          : ''
+                      }rotate(${ICON_COUNTER_ROTATION} ${centerX} ${centerY})`}
+                    >
                       {unit.imageUrl && (
                         <defs>
                           <clipPath id={clip}>
@@ -3134,43 +3207,67 @@ const HexGrid = () => {
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button
               type="button"
-              disabled={!canConfirmMove}
+              disabled={!canConfirmMove || Boolean(moveAnimation)}
               onClick={() => {
-                if (
-                  pendingMoveAnchor &&
-                  moveActiveUnit(pendingMoveAnchor, pendingMovePath)
-                ) {
-                  setPendingMovePath([]);
-                }
+                if (!pendingMoveAnchor || !activeMoveUnit || !canConfirmMove) return;
+                playMoveAnimation(
+                  activeMoveUnit.id,
+                  pendingMovePath,
+                  pendingMoveAnchor,
+                );
               }}
               style={{
                 flex: '1 1 100%',
                 padding: '6px 8px',
                 borderRadius: 6,
                 border: '1px solid #8a6a3a',
-                background: canConfirmMove ? '#4a3f1f' : '#2a2a2a',
-                color: canConfirmMove ? '#fff' : '#888',
-                cursor: canConfirmMove ? 'pointer' : 'not-allowed',
+                background:
+                  canConfirmMove && !moveAnimation ? '#4a3f1f' : '#2a2a2a',
+                color: canConfirmMove && !moveAnimation ? '#fff' : '#888',
+                cursor:
+                  canConfirmMove && !moveAnimation
+                    ? 'pointer'
+                    : 'not-allowed',
                 fontSize: 12,
               }}
             >
-              Пройти по маршруту
+              {moveAnimation ? 'Движение…' : 'Пройти по маршруту'}
             </button>
             <button
               type="button"
+              disabled={Boolean(moveAnimation)}
               onClick={() =>
                 setPendingMovePath(current =>
                   current.length > 2 ? current.slice(0, -1) : [],
                 )
               }
-              style={{ flex: 1, padding: '6px 8px', borderRadius: 6, border: '1px solid #55708a', background: '#243243', color: '#fff', cursor: 'pointer', fontSize: 12 }}
+              style={{
+                flex: 1,
+                padding: '6px 8px',
+                borderRadius: 6,
+                border: '1px solid #55708a',
+                background: '#243243',
+                color: moveAnimation ? '#888' : '#fff',
+                cursor: moveAnimation ? 'not-allowed' : 'pointer',
+                fontSize: 12,
+              }}
             >
               Убрать шаг
             </button>
             <button
               type="button"
+              disabled={Boolean(moveAnimation)}
               onClick={() => setPendingMovePath([])}
-              style={{ flex: 1, padding: '6px 8px', borderRadius: 6, border: '1px solid #55708a', background: '#243243', color: '#fff', cursor: 'pointer', fontSize: 12 }}
+              style={{
+                flex: 1,
+                padding: '6px 8px',
+                borderRadius: 6,
+                border: '1px solid #55708a',
+                background: '#243243',
+                color: moveAnimation ? '#888' : '#fff',
+                cursor: moveAnimation ? 'not-allowed' : 'pointer',
+                fontSize: 12,
+              }}
             >
               Отмена
             </button>
