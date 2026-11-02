@@ -31984,7 +31984,12 @@ const resolveGroupAttack = (
     target =>
       target.id !== primaryTarget.id &&
       target.id !== attacker.id &&
-      unitsAdjacent(target, primaryTarget, state.hexsonCenters) &&
+      // Групповая Атака продолжается только по миниатюре, стоящей в
+      // соседнем Гексе от изначальной цели, а не просто в пределах Гексона.
+      minHexDistanceBetween(
+        unitFootprint(target, state.hexsonCenters),
+        unitFootprint(primaryTarget, state.hexsonCenters),
+      ) <= 1 &&
       inTechniqueFrontArc(attacker, target, state.hexsonCenters) &&
       attackDistance(attacker, target, state.hexsonCenters, 'ranged') <=
         targetMaxRange(target, tile.range, 'ranged') &&
