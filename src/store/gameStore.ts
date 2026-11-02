@@ -14446,7 +14446,34 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     delete source.pendingLinkedGroupId;
     // Старые снимки ошибочно хранили чёрные кристаллы как отдельный ресурс:
-    // это Маркеры Веры Ноктиис, которые уже учитываются в faithByDomain.
+    // это Маркеры Веры Ноктиис. При загрузке переносим их в пул Смерти.
+    const legacyBlackCrystals = source.blackCrystals;
+    if (legacyBlackCrystals && typeof legacyBlackCrystals === 'object') {
+      const legacy = legacyBlackCrystals as Partial<Record<PlayerId, number>>;
+      const pools = (source.faithByDomain ?? {}) as Partial<
+        Record<PlayerId, Record<DomainSlug, number>>
+      >;
+      const markers = (source.faithMarkers ?? {}) as Partial<
+        Record<PlayerId, number>
+      >;
+      for (const player of ['player1', 'player2'] as const) {
+        const amount = Math.max(0, Math.floor(Number(legacy[player] ?? 0)));
+        if (amount <= 0) continue;
+        const currentPool = pools[player] ?? {
+          torgvar: 0,
+          otraaks: 0,
+          rouna: 0,
+          noktiis: 0,
+        };
+        pools[player] = {
+          ...currentPool,
+          noktiis: (currentPool.noktiis ?? 0) + amount,
+        };
+        markers[player] = (markers[player] ?? 0) + amount;
+      }
+      source.faithByDomain = pools;
+      source.faithMarkers = markers;
+    }
     delete source.blackCrystals;
 
     const data: Record<string, unknown> = {};

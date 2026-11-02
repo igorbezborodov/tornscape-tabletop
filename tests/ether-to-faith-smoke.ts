@@ -2,6 +2,7 @@
  * Кристаллы Эфира можно в любой момент обменять 1:1 на Маркеры Веры любого
  * домена. Бот делает это только под конкретную доступную Карту Бога.
  */
+import { readFileSync } from 'node:fs';
 import {
   createEmptySelection,
   expandUnitsForBattle,
@@ -211,6 +212,28 @@ if (
 const play = runner.step();
 if (!play || store.getState().pendingGodCard?.slug !== 'lightning') {
   throw new Error('Бот не подготовил Карту Бога после обмена Эфира');
+}
+
+// Старые сохранения с ошибочным отдельным ресурсом «чёрные кристаллы»
+// переносят его в Веру Ноктииса, а не теряют при загрузке.
+const legacySnapshot = JSON.parse(
+  readFileSync('tests/fixtures/lightning-faith-2.json', 'utf8'),
+).state as Record<string, unknown>;
+legacySnapshot.blackCrystals = { player1: 1, player2: 0 };
+store.getState().hydrateGame(legacySnapshot);
+const migrated = store.getState();
+if (
+  migrated.faithByDomain.player1.noktiis !== 1 ||
+  migrated.faithMarkers.player1 !== 3 ||
+  'blackCrystals' in migrated
+) {
+  throw new Error(
+    `Старые чёрные кристаллы не перенесены в Веру Ноктииса: ${JSON.stringify({
+      noktiis: migrated.faithByDomain.player1.noktiis,
+      markers: migrated.faithMarkers.player1,
+      black: 'blackCrystals' in migrated,
+    })}`,
+  );
 }
 
 console.log('ether-to-faith-smoke: ok');
