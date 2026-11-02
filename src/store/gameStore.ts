@@ -12281,6 +12281,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               action: shieldTile,
               kind: 'melee',
               godCardAttack: true,
+              suppressAttackerFaith: true,
               rerollSuccessfulAttackDice: symbolOfFaithProtects(
                 state,
                 attackerUnit,
@@ -12891,6 +12892,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               action: ray,
               kind: 'ranged',
               godCardAttack: true,
+              suppressAttackerFaith: true,
               defenderEffects: target.effects,
               rerollSuccessfulAttackDice: symbolOfFaithProtects(state, target),
               defenderKeywords: target.keywords,
@@ -12933,6 +12935,9 @@ export const useGameStore = create<GameState>((set, get) => ({
               action: attack,
               kind: attack.kind === 'rangedAttack' ? 'ranged' : 'melee',
               godCardAttack: true,
+              // Атакует Карта Бога, а не Миниатюра: у неё нет
+              // Приверженности, поэтому критические успехи не дают Веру.
+              suppressAttackerFaith: true,
               defenderEffects: struck.effects,
               rerollSuccessfulAttackDice: symbolOfFaithProtects(state, struck),
               defenderKeywords: struck.keywords,
@@ -12959,25 +12964,6 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
           if (result.damageToDefender > 0) {
             applyDamage(struck.id, result.damageToDefender);
-          }
-          const cardDomain: DomainSlug =
-            normalizeDomain(card.domains?.[0]) ??
-            card.tags
-              .map(tag => DOMAIN_BY_TAG[tag])
-              .find((domain): domain is DomainSlug => Boolean(domain)) ??
-            'torgvar';
-          if (result.faithToAttacker > 0) {
-            const credited = creditFaithMarkers(
-              faith,
-              faithByDomain,
-              stats,
-              player,
-              result.faithToAttacker,
-              cardDomain,
-            );
-            faith = credited.faithMarkers;
-            faithByDomain = credited.faithByDomain;
-            stats = credited.stats;
           }
           if (result.faithToDefender > 0) {
             const credited = creditFaithMarkers(

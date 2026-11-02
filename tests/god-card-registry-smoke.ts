@@ -87,10 +87,18 @@ if (target.hp !== 15) {
 if ((logs.match(/🟥/g) ?? []).length !== 5) {
   throw new Error(`«Отчаяние» бросило не 5 Кубиков Атаки: ${logs}`);
 }
-if (after.faithByDomain.player1.noktiis !== 6) {
+if (after.faithByDomain.player1.noktiis !== 1) {
   throw new Error(
-    `За 5 критических успехов не начислена Вера Ноктииса: ${after.faithByDomain.player1.noktiis}`,
+    `За критические успехи Карты Бога начислена Вера: ${after.faithByDomain.player1.noktiis}`,
   );
+}
+if (after.faithMarkers.player1 !== 4) {
+  throw new Error(
+    `Карта Бога изменила запас Веры атакующего: ${after.faithMarkers.player1}`,
+  );
+}
+if (/Веры атакующему/.test(logs)) {
+  throw new Error(`В журнале осталось начисление Веры за Карту Бога: ${logs}`);
 }
 if (!logs.includes('Тест на Панику')) {
   throw new Error('«Отчаяние» не провело Тест на Панику цели');
