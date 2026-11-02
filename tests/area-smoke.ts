@@ -177,6 +177,22 @@ store.getState().confirmAttack(target.id, { skipReactions: true });
 for (let step = 0; step < 12 && store.getState().pendingAttackStage; step += 1) {
   store.getState().continueAttack(true);
 }
+const beforeAreaResolve = store.getState();
+if (beforeAreaResolve.pendingAreaTargets.length === 0) {
+  throw new Error('Второстепенные цели не получили окно броска защиты');
+}
+if (
+  beforeAreaResolve.pendingAreaTargets[0]!.attackDice.length === 0
+) {
+  throw new Error('В окне второстепенной цели нет Кубиков Атаки');
+}
+for (
+  let guard = 0;
+  guard < 10 && store.getState().pendingAreaTargets.length > 0;
+  guard += 1
+) {
+  store.getState().confirmAreaTarget();
+}
 const state = store.getState();
 const targetAfter = state.units.find(unit => unit.id === target.id)!;
 const secondaryAfter = state.units.find(unit => unit.id === secondary.id)!;

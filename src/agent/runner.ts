@@ -574,6 +574,7 @@ const fallbackCommand = (prompt: AgentPrompt): AgentCommand | null => {
     case 'ethereal':
     case 'etherealCopyAttack':
     case 'externalDamage':
+    case 'areaTarget':
       return prompt.options[0]
         ? { type: 'promptOption', optionId: prompt.options[0].id }
         : null;

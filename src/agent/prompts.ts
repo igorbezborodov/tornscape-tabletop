@@ -227,6 +227,24 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
 
+  const areaTarget = state.pendingAreaTargets[0];
+  if (areaTarget) {
+    const target = state.units.find(unit => unit.id === areaTarget.targetId);
+    return makePrompt(state, {
+      kind: 'areaTarget',
+      player: target?.player ?? state.currentPlayer,
+      title: `${areaTarget.areaLabel}: защита «${areaTarget.targetName}»`,
+      required: true,
+      options: [{ id: 'continue', label: 'Применить урон' }],
+      payload: {
+        attackerId: areaTarget.attackerId,
+        targetId: areaTarget.targetId,
+        attackDice: areaTarget.attackDice,
+        defenseDice: areaTarget.defenseDice,
+      },
+    });
+  }
+
   const freeAttackPlan = state.pendingFreeAttackPlan;
   if (freeAttackPlan) {
     return makePrompt(state, {

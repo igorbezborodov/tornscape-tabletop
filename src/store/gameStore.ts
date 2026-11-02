@@ -3028,6 +3028,21 @@ export type ExternalDamageWindow = {
   kind: 'attack' | 'fixed';
 };
 
+export type PendingAreaTarget = {
+  attackerId: string;
+  attackerName: string;
+  targetId: string;
+  targetName: string;
+  tileName: string;
+  areaLabel: string;
+  attackKind: 'melee' | 'ranged';
+  ctx: AttackContext;
+  attackDice: DieResult[];
+  defenseDice: DieResult[];
+  agilityUsed?: boolean;
+  crystalUsed?: boolean;
+};
+
 export type GameState = {
   grid: HexCoord[];
   hexsonCenters: Set<string>;
@@ -3190,6 +3205,8 @@ export type GameState = {
   activation: ActivationState | null;
   /** Результат последней атаки — для панели с 11 шагами. */
   pendingAttack: PendingAttack | null;
+  /** Второстепенные цели Атаки по Площади ждут окна защиты. */
+  pendingAreaTargets: PendingAreaTarget[];
   /** «Смещение»: выбранная цель ждёт, куда сместиться. */
   pendingDisplacement: PendingDisplacement | null;
   /** Разрешить «Смещение» выбранным Гексом/Гексоном. */
@@ -3595,6 +3612,13 @@ export type GameState = {
   chooseSealSacrifice: (sealId: string | null) => void;
   /** Применить урон вне Атаки после окна выбора Печати. */
   resolveExternalDamage: (sealId: string | null) => void;
+  /** Переброс защиты второстепенной цели Атаки по Площади. */
+  rerollAreaDefense: (
+    source: 'agility' | 'ether',
+    dieIds?: string[],
+  ) => void;
+  /** Применить урон текущей второстепенной цели. */
+  confirmAreaTarget: () => void;
   confirmAttack: (
     targetId: string,
     options?: {
@@ -8876,6 +8900,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   lastMove: null,
   activation: null,
   pendingAttack: null,
+  pendingAreaTargets: [],
   pendingDisplacement: null,
   pendingFreeAttackPlan: null,
   pendingAttackStage: null,
@@ -9120,6 +9145,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activation: null,
       reachable: [],
       pendingAttack: null,
+      pendingAreaTargets: [],
       pendingDisplacement: null,
       pendingFreeAttackPlan: null,
       pendingAttackStage: null,
@@ -14090,6 +14116,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (source.pendingExternalDamageQueue === undefined) {
       data.pendingExternalDamageQueue = [];
+    }
+    if (source.pendingAreaTargets === undefined) {
+      data.pendingAreaTargets = [];
     }
     if (source.pendingLifeConduitQueue === undefined) {
       data.pendingLifeConduitQueue = [];
@@ -22933,6 +22962,182 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (isSideWiped(units)) get().finishMatch();
   },
 
+  rerollAreaDefense: (source, dieIds) => {
+    const state = get();
+    const pending = state.pendingAreaTargets[0];
+    if (!pending) return;
+    const target = state.units.find(unit => unit.id === pending.targetId);
+    if (!target) return;
+    const selected = (dieIds ?? []).filter(id =>
+      pending.defenseDice.some(die => die.id === id),
+    );
+    if (selected.length === 0) {
+      log('Выберите кубики защиты для переброса.', 'Шаг 11');
+      return;
+    }
+    let dice = pending.defenseDice;
+    let agilityUsed = pending.agilityUsed;
+    let crystalUsed = pending.crystalUsed;
+    let crystals = state.crystals;
+    if (source === 'agility') {
+      if (pending.agilityUsed) {
+        log('Ловкость в этой защите уже использована.', 'Шаг 11');
+        return;
+      }
+      const budget = actionRollAgilityBudget(pending.defenseDice);
+      if (budget <= 0) {
+        log('Нет успехов Ловкости для переброса защиты.', 'Шаг 11');
+        return;
+      }
+      const result = rerollActionRollDice(
+        pending.defenseDice,
+        selected,
+        budget,
+        'agility',
+      );
+      if (result.count === 0) return;
+      dice = result.dice;
+      agilityUsed = true;
+    } else {
+      if (pending.crystalUsed) {
+        log('Кристаллы Эфира в этой защите уже использованы.', 'Шаг 11');
+        return;
+      }
+      const available = state.crystals[target.player] ?? 0;
+      if (available <= 0) {
+        log('Нет Кристаллов Эфира для переброса защиты.', 'Шаг 11');
+        return;
+      }
+      const ids = selected.slice(0, available);
+      const result = rerollActionRollDice(
+        pending.defenseDice,
+        ids,
+        ids.length,
+        'ether',
+      );
+      if (result.count === 0) return;
+      dice = result.dice;
+      crystalUsed = true;
+      crystals = {
+        ...state.crystals,
+        [target.player]: available - result.count,
+      };
+    }
+    set({
+      crystals,
+      pendingAreaTargets: [
+        {
+          ...pending,
+          defenseDice: dice,
+          agilityUsed,
+          crystalUsed,
+        },
+        ...state.pendingAreaTargets.slice(1),
+      ],
+    });
+    log(
+      `Защита «${pending.targetName}»: переброс → ${describeDice(dice)}.`,
+      'Шаг 11',
+    );
+  },
+
+  confirmAreaTarget: () => {
+    const state = get();
+    const pending = state.pendingAreaTargets[0];
+    if (!pending) return;
+    if (state.pendingStep11) {
+      log('Сначала завершите окно Шага 11.', 'Шаг 11');
+      return;
+    }
+    const attacker = state.units.find(unit => unit.id === pending.attackerId);
+    const target = state.units.find(unit => unit.id === pending.targetId);
+    const areaResult = resolveAttack(
+      {
+        ...pending.ctx,
+        attackDiceReady: true,
+        initialAttackDice: pending.attackDice,
+        defenseDiceReady: true,
+        initialDefenseDice: pending.defenseDice,
+      },
+      pending.targetName,
+    );
+    let units = state.units;
+    let stats = state.stats;
+    let faithMarkers = state.faithMarkers;
+    let faithByDomain = state.faithByDomain;
+    const entries = [
+      `${pending.areaLabel}: «${pending.targetName}» — атака ${describeDice(
+        pending.attackDice,
+      )}, защита ${describeDice(pending.defenseDice)}; урон ${areaResult.damageToDefender}.`,
+    ];
+    if (target && !target.dead && target.hp > 0 && areaResult.damageToDefender > 0) {
+      const applied = damageUnit(
+        { ...state, units, stats },
+        target.id,
+        areaResult.damageToDefender,
+        {
+          killer: attacker,
+          attackCritical: dealtCriticalDamage(areaResult),
+          fromAttack: true,
+          attackKind: pending.attackKind,
+          sealSacrificeId: null,
+          deferToWindow: false,
+        },
+      );
+      units = applied.units;
+      stats = applied.stats;
+      entries.push(...applied.logs);
+      if (attacker) {
+        const markReward = applyHunterMarkKill(attacker, target, {
+          units,
+          stats,
+          faithMarkers,
+          faithByDomain,
+        });
+        if (markReward) {
+          units = markReward.units;
+          stats = markReward.stats;
+          faithMarkers = markReward.faithMarkers;
+          faithByDomain = markReward.faithByDomain;
+          entries.push(...markReward.logs);
+        }
+      }
+    }
+    if (attacker && areaResult.damageToAttacker > 0) {
+      const applied = damageUnit(
+        { ...state, units, stats },
+        attacker.id,
+        areaResult.damageToAttacker,
+        {
+          damageType: areaResult.damageToAttackerType,
+          sealSacrificeId: null,
+          deferToWindow: false,
+        },
+      );
+      units = applied.units;
+      stats = applied.stats;
+      entries.push(...applied.logs);
+    }
+    set({
+      units,
+      stats,
+      faithMarkers,
+      faithByDomain,
+      pendingAreaTargets: state.pendingAreaTargets.slice(1),
+      ...(state.activation &&
+      !units.find(
+        unit =>
+          unit.id === state.activation?.unitId &&
+          unit.hp > 0 &&
+          !unit.dead,
+      )
+        ? { activation: null, activeUnitId: null, reachable: [] }
+        : {}),
+    });
+    addLogs(entries.map(text => ({ text, step: 'Шаг 11' })));
+    if (isSideWiped(units)) get().finishMatch();
+  },
+
   spendEtherCrystalReroll: dieIds => {
     const state = get();
     const stage = state.pendingAttackStage;
@@ -24292,6 +24497,13 @@ export const useGameStore = create<GameState>((set, get) => ({
           ) <= 2
         );
       });
+      const areaLabel =
+        tile.area === 'field'
+          ? 'Атака по Полю'
+          : tile.area === 'region'
+            ? 'Атака по Региону'
+            : 'Атака по Площади';
+      const pendingArea: PendingAreaTarget[] = [];
       for (const secondary of areaTargets) {
         const current = units.find(unit => unit.id === secondary.id);
         if (!current || current.hp <= 0 || current.dead) continue;
@@ -24322,52 +24534,32 @@ export const useGameStore = create<GameState>((set, get) => ({
           },
           current.name,
         );
-        areaCounterDamage += areaResult.damageToAttacker;
-        if (areaResult.damageToDefender > 0) {
-          const applied = damageUnit(
-            { ...state, units, stats },
-            current.id,
-            areaResult.damageToDefender,
-            {
-              deferDeath: true,
-              killer: attacker,
-              attackCritical: dealtCriticalDamage(areaResult),
-              fromAttack: true,
-              attackKind: isMeleeAttack ? 'melee' : 'ranged',
-            },
-          );
-          units = applied.units;
-          stats = applied.stats;
-          entries.push(
-            createNewLog(
-              `${tile.area === 'field' ? 'Атака по Полю' : tile.area === 'region' ? 'Атака по Региону' : 'Атака по Площади'}: «${current.name}» получает ${areaResult.damageToDefender} урона.`,
-              'Шаг 11',
-            ),
-            ...applied.logs.map(text => createNewLog(text, 'Шаг 11')),
-          );
-          const markReward = applyHunterMarkKill(attacker, current, {
-            units,
-            stats,
-            faithMarkers,
-            faithByDomain,
-          });
-          if (markReward) {
-            units = markReward.units;
-            stats = markReward.stats;
-            faithMarkers = markReward.faithMarkers;
-            faithByDomain = markReward.faithByDomain;
-            entries.push(
-              ...markReward.logs.map(text => createNewLog(text, 'Шаг 11')),
-            );
-          }
-        } else {
-          entries.push(
-            createNewLog(
-              `${tile.area === 'field' ? 'Атака по Полю' : tile.area === 'region' ? 'Атака по Региону' : 'Атака по Площади'}: «${current.name}» не получает урон.`,
-              'Шаг 11',
-            ),
-          );
-        }
+        pendingArea.push({
+          attackerId: attacker.id,
+          attackerName: attacker.name,
+          targetId: current.id,
+          targetName: current.name,
+          tileName: tile.name,
+          areaLabel,
+          attackKind: isMeleeAttack ? 'melee' : 'ranged',
+          ctx: areaContext.context,
+          attackDice: [...result.attackDice],
+          defenseDice: [...(areaResult.defenseDice ?? [])],
+        });
+        entries.push(
+          createNewLog(
+            `${areaLabel}: «${current.name}» — откройте окно броска защиты.`,
+            'Шаг 11',
+          ),
+        );
+      }
+      if (pendingArea.length > 0) {
+        useGameStore.setState(state => ({
+          pendingAreaTargets: [
+            ...state.pendingAreaTargets,
+            ...pendingArea,
+          ],
+        }));
       }
 
       // Пленники и Связанные Маркеры тоже попадают под Атаку по Площади/

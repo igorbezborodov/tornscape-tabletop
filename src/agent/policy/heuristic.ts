@@ -928,6 +928,9 @@ const scoreCommand = (
     case 'rotateWhirlwind':
       return 0.5;
     case 'promptOption': {
+      if (prompt.kind === 'areaTarget') {
+        return command.optionId === 'continue' ? 2 : 1;
+      }
       if (prompt.kind === 'actionRoll') {
         if (command.optionId === 'continue') return 2;
         if (command.optionId.startsWith('actionReroll:')) {

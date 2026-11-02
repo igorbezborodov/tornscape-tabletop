@@ -39,6 +39,7 @@ import UnitBattleCard from './components/UnitBattleCard';
 import BattleReviewPanel from './components/BattleReviewPanel';
 import ActionCard from './components/ActionCard';
 import ActionRollPanel from './components/ActionRollPanel';
+import AreaTargetPanel from './components/AreaTargetPanel';
 import PlayerResourcesBadge, {
   type BoardSide,
 } from './components/PlayerResourcesBadge';
@@ -2440,6 +2441,7 @@ function App() {
           )}
 
           <ActionRollPanel />
+          <AreaTargetPanel />
 
           {pendingStep11 && (
             <div

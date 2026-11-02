@@ -338,6 +338,8 @@ export const commandsForPrompt = (
         type: 'promptOption',
         optionId: option.id,
       }));
+    case 'areaTarget':
+      return [{ type: 'promptOption', optionId: 'continue' }];
     case 'actionRoll':
       return commandsForActionRoll(state);
     case 'whirlwindMovement':
@@ -871,6 +873,9 @@ const applyPromptOption = (optionId: string): boolean => {
         return true;
       }
       return false;
+    case 'areaTarget':
+      state.confirmAreaTarget();
+      return true;
     case 'actionRoll': {
       if (optionId === 'continue') {
         state.continueActionRoll();
