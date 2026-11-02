@@ -1,9 +1,13 @@
 import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
 import { useGameStore } from '../src/store/gameStore';
 import { promptFor } from '../src/agent/prompts';
+import { useAgentConfigStore } from '../src/agent/configStore';
 import type { GodCardInput } from '../src/types/game';
 
 const store = useGameStore;
+// Окна Карт Богов должны открываться и для бота: он сам решает, играть
+// карту в начале/конце Активации противника или пропустить окно.
+useAgentConfigStore.getState().setBot('player2', true, 1);
 const build = (tag: string): RosterSelection => {
   const selection = createEmptySelection(300);
   selection.units.push({
@@ -76,6 +80,11 @@ if (
   !startPrompt.options.some(option => option.id === 'pass')
 ) {
   throw new Error('Окно начала Активации не стало окном Карт Богов для противника');
+}
+if (
+  !startPrompt.options.some(option => option.id === 'card:lightning')
+) {
+  throw new Error('Бот не получил свою карту в окне начала Активации');
 }
 store.getState().passGodReactionWindow();
 if (store.getState().godReactionWindow) throw new Error('Окно начала не закрылось');

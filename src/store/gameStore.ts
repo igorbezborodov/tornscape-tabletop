@@ -8105,7 +8105,7 @@ const normalizeDomain = (value: string | null | undefined): DomainSlug | undefin
   return DOMAIN_ALIASES[value.toLowerCase()];
 };
 
-const godCardDomainCost = (card: GodCardInput): Partial<Record<DomainSlug, number>> => {
+export const godCardDomainCost = (card: GodCardInput): Partial<Record<DomainSlug, number>> => {
   if (card.faithCost && typeof card.faithCost === 'object') {
     const normalized: Partial<Record<DomainSlug, number>> = {};
     for (const [key, amount] of Object.entries(card.faithCost)) {
@@ -8328,17 +8328,12 @@ const GOD_START_WINDOW_RE =
 const GOD_END_WINDOW_RE =
   /в конце активации (вражеской|любой) миниатюры/i;
 
-/** Карты, которые игрок может разыграть в окне начала/конца Активации. */
+/** Карты, которые игрок или бот может разыграть в окне начала/конца Активации. */
 const godCardsForWindow = (
   state: GameState,
   player: PlayerId,
   timing: 'activationStart' | 'activationEnd',
 ): GodCardInput[] => {
-  if (
-    useAgentConfigStore.getState().controllers[player]?.kind !== 'human'
-  ) {
-    return [];
-  }
   const pattern =
     timing === 'activationStart' ? GOD_START_WINDOW_RE : GOD_END_WINDOW_RE;
   return state.godHand[player].filter(
@@ -8353,7 +8348,7 @@ const GOD_COMBAT_DEFENSE_RE =
   /перед совершением броска кубиков защиты|перед получением урона/i;
 const GOD_COMBAT_DAMAGE_RE = /перед получением урона/i;
 
-/** Окно защищающегося человека перед Броском Защиты или уроном. */
+/** Окно защищающегося игрока или бота перед Броском Защиты или уроном. */
 const godCombatWindowFor = (
   state: GameState,
   stage: { phase: string; attackerId: string; targetId: string },
@@ -8371,13 +8366,7 @@ const godCombatWindowFor = (
     return null;
   }
   const target = state.units.find(unit => unit.id === stage.targetId);
-  if (
-    !target ||
-    useAgentConfigStore.getState().controllers[target.player]?.kind !==
-      'human'
-  ) {
-    return null;
-  }
+  if (!target) return null;
   const pattern =
     stage.phase === 'attackerReroll'
       ? GOD_COMBAT_DEFENSE_RE

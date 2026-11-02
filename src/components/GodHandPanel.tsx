@@ -117,6 +117,10 @@ const GodHandPanel = () => {
     observerMode ||
     resourcePlayer === actor ||
     godReactionWindow?.player === resourcePlayer;
+  const windowOwnerIsHuman =
+    !godReactionWindow ||
+    observerMode ||
+    controllers[godReactionWindow.player]?.kind === 'human';
   const targets = useMemo(() => {
     if (!pendingGodCard) return [];
     const ally =
@@ -286,20 +290,26 @@ const GodHandPanel = () => {
             }}
           >
             <b>{godReactionWindow.title}</b>
-            <button
-              type="button"
-              onClick={passGodReactionWindow}
-              style={{
-                padding: '5px 9px',
-                borderRadius: 5,
-                border: '1px solid #8a6a3a',
-                background: '#4a3f1f',
-                color: '#fff',
-                cursor: 'pointer',
-              }}
-            >
-              Пропустить окно
-            </button>
+            {windowOwnerIsHuman ? (
+              <button
+                type="button"
+                onClick={passGodReactionWindow}
+                style={{
+                  padding: '5px 9px',
+                  borderRadius: 5,
+                  border: '1px solid #8a6a3a',
+                  background: '#4a3f1f',
+                  color: '#fff',
+                  cursor: 'pointer',
+                }}
+              >
+                Пропустить окно
+              </button>
+            ) : (
+              <span style={{ opacity: 0.7 }}>
+                Решение принимает бот…
+              </span>
+            )}
           </div>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>

@@ -1,5 +1,6 @@
 import {
   canSeeInState,
+  godCardDomainCost,
   reflectorTargetAllowed,
   specialActionAvailable,
   specialActionCategory,
@@ -21,7 +22,15 @@ import {
   threatAt,
   unitSupportValue,
 } from '../tactics';
-import type { DieResult, HexCoord, PlayerId, TerrainType, Unit } from '../../types/game';
+import type {
+  DieResult,
+  DomainSlug,
+  HexCoord,
+  PendingFaithChoice,
+  PlayerId,
+  TerrainType,
+  Unit,
+} from '../../types/game';
 import {
   priceAdjustedUnitPriorBonus,
   unitPriorFor,
@@ -519,6 +528,73 @@ const optionScore = (optionId: string): number => {
   return 1;
 };
 
+/**
+ * Ценность домена для руки бота: насколько полученная Вера приближает
+ * карты, которые реально можно будет разыграть.
+ */
+const scoreFaithPools = (
+  state: GameState,
+  player: PlayerId,
+  domain: DomainSlug,
+  pools: Record<DomainSlug, number>,
+  stickyDomain: DomainSlug | null,
+): number => {
+  let score = stickyDomain === domain ? 0.15 : 0;
+  for (const card of state.godHand[player] ?? []) {
+    const cost = godCardDomainCost(card);
+    const entries = Object.entries(cost) as Array<[DomainSlug, number]>;
+    if (entries.length === 0) continue;
+    const need = cost[domain] ?? 0;
+    if (need <= 0) continue;
+    const totalCost = entries.reduce((sum, [, amount]) => sum + amount, 0);
+    const affordable = entries.every(
+      ([cardDomain, amount]) => (pools[cardDomain] ?? 0) >= amount,
+    );
+    const progress = Math.min(pools[domain] ?? 0, need) / Math.max(1, need);
+    const cardWeight = 1 + Math.min(6, totalCost) * 0.25;
+    score += cardWeight * (affordable ? 2.2 : 0.5 + progress * 1.3);
+  }
+  return score;
+};
+
+/**
+ * Вера за критический успех должна приближать карты, которые реально
+ * лежат в руке бота. Учитываем пул после переноса маркера из fromDomain:
+ * иначе бот может вложиться в домен, карт которого у него нет.
+ */
+const scoreFaithDomainChoice = (
+  state: GameState,
+  choice: PendingFaithChoice,
+  domain: DomainSlug,
+): number => {
+  if (!choice.domains.includes(domain)) return 0;
+  const pools = { ...state.faithByDomain[choice.player] };
+  if (domain !== choice.fromDomain) {
+    const available = pools[choice.fromDomain] ?? 0;
+    const moved = Math.min(choice.amount, available);
+    pools[choice.fromDomain] = available - moved;
+    pools[domain] = (pools[domain] ?? 0) + moved;
+  }
+  return scoreFaithPools(
+    state,
+    choice.player,
+    domain,
+    pools,
+    choice.fromDomain,
+  );
+};
+
+/** «Печать Истовой Веры»: маркер можно направить в любой домен. */
+const scoreSealFaithDomain = (
+  state: GameState,
+  player: PlayerId,
+  domain: DomainSlug,
+): number => {
+  const pools = { ...state.faithByDomain[player] };
+  pools[domain] = (pools[domain] ?? 0) + 1;
+  return scoreFaithPools(state, player, domain, pools, null);
+};
+
 const scoreSpecialChoice = (
   state: GameState,
   player: PlayerId,
@@ -987,8 +1063,31 @@ const scoreCommand = (
               target.defenseBonus +
               (target.defenseAgilityBonus ?? 0);
       }
+      if (prompt.kind === 'sealFaith') {
+        return scoreSealFaithDomain(
+          state,
+          player,
+          command.optionId as DomainSlug,
+        );
+      }
       if (prompt.kind === 'selection') {
         const purpose = prompt.payload?.purpose;
+        if (purpose === 'faithChoice') {
+          const choiceId =
+            typeof prompt.payload?.choiceId === 'string'
+              ? prompt.payload.choiceId
+              : null;
+          const choice = choiceId
+            ? state.pendingFaithChoices.find(item => item.id === choiceId)
+            : undefined;
+          if (choice) {
+            return scoreFaithDomainChoice(
+              state,
+              choice,
+              command.optionId as DomainSlug,
+            );
+          }
+        }
         if (purpose === 'attackTarget' && activation) {
           return scoreTarget(
             state,

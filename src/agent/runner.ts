@@ -54,6 +54,11 @@ export class AgentRunner {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly reactionHandled = new Set<string>();
   private readonly consumableHandled = new Set<string>();
+  /**
+   * Окна начала/конца Активации и боя, в которых бот уже сыграл карту.
+   * После разрешения карты окно ещё живо — вторую карту в нём не играем.
+   */
+  private readonly godWindowHandled = new Set<string>();
   /** Действия, которые движок отверг в текущей Активации (нет целей/места). */
   private readonly blockedActions = new Set<string>();
   private blockedActivationKey: string | null = null;
@@ -313,6 +318,11 @@ export class AgentRunner {
 
     let commands = legalCommandsFor(state, prompt.player);
     const activationKey = state.activation?.unitId ?? null;
+    const godWindowKey =
+      prompt.kind === 'godCard' &&
+      prompt.payload?.stage === 'reactionWindow'
+        ? useGameStore.getState().godReactionWindow?.key ?? null
+        : null;
     if (this.blockedActivationKey !== activationKey) {
       this.blockedActions.clear();
       this.blockedActivationKey = activationKey;
@@ -324,6 +334,12 @@ export class AgentRunner {
           this.blockedActions.has(command.actionId)
         ),
     );
+    if (godWindowKey && this.godWindowHandled.has(godWindowKey)) {
+      commands = commands.filter(
+        command =>
+          command.type === 'promptOption' && command.optionId === 'pass',
+      );
+    }
     if (prompt.kind === 'actionSelect' && commands.length === 0) {
       commands = [{ type: 'finishActivation' }];
     }
@@ -345,6 +361,13 @@ export class AgentRunner {
       });
       if (!decision) return null;
       if (applyAgentCommand(decision.command)) {
+        if (
+          godWindowKey &&
+          decision.command.type === 'promptOption' &&
+          decision.command.optionId.startsWith('card:')
+        ) {
+          this.godWindowHandled.add(godWindowKey);
+        }
         if (decision.command.type === 'selectAction') {
           const nextState = useGameStore.getState();
           const nextPrompt = promptFor(nextState);
