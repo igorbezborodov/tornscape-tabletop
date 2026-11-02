@@ -231,5 +231,14 @@ unit = state.units.find(item => item.id === active.id)!;
 if (hexKey(unit.position) !== hexKey(centerB)) {
   throw new Error('Большая миниатюра не переместилась по Гексонам');
 }
+if (
+  !state.lastMove?.path ||
+  state.lastMove.path.length !== 2 ||
+  hexKey(state.lastMove.path[0]!) !== hexKey(centerA) ||
+  hexKey(state.lastMove.path[1]!) !== hexKey(centerB) ||
+  !state.lastMove.animationId
+) {
+  throw new Error('Маршрут перемещения не сохранён для анимации бота');
+}
 
 console.log('OK: ручной маршрут движения по Гексам и Гексонам');
