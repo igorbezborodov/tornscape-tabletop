@@ -184,11 +184,26 @@ const HexGrid = () => {
   const moveAnimationPoint = useMemo(() => {
     if (!moveAnimation || moveAnimation.path.length < 2) return null;
     const segments = moveAnimation.path.length - 1;
-    const scaled = moveAnimation.progress * segments;
-    const segment = Math.min(segments - 1, Math.floor(scaled));
-    const local = Math.min(1, scaled - segment);
-    const from = hexToPixel(moveAnimation.path[segment]!);
-    const to = hexToPixel(moveAnimation.path[segment + 1]!);
+    const scaled = Math.min(
+      segments,
+      Math.max(0, moveAnimation.progress * segments),
+    );
+    const segment = Math.min(segments - 1, Math.max(0, Math.floor(scaled)));
+    const local = Math.min(1, Math.max(0, scaled - segment));
+    const fromHex = moveAnimation.path[segment];
+    const toHex = moveAnimation.path[segment + 1];
+    if (
+      !fromHex ||
+      !toHex ||
+      !Number.isFinite(fromHex.q) ||
+      !Number.isFinite(fromHex.r) ||
+      !Number.isFinite(toHex.q) ||
+      !Number.isFinite(toHex.r)
+    ) {
+      return null;
+    }
+    const from = hexToPixel(fromHex);
+    const to = hexToPixel(toHex);
     return {
       x: from.x + (to.x - from.x) * local,
       y: from.y + (to.y - from.y) * local,
@@ -1378,11 +1393,24 @@ const HexGrid = () => {
     target: HexCoord,
   ) => {
     if (moveAnimationRef.current || path.length < 2) return;
+    if (
+      path.some(
+        hex =>
+          !hex ||
+          !Number.isFinite(hex.q) ||
+          !Number.isFinite(hex.r),
+      )
+    ) {
+      return;
+    }
     moveAnimationRef.current = { unitId, path };
     const duration = Math.min(1000, Math.max(240, (path.length - 1) * 140));
     const startedAt = performance.now();
     const tick = (now: number) => {
-      const progress = Math.min(1, (now - startedAt) / duration);
+      const progress = Math.min(
+        1,
+        Math.max(0, (now - startedAt) / duration),
+      );
       setMoveAnimation({ unitId, path, progress });
       if (progress < 1) {
         moveFrameRef.current = requestAnimationFrame(tick);
