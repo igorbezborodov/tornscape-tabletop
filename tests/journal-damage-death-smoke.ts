@@ -4,6 +4,7 @@
  */
 import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
 import { emptyEtherealState } from '../src/lib/etherealPhenomena';
+import { hasAbility } from '../src/lib/abilities';
 import { hexKey, hexNeighbors } from '../src/lib/hex';
 import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, Unit } from '../src/types/game';
@@ -42,7 +43,14 @@ const targetBase = base.units.find(unit => unit.player === 'player2')!;
 const center = base.grid.find(hex => !base.terrain.get(hexKey(hex)))!;
 const attackerHex = hexNeighbors(center)[0]!;
 const attacker = { ...clean(attackerBase, attackerHex, 20), attackTiles: [sword] };
-const target = { ...clean(targetBase, center, 1), defensePool: { defense: 0, agility: 0 } };
+const target = {
+  ...clean(targetBase, center, 1),
+  defensePool: { defense: 0, agility: 0 },
+  abilities: [{ name: 'ХАДИР-АЙН: АВТОИНЬЕКТОР' }],
+};
+if (!hasAbility(target, 'ХАДИР-АЙН: АВТОИНЬЕКТОР')) {
+  throw new Error('У тестовой цели не распознан «Автоиньектор»');
+}
 store.setState({
   units: base.units.map(unit => {
     if (unit.id === attacker.id) return attacker;
@@ -98,6 +106,9 @@ if (deaths.length !== 1) {
 }
 if (!state.units.find(unit => unit.id === target.id)?.dead) {
   throw new Error('Цель не отмечена мёртвой');
+}
+if (state.logs.some(entry => entry.text.includes('Автоиньектор'))) {
+  throw new Error('«Автоиньектор» сработал при смертельном уроне');
 }
 
 // Журнал показывается старыми записями вверх: шаги одной атаки должны идти

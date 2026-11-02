@@ -5475,9 +5475,14 @@ const damageUnit = (
   let hp = Math.max(0, target.hp - damage);
   const logs = [`«${target.name}» получает ${damage} урона (Жизни ${hp}/${target.maxHp}).`];
 
-  // «Хадир-айн: Автоиньектор»: реакция на 3+ урона.
+  // «Хадир-айн: Автоиньектор»: реакция на 3+ урона. При смертельном уроне
+  // миниатюра не успевает применить инъектор.
   let autoinjectorRemovedMarker: StateMarker | undefined;
-  if (damage >= 3 && hasAbility(target, 'ХАДИР-АЙН: АВТОИНЬЕКТОР')) {
+  if (
+    hp > 0 &&
+    damage >= 3 &&
+    hasAbility(target, 'ХАДИР-АЙН: АВТОИНЬЕКТОР')
+  ) {
     const injection = rollPool({ attack: 0, agility: 0, mastery: 0, defense: 1 });
     const face = injection[0]?.face ?? 'blank';
     const healed = face === 'blank' ? 1 : 2;

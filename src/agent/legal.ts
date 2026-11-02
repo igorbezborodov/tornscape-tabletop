@@ -551,6 +551,21 @@ const commandsForDeployment = (
   return commands;
 };
 
+const rerollCombinations = <T,>(items: T[], maxSize: number): T[][] => {
+  const result: T[][] = [];
+  const walk = (start: number, current: T[]): void => {
+    if (current.length > 0) result.push([...current]);
+    if (current.length >= maxSize) return;
+    for (let index = start; index < items.length; index += 1) {
+      current.push(items[index]!);
+      walk(index + 1, current);
+      current.pop();
+    }
+  };
+  walk(0, []);
+  return result;
+};
+
 const commandsForAttackStage = (
   state: GameState,
 ): AgentCommand[] => {
@@ -581,22 +596,35 @@ const commandsForAttackStage = (
     stage.phase === 'defenderDefenseReroll'
       ? stage.targetId
       : stage.attackerId;
-  const canReroll =
+  const actor = state.units.find(unit => unit.id === actorId);
+  const crystals = actor ? (state.crystals[actor.player] ?? 0) : 0;
+  const rerollUsed =
     stage.phase === 'attackerReroll'
-      ? !stage.staged.attackCrystalUsed &&
-        stage.attackDice.some(
-          die => die.type === 'attack' && die.face === 'blank',
+      ? stage.staged.attackCrystalUsed
+      : stage.staged.defenseCrystalUsed;
+  const candidates =
+    stage.phase === 'attackerReroll'
+      ? stage.attackDice.filter(
+          die =>
+            (die.type === 'attack' || die.type === 'mastery') &&
+            die.face === 'blank',
         )
-      : !stage.staged.defenseCrystalUsed &&
-        (stage.defenseDice ?? []).some(
+      : (stage.defenseDice ?? []).filter(
           die => die.type === 'defense' && die.face === 'blank',
         );
-  if (
-    rerollPhase &&
-    canReroll &&
-    (state.crystals[state.units.find(unit => unit.id === actorId)?.player ?? 'player1'] ?? 0) > 0
-  ) {
+  if (rerollPhase && !rerollUsed && crystals > 0 && candidates.length > 0) {
+    // Бот сам выбирает, какие кубики перебросить и сколько Кристаллов
+    // потратить; общий вариант без выбора оставлен для совместимости.
     commands.push({ type: 'promptOption', optionId: 'spendCrystal' });
+    for (const combo of rerollCombinations(
+      candidates,
+      Math.min(2, crystals),
+    )) {
+      commands.push({
+        type: 'promptOption',
+        optionId: `spendCrystal:${combo.map(die => die.id).join(',')}`,
+      });
+    }
   }
   return commands;
 };
@@ -966,8 +994,14 @@ const applyAttackStageOption = (
     state.continueAttack(true);
     return true;
   }
-  if (optionId === 'spendCrystal') {
-    state.spendEtherCrystalReroll();
+  if (optionId === 'spendCrystal' || optionId.startsWith('spendCrystal:')) {
+    const dieIds = optionId.startsWith('spendCrystal:')
+      ? optionId
+          .slice('spendCrystal:'.length)
+          .split(',')
+          .filter(Boolean)
+      : undefined;
+    state.spendEtherCrystalReroll(dieIds);
     return true;
   }
   if (optionId.startsWith('defenseCritical:')) {

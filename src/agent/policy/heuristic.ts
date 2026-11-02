@@ -6,6 +6,7 @@ import {
   type GameState,
 } from '../../store/gameStore';
 import { actionById } from '../../lib/actions';
+import { resolveAttack } from '../../lib/combat';
 import { hexDistance, hexKey, hexsonDistance, hexsonOf } from '../../lib/hex';
 import { attackDistance, unitDistance } from '../../lib/footprint';
 import {
@@ -20,7 +21,7 @@ import {
   threatAt,
   unitSupportValue,
 } from '../tactics';
-import type { HexCoord, PlayerId, TerrainType, Unit } from '../../types/game';
+import type { DieResult, HexCoord, PlayerId, TerrainType, Unit } from '../../types/game';
 import {
   priceAdjustedUnitPriorBonus,
   unitPriorFor,
@@ -577,6 +578,190 @@ const scoreSpecialChoice = (
   return 1;
 };
 
+/** Ценность миниатюры для решения «потратить эфир или сохранить». */
+const combatUnitValue = (state: GameState, unit: Unit): number => {
+  const carrier = state.scenarioMarkers.some(
+    marker => marker.carrierUnitId === unit.id,
+  );
+  return (
+    2 +
+    Math.max(0, unit.points ?? 10) / 25 +
+    (unit.isLeader ? 1.5 : 0) +
+    (carrier ? 2 : 0) +
+    unit.hp / Math.max(1, unit.maxHp)
+  );
+};
+
+const crystalSpendCost = (
+  state: GameState,
+  player: PlayerId,
+  count: number,
+): number => {
+  const available = state.crystals[player] ?? 0;
+  return 1.2 + count * 0.4 + (available <= count ? 0.8 : 0);
+};
+
+const resolveStagedWithDice = (
+  state: GameState,
+  attackDice: DieResult[],
+  defenseDice: DieResult[],
+) => {
+  const stage = state.pendingAttackStage;
+  if (!stage) return null;
+  return resolveAttack(
+    {
+      ...stage.staged.ctx,
+      attackDiceReady: true,
+      initialAttackDice: attackDice,
+      defenseDiceReady: true,
+      initialDefenseDice: defenseDice,
+    },
+    stage.staged.targetName,
+  );
+};
+
+/**
+ * Ожидаемый урон текущего броска Атаки до Броска Защиты. Для решения о
+ * перебросе достаточно оценить, меняет ли он порог «цель выживает/погибает».
+ */
+const expectedAttackDamage = (
+  state: GameState,
+  dice: DieResult[],
+): number => {
+  const stage = state.pendingAttackStage;
+  if (!stage || stage.staged.ctx.noDefense) return 0;
+  const damageValue = stage.staged.ctx.action.damage ?? 1;
+  const red = dice.filter(
+    die => die.type === 'attack' && die.face !== 'blank',
+  ).length;
+  const black = dice.filter(
+    die => die.type === 'mastery' && die.face !== 'blank',
+  ).length;
+  const hits = red + Math.min(red, black);
+  const defenseDice = stage.staged.ctx.evasion
+    ? 0
+    : (stage.staged.ctx.defender?.defensePool.defense ?? 0);
+  const defenseSuccesses = defenseDice * 0.5;
+  return Math.max(0, hits - defenseSuccesses) * damageValue;
+};
+
+const scoreAttackerCrystal = (
+  state: GameState,
+  player: PlayerId,
+  ids: string[],
+): number => {
+  const stage = state.pendingAttackStage;
+  if (!stage) return -Infinity;
+  const target = state.units.find(unit => unit.id === stage.targetId);
+  if (!target) return -Infinity;
+  const selected = stage.attackDice.filter(die => ids.includes(die.id));
+  if (
+    selected.length !== ids.length ||
+    selected.some(
+      die =>
+        (die.type !== 'attack' && die.type !== 'mastery') ||
+        die.face !== 'blank',
+    )
+  ) {
+    return -Infinity;
+  }
+  const damageNow = expectedAttackDamage(state, stage.attackDice);
+  if (damageNow >= target.hp) return -1;
+  const optimistic = stage.attackDice.map(die =>
+    selected.some(chosen => chosen.id === die.id)
+      ? { ...die, face: 'success' as const }
+      : die,
+  );
+  const damageAfter = expectedAttackDamage(state, optimistic);
+  if (damageAfter < target.hp) return -1;
+  const chance = selected.reduce(
+    (value, die) => value * (die.type === 'attack' ? 4 / 6 : 2 / 6),
+    1,
+  );
+  return (
+    3 +
+    chance * (combatUnitValue(state, target) + 2) -
+    crystalSpendCost(state, player, selected.length)
+  );
+};
+
+const scoreDefenderCrystal = (
+  state: GameState,
+  player: PlayerId,
+  ids: string[],
+): number => {
+  const stage = state.pendingAttackStage;
+  if (!stage) return -Infinity;
+  const defender = state.units.find(unit => unit.id === stage.targetId);
+  if (!defender) return -Infinity;
+  const defenseDice = stage.defenseDice ?? [];
+  const selected = defenseDice.filter(die => ids.includes(die.id));
+  if (
+    selected.length !== ids.length ||
+    selected.some(die => die.type !== 'defense' || die.face !== 'blank')
+  ) {
+    return -Infinity;
+  }
+  const current = resolveStagedWithDice(state, stage.attackDice, defenseDice);
+  if (!current || current.damageToDefender < defender.hp) return -1;
+  const bestDice = defenseDice.map(die =>
+    selected.some(chosen => chosen.id === die.id)
+      ? { ...die, face: 'success' as const }
+      : die,
+  );
+  const best = resolveStagedWithDice(state, stage.attackDice, bestDice);
+  if (!best || best.damageToDefender >= defender.hp) return -1;
+  // Белый кубик: 2 Успеха + 1 Крит = 3 непустые грани из 6.
+  const patterns = 1 << selected.length;
+  let survivalChance = 0;
+  for (let mask = 0; mask < patterns; mask += 1) {
+    const nextDice = defenseDice.map(die => {
+      const index = selected.findIndex(chosen => chosen.id === die.id);
+      if (index < 0) return die;
+      return {
+        ...die,
+        face: (mask & (1 << index)) !== 0 ? ('success' as const) : ('blank' as const),
+      };
+    });
+    const outcome = resolveStagedWithDice(state, stage.attackDice, nextDice);
+    if (outcome && outcome.damageToDefender < defender.hp) {
+      survivalChance += 1 / patterns;
+    }
+  }
+  return (
+    3 +
+    survivalChance * (combatUnitValue(state, defender) + 2) -
+    crystalSpendCost(state, player, selected.length)
+  );
+};
+
+const scoreCrystalSpend = (
+  state: GameState,
+  player: PlayerId,
+  optionId: string,
+): number => {
+  if (!optionId.startsWith('spendCrystal:')) return -1;
+  const ids = optionId
+    .slice('spendCrystal:'.length)
+    .split(',')
+    .filter(Boolean);
+  if (ids.length === 0) return -1;
+  const stage = state.pendingAttackStage;
+  if (!stage) return -1;
+  if ((state.crystals[player] ?? 0) < ids.length) return -Infinity;
+  if (stage.phase === 'attackerReroll') {
+    const attacker = state.units.find(unit => unit.id === stage.attackerId);
+    if (attacker?.player !== player) return -Infinity;
+    return scoreAttackerCrystal(state, player, ids);
+  }
+  if (stage.phase === 'defenderDefenseReroll') {
+    const defender = state.units.find(unit => unit.id === stage.targetId);
+    if (defender?.player !== player) return -Infinity;
+    return scoreDefenderCrystal(state, player, ids);
+  }
+  return -1;
+};
+
 const scoreCommand = (
   state: GameState,
   prompt: AgentPrompt,
@@ -712,6 +897,9 @@ const scoreCommand = (
       }
       if (prompt.kind === 'attackStage') {
         const stage = state.pendingAttackStage;
+        if (command.optionId.startsWith('spendCrystal')) {
+          return scoreCrystalSpend(state, player, command.optionId);
+        }
         if (
           stage?.phase === 'comparison' &&
           stage.ctx.kind === 'melee' &&
