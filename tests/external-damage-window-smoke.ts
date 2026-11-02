@@ -139,27 +139,24 @@ const prepare = (hazard: 'flame' | 'none', artifact?: 'eternalHungerDagger') => 
   ) {
     throw new Error('В окне урона нет варианта пожертвовать Печать');
   }
+  const autoDamage = useGameStore
+    .getState()
+    .pendingExternalDamageQueue.reduce((sum, window) => sum + window.amount, 0);
   useGameStore.getState().resolveExternalDamage(seal.id);
   const after = useGameStore.getState();
   if (!after.units.find(entry => entry.name === 'window-seal')?.dead) {
     throw new Error('Печать не пожертвована из окна урона');
   }
-  if (after.units.find(entry => entry.name === 'window-amulet')!.hp !== before) {
-    throw new Error('Урон Атаки ландшафта не был проигнорирован Печатью');
+  // Печать была последней: все следующие окна закрываются автоматически,
+  // а их урон применяется без новых окон.
+  if (after.pendingExternalDamage) {
+    throw new Error('После последней Печати осталось открытое окно урона');
   }
-  // Следом открывается окно урона от Маркера «Горение»: защиты там нет.
-  const statusWindow = after.pendingExternalDamage;
-  if (!statusWindow) throw new Error('Урон от Горения не открыл окно');
-  if (statusWindow.defenseDice.length > 0) {
-    throw new Error('Для урона от состояния брошены Кубики Защиты');
+  if (after.pendingExternalDamageQueue.length > 0) {
+    throw new Error('Очередь окон урона не очистилась после последней Печати');
   }
-  let guard = 0;
-  while (useGameStore.getState().pendingExternalDamage && guard < 10) {
-    useGameStore.getState().resolveExternalDamage(null);
-    guard += 1;
-  }
-  if (useGameStore.getState().pendingExternalDamage) {
-    throw new Error('Очередь окон урона не очистилась');
+  if (after.units.find(entry => entry.name === 'window-amulet')!.hp !== before - autoDamage) {
+    throw new Error('Применён не весь урон автоматически закрытых окон');
   }
 }
 
@@ -185,6 +182,44 @@ const prepare = (hazard: 'flame' | 'none', artifact?: 'eternalHungerDagger') => 
   }
   if (after.units.find(entry => entry.name === 'window-amulet')!.hp !== 10) {
     throw new Error('Фиксованный урон не был проигнорирован Печатью');
+  }
+}
+
+// Урон от Маркера Состояния: только Кубики Атаки, без Кубиков Защиты.
+{
+  const { amulet, seal } = prepare('none');
+  useGameStore.setState(state => ({
+    units: state.units.map(entry =>
+      entry.name === 'window-amulet'
+        ? { ...entry, stateMarkers: ['burning'] }
+        : entry,
+    ),
+  }));
+  const random = Math.random;
+  Math.random = () => 0.4;
+  try {
+    useGameStore.getState().beginActivation(amulet.id);
+  } finally {
+    Math.random = random;
+  }
+  const pending = useGameStore.getState().pendingExternalDamage;
+  if (!pending) throw new Error('Горение не открыло окно урона');
+  if (pending.attackDice.length !== 2) {
+    throw new Error('Для Горения ожидались 2 Кубика Атаки');
+  }
+  if (pending.defenseDice.length > 0) {
+    throw new Error('Для урона от состояния брошены Кубики Защиты');
+  }
+  const before = useGameStore
+    .getState()
+    .units.find(entry => entry.name === 'window-amulet')!.hp;
+  useGameStore.getState().resolveExternalDamage(seal.id);
+  const after = useGameStore.getState();
+  if (after.pendingExternalDamage) {
+    throw new Error('Окно урона от состояния не закрылось');
+  }
+  if (after.units.find(entry => entry.name === 'window-amulet')!.hp !== before) {
+    throw new Error('Урон от состояния не был проигнорирован Печатью');
   }
 }
 

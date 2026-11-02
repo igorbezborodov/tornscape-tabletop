@@ -5415,6 +5415,14 @@ const enqueueExternalDamage = (window: ExternalDamageWindow): void => {
   useGameStore.setState({ pendingExternalDamage: window });
 };
 
+const hasAliveSealBearer = (units: Unit[]): boolean =>
+  deployedUnits(units).some(
+    unit =>
+      unit.hp > 0 &&
+      !unit.dead &&
+      hasAbility(unit, 'ПЕЧАТЬ ЗАПРЕТНОГО ИМЕНИ'),
+  );
+
 const damageUnit = (
   state: GameState,
   unitId: string,
@@ -22659,20 +22667,62 @@ export const useGameStore = create<GameState>((set, get) => ({
       sealSacrificeId: sealId,
       deferToWindow: false,
     });
+    let units = result.units;
+    let stats = result.stats;
+    const logs = [...result.logs];
+    const sacrificed =
+      sealId !== null &&
+      !units.some(unit => unit.id === sealId && unit.hp > 0 && !unit.dead);
+    let pendingNext: ExternalDamageWindow | null = nextWindow;
+    let queue = restWindows;
+    const remainingWindows = nextWindow
+      ? [nextWindow, ...restWindows]
+      : restWindows;
+    // Если последняя Печать пожертвована, оставшимся окнам больше нечего
+    // предлагать: их урон применяется автоматически без новых окон.
+    if (
+      sacrificed &&
+      !hasAliveSealBearer(units) &&
+      remainingWindows.length > 0
+    ) {
+      for (const window of remainingWindows) {
+        const target = units.find(unit => unit.id === window.targetId);
+        if (!target || target.dead || target.hp <= 0) continue;
+        const applied = damageUnit(
+          { ...state, units, stats },
+          window.targetId,
+          window.amount,
+          {
+            sourceName: window.sourceName,
+            damageType: window.damageType,
+            sealSacrificeId: null,
+            deferToWindow: false,
+          },
+        );
+        units = applied.units;
+        stats = applied.stats;
+        logs.push(...applied.logs);
+      }
+      pendingNext = null;
+      queue = [];
+    }
     set({
-      units: result.units,
-      stats: result.stats,
-      pendingExternalDamage: nextWindow,
-      pendingExternalDamageQueue: restWindows,
-      ...(state.activation?.unitId === pending.targetId &&
-      !result.units.find(
-        unit => unit.id === pending.targetId && unit.hp > 0 && !unit.dead,
+      units,
+      stats,
+      pendingExternalDamage: pendingNext,
+      pendingExternalDamageQueue: queue,
+      ...(state.activation && 
+      !units.find(
+        unit =>
+          unit.id === state.activation?.unitId &&
+          unit.hp > 0 &&
+          !unit.dead,
       )
         ? { activation: null, activeUnitId: null, reachable: [] }
         : {}),
     });
-    addLogs(result.logs.map(text => ({ text, step: 'Урон' })));
-    if (isSideWiped(result.units)) get().finishMatch();
+    addLogs(logs.map(text => ({ text, step: 'Урон' })));
+    if (isSideWiped(units)) get().finishMatch();
   },
 
   spendEtherCrystalReroll: dieIds => {
