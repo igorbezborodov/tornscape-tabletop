@@ -161,11 +161,11 @@ const reflexContext = {
     maxHp: 10,
   },
 };
-Math.random = () => 0;
+Math.random = () => 0.2;
 const dodged = resolveAttack(reflexContext, 'Цель');
 Math.random = originalRandom;
 if (dodged.damageToDefender !== 0) {
-  throw new Error('Молниеносные Рефлексы не отменили урон');
+  throw new Error('Молниеносные Рефлексы не отменили обычный урон');
 }
 if (!dodged.steps.some(step => step.step === 10)) {
   throw new Error('Нет шага сравнения');
