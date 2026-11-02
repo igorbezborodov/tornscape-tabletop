@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { ARTIFACT_NAME, attackForecastFor, attackForecastForTarget, autoMovePathFor, canSeeInState, movePathOptionsFor, pendingLinkedDeploymentIds, reservePlacementAnchors, useGameStore } from '../store/gameStore';
 import { avangardLevel, hasAbility } from '../lib/abilities';
 import { promptFor } from '../agent/prompts';
@@ -123,6 +123,7 @@ const HexGrid = () => {
     scenarioMarkers,
     activeUnitId,
     activation,
+    lastMove,
     phase,
     whirlwindMovement,
     reachable,
@@ -209,6 +210,57 @@ const HexGrid = () => {
       y: from.y + (to.y - from.y) * local,
     };
   }, [moveAnimation]);
+
+  const skipStoreMoveAnimationRef = useRef(false);
+  const lastStoreMoveIdRef = useRef<string | null>(
+    lastMove?.animationId ?? null,
+  );
+
+  const playStoredMoveAnimation = (unitId: string, path: HexCoord[]) => {
+    if (
+      path.length < 2 ||
+      path.some(
+        hex => !hex || !Number.isFinite(hex.q) || !Number.isFinite(hex.r),
+      )
+    ) {
+      return;
+    }
+    if (moveFrameRef.current !== null) {
+      cancelAnimationFrame(moveFrameRef.current);
+    }
+    moveAnimationRef.current = { unitId, path };
+    const duration = Math.min(1000, Math.max(240, (path.length - 1) * 140));
+    const startedAt = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(
+        1,
+        Math.max(0, (now - startedAt) / duration),
+      );
+      setMoveAnimation({ unitId, path, progress });
+      if (progress < 1) {
+        moveFrameRef.current = requestAnimationFrame(tick);
+        return;
+      }
+      moveFrameRef.current = null;
+      moveAnimationRef.current = null;
+      setMoveAnimation(null);
+    };
+    moveFrameRef.current = requestAnimationFrame(tick);
+  };
+
+  useLayoutEffect(() => {
+    if (!lastMove?.animationId || !lastMove.path || lastMove.path.length < 2) {
+      return;
+    }
+    if (lastMove.animationId === lastStoreMoveIdRef.current) return;
+    lastStoreMoveIdRef.current = lastMove.animationId;
+    if (skipStoreMoveAnimationRef.current) {
+      skipStoreMoveAnimationRef.current = false;
+      return;
+    }
+    playStoredMoveAnimation(lastMove.unitId, lastMove.path);
+  }, [lastMove]);
+
   const pendingMoveAnchor =
     pendingMovePath.length > 0
       ? pendingMovePath[pendingMovePath.length - 1]!
@@ -1418,7 +1470,9 @@ const HexGrid = () => {
       }
       moveFrameRef.current = null;
       moveAnimationRef.current = null;
+      skipStoreMoveAnimationRef.current = true;
       const moved = moveActiveUnit(target, path);
+      if (!moved) skipStoreMoveAnimationRef.current = false;
       setMoveAnimation(null);
       if (moved) setPendingMovePath([]);
     };

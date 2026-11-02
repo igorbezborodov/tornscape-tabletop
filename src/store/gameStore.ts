@@ -3167,6 +3167,9 @@ export type GameState = {
     unitId: string;
     player: PlayerId;
     hexes: number;
+    /** Маршрут последнего перемещения — для плавной анимации. */
+    path?: HexCoord[];
+    animationId?: string;
   } | null;
   /** Текущая Активация: Маркеры Времени, выбранное Действие, цели. */
   activation: ActivationState | null;
@@ -6425,6 +6428,7 @@ const hasPendingDeathSaves = (state: GameState): boolean =>
  */
 let activationStartSnapshot: GameState | null = null;
 let activationStartUnitId: string | null = null;
+let moveAnimationSeq = 0;
 let etherealCopyReturn: {
   copyId: string;
   activation: ActivationState | null;
@@ -22503,6 +22507,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         unitId: unit.id,
         player: unit.player,
         hexes: Math.max(0, path.length - 1),
+        path: path.map(hex => ({ q: hex.q, r: hex.r })),
+        animationId: `move-${(moveAnimationSeq += 1)}`,
       },
       terrain: terrainAfterMove,
       scenarioMarkers: syncScenarioMarkers(
