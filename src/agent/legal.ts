@@ -21,6 +21,7 @@ import {
   unitsAdjacent,
 } from '../lib/footprint';
 import { checkActionLegality } from '../lib/actions';
+import { actionRollAgilityBudget } from '../lib/actionRolls';
 import { hasAbility, hasPrayerWallProtection, isProtectedByDefenderOfWeak, targetMaxRange } from '../lib/abilities';
 import { defenseArcFor } from '../lib/technique';
 import { hexKey, hexNeighbors } from '../lib/hex';
@@ -338,7 +339,7 @@ export const commandsForPrompt = (
         optionId: option.id,
       }));
     case 'actionRoll':
-      return [{ type: 'promptOption', optionId: 'continue' }];
+      return commandsForActionRoll(state);
     case 'whirlwindMovement':
       return commandsForWhirlwindMovement(prompt);
     case 'godCard': {
@@ -570,6 +571,59 @@ const rerollCombinations = <T,>(items: T[], maxSize: number): T[][] => {
   };
   walk(0, []);
   return result;
+};
+
+const commandsForActionRoll = (state: GameState): AgentCommand[] => {
+  const pending = state.pendingActionRoll;
+  if (!pending) {
+    return [{ type: 'promptOption', optionId: 'continue' }];
+  }
+  const commands: AgentCommand[] = [
+    { type: 'promptOption', optionId: 'continue' },
+  ];
+  const unit = state.units.find(item => item.id === pending.unitId);
+  if (!unit) return commands;
+  const crystals = state.crystals[unit.player] ?? 0;
+  if (!pending.agilityUsed) {
+    const budget = actionRollAgilityBudget(pending.dice);
+    const candidates = pending.dice.filter(die => die.type !== 'agility');
+    if (budget > 0 && candidates.length > 0) {
+      for (const combo of rerollCombinations(
+        candidates,
+        Math.min(2, budget),
+      )) {
+        commands.push({
+          type: 'promptOption',
+          optionId: `actionReroll:agility:${combo
+            .map(die => die.id)
+            .join(',')}`,
+        });
+      }
+    }
+  }
+  if (!pending.crystalUsed && crystals > 0) {
+    for (const combo of rerollCombinations(
+      pending.dice,
+      Math.min(2, crystals),
+    )) {
+      commands.push({
+        type: 'promptOption',
+        optionId: `actionReroll:ether:${combo
+          .map(die => die.id)
+          .join(',')}`,
+      });
+    }
+  }
+  const fateCards = (unit.equipment ?? []).find(
+    item => item.slug === 'fate_cards' && !item.discarded,
+  );
+  if (fateCards && pending.dice.some(die => die.type === 'attack')) {
+    commands.push({
+      type: 'promptOption',
+      optionId: 'actionReroll:fate',
+    });
+  }
+  return commands;
 };
 
 const commandsForAttackStage = (
@@ -817,9 +871,30 @@ const applyPromptOption = (optionId: string): boolean => {
         return true;
       }
       return false;
-    case 'actionRoll':
-      state.continueActionRoll();
-      return true;
+    case 'actionRoll': {
+      if (optionId === 'continue') {
+        state.continueActionRoll();
+        return true;
+      }
+      if (optionId.startsWith('actionReroll:')) {
+        const [, source, idsRaw] = optionId.split(':');
+        const pending = state.pendingActionRoll;
+        if (!pending) return false;
+        if (source === 'fate') {
+          state.discardEquipment(pending.unitId, 'fate_cards', {
+            allowBot: true,
+          });
+          return true;
+        }
+        if (source !== 'agility' && source !== 'ether') return false;
+        state.rerollActionRoll(
+          source,
+          idsRaw?.split(',').filter(Boolean),
+        );
+        return true;
+      }
+      return false;
+    }
     case 'abilityChoice':
       state.resolveAbilityChoice(optionId);
       return true;

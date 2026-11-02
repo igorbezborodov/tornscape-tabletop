@@ -735,6 +735,80 @@ const scoreDefenderCrystal = (
   );
 };
 
+const actionDieSuccessChance = (type: DieResult['type']): number =>
+  type === 'attack' ? 4 / 6 : type === 'defense' ? 3 / 6 : 2 / 6;
+
+const actionRollSuccesses = (dice: DieResult[]): number =>
+  dice.filter(die => die.face === 'success' || die.face === 'critical').length;
+
+const actionRollMetric = (
+  state: GameState,
+  pending: NonNullable<GameState['pendingActionRoll']>,
+  successes: number,
+): number => {
+  const resolution = pending.resolution;
+  if (!resolution) return Math.min(1, successes) * 4;
+  const target = unitById(state, resolution.targetId);
+  if (!target) return successes;
+  if (resolution.kind === 'specialHeal') {
+    const missing = Math.max(0, target.maxHp - target.hp);
+    return Math.min(successes, missing) * 2.5;
+  }
+  const hp = Math.max(0, target.hp);
+  const damage = Math.min(successes, hp) * 1.5;
+  const kill = successes >= hp ? combatUnitValue(state, target) + 2 : 0;
+  return damage + kill;
+};
+
+const scoreActionReroll = (
+  state: GameState,
+  player: PlayerId,
+  optionId: string,
+): number => {
+  const pending = state.pendingActionRoll;
+  if (!pending) return -1;
+  const unit = unitById(state, pending.unitId);
+  if (!unit || unit.player !== player) return -Infinity;
+  const [, source, idsRaw] = optionId.split(':');
+  const ids = (idsRaw ?? '').split(',').filter(Boolean);
+  const current = actionRollSuccesses(pending.dice);
+  let expected = current;
+  let cost = 0;
+  if (source === 'fate') {
+    const attackDice = pending.dice.filter(die => die.type === 'attack');
+    if (attackDice.length === 0) return -1;
+    const attackSuccesses = actionRollSuccesses(attackDice);
+    expected =
+      current - attackSuccesses + attackDice.length * actionDieSuccessChance('attack');
+    cost = 1.2;
+  } else {
+    if (source !== 'agility' && source !== 'ether') return -1;
+    if (ids.length === 0) return -1;
+    if (source === 'agility' && pending.agilityUsed) return -1;
+    if (source === 'ether' && pending.crystalUsed) return -1;
+    const selected = pending.dice.filter(die => ids.includes(die.id));
+    if (selected.length !== ids.length) return -1;
+    const selectedSuccesses = actionRollSuccesses(selected);
+    expected =
+      current -
+      selectedSuccesses +
+      selected.reduce(
+        (sum, die) => sum + actionDieSuccessChance(die.type),
+        0,
+      );
+    if (source === 'ether') {
+      const available = state.crystals[player] ?? 0;
+      if (available < selected.length) return -Infinity;
+      cost = crystalSpendCost(state, player, selected.length);
+    }
+  }
+  const gain =
+    actionRollMetric(state, pending, expected) -
+    actionRollMetric(state, pending, current);
+  if (gain <= 0) return 0;
+  return 3 + gain - cost;
+};
+
 const scoreCrystalSpend = (
   state: GameState,
   player: PlayerId,
@@ -854,6 +928,13 @@ const scoreCommand = (
     case 'rotateWhirlwind':
       return 0.5;
     case 'promptOption': {
+      if (prompt.kind === 'actionRoll') {
+        if (command.optionId === 'continue') return 2;
+        if (command.optionId.startsWith('actionReroll:')) {
+          return scoreActionReroll(state, player, command.optionId);
+        }
+        return 1;
+      }
       if (prompt.kind === 'externalDamage') {
         const pending = state.pendingExternalDamage;
         if (!pending) return 1;
