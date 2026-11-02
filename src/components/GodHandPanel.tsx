@@ -105,6 +105,10 @@ const GodHandPanel = () => {
   const resourcePlayer =
     humanPlayers.length === 1 ? humanPlayers[0] : actor;
   const hand = godHand[resourcePlayer];
+  // Владелец выбранной карты: именно он выбирает её цель. Во время
+  // разрешения карты это resolvingGodCardPlayer, а не текущий игрок.
+  const cardOwner =
+    pendingGodCardPlayer ?? resolvingGodCardPlayer ?? actor;
   // В «человек против бота» рука бота скрыта. В режиме наблюдателя
   // (оба игрока — боты) обе руки открыты для разбора партии.
   const hideHand =
@@ -128,7 +132,8 @@ const GodHandPanel = () => {
           pendingGodCard.slug === 'vengeance_of_thorns') &&
         Boolean(pendingStep11?.dyingIds.includes(unit.id));
       const returnTarget =
-        pendingGodCard.slug === 'return' && canReturnUnit(unit, actor, turn);
+        pendingGodCard.slug === 'return' &&
+        canReturnUnit(unit, cardOwner, turn);
       const reserveAmbush =
         pendingGodCard.slug === 'strike_from_the_shadows' &&
         unit.reserve &&
@@ -141,9 +146,9 @@ const GodHandPanel = () => {
       ) {
         return false;
       }
-      return ally ? unit.player === actor : unit.player !== actor;
+      return ally ? unit.player === cardOwner : unit.player !== cardOwner;
     });
-  }, [pendingGodCard, pendingStep11, turn, units, actor]);
+  }, [pendingGodCard, pendingStep11, turn, units, cardOwner]);
 
   const activeSelection = selectionStack[selectionStack.length - 1];
   const godChoiceRequest = [...selectionStack]
@@ -158,6 +163,12 @@ const GodHandPanel = () => {
   useEffect(() => {
     if (setupStage !== 'complete' || matchFinished) return;
     if (!pendingGodCard) {
+      if (activeSelection?.payload?.source === 'godCard') closeSelection();
+      return;
+    }
+    // Цель Карты Бога выбирает её владелец. Для бота окно выбора создаёт
+    // промпт агента; не открываем общий selectionStack от имени человека.
+    if (controllers[cardOwner]?.kind !== 'human') {
       if (activeSelection?.payload?.source === 'godCard') closeSelection();
       return;
     }
@@ -176,13 +187,19 @@ const GodHandPanel = () => {
         id: unit.id,
         label: `${unit.name} (${unit.hp}/${unit.maxHp})`,
       })),
-      payload: { source: 'godCard', cardSlug: pendingGodCard.slug },
+      payload: {
+        source: 'godCard',
+        cardSlug: pendingGodCard.slug,
+        player: cardOwner,
+      },
     });
   }, [
     activeSelection?.id,
     activeSelection?.payload?.cardSlug,
     activeSelection?.payload?.source,
+    cardOwner,
     closeSelection,
+    controllers,
     matchFinished,
     openSelection,
     pendingGodCard,
@@ -431,7 +448,8 @@ const GodHandPanel = () => {
             </div>
           )}
 
-          {pendingGodCard && (
+          {pendingGodCard &&
+            controllers[cardOwner]?.kind === 'human' && (
             <div style={{ ...requestBlockStyle, flex: 'none' }}>
               <b>{pendingGodCard.name}</b>
               <div style={{ fontSize: 12, opacity: 0.8, margin: '4px 0 8px' }}>

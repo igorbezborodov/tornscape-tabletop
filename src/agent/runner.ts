@@ -350,6 +350,14 @@ export class AgentRunner {
           const nextPrompt = promptFor(nextState);
           if (
             nextPrompt?.kind === 'actionSelect' &&
+            nextPrompt.id === prompt.id
+          ) {
+            // Действие разрешилось, но снова вернуло тот же выбор без
+            // прогресса окна (например, «Концентрация»). Не повторяем его
+            // бесконечно — следующим шагом бот завершит Активацию.
+            this.blockedActions.add(decision.command.actionId);
+          } else if (
+            nextPrompt?.kind === 'actionSelect' &&
             nextState.activation?.selectedActionId ===
               decision.command.actionId &&
             (nextState.activation.targetIds?.length ?? 0) === 0
