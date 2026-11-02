@@ -84,4 +84,33 @@ if (!status.allowed) {
   );
 }
 
+useGameStore.setState(state => ({
+  faithMarkers: { ...state.faithMarkers, player1: 2 },
+  faithByDomain: {
+    ...state.faithByDomain,
+    player1: { ...state.faithByDomain.player1, noktiis: 2 },
+  },
+}));
+useGameStore.getState().openSelection({
+  kind: 'card',
+  title: 'Отказ: выберите карту для отмены',
+  required: true,
+  options: [{ id: 'bot-ignition', label: 'Возгорание — X = 2' }],
+  payload: {
+    purpose: 'denialTarget',
+    player: 'player1',
+    denialDomain: 'noktiis',
+  },
+});
+useGameStore.getState().chooseDenialTarget('bot-ignition');
+const after = useGameStore.getState();
+if (after.godStack.some(entry => entry.id === 'bot-ignition')) {
+  throw new Error('«Отказ» не убрал карту из стека');
+}
+if (after.faithByDomain.player1.noktiis !== 0) {
+  throw new Error(
+    `«Отказ» оплачен не Ноктиисом: ${after.faithByDomain.player1.noktiis}`,
+  );
+}
+
 console.log('god-denial-response-smoke: ok');

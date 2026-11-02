@@ -8175,26 +8175,6 @@ export const canPayGodCard = (
     faithByDomain,
   );
 
-const payGodCardDomain = (
-  player: PlayerId,
-  card: GodCardInput,
-  faithByDomain: Record<PlayerId, Record<DomainSlug, number>>,
-): Record<PlayerId, Record<DomainSlug, number>> => {
-  const cost = godCardDomainCost(card);
-  return {
-    ...faithByDomain,
-    [player]: {
-      ...faithByDomain[player],
-      ...Object.fromEntries(
-        Object.entries(cost).map(([domain, amount]) => [
-          domain,
-          (faithByDomain[player][domain as DomainSlug] ?? 0) - amount,
-        ]),
-      ),
-    },
-  };
-};
-
 const NO_TARGET_GOD_CARDS = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
   'dictates_of_life', 'feast_of_zurbags', 'word_of_war', 'punishment',
@@ -12238,7 +12218,12 @@ export const useGameStore = create<GameState>((set, get) => ({
                 id: entry.id,
                 label: `${entry.card.name} — X = ${godCardCost(entry.card)}`,
               })),
-              payload: { purpose: 'denialTarget', player },
+              payload: {
+                purpose: 'denialTarget',
+                player,
+                denialDomain:
+                  normalizeDomain(card.domains?.[0]) ?? 'noktiis',
+              },
             });
             entries.push('«Отказ»: выберите карту в стеке.');
           }
@@ -27322,7 +27307,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const request = currentSelection(state.selectionStack);
     const payload = request?.payload as
-      | { purpose?: string; player?: PlayerId }
+      | {
+          purpose?: string;
+          player?: PlayerId;
+          denialDomain?: DomainSlug;
+        }
       | undefined;
     if (!request || payload?.purpose !== 'denialTarget' || !payload.player) return;
     const entry = state.godStack.find(item => item.id === entryId);
@@ -27331,14 +27320,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('«Отказ»: карту Редкой уникальности отменить нельзя.', 'Карты Богов');
       return;
     }
-    if (!canPayGodCard(payload.player, entry.card, state.faithByDomain)) {
+    const cost = godCardCost(entry.card);
+    const denialDomain = payload.denialDomain ?? 'noktiis';
+    if (
+      cost > 0 &&
+      (state.faithByDomain[payload.player][denialDomain] ?? 0) < cost
+    ) {
       log(
-        `«Отказ»: не хватает Веры для оплаты X = ${godCardCost(entry.card)}.`,
+        `«Отказ»: не хватает Веры «${DOMAIN_LABEL[denialDomain]}» для оплаты X = ${cost}.`,
         'Карты Богов',
       );
       return;
     }
-    const cost = godCardCost(entry.card);
     set({
       godStack: state.godStack.filter(item => item.id !== entry.id),
       faithMarkers: {
@@ -27348,11 +27341,16 @@ export const useGameStore = create<GameState>((set, get) => ({
           state.faithMarkers[payload.player] - cost,
         ),
       },
-      faithByDomain: payGodCardDomain(
-        payload.player,
-        entry.card,
-        state.faithByDomain,
-      ),
+      faithByDomain: {
+        ...state.faithByDomain,
+        [payload.player]: {
+          ...state.faithByDomain[payload.player],
+          [denialDomain]: Math.max(
+            0,
+            (state.faithByDomain[payload.player][denialDomain] ?? 0) - cost,
+          ),
+        },
+      },
       godDiscard: {
         ...state.godDiscard,
         [entry.player]: [...state.godDiscard[entry.player], entry.card],
