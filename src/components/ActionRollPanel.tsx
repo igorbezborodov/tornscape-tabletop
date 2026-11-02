@@ -41,6 +41,7 @@ const ActionRollPanel = () => {
   const fateCards = (unit.equipment ?? []).find(
     item => item.slug === 'fate_cards' && !item.discarded,
   );
+  const hasAttackDie = dice.some(die => die.type === 'attack');
   const toggle = (
     id: string,
     current: string[],
@@ -187,7 +188,7 @@ const ActionRollPanel = () => {
         </div>
       )}
 
-      {fateCards && (
+      {fateCards && hasAttackDie && (
         <button
           type="button"
           onClick={() => discardEquipment(unit.id, 'fate_cards')}
