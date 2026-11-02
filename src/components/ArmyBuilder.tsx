@@ -179,6 +179,10 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
   const [heroes, setHeroes] = useState<HeroSummaryDto[]>([]);
   const [heroDetail, setHeroDetail] = useState<HeroDetailDto | null>(null);
   const [search, setSearch] = useState('');
+  /** Лидер, чья карточка открыта поверх выбора лидера. */
+  const [previewHeroSlug, setPreviewHeroSlug] = useState<string | null>(null);
+  const [previewHeroDetail, setPreviewHeroDetail] =
+    useState<HeroDetailDto | null>(null);
   /** Юнит, чья полная карточка открыта поверх каталога. */
   const [previewUnitSlug, setPreviewUnitSlug] = useState<string | null>(null);
   /** Слаг заклинания, чья карточка открыта. */
@@ -242,6 +246,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
     setFactions([]);
     setHeroes([]);
     setHeroDetail(null);
+    setPreviewHeroSlug(null);
     setPreviewUnitSlug(null);
     setPreviewSpellSlug(null);
     setPreviewEquipmentSlug(null);
@@ -401,6 +406,34 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
     };
   }, [selection.heroSlug, reloadKey, patchSelection]);
 
+  // Полная карточка лидера: для выбранного лидера данные уже загружены,
+  // для остальных подгружаем детали при открытии карточки.
+  useEffect(() => {
+    if (!previewHeroSlug) return;
+    if (heroDetail?.hero.slug === previewHeroSlug) return;
+    const controller = new AbortController();
+    let cancelled = false;
+    fetchHeroDetail(previewHeroSlug, controller.signal)
+      .then(detail => {
+        if (cancelled) return;
+        setPreviewHeroDetail(detail);
+      })
+      .catch((loadError: unknown) => {
+        if (cancelled) return;
+        if (
+          loadError instanceof DOMException &&
+          loadError.name === 'AbortError'
+        ) {
+          return;
+        }
+        setPreviewHeroDetail(null);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [previewHeroSlug, heroDetail, reloadKey]);
+
   const domainName = (slug: string | null) =>
     domains.find(domain => domain.slug === slug)?.name ?? slug ?? '';
 
@@ -427,6 +460,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
     setFactions([]);
     setHeroes([]);
     setHeroDetail(null);
+    setPreviewHeroSlug(null);
     setPreviewUnitSlug(null);
     setPreviewSpellSlug(null);
     setPreviewEquipmentSlug(null);
@@ -452,6 +486,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
     }));
     setHeroes([]);
     setHeroDetail(null);
+    setPreviewHeroSlug(null);
     setPreviewUnitSlug(null);
     setPreviewSpellSlug(null);
     setPreviewEquipmentSlug(null);
@@ -610,6 +645,47 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       canAdd: verdict.allowed,
       blockedReason: verdict.reason,
       add: () => patchSelection(current => addCompanion(current, companion)),
+    };
+  })();
+
+  // Карточка лидера в том же формате, что и у юнитов. До загрузки деталей
+  // показываем обложку из списка лидеров, затем дополняем параметрами карты.
+  const previewHeroCard: RosterUnitOption | null = (() => {
+    if (!previewHeroSlug) return null;
+    const summary = heroes.find(hero => hero.slug === previewHeroSlug);
+    if (!summary) return null;
+    const detail =
+      heroDetail?.hero.slug === previewHeroSlug
+        ? heroDetail.hero
+        : previewHeroDetail?.hero.slug === previewHeroSlug
+          ? previewHeroDetail.hero
+          : null;
+    return {
+      optionId: `hero:${summary.slug}`,
+      unitId: summary.slug,
+      slug: summary.slug,
+      name: summary.name,
+      points: summary.points,
+      limit: 1,
+      weight: 0,
+      uniqKey: null,
+      imageUrl: summary.imageUrl,
+      cardImageUrl: detail?.cardImageUrl ?? summary.cardImageUrl,
+      cardBackImageUrl:
+        detail?.cardBackImageUrl ?? summary.cardBackImageUrl,
+      cardName: detail?.cardName ?? null,
+      health: detail?.health ?? null,
+      defenseDice: detail?.defenseDice ?? null,
+      agilityDice: detail?.agilityDice ?? null,
+      moveStep: detail?.moveStep ?? null,
+      moveRun: detail?.moveRun ?? null,
+      size: detail?.size ?? null,
+      faith: detail?.faith ?? [],
+      actions: detail?.actions ?? [],
+      abilities: detail?.abilities ?? [],
+      keywords: detail?.keywords ?? [],
+      secondCard: detail?.secondCard ?? null,
+      requires: [],
     };
   })();
 
@@ -838,39 +914,83 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
         const isActive = hero.slug === selection.heroSlug;
 
         return (
-          <button
+          <div
             key={hero.id}
-            onClick={() => selectHero(hero.slug)}
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: 12,
               padding: 10,
-              textAlign: 'left',
-              cursor: 'pointer',
               borderRadius: 8,
               border: `1px solid ${isActive ? '#c9a227' : '#3a4a5d'}`,
               background: isActive ? '#4a3f1f' : '#3a4a5d',
               color: '#fff',
             }}
           >
-            {hero.imageUrl && (
-              <img
-                src={hero.imageUrl}
-                alt={hero.name}
-                style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 6 }}
-              />
-            )}
+            <button
+              type="button"
+              onClick={() => setPreviewHeroSlug(hero.slug)}
+              title={`Открыть карточку: ${hero.name}`}
+              aria-label={`Открыть карточку: ${hero.name}`}
+              style={{
+                flexShrink: 0,
+                padding: 0,
+                width: 44,
+                height: 44,
+                border: '1px solid #55708a',
+                borderRadius: 6,
+                background: '#1a2634',
+                cursor: 'pointer',
+                overflow: 'hidden',
+              }}
+            >
+              {hero.imageUrl ? (
+                <img
+                  src={hero.imageUrl}
+                  alt={hero.name}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : (
+                <span style={{ fontSize: 10, opacity: 0.7 }}>карта</span>
+              )}
+            </button>
+
             <span style={{ flex: 1, minWidth: 0 }}>
-              <span style={{ display: 'block', fontSize: 15 }}>{hero.name}</span>
+              <button
+                type="button"
+                onClick={() => setPreviewHeroSlug(hero.slug)}
+                style={unitNameButtonStyle}
+              >
+                {hero.name}
+              </button>
             </span>
+
             <span style={{ flexShrink: 0, textAlign: 'right' }}>
               <span style={{ display: 'block', color: '#c9a227', fontWeight: 'bold', fontSize: 16 }}>
                 {hero.points}
               </span>
               <span style={{ display: 'block', fontSize: 11, opacity: 0.6 }}>очк.</span>
             </span>
-          </button>
+
+            <button
+              type="button"
+              onClick={() => selectHero(hero.slug)}
+              disabled={isActive}
+              style={{
+                flexShrink: 0,
+                padding: '6px 10px',
+                borderRadius: 6,
+                border: `1px solid ${isActive ? '#c9a227' : '#55708a'}`,
+                background: isActive ? '#c9a227' : '#2f4560',
+                color: isActive ? '#101820' : '#fff',
+                cursor: isActive ? 'default' : 'pointer',
+                fontWeight: 'bold',
+                fontSize: 12,
+              }}
+            >
+              {isActive ? 'Выбран' : 'Выбрать'}
+            </button>
+          </div>
         );
       })}
     </div>
@@ -2259,6 +2379,24 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
         >
           ↑
         </button>
+      )}
+
+      {previewHeroCard && (
+        <UnitCardModal
+          key={`hero:${previewHeroCard.slug}`}
+          unit={previewHeroCard}
+          quantity={selection.heroSlug === previewHeroCard.slug ? 1 : 0}
+          canAdd={false}
+          blockedReason={null}
+          factionName={selection.factionName}
+          heroName={null}
+          showAdd={false}
+          onAdd={() => undefined}
+          onClose={() => {
+            setPreviewHeroSlug(null);
+            setPreviewHeroDetail(null);
+          }}
+        />
       )}
 
       {previewTarget && (

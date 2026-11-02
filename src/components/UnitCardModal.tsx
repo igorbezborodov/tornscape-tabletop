@@ -24,6 +24,8 @@ type UnitCardModalProps = {
   blockedReason: string | null;
   factionName: string | null;
   heroName: string | null;
+  /** Показывать кнопку «Добавить в ростер» (для лидера она не нужна). */
+  showAdd?: boolean;
   onAdd: () => void;
   onClose: () => void;
 };
@@ -47,6 +49,7 @@ const UnitCardModal = ({
   blockedReason,
   factionName,
   heroName,
+  showAdd = true,
   onAdd,
   onClose,
 }: UnitCardModalProps) => {
@@ -538,22 +541,24 @@ const UnitCardModal = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 'auto' }}>
-            <button
-              onClick={onAdd}
-              disabled={!canAdd}
-              style={{
-                padding: '10px 18px',
-                fontSize: 15,
-                fontWeight: 'bold',
-                border: 'none',
-                borderRadius: 8,
-                cursor: canAdd ? 'pointer' : 'not-allowed',
-                background: canAdd ? '#c9a227' : '#5a5540',
-                color: canAdd ? '#000' : '#bdbdbd',
-              }}
-            >
-              Добавить в ростер
-            </button>
+            {showAdd && (
+              <button
+                onClick={onAdd}
+                disabled={!canAdd}
+                style={{
+                  padding: '10px 18px',
+                  fontSize: 15,
+                  fontWeight: 'bold',
+                  border: 'none',
+                  borderRadius: 8,
+                  cursor: canAdd ? 'pointer' : 'not-allowed',
+                  background: canAdd ? '#c9a227' : '#5a5540',
+                  color: canAdd ? '#000' : '#bdbdbd',
+                }}
+              >
+                Добавить в ростер
+              </button>
+            )}
             <button
               onClick={onClose}
               style={{
@@ -568,7 +573,7 @@ const UnitCardModal = ({
             >
               Закрыть
             </button>
-            {!canAdd && blockedReason && (
+            {showAdd && !canAdd && blockedReason && (
               <span style={{ fontSize: 12, color: '#e0a0a0' }}>{blockedReason}</span>
             )}
           </div>
