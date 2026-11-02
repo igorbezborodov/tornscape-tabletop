@@ -97,6 +97,33 @@ try {
     throw new Error('За несколько Кристаллов переброшены не все выбранные кубики');
   }
 
+  // Кристалл Эфира также может перебросить чёрный Кубик Мастерства.
+  const crystalMastery = spendCrystalReroll(
+    {
+      ...advanced.state,
+      phase: 'attackerReroll',
+      attackDice: [
+        die('crystal-mastery', 'mastery', 'blank'),
+        die('crystal-red', 'attack', 'blank'),
+      ],
+      attackCrystalUsed: false,
+    },
+    'attack',
+    ['crystal-mastery'],
+  );
+  if (
+    crystalMastery.attackDice.find(item => item.id === 'crystal-mastery')!
+      .face !== 'success'
+  ) {
+    throw new Error('Кристалл не перебросил выбранный чёрный кубик');
+  }
+  if (
+    crystalMastery.attackDice.find(item => item.id === 'crystal-red')!.face !==
+    'blank'
+  ) {
+    throw new Error('Кристалл затронул невыбранный красный кубик');
+  }
+
   // Переброс за способность на Шаге 4: выбран только второй кубик.
   const ability = advanceStagedAttack(
     {
@@ -121,6 +148,59 @@ try {
   }
   if (abilityOther.face !== 'blank') {
     throw new Error('Способность перебросила невыбранный кубик');
+  }
+
+  // Чёрный Кубик Мастерства тоже входит в пул переброса за способности.
+  const mastery = advanceStagedAttack(
+    {
+      ...staged,
+      phase: 'attackerReroll',
+      attackDice: [
+        die('ability-mastery', 'mastery', 'blank'),
+        die('ability-red', 'attack', 'blank'),
+      ],
+      attackerStep4: 1,
+    },
+    { abilityRerollIds: ['ability-mastery'] },
+  );
+  if (
+    mastery.state.attackDice.find(item => item.id === 'ability-mastery')!
+      .face !== 'success'
+  ) {
+    throw new Error('Способность не перебросила выбранный чёрный кубик');
+  }
+  if (
+    mastery.state.attackDice.find(item => item.id === 'ability-red')!.face !==
+    'blank'
+  ) {
+    throw new Error('Переброс за способность затронул невыбранный красный кубик');
+  }
+
+  // На Шаге 5 защищающийся также может выбрать чёрный кубик.
+  const defenderMastery = advanceStagedAttack(
+    {
+      ...staged,
+      phase: 'defenderReroll',
+      attackDice: [
+        die('defense-mastery', 'mastery', 'success'),
+        die('defense-red', 'attack', 'success'),
+      ],
+      defenderStep5: 1,
+    },
+    { abilityRerollIds: ['defense-mastery'] },
+  );
+  if (
+    defenderMastery.state.attackDice.find(
+      item => item.id === 'defense-mastery',
+    )!.face !== 'success'
+  ) {
+    throw new Error('Защищающийся не перебросил выбранный чёрный кубик');
+  }
+  if (
+    defenderMastery.state.attackDice.find(item => item.id === 'defense-red')!
+      .face !== 'success'
+  ) {
+    throw new Error('Переброс защищающегося затронул невыбранный красный кубик');
   }
 
   // Отказ от переброса: передан пустой список.

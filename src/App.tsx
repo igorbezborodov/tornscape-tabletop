@@ -1104,13 +1104,13 @@ function App() {
                   },
                   attackerReroll: {
                     title: 'Перебросы атакующего',
-                    hint: 'Можно применить способности и Кристаллы Эфира, затем подтвердить результат.',
+                    hint: 'Можно применить способности и Кристаллы Эфира, затем подтвердить результат. Для переброса доступны красные и чёрные кубики.',
                     action: 'Завершить перебросы и продолжить',
                     rule: 'Шаг 4',
                   },
                   defenderReroll: {
                     title: 'Перебросы защищающегося',
-                    hint: 'Защитник может перебросить кубики Защиты или Ловкости за способности и эффекты.',
+                    hint: 'Защитник может перебросить кубики Атаки за способности и эффекты. Доступны красные и чёрные кубики.',
                     action: 'Завершить перебросы защитника',
                     rule: 'Шаг 5',
                   },
@@ -1175,10 +1175,10 @@ function App() {
                   pendingAttackStage.phase === 'attackerReroll'
                     ? pendingAttackStage.attackDice
                     : pendingAttackStage.defenseDice ?? [];
-                const crystalType =
+                const crystalTypes =
                   pendingAttackStage.phase === 'attackerReroll'
-                    ? 'attack'
-                    : 'defense';
+                    ? ['attack', 'mastery']
+                    : ['defense'];
                 const crystalUsed =
                   pendingAttackStage.phase === 'attackerReroll'
                     ? pendingAttackStage.staged.attackCrystalUsed
@@ -1197,11 +1197,11 @@ function App() {
                   pendingAttackStage.phase === 'defenderReroll'
                     ? pendingAttackStage.attackDice
                     : pendingAttackStage.defenseDice ?? [];
-                const abilityType =
+                const abilityTypes =
                   pendingAttackStage.phase === 'attackerReroll' ||
                   pendingAttackStage.phase === 'defenderReroll'
-                    ? 'attack'
-                    : 'defense';
+                    ? ['attack', 'mastery']
+                    : ['defense'];
                 const abilityBudget = !abilityPhase
                   ? 0
                   : pendingAttackStage.phase === 'attackerReroll'
@@ -1216,12 +1216,12 @@ function App() {
                           : pendingAttackStage.staged.defenderStep8
                         : pendingAttackStage.staged.attackerStep9;
                 const abilitySelectableDice = abilityDice.filter(
-                  die => die.type === abilityType,
+                  die => abilityTypes.includes(die.type),
                 );
                 const selectableRerollDice = agilityPhase
                   ? agilityDice.filter(die => agilityTypes.includes(die.type))
                   : crystalPhase && crystalBudget > 0
-                    ? crystalDice.filter(die => die.type === crystalType)
+                    ? crystalDice.filter(die => crystalTypes.includes(die.type))
                     : [];
                 const toggleRerollDie = (id: string, budget: number) => {
                   setSelectedRerollIds(current => {

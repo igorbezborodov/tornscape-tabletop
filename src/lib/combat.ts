@@ -323,15 +323,16 @@ const applyAgility = (
  */
 const rerollChosen = (
   dice: DieResult[],
-  type: DieResult['type'],
+  types: DieResult['type'] | Array<DieResult['type']>,
   count: number,
   ids: string[] | undefined,
 ): DieResult[] => {
   if (ids === undefined) return dice;
   if (count <= 0) return dice;
+  const allowed = Array.isArray(types) ? types : [types];
   const chosen = new Set(
     dice
-      .filter(die => die.type === type && ids.includes(die.id))
+      .filter(die => allowed.includes(die.type) && ids.includes(die.id))
       .slice(0, count)
       .map(die => die.id),
   );
@@ -341,17 +342,18 @@ const rerollChosen = (
 /** Переброс выбранных кубиков (шаги 4/5/8/9 и правило Плохой Видимости). */
 const rerollFaces = (
   dice: DieResult[],
-  type: DieResult['type'],
+  types: DieResult['type'] | Array<DieResult['type']>,
   faces: DieFace[],
   count: number,
 ): DieResult[] => {
   if (count <= 0) return dice;
+  const allowed = Array.isArray(types) ? types : [types];
   const result = [...dice];
   let budget = count;
 
   for (let i = 0; i < result.length && budget > 0; i++) {
     const die = result[i];
-    if (die.type !== type || !faces.includes(die.face)) continue;
+    if (!allowed.includes(die.type) || !faces.includes(die.face)) continue;
     result[i] = rerollDie(die);
     budget -= 1;
   }
@@ -1371,19 +1373,21 @@ export const spendCrystalReroll = (
 ): StagedAttack => {
   const rerollSelected = (
     dice: DieResult[],
-    type: DieResult['type'],
+    types: Array<DieResult['type']>,
   ): { dice: DieResult[]; count: number } => {
     const ids = dieIds?.length
       ? dieIds
       : dice
-          .filter(die => die.type === type && die.face === 'blank')
+          .filter(die => types.includes(die.type) && die.face === 'blank')
           .slice(0, 1)
           .map(die => die.id);
     if (ids.length === 0) return { dice, count: 0 };
     const next = [...dice];
     let count = 0;
     for (const id of ids) {
-      const index = next.findIndex(die => die.id === id && die.type === type);
+      const index = next.findIndex(
+        die => die.id === id && types.includes(die.type),
+      );
       if (index < 0) continue;
       next[index] = rerollDie(next[index]);
       count += 1;
@@ -1392,7 +1396,7 @@ export const spendCrystalReroll = (
   };
 
   if (side === 'attack' && state.phase === 'attackerReroll' && !state.attackCrystalUsed) {
-    const rerolled = rerollSelected(state.attackDice, 'attack');
+    const rerolled = rerollSelected(state.attackDice, ['attack', 'mastery']);
     if (rerolled.count === 0) return state;
     return {
       ...state,
@@ -1403,7 +1407,7 @@ export const spendCrystalReroll = (
         {
           step: 4,
           title: 'Кристалл Эфира',
-          detail: `Переброшено Кубиков Атаки: ${rerolled.count} за ${rerolled.count} Кристалл(ов) Эфира. Дальнейшие перебросы этого броска запрещены.`,
+          detail: `Переброшено кубиков: ${rerolled.count} за ${rerolled.count} Кристалл(ов) Эфира. Дальнейшие перебросы этого броска запрещены.`,
         },
       ],
     };
@@ -1413,7 +1417,7 @@ export const spendCrystalReroll = (
     state.phase === 'defenderDefenseReroll' &&
     !state.defenseCrystalUsed
   ) {
-    const rerolled = rerollSelected(state.defenseDice, 'defense');
+    const rerolled = rerollSelected(state.defenseDice, ['defense']);
     if (rerolled.count === 0) return state;
     return {
       ...state,
@@ -1494,11 +1498,11 @@ export const advanceStagedAttack = (
           options.abilityRerollIds !== undefined
             ? rerollChosen(
                 next.attackDice,
-                'attack',
+                ['attack', 'mastery'],
                 count,
                 options.abilityRerollIds,
               )
-            : rerollFaces(next.attackDice, 'attack', ['blank'], count);
+            : rerollFaces(next.attackDice, ['attack', 'mastery'], ['blank'], count);
       }
       next.steps.push({
         step: 4,
@@ -1519,11 +1523,11 @@ export const advanceStagedAttack = (
           options.abilityRerollIds !== undefined
             ? rerollChosen(
                 next.attackDice,
-                'attack',
+                ['attack', 'mastery'],
                 count,
                 options.abilityRerollIds,
               )
-            : rerollFaces(next.attackDice, 'attack', ['success'], count);
+            : rerollFaces(next.attackDice, ['attack', 'mastery'], ['success'], count);
       }
       next.steps.push({
         step: 5,
