@@ -19,6 +19,39 @@ import { createHeuristicPolicy } from './policy/heuristic';
 import { recommendedConsumable } from './equipment';
 import type { AgentPriors } from '../lib/agentPriors';
 
+/**
+ * Карты, которые бот может разыграть на своём старте без отдельного окна.
+ * Атакующие и реактивные карты сюда не входят: для них есть окна начала/
+ * конца Активации, боя и ответа в стеке, где выбор делает защищающийся.
+ */
+const PROACTIVE_GOD_CARDS = new Set([
+  'healing',
+  'recovery',
+  'wave_of_life',
+  'growth_of_faith',
+  'inspiration',
+  'enchant_weapon',
+  'accuracy',
+  'acceleration',
+  'foretell',
+  'providence',
+  'word_of_war',
+]);
+
+const PROACTIVE_GOD_CARD_VALUE: Record<string, number> = {
+  healing: 14,
+  recovery: 16,
+  wave_of_life: 15,
+  growth_of_faith: 10,
+  inspiration: 9,
+  enchant_weapon: 8,
+  accuracy: 8,
+  acceleration: 7,
+  foretell: 7,
+  providence: 9,
+  word_of_war: 8,
+};
+
 export type AgentRunnerConfig = {
   controllers: Record<PlayerId, ControllerConfig>;
   /** Максимум шагов одного запуска; защита от бесконечного цикла. */
@@ -59,6 +92,8 @@ export class AgentRunner {
    * После разрешения карты окно ещё живо — вторую карту в нём не играем.
    */
   private readonly godWindowHandled = new Set<string>();
+  /** Моменты хода, в которых бот уже использовал свою Карту Бога. */
+  private readonly proactiveGodHandled = new Set<string>();
   /** Действия, которые движок отверг в текущей Активации (нет целей/места). */
   private readonly blockedActions = new Set<string>();
   private blockedActivationKey: string | null = null;
@@ -294,6 +329,105 @@ export class AgentRunner {
     return decision;
   }
 
+  /**
+   * Свои Карты Богов («В начале Активации Союзной Миниатюры», «В начале
+   * Хода» и т.п.) не открывают окно реакции — бот должен уметь разыграть
+   * их сам, как это делает человек из панели руки.
+   */
+  private evaluateProactiveGodCard(prompt: AgentPrompt): AgentDecision | null {
+    const state = useGameStore.getState();
+    if (state.matchFinished) return null;
+    if (this.config.controllers[prompt.player].kind !== 'bot') return null;
+    if (
+      prompt.kind !== 'actionSelect' &&
+      prompt.kind !== 'startOfTurn' &&
+      prompt.kind !== 'drawGodCard' &&
+      prompt.kind !== 'endOfTurn'
+    ) {
+      return null;
+    }
+    if (state.godReactionWindow || state.godStack.length > 0) return null;
+    if (state.pendingGodCard) return null;
+    const activation = state.activation;
+    const atActivationStart =
+      prompt.kind === 'actionSelect' &&
+      activation?.owner === prompt.player &&
+      (activation.usage.actionIds.length ?? 0) === 0;
+    if (prompt.kind === 'actionSelect' && !atActivationStart) return null;
+
+    const momentKey = `${state.turn}:${prompt.kind}:${activation?.unitId ?? 'none'}`;
+    if (this.proactiveGodHandled.has(momentKey)) return null;
+
+    const allies = state.units.filter(
+      unit =>
+        unit.player === prompt.player &&
+        unit.deployed &&
+        !unit.dead &&
+        unit.hp > 0 &&
+        !unit.isItem,
+    );
+    if (allies.length === 0) return null;
+    const hasWoundedAlly = allies.some(unit => unit.hp < unit.maxHp);
+    const candidates = state.godHand[prompt.player]
+      .filter(card => {
+        if (!PROACTIVE_GOD_CARDS.has(card.slug)) return false;
+        if (!state.godCardStatus(card.slug).allowed) return false;
+        const condition = (card.conditionText ?? '').toLowerCase();
+        if (
+          /после заявления|после броска|перед совершением|перед получением|момент смерти|конце шага 11/.test(
+            condition,
+          )
+        ) {
+          return false;
+        }
+        if (prompt.kind === 'actionSelect') {
+          return (
+            /в начале активации/.test(condition) &&
+            !/вражеской/.test(condition)
+          );
+        }
+        if (prompt.kind === 'startOfTurn' || prompt.kind === 'drawGodCard') {
+          return /в начале (или в конце )?хода/.test(condition);
+        }
+        return /в конце (хода|активации)/.test(condition);
+      })
+      .filter(card =>
+        ['healing', 'recovery', 'wave_of_life'].includes(card.slug)
+          ? hasWoundedAlly
+          : true,
+      )
+      .sort(
+        (a, b) =>
+          (PROACTIVE_GOD_CARD_VALUE[b.slug] ?? 0) -
+          (PROACTIVE_GOD_CARD_VALUE[a.slug] ?? 0),
+      );
+
+    for (const card of candidates) {
+      const command: AgentCommand = {
+        type: 'prepareGodCard',
+        slug: card.slug,
+      };
+      if (!applyAgentCommand(command)) continue;
+      this.proactiveGodHandled.add(momentKey);
+      const decision: AgentDecision = {
+        promptId: `proactiveGodCard:${momentKey}:${card.slug}`,
+        command,
+        rationale: `Бот сам разыгрывает Карту Бога «${card.name}».`,
+        score: PROACTIVE_GOD_CARD_VALUE[card.slug] ?? 1,
+      };
+      state.logAgentDecision(decision.rationale, {
+        promptId: decision.promptId,
+        promptKind: 'proactiveGodCard',
+        player: prompt.player,
+        commandType: command.type,
+        command,
+      });
+      this.config.onDecision?.(decision, state);
+      return decision;
+    }
+    return null;
+  }
+
   /** Один шаг: выбрать команду и применить её. */
   step(): AgentDecision | null {
     const state = useGameStore.getState();
@@ -315,6 +449,8 @@ export class AgentRunner {
     if (!prompt) return null;
     const controller = this.config.controllers[prompt.player];
     if (controller.kind !== 'bot') return null;
+    const proactiveGodCard = this.evaluateProactiveGodCard(prompt);
+    if (proactiveGodCard) return proactiveGodCard;
 
     let commands = legalCommandsFor(state, prompt.player);
     const activationKey = state.activation?.unitId ?? null;

@@ -732,6 +732,9 @@ const commandsForWhirlwindMovement = (
 export const applyAgentCommand = (command: AgentCommand): boolean => {
   const store = useGameStore.getState();
   switch (command.type) {
+    case 'prepareGodCard':
+      store.prepareGodCard(command.slug);
+      return Boolean(useGameStore.getState().pendingGodCard);
     case 'advancePhase':
       store.advancePhase();
       return true;
