@@ -735,6 +735,14 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
     case 'prepareGodCard':
       store.prepareGodCard(command.slug);
       return Boolean(useGameStore.getState().pendingGodCard);
+    case 'convertEtherToFaith':
+      return useGameStore
+        .getState()
+        .convertEtherToFaith(
+          command.player,
+          command.domain,
+          command.amount,
+        );
     case 'advancePhase':
       store.advancePhase();
       return true;

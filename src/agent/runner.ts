@@ -1,10 +1,11 @@
 import {
   attackForecastFor,
+  godCardDomainCost,
   reactionChoicesFor,
   useGameStore,
   type GameState,
 } from '../store/gameStore';
-import type { PlayerId } from '../types/game';
+import type { DomainSlug, PlayerId } from '../types/game';
 import type {
   AgentCommand,
   AgentDecision,
@@ -428,6 +429,170 @@ export class AgentRunner {
     return null;
   }
 
+  /**
+   * Бот обменивает Эфир на Веру только под конкретную Карту Бога, которая
+   * уже подходит по моменту розыгрыша и приоритетна по эффекту. Обычный
+   * запас Эфира не тратится: он также даёт ПО и нужен на перебросы.
+   */
+  private evaluateEtherConversion(prompt: AgentPrompt): AgentDecision | null {
+    const state = useGameStore.getState();
+    if (state.matchFinished) return null;
+    const player = prompt.player;
+    if (this.config.controllers[player].kind !== 'bot') return null;
+    if (
+      prompt.kind !== 'godCard' &&
+      prompt.kind !== 'actionSelect' &&
+      prompt.kind !== 'startOfTurn' &&
+      prompt.kind !== 'drawGodCard' &&
+      prompt.kind !== 'endOfTurn'
+    ) {
+      return null;
+    }
+    if (state.pendingGodCard) return null;
+    const ether = state.crystals[player] ?? 0;
+    if (ether <= 0) return null;
+
+    const allies = state.units.filter(
+      unit =>
+        unit.player === player &&
+        unit.deployed &&
+        !unit.dead &&
+        unit.hp > 0 &&
+        !unit.isItem,
+    );
+    const hasWoundedAlly = allies.some(unit => unit.hp < unit.maxHp);
+    const hasEnemies = state.units.some(
+      unit =>
+        unit.player !== player &&
+        unit.deployed &&
+        !unit.dead &&
+        unit.hp > 0 &&
+        !unit.isItem,
+    );
+    const candidates: Array<{
+      card: (typeof state.godHand)[PlayerId][number];
+      shortfalls: Array<[DomainSlug, number]>;
+      total: number;
+      priority: number;
+    }> = [];
+
+    for (const card of state.godHand[player] ?? []) {
+      if (
+        prompt.kind !== 'godCard' &&
+        !PROACTIVE_GOD_CARDS.has(card.slug)
+      ) {
+        continue;
+      }
+      const status = state.godCardStatus(card.slug);
+      if (
+        status.allowed ||
+        !status.reason?.startsWith('Не хватает цветных Маркеров Веры')
+      ) {
+        continue;
+      }
+      const condition = (card.conditionText ?? '').toLowerCase();
+      if (prompt.kind === 'actionSelect') {
+        if (
+          !state.activation ||
+          !/в начале активации/.test(condition) ||
+          /вражеской/.test(condition)
+        ) {
+          continue;
+        }
+      } else if (
+        prompt.kind === 'startOfTurn' ||
+        prompt.kind === 'drawGodCard'
+      ) {
+        if (!/в начале (или в конце )?хода/.test(condition)) continue;
+      } else if (prompt.kind === 'endOfTurn') {
+        if (!/в конце (хода|активации)/.test(condition)) continue;
+      }
+      const shortfalls = (
+        Object.entries(godCardDomainCost(card)) as Array<[DomainSlug, number]>
+      )
+        .map(
+          ([domain, amount]) =>
+            [
+              domain,
+              Math.max(
+                0,
+                amount - (state.faithByDomain[player][domain] ?? 0),
+              ),
+            ] as [DomainSlug, number],
+        )
+        .filter(([, amount]) => amount > 0);
+      const total = shortfalls.reduce((sum, [, amount]) => sum + amount, 0);
+      if (total <= 0) continue;
+
+      const text = `${card.name} ${card.effectText ?? ''}`;
+      const healing =
+        ['healing', 'recovery', 'wave_of_life'].includes(card.slug) ||
+        /исцел|восстанов|лечен/i.test(text);
+      if (healing && !hasWoundedAlly) continue;
+      const damaging =
+        /провести атаку|нанести .*урон|урон/i.test(text) ||
+        [
+          'lightning',
+          'thorn',
+          'despair',
+          'hellfire',
+          'sphere_of_fire',
+          'chain_lightning',
+          'fire_rain',
+          'blackthorn_embrace',
+          'blades_of_flame',
+          'searing_beam',
+          'roasting_ritual',
+          'ray_of_chaos',
+          'dust_fist',
+        ].includes(card.slug);
+      if (damaging && !hasEnemies) continue;
+      const priority =
+        card.slug === 'denial' && state.godStack.length > 0
+          ? 10
+          : healing
+            ? 9
+            : damaging
+              ? 8
+              : card.slug === 'growth_of_faith'
+                ? 8
+                : 5;
+      const reserve = priority >= 9 ? 0 : ether > 1 ? 1 : 0;
+      if (total > ether - reserve) continue;
+      candidates.push({ card, shortfalls, total, priority });
+    }
+
+    candidates.sort(
+      (a, b) => b.priority - a.priority || a.total - b.total,
+    );
+    const best = candidates[0];
+    if (!best) return null;
+    best.shortfalls.sort((a, b) => b[1] - a[1]);
+    const [domain, amount] = best.shortfalls[0]!;
+    const command: AgentCommand = {
+      type: 'convertEtherToFaith',
+      player,
+      domain,
+      amount,
+    };
+    if (!applyAgentCommand(command)) return null;
+    const decision: AgentDecision = {
+      promptId: `etherConversion:${state.turn}:${state.phase}:${player}:${best.card.slug}`,
+      command,
+      rationale: `Бот обменивает ${amount} Эфира на Веру «${domain}» для карты «${best.card.name}».`,
+      score: best.priority,
+    };
+    state.logAgentDecision(decision.rationale, {
+      promptId: decision.promptId,
+      promptKind: 'etherConversion',
+      player,
+      commandType: command.type,
+      command,
+    });
+    this.config.onDecision?.(decision, state);
+    return decision;
+  }
+
   /** Один шаг: выбрать команду и применить её. */
   step(): AgentDecision | null {
     const state = useGameStore.getState();
@@ -449,6 +614,8 @@ export class AgentRunner {
     if (!prompt) return null;
     const controller = this.config.controllers[prompt.player];
     if (controller.kind !== 'bot') return null;
+    const etherConversion = this.evaluateEtherConversion(prompt);
+    if (etherConversion) return etherConversion;
     const proactiveGodCard = this.evaluateProactiveGodCard(prompt);
     if (proactiveGodCard) return proactiveGodCard;
 

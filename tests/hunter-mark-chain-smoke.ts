@@ -176,7 +176,7 @@ if (!hunterAfter.hunterMarkClaimed) {
 if (
   !after.logs.some(entry =>
     entry.text.includes('«Метка Охотника»') &&
-    entry.text.includes('2 зелёных ромба Веры Жизни'),
+    entry.text.includes('2 Маркера Веры «Роуна»'),
   )
 ) {
   throw new Error('За добивание по цепи не начислена награда «Метки Охотника»');

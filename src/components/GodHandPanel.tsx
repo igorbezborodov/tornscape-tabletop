@@ -24,7 +24,7 @@ const NO_TARGET = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
   'punishment', 'spoilage', 'counterattack', 'shield_of_fire',
   'interference', 'luck', 'reconnaissance',
-  'quicksand', 'light_mirage', 'rift', 'decay', 'dust_fist',
+  'quicksand', 'light_mirage', 'rift', 'decay',
   'call_of_the_aether', 'ritual_of_pain', 'providence', 'denial',
   'tornado', 'ghost_gate',
 ]);
@@ -57,7 +57,6 @@ const GodHandPanel = () => {
     godDeck,
     faithByDomain,
     crystals,
-    blackCrystals,
     currentPlayer,
     turn,
     units,
@@ -348,23 +347,10 @@ const GodHandPanel = () => {
               background: '#26384a',
               border: '1px solid #3a5068',
             }}
-            title="Кристаллы Эфира: тратятся на перебросы кубиков"
+            title="Кристаллы Эфира: обмен на Веру, перебросы кубиков и снаряжение"
           >
             💎 Эфир: <b>{crystals[resourcePlayer] ?? 0}</b>
           </span>
-          {(blackCrystals?.[resourcePlayer] ?? 0) > 0 && (
-            <span
-              style={{
-                padding: '3px 10px',
-                borderRadius: 999,
-                background: '#26384a',
-                border: '1px solid #3a5068',
-              }}
-              title="Чёрные Кристаллы Эфира"
-            >
-              🖤 Эфир: <b>{blackCrystals[resourcePlayer] ?? 0}</b>
-            </span>
-          )}
         </div>
       </div>
 

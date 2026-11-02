@@ -152,6 +152,12 @@ export type AgentObservation = {
 export type AgentCommand =
   | { type: 'promptOption'; optionId: string }
   | { type: 'prepareGodCard'; slug: string }
+  | {
+      type: 'convertEtherToFaith';
+      player: PlayerId;
+      domain: DomainSlug;
+      amount: number;
+    }
   | { type: 'beginActivation'; unitId: string }
   | { type: 'activateFromReserve'; unitId: string; hex: HexCoord }
   | { type: 'deployUnit'; unitId: string; hex: HexCoord; orientation?: number }

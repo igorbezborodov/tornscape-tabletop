@@ -29,9 +29,8 @@ const keld = hunterMarkProfile(
 );
 if (
   keld.minPoints !== 10 ||
-  keld.reward.greenCrystals !== 2 ||
-  keld.reward.blackCrystals !== 0 ||
-  keld.reward.faith !== 0
+  keld.reward.rouna !== 2 ||
+  keld.reward.noktiis !== undefined
 ) {
   throw new Error('Неверный профиль Охотника Кельда');
 }
@@ -44,8 +43,8 @@ const naatli = hunterMarkProfile(
 );
 if (
   naatli.minPoints !== 5 ||
-  naatli.reward.faith !== 2 ||
-  naatli.reward.greenCrystals !== 0
+  naatli.reward.rouna !== 2 ||
+  naatli.reward.noktiis !== undefined
 ) {
   throw new Error('Неверный профиль На’атли: награда должна быть Верой Жизни');
 }
@@ -58,9 +57,8 @@ const blackthorn = hunterMarkProfile(
 );
 if (
   blackthorn.minPoints !== 5 ||
-  blackthorn.reward.greenCrystals !== 1 ||
-  blackthorn.reward.blackCrystals !== 1 ||
-  blackthorn.reward.faith !== 0
+  blackthorn.reward.rouna !== 1 ||
+  blackthorn.reward.noktiis !== 1
 ) {
   throw new Error('Неверный профиль Охотника Терновника');
 }
@@ -123,9 +121,40 @@ if (!reward) throw new Error('Награда «Метки Охотника» н�
 if (
   reward.faithMarkers[rewardHunter.player] !==
     base.faithMarkers[rewardHunter.player] + 2 ||
+  reward.faithByDomain[rewardHunter.player].rouna !==
+    (base.faithByDomain[rewardHunter.player].rouna ?? 0) + 2 ||
   !reward.units.find(unit => unit.id === rewardHunter.id)?.hunterMarkClaimed
 ) {
   throw new Error('На’атли не получила 2 ромба Веры Жизни за отмеченную цель');
+}
+const blackthornHunter = {
+  ...rewardHunter,
+  name: 'Охотник Терновника',
+  abilities: [
+    {
+      name: 'МЕТКА ОХОТНИКА',
+      text: 'После расстановки выберите вражескую Миниатюру на игровом поле (стоимостью не менее 5) целью этого Охотника. Убив ее Охотником, выбравшим ее целью, получите 1 зелёный кристалл и 1 чёрный кристалл.',
+    },
+  ],
+};
+const blackthornReward = applyHunterMarkKill(blackthornHunter, rewardTarget, {
+  units: [blackthornHunter, rewardTarget],
+  stats: base.stats,
+  faithMarkers: { ...base.faithMarkers },
+  faithByDomain: base.faithByDomain,
+});
+if (!blackthornReward) {
+  throw new Error('Награда Охотника Терновника не применилась');
+}
+if (
+  blackthornReward.faithByDomain[blackthornHunter.player].rouna !==
+    (base.faithByDomain[blackthornHunter.player].rouna ?? 0) + 1 ||
+  blackthornReward.faithByDomain[blackthornHunter.player].noktiis !==
+    (base.faithByDomain[blackthornHunter.player].noktiis ?? 0) + 1
+) {
+  throw new Error(
+    'Охотник Терновника должен получить 1 Веру Жизни и 1 Веру Смерти',
+  );
 }
 const hunterBase = base.units.find(unit => unit.player === 'player1')!;
 const targetBase = base.units.find(unit => unit.player === 'player2')!;

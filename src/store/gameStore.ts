@@ -981,12 +981,8 @@ const scenarioRoleQueue = (
 
 export type HunterMarkProfile = {
   minPoints: number;
-  reward: {
-    greenCrystals: number;
-    blackCrystals: number;
-    faith: number;
-    domain: DomainSlug;
-  };
+  /** Награда в Маркерах Веры по доменам: зелёный — Жизнь, чёрный — Смерть. */
+  reward: Partial<Record<DomainSlug, number>>;
 };
 
 /** Порог и награда «Метки Охотника» из текста карты, с запасным вариантом. */
@@ -1001,35 +997,26 @@ export const hunterMarkProfile = (unit: Unit): HunterMarkProfile => {
     /стоимостью\s+не\s+менее\s+(\d+)/i.exec(text)?.[1] ??
       (fallbackFive ? 5 : 10),
   );
-  let faith = Number(
-    /(\d+)\s*зел[её]ны[йя]\s+ромб/i.exec(text)?.[1] ?? 0,
+  const reward: Partial<Record<DomainSlug, number>> = {};
+  const green = Number(
+    /(\d+)\s*зел[её]ны[йя]\s+(?:кристалл|ромб)/i.exec(text)?.[1] ?? 0,
   );
-  let greenCrystals = Number(
-    /(\d+)\s*зел[её]ны[йя]\s+кристалл/i.exec(text)?.[1] ?? 0,
+  const black = Number(
+    /(\d+)\s*ч[её]рны[йя]\s+(?:кристалл|ромб)/i.exec(text)?.[1] ?? 0,
   );
-  let blackCrystals = Number(
-    /(\d+)\s*ч[её]рны[йя]\s+кристалл/i.exec(text)?.[1] ?? 0,
-  );
-  if (faith === 0 && /Верой\s+жизни/i.test(text)) faith = 2;
-  if (faith === 0 && greenCrystals === 0 && blackCrystals === 0) {
-    if (/НА.?АТЛИ/i.test(unit.name)) {
-      faith = 2;
+  if (green > 0) reward.rouna = green;
+  if (black > 0) reward.noktiis = black;
+  if (!reward.rouna && !reward.noktiis) {
+    if (/Верой\s+жизни/i.test(text) || /НА.?АТЛИ/i.test(unit.name)) {
+      reward.rouna = 2;
     } else if (/ТЕРНОВНИКА/i.test(unit.name)) {
-      greenCrystals = 1;
-      blackCrystals = 1;
+      reward.rouna = 1;
+      reward.noktiis = 1;
     } else {
-      greenCrystals = 2;
+      reward.rouna = 2;
     }
   }
-  return {
-    minPoints,
-    reward: {
-      greenCrystals: faith > 0 ? 0 : greenCrystals,
-      blackCrystals: faith > 0 ? 0 : blackCrystals,
-      faith,
-      domain: 'rouna',
-    },
-  };
+  return { minPoints, reward };
 };
 
 type HunterMarkKillState = {
@@ -1059,69 +1046,32 @@ export const applyHunterMarkKill = (
   }
   const reward = hunterMarkProfile(killerNow).reward;
   let stats = input.stats;
+  let faithMarkers = input.faithMarkers;
+  let faithByDomain = input.faithByDomain;
   const units = input.units.map(unit =>
     unit.id === killerNow.id
       ? { ...unit, hunterMarkClaimed: true }
       : unit,
   );
   const rewardParts: string[] = [];
-  if (reward.greenCrystals > 0 || reward.blackCrystals > 0) {
-    const current = useGameStore.getState();
-    useGameStore.setState({
-      crystals: {
-        ...current.crystals,
-        [killerNow.player]:
-          current.crystals[killerNow.player] + reward.greenCrystals,
-      },
-      blackCrystals: {
-        ...(current.blackCrystals ?? { player1: 0, player2: 0 }),
-        [killerNow.player]:
-          (current.blackCrystals?.[killerNow.player] ?? 0) +
-          reward.blackCrystals,
-      },
-    });
-    if (reward.greenCrystals > 0) {
-      rewardParts.push(
-        `${reward.greenCrystals} зелёных Кристалла Эфира`,
-      );
-    }
-    if (reward.blackCrystals > 0) {
-      rewardParts.push(
-        `${reward.blackCrystals} чёрный Кристалл Эфира`,
-      );
-    }
-    stats = {
-      ...stats,
-      [killerNow.player]: {
-        ...stats[killerNow.player],
-        crystals:
-          stats[killerNow.player].crystals +
-          reward.greenCrystals +
-          reward.blackCrystals,
-      },
-    };
-  }
-  let faithMarkers = input.faithMarkers;
-  let faithByDomain = input.faithByDomain;
-  if (reward.faith > 0) {
+  for (const [domain, amount] of Object.entries(reward) as Array<
+    [DomainSlug, number]
+  >) {
+    if (amount <= 0) continue;
     const credited = creditFaithMarkers(
       faithMarkers,
       faithByDomain,
       stats,
       killerNow.player,
-      reward.faith,
-      reward.domain,
-      {
-        ...killerNow,
-        // Награда карты указывает домен явно, даже если у миниатюры
-        // нет Приверженности в ростере.
-        faithDomains: [reward.domain],
-      },
+      amount,
+      domain,
     );
     faithMarkers = credited.faithMarkers;
     faithByDomain = credited.faithByDomain;
     stats = credited.stats;
-    rewardParts.push(`${reward.faith} зелёных ромба Веры Жизни`);
+    rewardParts.push(
+      `${amount} ${amount === 1 ? 'Маркер' : 'Маркера'} Веры «${DOMAIN_LABEL[domain]}»`,
+    );
   }
   return {
     units,
@@ -3277,6 +3227,12 @@ export type GameState = {
   playGodCard: (targetId?: string) => void;
   cancelGodCard: () => void;
   resolveFaithChoice: (id: string, domain: DomainSlug) => void;
+  /** Обменять Кристаллы Эфира на Маркеры Веры: 1:1, любой домен. */
+  convertEtherToFaith: (
+    player: PlayerId,
+    domain: DomainSlug,
+    amount: number,
+  ) => boolean;
   /** «Печать Истовой Веры»: выбрать домен для полученного Маркера Веры. */
   chooseSealFaithDomain: (domain: DomainSlug) => void;
   /** Подтвердить применение зелья; для «Зелья Чистоты» — выбранный Маркер. */
@@ -3450,8 +3406,6 @@ export type GameState = {
   whirlwindDomainOverride: DomainSlug | null;
   etherMarkers: Record<PlayerId, number>;
   crystals: Record<PlayerId, number>;
-  /** Чёрные Кристаллы Эфира — отдельная награда некоторых карт. */
-  blackCrystals: Record<PlayerId, number>;
   /** «Заклятый Враг»: кто убил Верену и Вольфа Бальдауф. */
   vendettaKillerIds: { sister?: string; brother?: string };
   godCards: Record<PlayerId, number>;
@@ -8175,6 +8129,36 @@ export const canPayGodCard = (
     faithByDomain,
   );
 
+/** Сколько Веры не хватает для оплаты стоимости по доменам. */
+export const domainCostFaithShortfall = (
+  cost: Partial<Record<DomainSlug, number>>,
+  faithByDomain: Record<DomainSlug, number>,
+): number =>
+  (Object.entries(cost) as Array<[DomainSlug, number]>).reduce(
+    (sum, [domain, amount]) =>
+      sum + Math.max(0, amount - (faithByDomain[domain] ?? 0)),
+    0,
+  );
+
+/**
+ * Сколько Эфира нужно обменять, чтобы оплатить Карту Бога. 0 — обмен
+ * не нужен или Эфира не хватает.
+ */
+export const godCardEtherShortfall = (
+  state: GameState,
+  player: PlayerId,
+  card: GodCardInput,
+  reduction = 0,
+): number => {
+  const shortfall = domainCostFaithShortfall(
+    reduceDomainCost(godCardDomainCost(card), reduction),
+    state.faithByDomain[player],
+  );
+  return shortfall > 0 && (state.crystals[player] ?? 0) >= shortfall
+    ? shortfall
+    : 0;
+};
+
 const NO_TARGET_GOD_CARDS = new Set([
   'growth_of_faith', 'foretell', 'recover', 'wave_of_life', 'fire_rain',
   'dictates_of_life', 'feast_of_zurbags', 'word_of_war', 'punishment',
@@ -8340,7 +8324,8 @@ const godCardsForWindow = (
     card =>
       pattern.test(card.conditionText ?? '') &&
       SUPPORTED_GOD_CARDS.has(card.slug) &&
-      canPayGodCard(player, card, state.faithByDomain),
+      (canPayGodCard(player, card, state.faithByDomain) ||
+        godCardEtherShortfall(state, player, card) > 0),
   );
 };
 
@@ -8375,12 +8360,18 @@ const godCombatWindowFor = (
     card =>
       pattern.test(card.conditionText ?? '') &&
       SUPPORTED_GOD_CARDS.has(card.slug) &&
-      canPayGodCard(
+      (canPayGodCard(
         target.player,
         card,
         state.faithByDomain,
         hasEquipmentSlug(target, 'amulet_divine_gaze') ? 1 : 0,
-      ),
+      ) ||
+        godCardEtherShortfall(
+          state,
+          target.player,
+          card,
+          hasEquipmentSlug(target, 'amulet_divine_gaze') ? 1 : 0,
+        ) > 0),
   );
   if (cards.length === 0) return null;
   return {
@@ -8932,7 +8923,6 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
   etherMarkers: { player1: 0, player2: 0 },
   crystals: { player1: 0, player2: 0 },
-  blackCrystals: { player1: 0, player2: 0 },
   vendettaKillerIds: {},
   godCards: { player1: 0, player2: 0 },
   godDeck: { player1: [], player2: [] },
@@ -9176,7 +9166,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
-      blackCrystals: { player1: 0, player2: 0 },
   vendettaKillerIds: {},
       godCards: { player1: hand1.length, player2: hand2.length },
       godDeck: { player1: deck1.slice(2), player2: deck2.slice(2) },
@@ -9601,11 +9590,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       )
         .map(([domain, amount]) => `${DOMAIN_LABEL[domain]} ${amount}`)
         .join(', ');
+      const shortfall = domainCostFaithShortfall(
+        godCardDomainCost(card),
+        state.faithByDomain[player],
+      );
+      const ether = state.crystals[player] ?? 0;
       return {
         allowed: false,
         reason:
           `Не хватает цветных Маркеров Веры. Нужно: ${needText || '—'}. ` +
-          `Есть: ${haveText}. Всего Маркеров Веры: ${state.faithMarkers[player]}.`,
+          `Есть: ${haveText}. Всего Маркеров Веры: ${state.faithMarkers[player]}.` +
+          (shortfall > 0 && ether >= shortfall
+            ? ` Можно обменять ${shortfall} Эфира (есть ${ether}) в блоке запасов у поля.`
+            : ''),
       };
     }
     return godCardWindow(card, state);
@@ -10623,6 +10620,40 @@ export const useGameStore = create<GameState>((set, get) => ({
       `${playerTitle(choice.player)}: Вера за «${choice.unitName}» направлена в домен ${domain}.`,
       'Вера',
     );
+  },
+
+  convertEtherToFaith: (player, domain, amount) => {
+    const state = get();
+    const count = Math.floor(amount);
+    if (
+      count <= 0 ||
+      !(domain in DOMAIN_LABEL) ||
+      (state.crystals[player] ?? 0) < count
+    ) {
+      return false;
+    }
+    set({
+      crystals: {
+        ...state.crystals,
+        [player]: state.crystals[player] - count,
+      },
+      faithByDomain: {
+        ...state.faithByDomain,
+        [player]: {
+          ...state.faithByDomain[player],
+          [domain]: (state.faithByDomain[player][domain] ?? 0) + count,
+        },
+      },
+      faithMarkers: {
+        ...state.faithMarkers,
+        [player]: state.faithMarkers[player] + count,
+      },
+    });
+    log(
+      `${playerTitle(player)}: ${count} Кристалл(ов) Эфира обменяно на ${count} Маркер(ов) Веры «${DOMAIN_LABEL[domain]}».`,
+      'Вера',
+    );
+    return true;
   },
 
   chooseSealFaithDomain: domain => {
@@ -14353,7 +14384,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
-      blackCrystals: { player1: 0, player2: 0 },
   vendettaKillerIds: {},
       godCards: { player1: 0, player2: 0 },
   godDeck: { player1: [], player2: [] },
@@ -14415,6 +14445,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       source.pendingActivationGroupId = source.pendingLinkedGroupId;
     }
     delete source.pendingLinkedGroupId;
+    // Старые снимки ошибочно хранили чёрные кристаллы как отдельный ресурс:
+    // это Маркеры Веры Ноктиис, которые уже учитываются в faithByDomain.
+    delete source.blackCrystals;
 
     const data: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(source)) {
@@ -14425,9 +14458,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (source.poisonClouds === undefined) data.poisonClouds = [];
     if (source.smokeCharges === undefined) data.smokeCharges = [];
     // Новые ресурсы и окна выбора в старых снимках.
-    if (source.blackCrystals === undefined) {
-      data.blackCrystals = { player1: 0, player2: 0 };
-    }
     if (source.hunterMarksReady === undefined) data.hunterMarksReady = false;
     if (source.pendingHunterMark === undefined) data.pendingHunterMark = null;
     if (source.pendingCounterPlan === undefined) data.pendingCounterPlan = null;
@@ -20497,10 +20527,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     if (!hasActionFaith(state, unit, tile)) {
+      const missing = tile.faithCost
+        ? Math.max(
+            0,
+            tile.faithCost.amount -
+              (state.faithByDomain[unit.player][tile.faithCost.domain] ?? 0),
+          )
+        : 0;
+      const ether = state.crystals[unit.player] ?? 0;
       log(
         `«${tile.name}»: нужно ${tile.faithCost?.amount} Маркер(а) Веры «${
           tile.faithCost ? DOMAIN_LABEL[tile.faithCost.domain] : ''
-        }».`,
+        }».` +
+          (missing > 0 && ether >= missing
+            ? ` Можно обменять ${missing} Эфира (есть ${ether}) в блоке запасов у поля.`
+            : ''),
         'Шаг 5',
       );
       return;
