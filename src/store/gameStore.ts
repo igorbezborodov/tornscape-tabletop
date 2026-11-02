@@ -14136,8 +14136,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     // Снимки, созданные до появления портрета Возвратившегося, получают его
     // при загрузке, чтобы миниатюра не отображалась без иконки.
-    if (Array.isArray(data.units)) {
-      data.units = (data.units as Unit[]).map(unit =>
+    if (Array.isArray(data.units)) {      data.units = (data.units as Unit[]).map(unit =>
         unit.name === 'Возвратившийся Мод.1' && !unit.imageUrl
           ? {
               ...unit,
@@ -14149,6 +14148,16 @@ export const useGameStore = create<GameState>((set, get) => ({
                 'https://assets.torn-world.com/images/cards/units/back_images/untoten_1.webp',
             }
           : unit,
+      );
+    }
+    // В старых снимках опустевший Вихрь мог остаться на поле после
+    // исследования. Вне сценария 15 такие Вихри при загрузке убираются.
+    if (Array.isArray(data.whirlwinds)) {
+      const savedScenario = data.scenario;
+      data.whirlwinds = (data.whirlwinds as Whirlwind[]).filter(
+        whirlwind =>
+          whirlwind.etherCrystals > 0 ||
+          (savedScenario === 'whirlwindHunter' && whirlwind.initial),
       );
     }
     // Старые сохранения могли получить Веру за жертву только в общий счёт,
@@ -18099,6 +18108,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       ? undefined
       : get().whirlwinds.find(
           item =>
+            item.etherCrystals > 0 &&
             footprintInWhirlwind(state, working, working.position, item) &&
             !ignoresWhirlwindEffects(working, item),
         );
@@ -21827,6 +21837,26 @@ export const useGameStore = create<GameState>((set, get) => ({
             allegiance: interactionAllegiance,
           };
         }
+        // Если эффекты Вихря уже были получены в этой Активации, окно
+        // Эфирных Явлений не открывается. Опустевший Вихрь в таком случае
+        // нужно убрать сразу, иначе он остаётся на поле с 0 Эфира.
+        const depletedNow =
+          whirlwinds.find(item => item.id === whirlwind.id)?.etherCrystals ===
+          0;
+        const keepEmptyNow =
+          state.scenario === 'whirlwindHunter' && Boolean(whirlwind.initial);
+        if (
+          researchSucceeded &&
+          depletedNow &&
+          effectsAlreadyReceived &&
+          !keepEmptyNow
+        ) {
+          whirlwinds = whirlwinds.filter(item => item.id !== whirlwind.id);
+          depletedWhirlwindId = null;
+          entries.push(
+            'Запас Эфира Вихря исчерпан — плитка Вихря убрана с поля.',
+          );
+        }
       } else {
         const candidates = takeItemCandidates(state, unit);
         if (candidates.length === 0) {
@@ -22638,6 +22668,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const hitEntries = tile.kind === 'leap'
       ? []
       : state.whirlwinds
+      .filter(whirlwind => whirlwind.etherCrystals > 0)
       .filter(whirlwind => !(activation.whirlwindHits ?? []).includes(whirlwind.id))
       .filter(whirlwind => !ignoresWhirlwindEffects(unit, whirlwind))
       .map(whirlwind => {
@@ -30702,6 +30733,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       !activeAtEnd.underground
         ? state.whirlwinds.find(
             whirlwind =>
+              whirlwind.etherCrystals > 0 &&
               footprintInWhirlwind(
                 state,
                 activeAtEnd,
