@@ -54,6 +54,33 @@ try {
     throw new Error('Невыбранный пустой кубик был переброшен без разрешения');
   }
 
+  // Два успеха Ловкости можно потратить на один и тот же белый кубик:
+  // первый бросок оставляет «Ничего», второй делает «Успех».
+  const defenseStaged = {
+    ...staged,
+    attackDice: [die('attack', 'attack', 'success')],
+    defenseDice: [
+      die('white', 'defense', 'blank'),
+      die('green-1', 'agility', 'success'),
+      die('green-2', 'agility', 'success'),
+    ],
+    phase: 'defenseAgility',
+  } as StagedAttack;
+  const rerollSequence = [0.99, 0.2];
+  Math.random = () => rerollSequence.shift() ?? 0.2;
+  const defenseAdvanced = advanceStagedAttack(defenseStaged, {
+    agilityRerollIds: ['white', 'white'],
+  });
+  Math.random = () => 0;
+  const white = defenseAdvanced.state.defenseDice.find(
+    item => item.id === 'white',
+  )!;
+  if (white.face !== 'success') {
+    throw new Error(
+      `Второй успех Ловкости не перебросил тот же кубик: ${white.face}`,
+    );
+  }
+
   const crystal = spendCrystalReroll(
     {
       ...advanced.state,

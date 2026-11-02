@@ -1191,7 +1191,7 @@ function App() {
                 > = {
                   attackAgility: {
                     title: 'Ловкость атакующего',
-                    hint: 'Каждый успех Ловкости позволяет перебросить один пустой кубик Атаки.',
+                    hint: 'Каждый успех Ловкости перебрасывает один кубик Атаки или Мастерства; несколько успехов можно потратить на один кубик.',
                     action: 'Перебросить Ловкость',
                     rule: 'Шаг 3',
                   },
@@ -1215,7 +1215,7 @@ function App() {
                   },
                   defenseAgility: {
                     title: 'Ловкость защищающегося',
-                    hint: 'Каждый успех Ловкости позволяет перебросить один кубик Защиты.',
+                    hint: 'Каждый успех Ловкости перебрасывает один кубик Защиты; несколько успехов можно потратить на один кубик.',
                     action: 'Перебросить Ловкость защитника',
                     rule: 'Шаг 7',
                   },
@@ -1323,8 +1323,18 @@ function App() {
                   : crystalPhase && crystalBudget > 0
                     ? crystalDice.filter(die => crystalTypes.includes(die.type))
                     : [];
-                const toggleRerollDie = (id: string, budget: number) => {
+                const toggleRerollDie = (
+                  id: string,
+                  budget: number,
+                  repeatable = false,
+                ) => {
                   setSelectedRerollIds(current => {
+                    if (repeatable) {
+                      // Несколько успехов Ловкости можно потратить на один
+                      // и тот же кубик: каждое нажатие добавляет переброс.
+                      if (current.length >= budget) return current;
+                      return [...current, id];
+                    }
                     if (current.includes(id)) {
                       return current.filter(value => value !== id);
                     }
@@ -1369,18 +1379,23 @@ function App() {
                     {agilityPhase && (
                       <div style={{ fontSize: 12, opacity: 0.9 }}>
                         {agilityBudget > 0
-                          ? `Успехов Ловкости: ${agilityBudget}. Отметьте кубики, которые хотите перебросить.`
+                          ? `Успехов Ловкости: ${agilityBudget}. Нажимайте на кубик столько раз, сколько успехов хотите на него потратить; несколько перебросов можно назначить на один кубик.`
                           : 'Успехов Ловкости нет — переброс недоступен.'}
                         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6 }}>
                           {selectableRerollDice.map(die => {
-                            const selected = selectedRerollIds.includes(die.id);
+                            const count = selectedRerollIds.filter(
+                              value => value === die.id,
+                            ).length;
+                            const selected = count > 0;
                             const meta = DIE_META[die.type];
                             return (
                               <button
                                 key={die.id}
                                 type="button"
-                                onClick={() => toggleRerollDie(die.id, agilityBudget)}
-                                disabled={!selected && selectedRerollIds.length >= agilityBudget}
+                                onClick={() =>
+                                  toggleRerollDie(die.id, agilityBudget, true)
+                                }
+                                disabled={selectedRerollIds.length >= agilityBudget}
                                 style={{
                                   padding: '7px 9px',
                                   borderRadius: 6,
@@ -1388,21 +1403,40 @@ function App() {
                                   background: selected ? '#4a5a2f' : meta.color,
                                   color: die.type === 'defense' ? '#101820' : '#fff',
                                   cursor:
-                                    !selected && selectedRerollIds.length >= agilityBudget
+                                    selectedRerollIds.length >= agilityBudget
                                       ? 'not-allowed'
                                       : 'pointer',
                                   opacity:
-                                    !selected && selectedRerollIds.length >= agilityBudget
+                                    selectedRerollIds.length >= agilityBudget
                                       ? 0.55
                                       : 1,
                                   fontSize: 12,
                                 }}
                               >
                                 {meta.glyph} {FACE_LABEL[die.face]}
+                                {count > 1 ? ` ×${count}` : ''}
                               </button>
                             );
                           })}
                         </div>
+                        {selectedRerollIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedRerollIds([])}
+                            style={{
+                              marginTop: 6,
+                              padding: '4px 8px',
+                              borderRadius: 5,
+                              border: '1px solid #55708a',
+                              background: '#3a4a5d',
+                              color: '#fff',
+                              cursor: 'pointer',
+                              fontSize: 11,
+                            }}
+                          >
+                            Сбросить выбор
+                          </button>
+                        )}
                       </div>
                     )}
                     {crystalPhase && (
