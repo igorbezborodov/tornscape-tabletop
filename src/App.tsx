@@ -39,6 +39,9 @@ import UnitBattleCard from './components/UnitBattleCard';
 import BattleReviewPanel from './components/BattleReviewPanel';
 import ActionCard from './components/ActionCard';
 import ActionRollPanel from './components/ActionRollPanel';
+import PlayerResourcesBadge, {
+  type BoardSide,
+} from './components/PlayerResourcesBadge';
 import CombatDock from './components/CombatDock';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, secondaryTargetCandidates, sealSacrificeCandidatesFor, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
@@ -118,6 +121,27 @@ const saveButtonStyle = {
   cursor: 'pointer',
 } as const;
 
+const SIDE_OPPOSITE: Record<BoardSide, BoardSide> = {
+  top: 'bottom',
+  bottom: 'top',
+  left: 'right',
+  right: 'left',
+};
+
+const sideForDeploymentZone = (
+  zone: { id: string; label?: string } | undefined,
+): BoardSide | null => {
+  if (!zone) return null;
+  const label = zone.label ?? '';
+  if (/верх/i.test(label)) return 'top';
+  if (/низ|ниж/i.test(label)) return 'bottom';
+  if (/запад|лев/i.test(label)) return 'left';
+  if (/вост|прав/i.test(label)) return 'right';
+  if (zone.id === 'west') return 'left';
+  if (zone.id === 'east') return 'right';
+  return null;
+};
+
 function App() {
   const [isGameStarted, setIsGameStarted] = useState(false);
   // Ростеры держим в App, чтобы при возврате на экран сборки выбор не терялся.
@@ -186,6 +210,7 @@ function App() {
     turn,
     pendingActivationGroupId,
     currentPlayer,
+    deploymentZones,
     initiativeWinner,
     initiativeRolls,
     pendingInitiativeChoice,
@@ -915,6 +940,27 @@ function App() {
     boxShadow: '0 18px 50px rgba(0, 0, 0, 0.6)',
   };
 
+  const resourceSideFor = (player: 'player1' | 'player2'): BoardSide =>
+    sideForDeploymentZone(
+      deploymentZones.find(zone => zone.player === player),
+    ) ?? (player === 'player1' ? 'left' : 'right');
+  const playerOneSide = resourceSideFor('player1');
+  const otherSide = resourceSideFor('player2');
+  const playerTwoSide =
+    otherSide === playerOneSide ? SIDE_OPPOSITE[playerOneSide] : otherSide;
+  const resourceSides = new Set<BoardSide>([
+    playerOneSide,
+    playerTwoSide,
+  ]);
+  const sideRail = compact ? 104 : 128;
+  const horizontalRail = compact ? 32 : 36;
+  const resourceRailPadding: React.CSSProperties = {
+    paddingTop: resourceSides.has('top') ? horizontalRail : 0,
+    paddingBottom: resourceSides.has('bottom') ? horizontalRail : 0,
+    paddingLeft: resourceSides.has('left') ? sideRail + 8 : 0,
+    paddingRight: resourceSides.has('right') ? sideRail + 8 : 0,
+  };
+
   return (
     <div style={{ boxSizing: 'border-box', height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', padding: '10px 14px 0', fontFamily: 'sans-serif', fontSize: 17, background: '#0a1220', color: '#fff' }}>
       <h1 style={{ marginTop: 0, marginBottom: 0, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 16, fontSize: 28, flexWrap: 'wrap' }}>
@@ -970,7 +1016,29 @@ function App() {
             overflow: 'hidden',
           }}
         >
-          <HexGrid />
+          <div
+            style={{
+              position: 'relative',
+              flex: '1 1 0%',
+              minWidth: 0,
+              minHeight: 0,
+              display: 'flex',
+              boxSizing: 'border-box',
+              ...resourceRailPadding,
+            }}
+          >
+            <HexGrid />
+            <PlayerResourcesBadge
+              player="player1"
+              side={playerOneSide}
+              compact={compact}
+            />
+            <PlayerResourcesBadge
+              player="player2"
+              side={playerTwoSide}
+              compact={compact}
+            />
+          </div>
           {compact && (
             <div
               style={{

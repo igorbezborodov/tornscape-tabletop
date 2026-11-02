@@ -97,6 +97,14 @@ const GodHandPanel = () => {
   const observerMode =
     controllers.player1.kind === 'bot' &&
     controllers.player2.kind === 'bot';
+  const humanPlayers = (['player1', 'player2'] as const).filter(
+    player => controllers[player]?.kind === 'human',
+  );
+  // В игре «человек против бота» панель всегда показывает запас человека,
+  // даже когда очередь и рука принадлежат боту. За столом на двоих —
+  // ресурсы активного игрока.
+  const resourcePlayer =
+    humanPlayers.length === 1 ? humanPlayers[0] : actor;
   // В «человек против бота» рука бота скрыта. В режиме наблюдателя
   // (оба игрока — боты) обе руки открыты для разбора партии.
   const hideHand = !observerMode && controllers[actor]?.kind === 'bot';
@@ -273,7 +281,7 @@ const GodHandPanel = () => {
           </div>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
-          <span style={{ opacity: 0.7 }}>Вера {playerTitle(actor)}:</span>
+          <span style={{ opacity: 0.7 }}>Вера {playerTitle(resourcePlayer)}:</span>
           {(Object.keys(DOMAIN_COLOR) as DomainSlug[]).map(domain => (
             <span
               key={domain}
@@ -298,7 +306,7 @@ const GodHandPanel = () => {
                   flexShrink: 0,
                 }}
               />
-              {DOMAIN_LABEL[domain] ?? domain} <b>{faithByDomain[actor][domain] ?? 0}</b>
+              {DOMAIN_LABEL[domain] ?? domain} <b>{faithByDomain[resourcePlayer][domain] ?? 0}</b>
             </span>
           ))}
           <span
@@ -310,9 +318,9 @@ const GodHandPanel = () => {
             }}
             title="Кристаллы Эфира: тратятся на перебросы кубиков"
           >
-            💎 Эфир: <b>{crystals[actor] ?? 0}</b>
+            💎 Эфир: <b>{crystals[resourcePlayer] ?? 0}</b>
           </span>
-          {(blackCrystals?.[actor] ?? 0) > 0 && (
+          {(blackCrystals?.[resourcePlayer] ?? 0) > 0 && (
             <span
               style={{
                 padding: '3px 10px',
@@ -322,7 +330,7 @@ const GodHandPanel = () => {
               }}
               title="Чёрные Кристаллы Эфира"
             >
-              🖤 Эфир: <b>{blackCrystals[actor] ?? 0}</b>
+              🖤 Эфир: <b>{blackCrystals[resourcePlayer] ?? 0}</b>
             </span>
           )}
         </div>
