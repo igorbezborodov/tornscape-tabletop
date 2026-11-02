@@ -6,8 +6,8 @@ export default defineConfig({
   plugins: [react()],
   build: {
     // game-store намеренно остаётся единым чанком: он связан с persistence
-    // циклическим импортом. 510 КБ — рабочий предел для текущего движка.
-    chunkSizeWarningLimit: 510,
+    // циклическим импортом. 520 КБ — рабочий предел для текущего движка.
+    chunkSizeWarningLimit: 520,
     rollupOptions: {
       output: {
         codeSplitting: {

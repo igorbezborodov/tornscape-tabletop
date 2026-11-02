@@ -8312,6 +8312,30 @@ const GOD_START_WINDOW_RE =
 const GOD_END_WINDOW_RE =
   /в конце активации (вражеской|любой) миниатюры/i;
 
+/**
+ * Карта подходит к текущему моменту Активации для своего владельца:
+ * «В начале/конце Активации Союзной Миниатюры» — в свою Активацию,
+ * «Вражеской» — в Активацию оппонента. Это отдельно от окна, которое
+ * открывается для отвечающего игрока.
+ */
+const godCardFitsActiveActivation = (
+  state: GameState,
+  card: GodCardInput,
+  player: PlayerId,
+): boolean => {
+  const activation = state.activation;
+  if (!activation) return false;
+  const text = (card.conditionText ?? '').toLowerCase();
+  const atStart =
+    /в начале активации/.test(text) &&
+    (activation.usage.actionIds.length ?? 0) === 0;
+  const atEnd = /в конце активации/.test(text);
+  if (!atStart && !atEnd) return false;
+  if (/вражеской/.test(text)) return activation.owner !== player;
+  if (/союзной/.test(text)) return activation.owner === player;
+  return true;
+};
+
 /** Карты, которые игрок или бот может разыграть в окне начала/конца Активации. */
 const godCardsForWindow = (
   state: GameState,
@@ -9558,9 +9582,22 @@ export const useGameStore = create<GameState>((set, get) => ({
       const respondsToOpponentCard =
         /после заявления/i.test(card.conditionText ?? '') &&
         state.godStack.some(entry => entry.player !== player);
-      if (respondsToOpponentCard) {
+      const fitsOwnActivation = godCardFitsActiveActivation(
+        state,
+        card,
+        player,
+      );
+      if (respondsToOpponentCard || fitsOwnActivation) {
         // Разрешение продолжается ниже через godCardWindow.
       } else {
+        if (
+          /в (начале|конце) активации/i.test(card.conditionText ?? '')
+        ) {
+          return {
+            allowed: false,
+            reason: 'Сейчас открыто окно Карт Богов для другого момента.',
+          };
+        }
         const pattern =
           state.godReactionWindow.timing === 'activationStart'
             ? GOD_START_WINDOW_RE
