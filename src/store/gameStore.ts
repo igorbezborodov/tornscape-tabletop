@@ -14120,6 +14120,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (source.pendingAreaTargets === undefined) {
       data.pendingAreaTargets = [];
     }
+    // Выбор цели Карты Бога пересоздаётся после загрузки: в старых снимках
+    // он мог остаться за ботом и блокировать партию.
+    if (Array.isArray(data.selectionStack)) {
+      data.selectionStack = (
+        data.selectionStack as Array<{
+          payload?: Record<string, unknown>;
+        }>
+      ).filter(request => request.payload?.source !== 'godCard');
+    }
     if (source.pendingLifeConduitQueue === undefined) {
       data.pendingLifeConduitQueue = [];
     }
