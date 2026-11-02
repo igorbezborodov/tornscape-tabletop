@@ -332,6 +332,11 @@ export const commandsForPrompt = (
       return commandsForAttackStage(state);
     case 'step11':
       return [{ type: 'promptOption', optionId: 'finish' }];
+    case 'externalDamage':
+      return prompt.options.map(option => ({
+        type: 'promptOption',
+        optionId: option.id,
+      }));
     case 'actionRoll':
       return [{ type: 'promptOption', optionId: 'continue' }];
     case 'whirlwindMovement':
@@ -803,6 +808,16 @@ const applyPromptOption = (optionId: string): boolean => {
     case 'step11':
       state.finishStep11();
       return true;
+    case 'externalDamage':
+      if (optionId === 'applyDamage') {
+        state.resolveExternalDamage(null);
+        return true;
+      }
+      if (optionId.startsWith('applySeal:')) {
+        state.resolveExternalDamage(optionId.slice('applySeal:'.length));
+        return true;
+      }
+      return false;
     case 'actionRoll':
       state.continueActionRoll();
       return true;

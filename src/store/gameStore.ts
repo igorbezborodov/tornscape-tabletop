@@ -3011,6 +3011,17 @@ type ActivationState = {
   };
 };
 
+export type ExternalDamageWindow = {
+  sourceName: string;
+  targetId: string;
+  targetName: string;
+  amount: number;
+  damageType?: DamageType;
+  attackDice: DieResult[];
+  defenseDice: DieResult[];
+  kind: 'attack' | 'fixed';
+};
+
 export type GameState = {
   grid: HexCoord[];
   hexsonCenters: Set<string>;
@@ -3206,6 +3217,10 @@ export type GameState = {
     attackSuccesses: number;
     dyingIds: string[];
   } | null;
+  /** Урон вне Атаки, ожидающий окна выбора (в т.ч. Печати Запретного Имени). */
+  pendingExternalDamage: ExternalDamageWindow | null;
+  /** Следующие окна урона, если событий несколько. */
+  pendingExternalDamageQueue: ExternalDamageWindow[];
   /** Выбор защищающегося для следующей атаки: Защита или Уклонение. */
   defenseChoice: 'defend' | 'evasion';
   setDefenseChoice: (choice: 'defend' | 'evasion') => void;
@@ -3551,6 +3566,8 @@ export type GameState = {
   setDefenseCriticalStrategy: (strategy: 'cancelCritical' | 'counter') => void;
   /** «Печать Запретного Имени»: пожертвовать союзника или отказаться. */
   chooseSealSacrifice: (sealId: string | null) => void;
+  /** Применить урон вне Атаки после окна выбора Печати. */
+  resolveExternalDamage: (sealId: string | null) => void;
   confirmAttack: (
     targetId: string,
     options?: {
@@ -4730,7 +4747,13 @@ const resolveHazardAttack = (
   if (result.damageToDefender <= 0) {
     return { units: state.units, stats: state.stats, logs };
   }
-  const applied = damageUnit(state, target.id, result.damageToDefender);
+  const applied = damageUnit(state, target.id, result.damageToDefender, {
+    sourceName: profile.name,
+    damageType: profile.damageType,
+    attackDice: result.attackDice,
+    defenseDice: result.defenseDice,
+    forceDamageWindow: true,
+  });
   return {
     units: applied.units,
     stats: applied.stats,
@@ -5378,6 +5401,20 @@ export const sealSacrificeCandidatesFor = (
   );
 };
 
+const enqueueExternalDamage = (window: ExternalDamageWindow): void => {
+  const current = useGameStore.getState();
+  if (current.pendingExternalDamage) {
+    useGameStore.setState({
+      pendingExternalDamageQueue: [
+        ...current.pendingExternalDamageQueue,
+        window,
+      ],
+    });
+    return;
+  }
+  useGameStore.setState({ pendingExternalDamage: window });
+};
+
 const damageUnit = (
   state: GameState,
   unitId: string,
@@ -5398,6 +5435,15 @@ const damageUnit = (
     damageType?: DamageType;
     /** «Печать Запретного Имени»: явный выбор жертвы; null — отказаться. */
     sealSacrificeId?: string | null;
+    /** Название источника урона для окна вне Атаки. */
+    sourceName?: string;
+    /** Кубики Атаки/Защиты, выпавшие вне окна обычной Атаки. */
+    attackDice?: DieResult[];
+    defenseDice?: DieResult[];
+    /** Показать окно урона даже без доступной Печати. */
+    forceDamageWindow?: boolean;
+    /** Не открывать окно (применение уже разрешённого урона). */
+    deferToWindow?: boolean;
   } = {},
 ): { units: Unit[]; stats: Record<PlayerId, PlayerScenarioStats>; logs: string[] } => {
   const target = state.units.find(unit => unit.id === unitId);
@@ -5428,17 +5474,38 @@ const damageUnit = (
     };
   }
 
-  // «Печать Запретного Имени»: носитель Амулета может пожертвовать союзника
-  // и полностью игнорировать урон. Для атаки выбор делается заранее, поэтому
-  // damageUnit больше не жертвует Печать автоматически. Вне атаки сохраняем
-  // прежнее автоматическое срабатывание только при смертельном уроне.
-  const explicitSealId = options.sealSacrificeId;
+  // «Печать Запретного Имени» и урон вне Атаки: сначала показываем окно,
+  // в котором видны выпавшие кубики и можно выбрать жертву. Внутри обычной
+  // Атаки явный выбор уже сделан на этапе сравнения.
   const sealCandidates = sealSacrificeCandidatesFor(state, target.id);
+  const shouldOpenWindow =
+    options.deferToWindow !== false &&
+    options.sealSacrificeId === undefined &&
+    (options.forceDamageWindow === true || sealCandidates.length > 0);
+  if (shouldOpenWindow) {
+    enqueueExternalDamage({
+      sourceName: options.sourceName ?? 'Урон вне Атаки',
+      targetId: target.id,
+      targetName: target.name,
+      amount: damage,
+      damageType: options.damageType,
+      attackDice: options.attackDice ?? [],
+      defenseDice: options.defenseDice ?? [],
+      kind: options.attackDice?.length ? 'attack' : 'fixed',
+    });
+    return {
+      units: state.units,
+      stats: state.stats,
+      logs: [
+        `${options.sourceName ?? 'Урон вне Атаки'}: ожидается окно урона по «${target.name}».`,
+      ],
+    };
+  }
+
+  const explicitSealId = options.sealSacrificeId;
   const seal =
     explicitSealId === undefined
-      ? target.hp - damage <= 0
-        ? sealCandidates[0]
-        : undefined
+      ? undefined
       : sealCandidates.find(candidate => candidate.id === explicitSealId);
   if (seal) {
     const death = onUnitDeath({ ...state, units: state.units }, seal);
@@ -8776,6 +8843,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingAttackStage: null,
   pendingCounterPlan: null,
   pendingStep11: null,
+  pendingExternalDamage: null,
+  pendingExternalDamageQueue: [],
   defenseChoice: 'defend',
   freeAttackPolicy: { player1: 'allow', player2: 'allow' },
   prisonerGuardPolicy: { player1: 'auto', player2: 'auto' },
@@ -9018,6 +9087,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAttackStage: null,
       pendingCounterPlan: null,
       pendingStep11: null,
+      pendingExternalDamage: null,
+      pendingExternalDamageQueue: [],
       freeAttackPolicy: { player1: 'allow', player2: 'allow' },
       prisonerGuardPolicy: { player1: 'auto', player2: 'auto' },
       stats: { player1: emptyStats(), player2: emptyStats() },
@@ -13976,6 +14047,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (source.hunterMarksReady === undefined) data.hunterMarksReady = false;
     if (source.pendingHunterMark === undefined) data.pendingHunterMark = null;
     if (source.pendingCounterPlan === undefined) data.pendingCounterPlan = null;
+    if (source.pendingExternalDamage === undefined) {
+      data.pendingExternalDamage = null;
+    }
+    if (source.pendingExternalDamageQueue === undefined) {
+      data.pendingExternalDamageQueue = [];
+    }
     if (source.pendingLifeConduitQueue === undefined) {
       data.pendingLifeConduitQueue = [];
     }
@@ -17163,6 +17240,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Шаг 4: срабатывание Маркеров Состояний.
     if (!working.underground && working.stateMarkers.length > 0) {
       const markers = triggerStateMarkers(working, {
+        deferDamage: true,
         stickyFog: deployedUnits(state.units).some(
           ally =>
             ally.player === working.player &&
@@ -17172,6 +17250,30 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
       logs.push({ text: markers.logs.join(' '), step: 'Шаг 4' });
       working = markers.unit;
+      if (markers.damageEvents.length > 0) {
+        const attackDice = markers.damageEvents.flatMap(
+          event => event.attackDice,
+        );
+        const amount = markers.damageEvents.reduce(
+          (sum, event) => sum + event.amount,
+          0,
+        );
+        enqueueExternalDamage({
+          sourceName: markers.damageEvents
+            .map(event => event.source)
+            .join(' + '),
+          targetId: working.id,
+          targetName: working.name,
+          amount,
+          damageType:
+            markers.damageEvents.length === 1
+              ? markers.damageEvents[0]!.damageType
+              : undefined,
+          attackDice,
+          defenseDice: [],
+          kind: attackDice.length > 0 ? 'attack' : 'fixed',
+        });
+      }
 
       if (markers.panicMove) {
         const panicPath = panicMovePath(state, working);
@@ -22535,6 +22637,42 @@ export const useGameStore = create<GameState>((set, get) => ({
         : `«Печать Запретного Имени»: «${target?.name ?? 'носитель Амулета'}» не жертвует союзника.`,
       'Шаг 10',
     );
+  },
+
+  resolveExternalDamage: sealId => {
+    const state = get();
+    const pending = state.pendingExternalDamage;
+    if (!pending) return;
+    const nextWindow = state.pendingExternalDamageQueue[0] ?? null;
+    const restWindows = state.pendingExternalDamageQueue.slice(1);
+    const targetNow = state.units.find(unit => unit.id === pending.targetId);
+    if (!targetNow || targetNow.dead || targetNow.hp <= 0) {
+      set({
+        pendingExternalDamage: nextWindow,
+        pendingExternalDamageQueue: restWindows,
+      });
+      return;
+    }
+    const result = damageUnit(state, pending.targetId, pending.amount, {
+      sourceName: pending.sourceName,
+      damageType: pending.damageType,
+      sealSacrificeId: sealId,
+      deferToWindow: false,
+    });
+    set({
+      units: result.units,
+      stats: result.stats,
+      pendingExternalDamage: nextWindow,
+      pendingExternalDamageQueue: restWindows,
+      ...(state.activation?.unitId === pending.targetId &&
+      !result.units.find(
+        unit => unit.id === pending.targetId && unit.hp > 0 && !unit.dead,
+      )
+        ? { activation: null, activeUnitId: null, reachable: [] }
+        : {}),
+    });
+    addLogs(result.logs.map(text => ({ text, step: 'Урон' })));
+    if (isSideWiped(result.units)) get().finishMatch();
   },
 
   spendEtherCrystalReroll: dieIds => {

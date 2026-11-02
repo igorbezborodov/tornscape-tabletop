@@ -64,6 +64,7 @@ export type AgentPromptKind =
   | 'attackStage'
   | 'reaction'
   | 'step11'
+  | 'externalDamage'
   | 'freeAttackPlan'
   | 'actionRoll'
   | 'godCard'

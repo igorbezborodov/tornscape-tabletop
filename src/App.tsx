@@ -10,6 +10,7 @@ import GodHandPanel from './components/GodHandPanel';
 import FaithChoicePanel from './components/FaithChoicePanel';
 import EtherealPanel from './components/EtherealPanel';
 import EtherealCopyAttackPanel from './components/EtherealCopyAttackPanel';
+import ExternalDamagePanel from './components/ExternalDamagePanel';
 import SealCancellationPanel from './components/SealCancellationPanel';
 import SurfacePanel from './components/SurfacePanel';
 import StrikeShadowPanel from './components/StrikeShadowPanel';
@@ -2311,6 +2312,7 @@ function App() {
           )}
 
           <EtherealCopyAttackPanel />
+          <ExternalDamagePanel />
           <AgentObserverPanel />
           <MulLinkPanel />
           <OfficerActivationPanel />

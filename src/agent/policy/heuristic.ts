@@ -854,6 +854,20 @@ const scoreCommand = (
     case 'rotateWhirlwind':
       return 0.5;
     case 'promptOption': {
+      if (prompt.kind === 'externalDamage') {
+        const pending = state.pendingExternalDamage;
+        if (!pending) return 1;
+        if (command.optionId === 'applyDamage') return 1;
+        if (!command.optionId.startsWith('applySeal:')) return 0;
+        const sealId = command.optionId.slice('applySeal:'.length);
+        const target = unitById(state, pending.targetId);
+        const seal = unitById(state, sealId);
+        if (!target || !seal) return -Infinity;
+        if (pending.amount < target.hp) return 0.5;
+        const targetValue = combatUnitValue(state, target);
+        const sealValue = combatUnitValue(state, seal);
+        return targetValue > sealValue ? 3 + targetValue - sealValue : 0;
+      }
       if (
         prompt.kind === 'abilityChoice' &&
         prompt.payload?.specialPayload &&

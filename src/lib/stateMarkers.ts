@@ -25,6 +25,8 @@
 
 import type {
   ActionKind,
+  DamageType,
+  DieResult,
   MiniStatus,
   StateMarker,
   TerrainData,
@@ -245,9 +247,19 @@ export const agilityDiceAllowed = (unit: Unit, terrain?: TerrainData): boolean =
 export const statusDefenseBonus = (unit: Unit): number =>
   unit.statuses.includes('rampage') ? 1 : 0;
 
+export type MarkerDamageEvent = {
+  amount: number;
+  source: string;
+  attackDice: DieResult[];
+  defenseDice: DieResult[];
+  damageType?: DamageType;
+};
+
 export type MarkerTriggerResult = {
   unit: Unit;
   logs: string[];
+  /** Урон, отложенный до окна выбора. */
+  damageEvents: MarkerDamageEvent[];
   /** Миниатюра погибла от эффектов Маркеров. */
   died: boolean;
   /** Сработал Маркер «Паника»: миниатюра бежит к своей зоне развёртывания. */
@@ -263,14 +275,30 @@ export type MarkerTriggerResult = {
  */
 export const triggerStateMarkers = (
   unit: Unit,
-  options: { bindWounds?: boolean; stickyFog?: boolean } = {},
+  options: { bindWounds?: boolean; stickyFog?: boolean; deferDamage?: boolean } = {},
 ): MarkerTriggerResult => {
   const logs: string[] = [];
+  const damageEvents: MarkerDamageEvent[] = [];
   let current: Unit = { ...unit, stateMarkers: [...unit.stateMarkers] };
   let panicMove = false;
 
-  const damage = (amount: number, source: string): void => {
+  const damage = (
+    amount: number,
+    source: string,
+    attackDice: DieResult[] = [],
+    damageType?: DamageType,
+  ): void => {
     if (amount <= 0) return;
+    if (options.deferDamage) {
+      damageEvents.push({
+        amount,
+        source,
+        attackDice,
+        defenseDice: [],
+        damageType,
+      });
+      return;
+    }
     current = { ...current, hp: Math.max(0, current.hp - amount) };
     logs.push(`${source}: «${current.name}» получает ${amount} урона (Жизни ${current.hp}).`);
   };
@@ -306,7 +334,7 @@ export const triggerStateMarkers = (
         logs.push(
           `Маркер «Горение»: бросок 2 Кубиков Атаки → ${describeDice(dice)} (${damageDone} урона).`,
         );
-        damage(damageDone, 'Горение');
+        damage(damageDone, 'Горение', dice, 'fire');
         const criticals = countCriticals(dice);
         if (criticals === 0) {
           current = removeStateMarker(current, 'burning');
@@ -332,7 +360,7 @@ export const triggerStateMarkers = (
         logs.push(
           `Маркер «Отравление»: бросок 1 Кубика Атаки → ${describeDice(dice)}.`,
         );
-        damage(damageDone, 'Отравление');
+        damage(damageDone, 'Отравление', dice, 'poison');
         break;
       }
 
@@ -353,7 +381,7 @@ export const triggerStateMarkers = (
             `«Перевязать раны»: потрачено 2 Маркера Времени, Маркер «Кровотечение» снят.`,
           );
         } else {
-          damage(1, 'Кровотечение');
+          damage(1, 'Кровотечение', [], 'physical');
           logs.push(
             `Маркер «Кровотечение» остаётся (для снятия нужно 2 Маркера Времени).`,
           );
@@ -373,7 +401,7 @@ export const triggerStateMarkers = (
     }
   }
 
-  return { unit: current, logs, died: current.hp <= 0, panicMove };
+  return { unit: current, logs, died: current.hp <= 0, damageEvents, panicMove };
 };
 
 /**

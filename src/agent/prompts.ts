@@ -55,6 +55,37 @@ const domainOptions = (domains: DomainSlug[]): AgentOption[] =>
  */
 export const promptFor = (state: GameState): AgentPrompt | null => {
   if (state.matchFinished) return null;
+  const externalDamage = state.pendingExternalDamage;
+  if (externalDamage) {
+    const target = state.units.find(unit => unit.id === externalDamage.targetId);
+    const seals = target ? sealSacrificeCandidatesFor(state, target.id) : [];
+    return makePrompt(state, {
+      kind: 'externalDamage',
+      player: target?.player ?? state.currentPlayer,
+      title: `${externalDamage.sourceName}: урон по «${externalDamage.targetName}»`,
+      required: true,
+      options: [
+        ...seals.map(seal => ({
+          id: `applySeal:${seal.id}`,
+          label: `Пожертвовать «${seal.name}» и игнорировать урон`,
+        })),
+        {
+          id: 'applyDamage',
+          label: seals.length > 0
+            ? 'Получить урон без Печати'
+            : 'Применить урон',
+        },
+      ],
+      payload: {
+        targetId: externalDamage.targetId,
+        amount: externalDamage.amount,
+        damageType: externalDamage.damageType ?? null,
+        kind: externalDamage.kind,
+        attackDice: externalDamage.attackDice,
+        defenseDice: externalDamage.defenseDice,
+      },
+    });
+  }
   const initiative = state.pendingInitiativeChoice;
   if (initiative) {
     return makePrompt(state, {
