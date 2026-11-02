@@ -203,6 +203,7 @@ function App() {
     advancePhase,
     rollInitiative,
     selectAction,
+    cancelActionSelection,
     toggleOverload,
     confirmAttack,
     continueAttack,
@@ -637,6 +638,28 @@ function App() {
           {active ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <UnitBattleCard key={active.id} unit={active} maxWidth={280} />
+
+              {activation?.selectedActionId &&
+                !pendingAttackStage &&
+                !pendingStep11 &&
+                controllers[active.player]?.kind !== 'bot' && (
+                  <button
+                    type="button"
+                    onClick={cancelActionSelection}
+                    style={{
+                      padding: '7px 10px',
+                      borderRadius: 6,
+                      border: '1px solid #8a4a4a',
+                      background: '#4a2a2e',
+                      color: '#fff',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                    }}
+                  >
+                    Отменить действие
+                    {selectedAttackTile ? ` «${selectedAttackTile.name}»` : ''}
+                  </button>
+                )}
 
               {renderUnitStateInfo(active)}
 

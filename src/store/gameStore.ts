@@ -3546,6 +3546,8 @@ export type GameState = {
       skipFreeAttacks?: boolean;
     },
   ) => void;
+  /** Отменить выбранное Действие до его выполнения. */
+  cancelActionSelection: () => void;
   /** Объявить/отменить «Перегрузку» перед Атакой Ближнего Боя. */
   toggleOverload: () => void;
   moveActiveUnit: (
@@ -5510,7 +5512,7 @@ const damageUnit = (
       units: state.units,
       stats: state.stats,
       logs: [
-        `${options.sourceName ?? 'Урон вне Атаки'}: ожидается окно урона по «${target.name}».`,
+        `${options.sourceName ?? 'Урон вне Атаки'}: окно урона по «${target.name}».`,
       ],
     };
   }
@@ -19291,6 +19293,45 @@ export const useGameStore = create<GameState>((set, get) => ({
     log('«Перегрузка» объявлена для следующей Атаки Ближнего Боя.', 'Шаг 5');
   },
 
+  cancelActionSelection: () => {
+    const state = get();
+    const activation = state.activation;
+    if (!activation || !activation.selectedActionId) return;
+    if (
+      state.pendingAttackStage ||
+      state.pendingStep11 ||
+      activation.forcedAction
+    ) {
+      log('Действие уже начато.', 'Шаг 5');
+      return;
+    }
+    const rollMatches =
+      state.pendingActionRoll?.unitId === activation.unitId &&
+      state.pendingActionRoll.actionId === activation.selectedActionId;
+    set({
+      activation: {
+        ...activation,
+        selectedActionId: null,
+        reachable: [],
+        targetIds: [],
+        selectedTargetId: null,
+        targetConfirmed: false,
+        humanReactionPending: undefined,
+        counterOptions: [],
+        pendingCounters: [],
+        overload: false,
+      },
+      reachable: [],
+      pendingActionRoll: rollMatches ? null : state.pendingActionRoll,
+      selectionStack: state.selectionStack.filter(
+        request =>
+          request.payload?.purpose !== 'moveDestination' &&
+          request.payload?.purpose !== 'attackTarget',
+      ),
+    });
+    log('Шаг 5: действие отменено.', 'Шаг 5');
+  },
+
   selectAction: (actionId, options) => {
     const state = get();
     if (state.pendingFreeAttackPlan) return;
@@ -22651,8 +22692,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       : null;
     log(
       seal
-        ? `«Печать Запретного Имени»: «${seal.name}» будет пожертвована, если «${target?.name ?? 'носитель Амулета'}» получит урон от этой атаки.`
-        : `«Печать Запретного Имени»: «${target?.name ?? 'носитель Амулета'}» не жертвует союзника.`,
+        ? `Печать Запретного Имени: жертва «${seal.name}» при уроне по «${target?.name ?? 'Амулету'}».`
+        : 'Печать Запретного Имени: без жертвы.',
       'Шаг 10',
     );
   },

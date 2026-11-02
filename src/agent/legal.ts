@@ -632,8 +632,7 @@ const commandsForAttackStage = (
         );
   if (rerollPhase && !rerollUsed && crystals > 0 && candidates.length > 0) {
     // Бот сам выбирает, какие кубики перебросить и сколько Кристаллов
-    // потратить; общий вариант без выбора оставлен для совместимости.
-    commands.push({ type: 'promptOption', optionId: 'spendCrystal' });
+    // потратить; ниже перечислены варианты с конкретными кубиками.
     for (const combo of rerollCombinations(
       candidates,
       Math.min(2, crystals),
