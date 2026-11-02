@@ -711,6 +711,8 @@ export const lifeConduitAlliesFor = (
       unit.player === source.player &&
       unit.id !== source.id &&
       !unit.reserve &&
+      unit.hp > 0 &&
+      !unit.dead &&
       lifeConduitLevel(unit) >= 0 &&
       unitDistance(unit, source, state.hexsonCenters) <= 1,
   );
@@ -5670,7 +5672,9 @@ const damageUnit = (
   if (!options.conduitDamage) {
     const level = lifeConduitLevel(target);
     const lost = target.hp - hp;
-    if (level > 0 && lost > 0) {
+    // Правила: нельзя перенести потерю Жизни, если их количество уже
+    // снизилось до нуля. Смертельный урон не запускает Проводник Жизни.
+    if (level > 0 && lost > 0 && hp > 0 && !damaged.dead) {
       const allies = lifeConduitAlliesFor(state, target);
       if (allies.length > 0) {
         enqueueLifeConduit({
