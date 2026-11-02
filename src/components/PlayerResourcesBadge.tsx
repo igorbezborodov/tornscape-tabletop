@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { playerTitle, useGameStore } from '../store/gameStore';
 import { useAgentConfigStore } from '../agent/configStore';
 import { DOMAIN_LABEL, type DomainSlug, type PlayerId } from '../types/game';
@@ -150,10 +151,11 @@ const PlayerResourcesBadge = ({ player, side, compact }: Props) => {
         )}
       </span>
 
-      {converting && (
-        <div
-          role="presentation"
-          onClick={() => setConverting(false)}
+      {converting &&
+        createPortal(
+          <div
+            role="presentation"
+            onClick={() => setConverting(false)}
           style={{
             position: 'fixed',
             inset: 0,
@@ -173,6 +175,9 @@ const PlayerResourcesBadge = ({ player, side, compact }: Props) => {
             onClick={event => event.stopPropagation()}
             style={{
               width: 'min(430px, 100%)',
+              maxHeight: 'calc(100vh - 32px)',
+              overflowY: 'auto',
+              boxSizing: 'border-box',
               padding: 16,
               borderRadius: 10,
               border: `1px solid ${PLAYER_BORDER[player]}`,
@@ -306,8 +311,9 @@ const PlayerResourcesBadge = ({ player, side, compact }: Props) => {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+        document.body,
+        )}
     </div>
   );
 };
