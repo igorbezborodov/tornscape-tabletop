@@ -12971,7 +12971,92 @@ export const useGameStore = create<GameState>((set, get) => ({
           if (result.damageToDefender > 0) {
             applyDamage(struck.id, result.damageToDefender);
           }
+          const cardDomain: DomainSlug =
+            normalizeDomain(card.domains?.[0]) ??
+            card.tags
+              .map(tag => DOMAIN_BY_TAG[tag])
+              .find((domain): domain is DomainSlug => Boolean(domain)) ??
+            'torgvar';
+          if (result.faithToAttacker > 0) {
+            const credited = creditFaithMarkers(
+              faith,
+              faithByDomain,
+              stats,
+              player,
+              result.faithToAttacker,
+              cardDomain,
+            );
+            faith = credited.faithMarkers;
+            faithByDomain = credited.faithByDomain;
+            stats = credited.stats;
+          }
+          if (result.faithToDefender > 0) {
+            const credited = creditFaithMarkers(
+              faith,
+              faithByDomain,
+              stats,
+              struck.player,
+              result.faithToDefender,
+              struck.domain ?? 'torgvar',
+              struck,
+            );
+            faith = credited.faithMarkers;
+            faithByDomain = credited.faithByDomain;
+            stats = credited.stats;
+          }
+          entries.push(
+            `Бросок атаки: ${describeDice(result.attackDice)}${
+              result.defenseDice.length > 0
+                ? `; защита: ${describeDice(result.defenseDice)}`
+                : ''
+            }.`,
+          );
           entries.push(result.summary);
+          if (operation.panicAfter) {
+            const panicTarget = units.find(unit => unit.id === struck.id);
+            if (
+              panicTarget &&
+              panicTarget.hp > 0 &&
+              !panicTarget.dead &&
+              !panicTarget.isItem
+            ) {
+              if (
+                isPanicImmuneWithAura(
+                  panicTarget,
+                  units,
+                  state.hexsonCenters,
+                )
+              ) {
+                entries.push(
+                  `«${panicTarget.name}»: Тест на Панику автоматически пройден.`,
+                );
+              } else {
+                const dice = rollPool({
+                  attack: 0,
+                  agility: 0,
+                  mastery: 0,
+                  defense: panicDefenseDice(
+                    panicTarget,
+                    units,
+                    state.hexsonCenters,
+                  ),
+                });
+                if (countAnySuccess(dice) > 0) {
+                  entries.push(
+                    `«${panicTarget.name}»: Тест на Панику → ${describeDice(dice)} — пройден.`,
+                  );
+                } else {
+                  const applied = addStateMarker(panicTarget, 'panic');
+                  units = units.map(unit =>
+                    unit.id === panicTarget.id ? applied.unit : unit,
+                  );
+                  entries.push(
+                    `«${panicTarget.name}»: Тест на Панику → ${describeDice(dice)} — провален, Маркер «Паника».`,
+                  );
+                }
+              }
+            }
+          }
           if (operation.blindNearby) {
             const nearby = units.filter(
               unit =>

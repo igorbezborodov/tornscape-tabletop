@@ -29,13 +29,20 @@ const card = {
   slug: 'despair',
   name: 'Отчаяние',
   faithCost: 0,
-  domains: [],
+  domains: ['noktiis'],
   tags: [],
 };
 store.setState({
   units: base.units.map(unit =>
     unit.id === p1.id || unit.id === p2.id
-      ? { ...unit, deployed: true, hp: 20, maxHp: 20, position: { q: 0, r: 0 } }
+      ? {
+          ...unit,
+          deployed: true,
+          hp: 20,
+          maxHp: 20,
+          position: { q: 0, r: 0 },
+          defensePool: { defense: 0, agility: 0 },
+        }
       : unit,
   ),
   setupStage: 'complete',
@@ -59,11 +66,33 @@ store.setState({
 });
 store.getState().prepareGodCard('despair');
 if (!store.getState().pendingGodCard) throw new Error('Карта не подготовлена');
-store.getState().playGodCard(p2.id);
-store.getState().passGodPriority();
-store.getState().passGodPriority();
+const originalRandom = Math.random;
+Math.random = () => 0;
+try {
+  store.getState().playGodCard(p2.id);
+  store.getState().passGodPriority();
+  store.getState().passGodPriority();
+} finally {
+  Math.random = originalRandom;
+}
 const after = store.getState();
 const target = after.units.find(unit => unit.id === p2.id)!;
+const logs = after.logs.map(entry => entry.text).join('\n');
 console.log('despair target hp', target.hp, after.logs[0]?.text);
-if (target.hp !== 15) throw new Error('Декларативный эффект Отчаяния не применился');
+if (target.hp !== 15) {
+  throw new Error(
+    `«Отчаяние» должно нанести 5 урона пятью критическими кубиками, сейчас ${target.hp}`,
+  );
+}
+if ((logs.match(/🟥/g) ?? []).length !== 5) {
+  throw new Error(`«Отчаяние» бросило не 5 Кубиков Атаки: ${logs}`);
+}
+if (after.faithByDomain.player1.noktiis !== 6) {
+  throw new Error(
+    `За 5 критических успехов не начислена Вера Ноктииса: ${after.faithByDomain.player1.noktiis}`,
+  );
+}
+if (!logs.includes('Тест на Панику')) {
+  throw new Error('«Отчаяние» не провело Тест на Панику цели');
+}
 console.log('OK god card registry');

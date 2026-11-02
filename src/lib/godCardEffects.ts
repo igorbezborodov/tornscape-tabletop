@@ -125,6 +125,7 @@ export type SimpleGodCardOperation =
       markerBefore?: StateMarker[];
       blindNearby?: number;
       burningIfFlammable?: boolean;
+      panicAfter?: boolean;
     }
   | { op: 'punishment' }
   | { op: 'returnUnit'; target: 'target' }
@@ -172,7 +173,21 @@ export const SIMPLE_GOD_CARD_EFFECTS: Record<
     { op: 'marker', markers: ['poisoned'], target: 'target' },
     { op: 'damage', amount: 1, target: 'target' },
   ],
-  despair: [{ op: 'damage', amount: 5, target: 'target' }],
+  despair: [
+    {
+      op: 'godAttack',
+      target: 'target',
+      panicAfter: true,
+      action: {
+        name: 'Отчаяние',
+        kind: 'rangedAttack',
+        timeCost: 0,
+        range: 99,
+        damage: 1,
+        pool: { attack: 5, agility: 0, mastery: 0 },
+      },
+    },
+  ],
   hellfire: [{ op: 'damage', amount: 4, target: 'target' }],
   sphere_of_fire: [{ op: 'damage', amount: 3, target: 'target' }],
   chain_lightning: [{ op: 'damage', amount: 3, target: 'target' }],
