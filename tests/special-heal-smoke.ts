@@ -83,6 +83,11 @@ try {
   }
   store.getState().resolveAbilityChoice(patient.id);
   state = store.getState();
+  if (!state.pendingActionRoll) {
+    throw new Error('«Исцеление» не открыло окно броска');
+  }
+  store.getState().continueActionRoll();
+  state = store.getState();
   const healed = state.units.find(item => item.id === patient.id)!;
   const actor = state.units.find(item => item.id === healer.id)!;
   if (healed.hp !== 8) {

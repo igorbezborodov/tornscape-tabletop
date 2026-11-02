@@ -5,6 +5,9 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [react()],
   build: {
+    // game-store намеренно остаётся единым чанком: он связан с persistence
+    // циклическим импортом. 510 КБ — рабочий предел для текущего движка.
+    chunkSizeWarningLimit: 510,
     rollupOptions: {
       output: {
         codeSplitting: {

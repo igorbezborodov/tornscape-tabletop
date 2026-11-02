@@ -265,6 +265,10 @@ import {
   makeTransformedUnit,
   sourceHasActiveSummon,
 } from '../lib/summons';
+import {
+  actionRollAgilityBudget,
+  rerollActionRollDice,
+} from '../lib/actionRolls';
 import { deployedUnits, unitFromRoster } from '../lib/unitFactory';
 import {
   specialActionCategory,
@@ -3066,6 +3070,17 @@ export type GameState = {
     unitId: string;
     actionId: string;
     dice: InitiativeRoll['dice'];
+    /** Ловкость уже использована для этого броска. */
+    agilityUsed?: boolean;
+    /** Кристаллы Эфира уже использованы для этого броска. */
+    crystalUsed?: boolean;
+    /** Отложенный эффект специального действия после броска. */
+    resolution?: {
+      kind: 'specialHeal' | 'specialDamage';
+      targetId: string;
+      tileName: string;
+      timeCost: number;
+    };
   } | null;
   /** Колода, очередь и текущий контекст Карт Эфирных Явлений. */
   ethereal: EtherealState;
@@ -3511,6 +3526,11 @@ export type GameState = {
   chooseInitiativeDie: (index: number) => void;
   confirmInitiativeChoice: () => void;
   continueActionRoll: () => void;
+  /** Переброс кубиков неатакующего действия Ловкостью или эфиром. */
+  rerollActionRoll: (
+    source: 'agility' | 'ether',
+    dieIds?: string[],
+  ) => void;
 
   beginActivation: (
     unitId: string,
@@ -16427,9 +16447,158 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   continueActionRoll: () => {
-    const pending = get().pendingActionRoll;
+    const state = get();
+    const pending = state.pendingActionRoll;
     if (!pending) return;
-    get().selectAction(pending.actionId);
+    if (!pending.resolution) {
+      get().selectAction(pending.actionId);
+      return;
+    }
+    const unit = state.units.find(item => item.id === pending.unitId);
+    const target = state.units.find(
+      item => item.id === pending.resolution!.targetId,
+    );
+    if (!unit || !target) {
+      set({ pendingActionRoll: null });
+      return;
+    }
+    const resolution = pending.resolution;
+    let units = state.units;
+    let stats = state.stats;
+    const entries: string[] = [];
+    const successes = countAnySuccess(pending.dice);
+    if (resolution.kind === 'specialHeal') {
+      const healed = Math.min(
+        successes,
+        Math.max(0, target.maxHp - target.hp),
+      );
+      const healedUnit: Unit = { ...target, hp: target.hp + healed };
+      units = units.map(item =>
+        item.id === target.id ? healedUnit : item,
+      );
+      queueLifeConduitHeal(healedUnit, healed);
+      entries.push(
+        `«${unit.name}» — «${resolution.tileName}»: бросок ${describeDice(pending.dice)} — «${target.name}» восстанавливает ${healed} Жизн${healed === 1 ? 'ь' : 'ей'} (${target.hp} → ${healedUnit.hp}/${target.maxHp}).`,
+      );
+    } else {
+      const damaged = damageUnit(
+        { ...state, units, stats },
+        target.id,
+        successes,
+      );
+      units = damaged.units;
+      stats = damaged.stats;
+      entries.push(
+        `«${unit.name}» — «${resolution.tileName}»: бросок ${describeDice(pending.dice)} — «${target.name}» теряет ${successes} Жизн${successes === 1 ? 'ь' : 'ей'}.`,
+        ...damaged.logs,
+      );
+    }
+    const actor = units.find(item => item.id === unit.id) ?? unit;
+    units = units.map(item =>
+      item.id === unit.id
+        ? {
+            ...actor,
+            timeMarkers: Math.max(0, actor.timeMarkers - resolution.timeCost),
+          }
+        : item,
+    );
+    set({
+      units,
+      stats,
+      activation: state.activation
+        ? {
+            ...state.activation,
+            usage: {
+              actionIds: [...state.activation.usage.actionIds, pending.actionId],
+              attackUsed: state.activation.usage.attackUsed,
+              timeSpent: state.activation.usage.timeSpent + resolution.timeCost,
+            },
+            selectedActionId: null,
+            selectedTargetId: null,
+            targetIds: [],
+            reachable: [],
+          }
+        : null,
+      pendingActionRoll: null,
+      pendingAbilityChoice: null,
+      reachable: [],
+    });
+    addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
+  },
+
+  rerollActionRoll: (source, dieIds) => {
+    const state = get();
+    const pending = state.pendingActionRoll;
+    if (!pending) return;
+    const unit = state.units.find(item => item.id === pending.unitId);
+    if (!unit) return;
+    const selected = (dieIds ?? []).filter(id =>
+      pending.dice.some(die => die.id === id),
+    );
+    if (selected.length === 0) {
+      log('Выберите кубики для переброса.', 'Шаг 6');
+      return;
+    }
+    if (source === 'agility') {
+      if (pending.agilityUsed) {
+        log('Ловкость уже использована в этом броске.', 'Шаг 6');
+        return;
+      }
+      const budget = actionRollAgilityBudget(pending.dice);
+      if (budget <= 0) {
+        log('Нет успехов Ловкости для переброса.', 'Шаг 6');
+        return;
+      }
+      const result = rerollActionRollDice(
+        pending.dice,
+        selected,
+        budget,
+        'agility',
+      );
+      if (result.count === 0) {
+        log('Ловкость не может перебрасывать Кубики Ловкости.', 'Шаг 6');
+        return;
+      }
+      set({
+        pendingActionRoll: {
+          ...pending,
+          dice: result.dice,
+          agilityUsed: true,
+        },
+      });
+      log(
+        `Ловкость: переброшено ${result.count} → ${describeDice(result.dice)}.`,
+        'Шаг 6',
+      );
+      return;
+    }
+    if (pending.crystalUsed) {
+      log('Кристаллы Эфира за этот бросок уже использованы.', 'Шаг 6');
+      return;
+    }
+    const available = state.crystals[unit.player] ?? 0;
+    if (available <= 0) {
+      log('Нет Кристаллов Эфира для переброса.', 'Шаг 6');
+      return;
+    }
+    const ids = selected.slice(0, available);
+    const result = rerollActionRollDice(pending.dice, ids, ids.length, 'ether');
+    if (result.count === 0) return;
+    set({
+      crystals: {
+        ...state.crystals,
+        [unit.player]: available - result.count,
+      },
+      pendingActionRoll: {
+        ...pending,
+        dice: result.dice,
+        crystalUsed: true,
+      },
+    });
+    log(
+      `Кристаллы Эфира: переброшено ${result.count} → ${describeDice(result.dice)}.`,
+      'Шаг 6',
+    );
   },
 
   beginActivation: (unitId, timeMarkersOverride, options) => {
@@ -18559,41 +18728,29 @@ export const useGameStore = create<GameState>((set, get) => ({
       let units = state.units;
       let stats = state.stats;
       const entries: string[] = [];
-      if (category === 'heal') {
+      if (category === 'heal' || category === 'damage') {
         const pool = tile.pool ?? { attack: 1, mastery: 0, agility: 0 };
-        const dice = rollPool(pool);
-        const successes = countAnySuccess(dice);
-        const healed = Math.min(
-          successes,
-          Math.max(0, target.maxHp - target.hp),
+        set({
+          pendingAbilityChoice: null,
+          pendingActionRoll: {
+            unitId: unit.id,
+            actionId: tile.id,
+            dice: rollPool(pool),
+            resolution: {
+              kind: category === 'heal' ? 'specialHeal' : 'specialDamage',
+              targetId: target.id,
+              tileName: tile.name,
+              timeCost: tile.timeCost,
+            },
+          },
+        });
+        log(
+          `«${tile.name}»: «${target.name}» — откройте окно броска и при необходимости перебросьте кубики до применения.`,
+          'Шаг 6',
         );
-        const healedUnit: Unit = {
-          ...target,
-          hp: target.hp + healed,
-        };
-        units = units.map(item =>
-          item.id === target.id ? healedUnit : item,
-        );
-        queueLifeConduitHeal(healedUnit, healed);
-        entries.push(
-          `«${unit.name}» — «${tile.name}»: ${describeDice(dice)} — «${target.name}» восстанавливает ${healed} Жизн${healed === 1 ? 'ь' : 'ей'} (${target.hp} → ${healedUnit.hp}/${target.maxHp}).`,
-        );
-      } else if (category === 'damage') {
-        const pool = tile.pool ?? { attack: 1, mastery: 0, agility: 0 };
-        const dice = rollPool(pool);
-        const successes = countAnySuccess(dice);
-        const damaged = damageUnit(
-          { ...state, units, stats },
-          target.id,
-          successes,
-        );
-        units = damaged.units;
-        stats = damaged.stats;
-        entries.push(
-          `«${unit.name}» — «${tile.name}»: ${describeDice(dice)} — «${target.name}» теряет ${successes} Жизн${successes === 1 ? 'ь' : 'ей'}.`,
-          ...damaged.logs,
-        );
-      } else if (category === 'swap') {
+        return;
+      }
+      if (category === 'swap') {
         units = units.map(item => {
           if (item.id === unit.id) {
             return { ...item, position: { ...target.position } };
