@@ -20,7 +20,8 @@ export type EquipmentProfile = {
     | 'stunCleanse'
     | 'slowCleanse'
     | 'defensive'
-    | 'movement';
+    | 'movement'
+    | 'faith';
 };
 
 const NONE: EquipmentProfile = {
@@ -61,7 +62,7 @@ const PROFILES: Record<string, EquipmentProfile> = {
   leather_sling: { attack: 2, defense: 0, mobility: 0, investigate: 0, utility: 0 },
   champions_glove: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 2 },
   seal_of_the_eradication_of_heresy: { attack: 0, defense: 1, mobility: 0, investigate: 0, utility: 3 },
-  seal_faith: { attack: 0, defense: 0, mobility: 0, investigate: 0, utility: 2 },
+  seal_faith: { attack: 0, defense: 0, mobility: 0, investigate: 0, utility: 2, consumable: 'faith' },
   seal_chasm_wings: { attack: 0, defense: 0, mobility: 3, investigate: 0, utility: 1, consumable: 'movement' },
   garkrand_seal: { attack: 0, defense: 3, mobility: 0, investigate: 0, utility: 0, consumable: 'defensive' },
   portal_stone: { attack: 0, defense: 0, mobility: 3, investigate: 0, utility: 2 },
@@ -195,14 +196,22 @@ export const equipmentActionScore = (
 
 export type ConsumableTag = NonNullable<EquipmentProfile['consumable']>;
 
-/** Ситуация, в которой бот решает, стоит ли менять Голод на Разгул. */
+/** Ситуация, в которой бот решает, стоит ли применять расходник. */
 export type ConsumableContext = {
   /** Бот собирается использовать Бег в этой Активации. */
   wantsRun?: boolean;
+  /** Миниатюре нужно сократить дистанцию до врага или цели. */
+  needsMovement?: boolean;
   /** Миниатюра под угрозой атаки до начала следующего Хода. */
   threatened?: boolean;
-  /** Миниатюра специализируется на ближнем бое. */
+  /** Миниатюра специализируется на ближнем бою. */
   meleeFocused?: boolean;
+  /** Враг умеет пробивать броню — актуальны «Укреплённые Пластины». */
+  armorPiercingIncoming?: boolean;
+  /** Рядом есть союзник, на которого можно перенести урон «Печатью Сотника». */
+  allyWithin1?: boolean;
+  /** Не хватает Веры на Карту Бога — актуальна «Печать Истовой Веры». */
+  wantsFaith?: boolean;
 };
 
 /** Приоритет расходников: лечение и снятие состояний раньше баффов. */
@@ -216,6 +225,7 @@ const CONSUMABLE_PRIORITY: ConsumableTag[] = [
   'slowCleanse',
   'defensive',
   'movement',
+  'faith',
 ];
 
 /** Первый расходник, который стоит применить сейчас. */
@@ -224,44 +234,91 @@ export const recommendedConsumable = (
     id: string;
     hp: number;
     maxHp: number;
+    timeMarkers?: number;
     stateMarkers: string[];
     statuses?: string[];
     equipment?: Array<{ slug: string; discarded?: boolean }>;
   },
   context: ConsumableContext = {},
 ): string | null => {
-  const candidates: Array<{ slug: string; tag: ConsumableTag }> = [];
+  const candidates: Array<{
+    slug: string;
+    tag: ConsumableTag;
+    score: number;
+  }> = [];
   const markers = new Set(unit.stateMarkers);
+  const missing = Math.max(0, unit.maxHp - unit.hp);
+  const lowHp = unit.hp <= Math.ceil(unit.maxHp / 2);
+  const threatened = Boolean(context.threatened);
   for (const item of unit.equipment ?? []) {
     if (item.discarded) continue;
     const tag = equipmentProfileFor(item.slug).consumable;
     if (!tag) continue;
-    if (tag === 'heal' && unit.hp >= unit.maxHp) continue;
-    if (tag === 'defensive' && item.slug === 'food_supplies') {
-      if (unit.statuses?.includes('rampage')) continue;
-      // Разгул запрещает Бег: не включаем его в план перед Рывком/Бегом.
-      if (context.wantsRun && unit.hp > 2) continue;
-      // При Голоде обмен оправдан, если миниатюра рискует погибнуть или
-      // не полагается на ближний бой. Иначе +1 атака/движение ценнее.
-      if (
-        unit.statuses?.includes('hunger') &&
-        !context.threatened &&
-        (context.meleeFocused || unit.hp > Math.ceil(unit.maxHp / 2))
-      ) {
-        continue;
+    let score = -1;
+    if (tag === 'heal') {
+      if (missing <= 0) continue;
+      score = 100 + missing * 2 + (markers.has('bleeding') ? 6 : 0);
+    } else if (tag === 'poisonCleanse') {
+      if (!markers.has('poisoned')) continue;
+      score = 92;
+    } else if (tag === 'markerCleanse') {
+      if (unit.stateMarkers.length === 0) continue;
+      score = 88 + unit.stateMarkers.length * 3;
+    } else if (tag === 'panicCleanse') {
+      if (!markers.has('panic')) continue;
+      score = 84;
+    } else if (tag === 'burningCleanse') {
+      if (!markers.has('burning')) continue;
+      score = 82;
+    } else if (tag === 'stunCleanse') {
+      if (!markers.has('stunned')) continue;
+      score = 70;
+    } else if (tag === 'slowCleanse') {
+      if (!markers.has('slowed')) continue;
+      score = 50;
+    } else if (tag === 'defensive') {
+      if (item.slug === 'food_supplies') {
+        if (unit.statuses?.includes('rampage')) continue;
+        // Разгул запрещает Бег: не включаем его в план перед Рывком/Бегом.
+        if (context.wantsRun && unit.hp > 2) continue;
+        // При Голоде обмен оправдан, если миниатюра рискует погибнуть или
+        // не полагается на ближний бой. Иначе +1 атака/движение ценнее.
+        if (
+          unit.statuses?.includes('hunger') &&
+          !threatened &&
+          (context.meleeFocused || unit.hp > Math.ceil(unit.maxHp / 2))
+        ) {
+          continue;
+        }
+        score = 35 + (lowHp ? 20 : 0) + (threatened ? 10 : 0);
+      } else {
+        // Защитные карты полезны не только при низком HP, но и под угрозой.
+        if (!threatened && !lowHp) continue;
+        if (item.slug === 'garkrand_seal' && !context.allyWithin1) continue;
+        score =
+          40 +
+          (lowHp ? 20 : 0) +
+          (threatened ? 12 : 0) +
+          (context.armorPiercingIncoming && item.slug === 'reinforced_plates'
+            ? 10
+            : 0);
       }
+    } else if (tag === 'movement') {
+      // Мобилизационные карты не тратятся, если сокращать дистанцию не нужно.
+      if (!context.needsMovement && !context.wantsRun) continue;
+      score = 30 + (context.needsMovement ? 8 : 0);
+    } else if (tag === 'faith') {
+      // Печать Истовой Веры тратит Маркер Времени и нужна только при
+      // нехватке Веры под карту из руки.
+      if (!context.wantsFaith || (unit.timeMarkers ?? 0) < 1) continue;
+      score = 25;
     }
-    if (tag === 'poisonCleanse' && !markers.has('poisoned')) continue;
-    if (tag === 'markerCleanse' && unit.stateMarkers.length === 0) continue;
-    if (tag === 'panicCleanse' && !markers.has('panic')) continue;
-    if (tag === 'burningCleanse' && !markers.has('burning')) continue;
-    if (tag === 'stunCleanse' && !markers.has('stunned')) continue;
-    if (tag === 'slowCleanse' && !markers.has('slowed')) continue;
-    if (tag === 'defensive' && unit.hp > Math.ceil(unit.maxHp / 2)) continue;
-    candidates.push({ slug: item.slug, tag });
+    if (score < 0) continue;
+    candidates.push({ slug: item.slug, tag, score });
   }
   candidates.sort(
     (a, b) =>
+      b.score - a.score ||
       CONSUMABLE_PRIORITY.indexOf(a.tag) - CONSUMABLE_PRIORITY.indexOf(b.tag),
   );
   return candidates[0]?.slug ?? null;

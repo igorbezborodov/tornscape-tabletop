@@ -22,6 +22,7 @@ import {
   type ConsumableContext,
 } from './equipment';
 import { hasKeyword } from '../lib/abilities';
+import { hexDistance } from '../lib/hex';
 import { unitDistance } from '../lib/footprint';
 import { threatAt } from './tactics';
 import type { AgentPriors } from '../lib/agentPriors';
@@ -173,14 +174,51 @@ export class AgentRunner {
           ),
         )
       : Number.POSITIVE_INFINITY;
+    const canMove = (unit.attackTiles ?? []).some(
+      tile => tile.kind === 'step' || tile.kind === 'run' || tile.kind === 'rush',
+    );
+    const nearestObjective = state.scenarioMarkers.length
+      ? Math.min(
+          ...state.scenarioMarkers.map(marker =>
+            hexDistance(unit.position, marker.position),
+          ),
+        )
+      : Number.POSITIVE_INFINITY;
     const context: ConsumableContext = {
       wantsRun:
         (unit.attackTiles ?? []).some(tile => tile.kind === 'run') &&
         nearestEnemy > (unit.runMovement ?? unit.movement * 2),
+      needsMovement:
+        canMove &&
+        (nearestEnemy > (unit.movement ?? 3) ||
+          nearestObjective > (unit.movement ?? 3)),
       threatened: threatAt(state, unit.player, unit, unit.position) > 0,
       meleeFocused:
         (unit.attackTiles ?? []).some(tile => tile.kind === 'meleeAttack') &&
         !(unit.attackTiles ?? []).some(tile => tile.kind === 'rangedAttack'),
+      armorPiercingIncoming: enemies.some(enemy =>
+        (enemy.attackTiles ?? []).some(
+          tile => Boolean(tile.armorPiercing) || Boolean(tile.breaching),
+        ),
+      ),
+      allyWithin1: state.units.some(
+        ally =>
+          ally.player === unit.player &&
+          ally.id !== unit.id &&
+          ally.deployed &&
+          !ally.reserve &&
+          !ally.dead &&
+          ally.hp > 0 &&
+          unitDistance(unit, ally, state.hexsonCenters) <= 1,
+      ),
+      wantsFaith: (state.godHand[unit.player] ?? []).some(card => {
+        const cost = godCardDomainCost(card);
+        return Object.entries(cost).some(
+          ([domain, amount]) =>
+            (state.faithByDomain[unit.player][domain as DomainSlug] ?? 0) <
+            amount,
+        );
+      }),
     };
     const slug = recommendedConsumable(unit, context);
     if (!slug) return null;

@@ -238,6 +238,75 @@ const healerPositionScore = (
   return Math.min(2.5, score);
 };
 
+const hasEquipment = (unit: Unit, slug: string): boolean =>
+  (unit.equipment ?? []).some(
+    item => item.slug === slug && !item.discarded,
+  );
+
+/**
+ * Позиция под ауры снаряжения: «Ядовитые Стрелы» должны накрывать максимум
+ * своих стрелков, «Изгоняющий Символ Веры» — союзников рядом, «Перчатка
+ * Чемпиона» — Зурбагов. Стрелки, в свою очередь, стараются не выпадать
+ * из ауры носителя.
+ */
+const equipmentAuraPositionScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  hex: HexCoord,
+): number => {
+  const moved = { ...unit, position: hex };
+  const allies = state.units.filter(
+    ally =>
+      ally.player === player &&
+      ally.id !== unit.id &&
+      ally.deployed &&
+      !ally.reserve &&
+      !ally.dead &&
+      ally.hp > 0,
+  );
+  const ranged = (candidate: Unit): boolean =>
+    (candidate.attackTiles ?? []).some(
+      tile => tile.kind === 'rangedAttack',
+    );
+  let score = 0;
+  if (hasEquipment(moved, 'poison_arrows')) {
+    const covered = [moved, ...allies].filter(
+      candidate =>
+        ranged(candidate) &&
+        unitDistance(moved, candidate, state.hexsonCenters) <= 1,
+    );
+    score += Math.min(1.8, Math.max(0, covered.length - 1) * 0.6 + 0.4);
+  }
+  if (ranged(moved)) {
+    const bearer = allies.find(
+      ally =>
+        hasEquipment(ally, 'poison_arrows') &&
+        unitDistance(moved, ally, state.hexsonCenters) <= 1,
+    );
+    if (bearer) score += 0.6;
+  }
+  if (hasEquipment(moved, 'symbol_of_faith')) {
+    score += Math.min(
+      0.6,
+      allies.filter(
+        ally => unitDistance(moved, ally, state.hexsonCenters) <= 1,
+      ).length * 0.2,
+    );
+  }
+  if (hasEquipment(moved, 'champions_glove')) {
+    score += Math.min(
+      0.5,
+      allies.filter(
+        ally =>
+          hasKeyword(ally, 'ЗУРБАГ') &&
+          unitDistance(moved, ally, state.hexsonCenters) <= 2,
+      ).length * 0.25,
+    );
+  }
+  return Math.min(2, score);
+};
+
 /** Грубая ценность миниатюры для оценок без «тяжёлых» зависимостей. */
 const quickUnitValue = (unit: Unit): number =>
   1 +
@@ -406,7 +475,8 @@ const positionScore = (
     safety +
     boilerPositionBonus(state, player, unit, hex) +
     conduitPositionScore(state, player, unit, hex) +
-    healerPositionScore(state, player, unit, hex)
+    healerPositionScore(state, player, unit, hex) +
+    equipmentAuraPositionScore(state, player, unit, hex)
   );
 };
 
@@ -1054,7 +1124,14 @@ const scoreAction = (
   }
   if (tile.kind === 'dispel') return 6;
   if (tile.kind === 'investigate') {
-    return 2 + equipmentInvestigateScore(unit) * 2;
+    const plan = battlePlanFor(state, player);
+    return (
+      2 +
+      equipmentInvestigateScore(unit) * 2 +
+      (investigateDiceFor(unit) > 1 ? 1.5 : 0) +
+      (state.whirlwinds.length > 0 ? 1 : 0) +
+      (plan.mode === 'objective' ? 0.8 : 0)
+    );
   }
   if (tile.kind === 'takeItem') {
     return scoreTakeItemAction(state, player, unit);
@@ -1335,6 +1412,7 @@ const scoreDeployment = (
     threatAt(state, player, unit, hex) * 1.1 +
     conduitPositionScore(state, player, unit, hex) +
     healerPositionScore(state, player, unit, hex) +
+    equipmentAuraPositionScore(state, player, unit, hex) +
     deploymentCounterScore(state, player, unit)
   );
 };
@@ -2573,6 +2651,19 @@ const scoreCommandBase = (
       }
       if (prompt.kind === 'bellyEmptying') {
         return scoreBellyEmptying(state, command.optionId);
+      }
+      if (prompt.kind === 'potion') {
+        if (command.optionId.startsWith('marker:')) {
+          const unit = unitById(
+            state,
+            String(prompt.payload?.unitId ?? ''),
+          );
+          const marker = command.optionId.slice('marker:'.length) as StateMarker;
+          return unit ? 2 + markerDangerFor(state, unit, marker) : 1;
+        }
+        if (command.optionId === 'confirm') return 3;
+        if (command.optionId === 'cancel') return 0;
+        return 1;
       }
       if (prompt.kind === 'rampageCancel') {
         return scoreRampageChoice(state, prompt, command, profile);
