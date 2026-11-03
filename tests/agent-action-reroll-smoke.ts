@@ -46,6 +46,7 @@ const choose = (
   dice: DieResult[],
   options: {
     crystals?: number;
+    fate?: boolean;
     resolution?: {
       kind: 'specialHeal' | 'specialDamage';
       targetHp: number;
@@ -53,11 +54,25 @@ const choose = (
   } = {},
 ) => {
   useGameStore.setState({
-    units: base.units.map(entry =>
-      entry.id === target.id
-        ? { ...entry, hp: options.resolution?.targetHp ?? entry.hp }
-        : entry,
-    ),
+    units: base.units.map(entry => {
+      if (entry.id === target.id) {
+        return { ...entry, hp: options.resolution?.targetHp ?? entry.hp };
+      }
+      if (entry.id === bot.id && options.fate) {
+        return {
+          ...entry,
+          equipment: [
+            {
+              slug: 'fate_cards',
+              name: 'Карты Судьбы',
+              points: 2,
+              discarded: false,
+            },
+          ],
+        };
+      }
+      return entry;
+    }),
     crystals: { player1: options.crystals ?? 0, player2: 0 },
     setupStage: 'complete',
     phase: 'activation',
@@ -127,6 +142,30 @@ const choose = (
   });
   if (command.type !== 'promptOption' || command.optionId !== 'continue') {
     throw new Error(`Бот потратил эфир без выгоды: ${JSON.stringify(command)}`);
+  }
+}
+
+// «Карты Судьбы»: бот выбирает только пустой Кубик Атаки, а успех сохраняет.
+{
+  const command = choose(
+    [
+      die('fate-success', 'attack', 'success'),
+      die('fate-blank', 'attack', 'blank'),
+    ],
+    {
+      fate: true,
+      resolution: { kind: 'specialHeal', targetHp: 5 },
+    },
+  );
+  if (
+    command.type !== 'promptOption' ||
+    !command.optionId.startsWith('actionReroll:fate:') ||
+    !command.optionId.includes('fate-blank') ||
+    command.optionId.includes('fate-success')
+  ) {
+    throw new Error(
+      `Бот не выбрал кубики для «Карт Судьбы»: ${JSON.stringify(command)}`,
+    );
   }
 }
 

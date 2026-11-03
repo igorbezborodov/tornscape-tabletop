@@ -105,12 +105,29 @@ try {
     throw new Error('Кристалл не отмечен использованным');
   }
 
-  // «Карты Судьбы» перебрасывают Кубики Атаки и сбрасываются.
-  setupRoll([die('fate-die', 'attack', 'blank')]);
-  useGameStore.getState().discardEquipment(hero.id, 'fate_cards', { allowBot: true });
+  // «Карты Судьбы» перебрасывают выбранные Кубики Атаки и сбрасываются.
+  setupRoll([
+    die('fate-chosen', 'attack', 'blank'),
+    die('fate-kept', 'attack', 'success'),
+  ]);
+  useGameStore
+    .getState()
+    .discardEquipment(hero.id, 'fate_cards', {
+      allowBot: true,
+      fateDieIds: ['fate-chosen'],
+    });
   state = useGameStore.getState();
-  if (state.pendingActionRoll?.dice[0]?.face !== 'critical') {
-    throw new Error('«Карты Судьбы» не перебросили Кубик Атаки');
+  const chosen = state.pendingActionRoll?.dice.find(
+    item => item.id === 'fate-chosen',
+  );
+  const kept = state.pendingActionRoll?.dice.find(
+    item => item.id === 'fate-kept',
+  );
+  if (chosen?.face !== 'critical') {
+    throw new Error('«Карты Судьбы» не перебросили выбранный Кубик Атаки');
+  }
+  if (kept?.face !== 'success') {
+    throw new Error('«Карты Судьбы» перебросили невыбранный Кубик Атаки');
   }
   if (
     !state.units

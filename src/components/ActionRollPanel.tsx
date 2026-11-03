@@ -25,6 +25,7 @@ const ActionRollPanel = () => {
   } = useGameStore();
   const [selectedAgility, setSelectedAgility] = useState<string[]>([]);
   const [selectedEther, setSelectedEther] = useState<string[]>([]);
+  const [selectedFate, setSelectedFate] = useState<string[]>([]);
 
   if (!pendingActionRoll) return null;
   const unit = units.find(item => item.id === pendingActionRoll.unitId);
@@ -41,7 +42,10 @@ const ActionRollPanel = () => {
   const fateCards = (unit.equipment ?? []).find(
     item => item.slug === 'fate_cards' && !item.discarded,
   );
-  const hasAttackDie = dice.some(die => die.type === 'attack');
+  const fateAttackDice = dice.filter(die => die.type === 'attack');
+  const fateIds = selectedFate.filter(id =>
+    fateAttackDice.some(die => die.id === id),
+  );
   const toggle = (
     id: string,
     current: string[],
@@ -188,22 +192,57 @@ const ActionRollPanel = () => {
         </div>
       )}
 
-      {fateCards && hasAttackDie && (
-        <button
-          type="button"
-          onClick={() => discardEquipment(unit.id, 'fate_cards')}
-          style={{
-            padding: '8px 10px',
-            borderRadius: 6,
-            border: '1px solid #8a6a3a',
-            background: '#4a3f1f',
-            color: '#fff',
-            cursor: 'pointer',
-            fontSize: 13,
-          }}
-        >
-          Сбросить «Карты Судьбы» и перебросить Кубики Атаки
-        </button>
+      {fateCards && fateAttackDice.length > 0 && (
+        <div>
+          <div style={{ opacity: 0.85, marginBottom: 5 }}>
+            «Карты Судьбы»: отметьте любые Кубики Атаки для переброса.
+          </div>
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 6 }}>
+            {fateAttackDice.map(die => {
+              const selected = fateIds.includes(die.id);
+              return (
+                <button
+                  key={die.id}
+                  type="button"
+                  onClick={() =>
+                    toggle(
+                      die.id,
+                      fateIds,
+                      setSelectedFate,
+                      fateAttackDice.length,
+                    )
+                  }
+                  style={dieButtonStyle(selected)}
+                >
+                  {DIE_META[die.type].glyph} {FACE_LABEL[die.face]}
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            disabled={fateIds.length === 0}
+            onClick={() => {
+              discardEquipment(unit.id, 'fate_cards', {
+                fateDieIds: fateIds,
+              });
+              setSelectedFate([]);
+            }}
+            style={{
+              padding: '8px 10px',
+              borderRadius: 6,
+              border: '1px solid #8a6a3a',
+              background: '#4a3f1f',
+              color: '#fff',
+              cursor: fateIds.length > 0 ? 'pointer' : 'not-allowed',
+              opacity: fateIds.length > 0 ? 1 : 0.55,
+              fontSize: 13,
+              width: '100%',
+            }}
+          >
+            Сбросить «Карты Судьбы» и перебросить выбранные ({fateIds.length})
+          </button>
+        </div>
       )}
 
       <button

@@ -687,11 +687,24 @@ const commandsForActionRoll = (state: GameState): AgentCommand[] => {
   const fateCards = (unit.equipment ?? []).find(
     item => item.slug === 'fate_cards' && !item.discarded,
   );
-  if (fateCards && pending.dice.some(die => die.type === 'attack')) {
-    commands.push({
-      type: 'promptOption',
-      optionId: 'actionReroll:fate',
-    });
+  const fateCandidates = pending.dice.filter(
+    die =>
+      die.type === 'attack' &&
+      die.face !== 'success' &&
+      die.face !== 'critical',
+  );
+  if (fateCards && fateCandidates.length > 0) {
+    for (const combo of rerollCombinations(
+      fateCandidates,
+      fateCandidates.length,
+    )) {
+      commands.push({
+        type: 'promptOption',
+        optionId: `actionReroll:fate:${combo
+          .map(die => die.id)
+          .join(',')}`,
+      });
+    }
   }
   return commands;
 };
@@ -968,6 +981,9 @@ const applyPromptOption = (optionId: string): boolean => {
         if (source === 'fate') {
           state.discardEquipment(pending.unitId, 'fate_cards', {
             allowBot: true,
+            ...(idsRaw !== undefined
+              ? { fateDieIds: idsRaw.split(',').filter(Boolean) }
+              : {}),
           });
           return true;
         }

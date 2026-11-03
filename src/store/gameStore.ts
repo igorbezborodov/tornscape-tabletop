@@ -3418,7 +3418,11 @@ export type GameState = {
   discardEquipment: (
     unitId: string,
     slug: string,
-    options?: { allowBot?: boolean },
+    options?: {
+      allowBot?: boolean;
+      /** Для «Карт Судьбы»: какие Кубики Атаки перебрасывать. */
+      fateDieIds?: string[];
+    },
   ) => void;
   /** Выбрать цель для сбрасываемого снаряжения. */
   chooseEquipmentChoice: (optionId: string) => void;
@@ -10306,16 +10310,35 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else if (slug === 'fate_cards') {
       const stage = state.pendingAttackStage;
       const pendingRoll = state.pendingActionRoll;
+      const explicit = options.fateDieIds !== undefined;
+      const fateDiceFor = (
+        dice: Array<{ id: string; type: string }>,
+      ): Set<string> => {
+        const attackDice = dice.filter(die => die.type === 'attack');
+        if (!explicit) return new Set(attackDice.map(die => die.id));
+        return new Set(
+          attackDice
+            .filter(die => options.fateDieIds!.includes(die.id))
+            .map(die => die.id),
+        );
+      };
       if (stage && stage.attackerId === unit.id) {
+        const selected = fateDiceFor(stage.attackDice);
+        if (selected.size === 0) {
+          log('«Карты Судьбы»: выберите хотя бы один Кубик Атаки.', 'Снаряжение');
+          return;
+        }
         const attackDice = stage.attackDice.map(die =>
-          die.type === 'attack' ? rerollDie(die) : die,
+          die.type === 'attack' && selected.has(die.id)
+            ? rerollDie(die)
+            : die,
         );
         const steps = [
           ...stage.steps,
           {
             step: 2,
             title: 'Карты Судьбы',
-            detail: `Все Кубики Атаки переброшены → ${describeDice(attackDice)}`,
+            detail: `${explicit ? 'Выбранные Кубики Атаки' : 'Все Кубики Атаки'} переброшены → ${describeDice(attackDice)}`,
           },
         ];
         set({
@@ -10326,16 +10349,25 @@ export const useGameStore = create<GameState>((set, get) => ({
             staged: { ...stage.staged, attackDice, steps },
           },
         });
-        entries.push('«Карты Судьбы»: все Кубики Атаки носителя переброшены.');
+        entries.push(
+          `«Карты Судьбы»: переброшено Кубиков Атаки — ${selected.size}.`,
+        );
       } else if (pendingRoll && pendingRoll.unitId === unit.id) {
+        const selected = fateDiceFor(pendingRoll.dice);
+        if (selected.size === 0) {
+          log('«Карты Судьбы»: выберите хотя бы один Кубик Атаки.', 'Снаряжение');
+          return;
+        }
         const dice = pendingRoll.dice.map(die =>
-          die.type === 'attack' ? rerollDie(die) : die,
+          die.type === 'attack' && selected.has(die.id)
+            ? rerollDie(die)
+            : die,
         );
         set({
           pendingActionRoll: { ...pendingRoll, dice },
         });
         entries.push(
-          `«Карты Судьбы»: Кубики Атаки действия переброшены → ${describeDice(dice)}.`,
+          `«Карты Судьбы»: переброшено Кубиков Атаки — ${selected.size} → ${describeDice(dice)}.`,
         );
       } else {
         log(

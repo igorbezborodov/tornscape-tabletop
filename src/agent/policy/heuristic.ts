@@ -2259,9 +2259,19 @@ const scoreActionReroll = (
   if (source === 'fate') {
     const attackDice = pending.dice.filter(die => die.type === 'attack');
     if (attackDice.length === 0) return -1;
-    const attackSuccesses = actionRollSuccesses(attackDice);
+    const selected =
+      ids.length > 0
+        ? attackDice.filter(die => ids.includes(die.id))
+        : attackDice;
+    if (ids.length > 0 && selected.length !== ids.length) return -1;
+    const selectedSuccesses = actionRollSuccesses(selected);
     expected =
-      current - attackSuccesses + attackDice.length * actionDieSuccessChance('attack');
+      current -
+      selectedSuccesses +
+      selected.reduce(
+        (sum, die) => sum + actionDieSuccessChance(die.type),
+        0,
+      );
     cost = 1.2;
   } else {
     if (source !== 'agility' && source !== 'ether') return -1;
