@@ -1,6 +1,9 @@
 import {
+  ambushEntryHexes,
   boilerKindOf,
   canSeeInState,
+  fitsInDeploymentZone,
+  flankEntryHexes,
   godCardDomainCost,
   reflectorTargetAllowed,
   specialActionAvailable,
@@ -15,6 +18,7 @@ import { hexDistance, hexKey, hexsonDistance, hexsonOf } from '../../lib/hex';
 import {
   attackDistance,
   unitDistance,
+  unitFootprint,
   unitsAdjacent,
 } from '../../lib/footprint';
 import { hasKeyword } from '../../lib/abilities';
@@ -524,6 +528,96 @@ const scoreActivation = (
   );
 };
 
+const unitActionTiles = (unit: Unit) => [
+  ...(unit.attackTiles ?? []),
+  ...(unit.specialAttackTiles ?? []),
+  ...(unit.temporaryActionTiles ?? []),
+];
+
+const airdropTileFor = (unit: Unit) =>
+  unitActionTiles(unit).find(
+    tile => specialActionCategory(tile) === 'airdrop',
+  );
+
+/** Свободные Гексы приземления в пределах 2 Гексонов от точки взлёта. */
+const airdropLandingHexes = (
+  state: GameState,
+  unit: Unit,
+): HexCoord[] => {
+  const origin = unit.airborneOrigin ?? unit.position;
+  const originCenter = hexsonOf(origin, state.hexsonCenters);
+  const occupied = new Set(
+    state.units
+      .filter(
+        item =>
+          item.id !== unit.id &&
+          item.deployed &&
+          !item.dead &&
+          item.hp > 0,
+      )
+      .flatMap(item =>
+        unitFootprint(item, state.hexsonCenters).hexes,
+      )
+      .map(hexKey),
+  );
+  return state.grid.filter(hex => {
+    if (occupied.has(hexKey(hex))) return false;
+    const center = hexsonOf(hex, state.hexsonCenters);
+    return hexsonDistance(originCenter, center) <= 2;
+  });
+};
+
+const bestAirdropLandingScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+): number => {
+  const landings = airdropLandingHexes(state, unit);
+  if (landings.length === 0) return Number.NEGATIVE_INFINITY;
+  return Math.max(
+    ...landings.map(hex => positionScore(state, player, unit, hex)),
+  );
+};
+
+const scoreAirdropAction = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+): number => {
+  const best = bestAirdropLandingScore(state, player, unit);
+  if (!Number.isFinite(best)) return -4;
+  // Приземление обязательно, если миниатюра уже в небе; выбираем лучшую
+  // площадку, но не уходим в минус из-за одной угрозы.
+  return Math.max(2, 2 + best * 0.5);
+};
+
+/**
+ * «Взлететь в небо» оценивается как подготовка к «Удару с небес»:
+ * сравнение текущей позиции с лучшей площадкой приземления, бонус удара
+ * и стоимость двух действий.
+ */
+const scoreFlightAction = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  tile: NonNullable<ReturnType<typeof actionById>>,
+): number => {
+  if (unit.airborne) return -4;
+  const airdrop = airdropTileFor(unit);
+  if (!airdrop) return -2;
+  const best = bestAirdropLandingScore(state, player, unit);
+  if (!Number.isFinite(best)) return -2;
+  const current = positionScore(state, player, unit, unit.position);
+  const gain = best - current;
+  const chainReady =
+    unit.timeMarkers >=
+    (tile.timeCost ?? 1) + (airdrop.timeCost ?? 1);
+  const benefit = gain + 2.2;
+  if (benefit < 3.2) return -1.5;
+  if (!chainReady && benefit < 5) return -1.5;
+  return 3 + benefit + (chainReady ? 1 : 0);
+};
+
 const scoreSpecialAction = (
   state: GameState,
   player: PlayerId,
@@ -542,8 +636,12 @@ const scoreSpecialAction = (
   );
   const inRange = (other: Unit): boolean =>
     unitDistance(unit, other, state.hexsonCenters) <= Math.max(1, tile.range);
-  if (category === 'airdrop') return unit.airborne ? 12 : -4;
-  if (category === 'flight') return unit.airborne ? -4 : -2;
+  if (category === 'airdrop') {
+    return unit.airborne ? scoreAirdropAction(state, player, unit) : -4;
+  }
+  if (category === 'flight') {
+    return unit.airborne ? -4 : scoreFlightAction(state, player, unit, tile);
+  }
   if (category === 'heal') {
     const wounded = allies.filter(ally => inRange(ally) && ally.hp < ally.maxHp);
     if (wounded.length === 0) return -4;
@@ -786,6 +884,67 @@ const scoreDeployment = (
     whirlwindPlan -
     threatAt(state, player, unit, hex) * 1.1
   );
+};
+
+const bestNormalDeploymentScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+): number => {
+  const zone = state.deploymentZones.find(item => item.player === player);
+  if (!zone) return 0;
+  const orientations =
+    unit.size === 'infantry'
+      ? [unit.orientation ?? 0]
+      : [0, 1, 2, 3, 4, 5];
+  let best = Number.NEGATIVE_INFINITY;
+  for (const hex of state.grid) {
+    for (const orientation of orientations) {
+      if (!fitsInDeploymentZone(state, zone, unit, hex, orientation)) {
+        continue;
+      }
+      best = Math.max(
+        best,
+        scoreDeployment(state, player, unit.id, hex),
+      );
+    }
+  }
+  return Number.isFinite(best) ? best : 0;
+};
+
+/**
+ * Выход с фланга/из засады — это не «бесплатная» расстановка: миниатюра
+ * теряет текущую Активацию. Поэтому свойство выбирается только если
+ * позиция выхода существенно лучше обычной расстановки.
+ */
+const scoreSpecialDeployment = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  kind: 'flank' | 'ambush',
+): number => {
+  const entryHexes =
+    kind === 'flank'
+      ? flankEntryHexes(state, unit)
+      : ambushEntryHexes(state, unit);
+  if (entryHexes.length === 0) return -1000;
+  const entry = Math.max(
+    ...entryHexes.map(hex => positionScore(state, player, unit, hex)),
+  );
+  const normal = bestNormalDeploymentScore(state, player, unit);
+  const melee = (unit.attackTiles ?? []).some(
+    tile => tile.kind === 'meleeAttack',
+  );
+  const ranged = (unit.attackTiles ?? []).some(
+    tile => tile.kind === 'rangedAttack',
+  );
+  const roleBonus =
+    (kind === 'flank' ? (melee ? 0.5 : 0) : (ranged ? 0.6 : 0.2)) -
+    (unit.isLeader ? 0.8 : 0);
+  const delayPenalty = kind === 'flank' ? 2.2 : 1.8;
+  const advantage = entry - normal - delayPenalty + roleBonus;
+  if (advantage <= 0.5) return normal - 1;
+  return normal + 1.2 + advantage * 0.7;
 };
 
 const optionScore = (optionId: string): number => {
@@ -1560,9 +1719,18 @@ const scoreCommand = (
       return 0;
     case 'deployToReserve':
       return -2;
-    case 'deployToFlank':
-    case 'deployToAmbush':
-      return 0.5;
+    case 'deployToFlank': {
+      const unit = unitById(state, command.unitId);
+      return unit
+        ? scoreSpecialDeployment(state, player, unit, 'flank')
+        : 0.5;
+    }
+    case 'deployToAmbush': {
+      const unit = unitById(state, command.unitId);
+      return unit
+        ? scoreSpecialDeployment(state, player, unit, 'ambush')
+        : 0.5;
+    }
     case 'finishDeployment':
       return 1;
     case 'selectAction': {
@@ -1705,6 +1873,19 @@ const scoreCommand = (
             Number.isFinite(r)
           ) {
             return positionScore(state, player, unit, { q: q!, r: r! });
+          }
+        }
+        if (
+          (purpose === 'flankEntry' || purpose === 'ambushEntry') &&
+          typeof prompt.payload?.unitId === 'string'
+        ) {
+          const unit = unitById(state, prompt.payload.unitId);
+          const [q, r] = command.optionId.split(',').map(Number);
+          if (unit && Number.isFinite(q) && Number.isFinite(r)) {
+            return (
+              positionScore(state, player, unit, { q: q!, r: r! }) +
+              (purpose === 'ambushEntry' ? 0.8 : 0.2)
+            );
           }
         }
       }

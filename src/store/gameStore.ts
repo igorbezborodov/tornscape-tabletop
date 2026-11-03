@@ -407,7 +407,7 @@ const freeHexWithinOneHexson = (
 };
 
 /** Варианты выхода «Атакой с Фланга»: край поля, свободно, вдали от врагов. */
-const flankEntryHexes = (state: GameState, unit: Unit): HexCoord[] => {
+export const flankEntryHexes = (state: GameState, unit: Unit): HexCoord[] => {
   const gridKeys = new Set(state.grid.map(hexKey));
   const occupied = occupiedHexKeys(
     deployedUnits(state.units).filter(item => item.id !== unit.id),
@@ -497,7 +497,7 @@ const strikeShadowHexes = (state: GameState, unit: Unit): HexCoord[] => {
 const hasAmbushRule = (unit: Unit): boolean =>
   hasAbility(unit, 'ЗАСАДА') || hasAbility(unit, 'ЛЕСНАЯ ЗАСАДА');
 
-const ambushEntryHexes = (state: GameState, unit: Unit): HexCoord[] => {
+export const ambushEntryHexes = (state: GameState, unit: Unit): HexCoord[] => {
   const coverHexes = strikeShadowHexes(state, unit);
   if (!hasAbility(unit, 'ЛЕСНАЯ ЗАСАДА')) return coverHexes;
   const occupied = occupiedHexKeys(
