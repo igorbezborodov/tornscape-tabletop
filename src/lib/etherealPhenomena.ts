@@ -14,7 +14,7 @@ import type {
   StateMarker,
   Unit,
 } from '../types/game';
-import { STATE_MARKER_ORDER } from '../types/game';
+import { STATE_DIE_FACES } from '../types/game';
 
 export type EtherealPhenomenonSlug =
   | 'wandering_fire'
@@ -312,9 +312,17 @@ export const orderEtherealDraws = (draws: EtherealDraw[]): EtherealDraw[] =>
     )
     .map(({ draw }) => draw);
 
-/** Бросок Кубика Состояний: одно из шести значений. */
-export const rollStateMarker = (): StateMarker =>
-  STATE_MARKER_ORDER[Math.floor(Math.random() * STATE_MARKER_ORDER.length)];
+/** Бросок Кубика Состояний: номер грани и соответствующий Маркер. */
+export const rollStateDie = (): { face: number; marker: StateMarker } => {
+  const index = Math.floor(Math.random() * STATE_DIE_FACES.length);
+  return {
+    face: index + 1,
+    marker: STATE_DIE_FACES[index] ?? 'poisoned',
+  };
+};
+
+/** Бросок Кубика Состояний: только выпавший Маркер. */
+export const rollStateMarker = (): StateMarker => rollStateDie().marker;
 
 export const etherealCardFor = (draw: EtherealDraw): EtherealPhenomenon =>
   ETHEREAL_PHENOMENA[draw.card];

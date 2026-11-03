@@ -232,7 +232,7 @@ import {
   etherealTable,
   makeEtherealDraw,
   orderEtherealDraws,
-  rollStateMarker,
+  rollStateDie,
   shuffleEtherealDeck,
   type EtherealContext,
   type EtherealPhenomenonSlug,
@@ -13200,25 +13200,27 @@ export const useGameStore = create<GameState>((set, get) => ({
           continue;
         }
         if (operation.op === 'randomMarkers') {
-          const rolled = Array.from({ length: operation.count }, () =>
-            STATE_MARKER_ORDER[
-              Math.floor(Math.random() * STATE_MARKER_ORDER.length)
-            ],
+          const rolls = Array.from({ length: operation.count }, () =>
+            rollStateDie(),
           );
-          addMarkers(target.id, rolled);
+          addMarkers(
+            target.id,
+            rolls.map(roll => roll.marker),
+          );
           entries.push(
-            `«${card.name}»: выпали «${rolled
-              .map(marker => STATE_MARKER_LABEL[marker])
-              .join('», «')}».`,
+            `«${card.name}»: броски Кубика Состояний — ${rolls
+              .map(roll => `${roll.face} («${STATE_MARKER_LABEL[roll.marker]}»)`)
+              .join(', ')}.`,
           );
           continue;
         }
         if (operation.op === 'chaosRay') {
-          const marker =
-            STATE_MARKER_ORDER[
-              Math.floor(Math.random() * STATE_MARKER_ORDER.length)
-            ];
+          const roll = rollStateDie();
+          const marker = roll.marker;
           addMarkers(target.id, [marker]);
+          entries.push(
+            `«${card.name}»: бросок Кубика Состояний — ${roll.face} («${STATE_MARKER_LABEL[marker]}»).`,
+          );
           const damageType: DamageType =
             marker === 'burning'
               ? 'fire'
@@ -21560,16 +21562,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       const dice = rollPool(actionPool);
       let units = state.units;
       if (countAnySuccess(dice) > 0) {
-        const marker =
-          STATE_MARKER_ORDER[Math.floor(Math.random() * STATE_MARKER_ORDER.length)];
+        const roll = rollStateDie();
         for (const enemy of affected) {
           const current = units.find(item => item.id === enemy.id);
           if (!current) continue;
-          const applied = addStateMarker(current, marker);
+          const applied = addStateMarker(current, roll.marker);
           units = units.map(item => (item.id === enemy.id ? applied.unit : item));
         }
         log(
-          `«Граната Хаоса»: ${describeDice(dice)}; все цели в Гексоне получают Маркер «${STATE_MARKER_LABEL[marker]}».`,
+          `«Граната Хаоса»: ${describeDice(dice)}; бросок Кубика Состояний — ${roll.face} («${STATE_MARKER_LABEL[roll.marker]}»); все цели в Гексоне получают Маркер «${STATE_MARKER_LABEL[roll.marker]}».`,
           'Снаряжение',
         );
       } else {
@@ -29614,7 +29615,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       logs.push(...applied.logs);
     };
 
-    const applyMarker = (unitId: string, marker: StateMarker): void => {
+    const applyMarker = (
+      unitId: string,
+      marker: StateMarker,
+      sourceIsHuge = false,
+    ): void => {
       const current = units.find(item => item.id === unitId);
       if (!current || current.hp <= 0 || current.dead) return;
       if (etherealMarkerBlocked(current, marker)) {
@@ -29623,7 +29628,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
-      const applied = addStateMarker(current, marker);
+      const applied = addStateMarker(current, marker, sourceIsHuge);
       if (applied.applied) {
         units = units.map(item => (item.id === unitId ? applied.unit : item));
         logs.push(`«${current.name}» получает Маркер «${STATE_MARKER_LABEL[marker]}».`);
@@ -30150,11 +30155,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           break;
         }
         for (let index = 0; index < 2; index++) {
-          const marker = rollStateMarker();
+          const roll = rollStateDie();
           logs.push(
-            `Бросок Кубика Состояний ${index + 1}: «${STATE_MARKER_LABEL[marker]}».`,
+            `Бросок Кубика Состояний ${index + 1}: ${roll.face} — «${STATE_MARKER_LABEL[roll.marker]}».`,
           );
-          applyMarker(unit.id, marker);
+          applyMarker(unit.id, roll.marker);
         }
         finish();
         break;
@@ -30174,14 +30179,21 @@ export const useGameStore = create<GameState>((set, get) => ({
               !item.dead &&
               etherealFootprintWithin(state, item, whirlwindPosition, 2),
           );
-          openChoice(
-            'tornadoEnemy',
-            `${card.name}: выберите врага в пределах 2 Гексонов от Вихря`,
-            targets.map(item => ({
-              id: item.id,
-              label: `${item.name} (${item.hp}/${item.maxHp})`,
-            })),
+          if (targets.length === 0) {
+            logs.push(
+              '«Эфирный Смерч»: в пределах 2 Гексонов от Вихря нет врагов — эффект не применяется.',
+            );
+            finish();
+            break;
+          }
+          const roll = rollStateDie();
+          logs.push(
+            `«Эфирный Смерч»: бросок Кубика Состояний — ${roll.face} («${STATE_MARKER_LABEL[roll.marker]}»).`,
           );
+          for (const target of targets) {
+            applyMarker(target.id, roll.marker, unit.size === 'huge');
+          }
+          finish();
           break;
         }
         const current = units.find(item => item.id === unit.id);
@@ -31099,12 +31111,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         finishChoice();
         return;
       }
-      const marker = rollStateMarker();
+      const roll = rollStateDie();
+      const marker = roll.marker;
       if (etherealMarkerBlocked(target, marker)) {
         finishChoice();
         addLogs([
           {
-            text: `«Эфирный Смерч»: «${target.name}» имеет Защиту — Маркер «${STATE_MARKER_LABEL[marker]}» не накладывается.`,
+            text: `«Эфирный Смерч»: бросок Кубика Состояний — ${roll.face} («${STATE_MARKER_LABEL[marker]}»). «${target.name}» имеет Защиту — Маркер не накладывается.`,
             step: 'Эфирные Явления',
           },
         ]);
@@ -31118,7 +31131,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       addLogs([
         {
           text: applied.applied
-            ? `«Эфирный Смерч»: «${target.name}» получает Маркер «${STATE_MARKER_LABEL[marker]}».`
+            ? `«Эфирный Смерч»: бросок Кубика Состояний — ${roll.face} («${STATE_MARKER_LABEL[marker]}»). «${target.name}» получает Маркер «${STATE_MARKER_LABEL[marker]}».`
             : applied.reason ?? 'Маркер не применён.',
           step: 'Эфирные Явления',
         },

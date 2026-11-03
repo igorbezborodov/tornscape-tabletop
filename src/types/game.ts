@@ -126,7 +126,7 @@ export const STATE_MARKER_ICON: Record<StateMarker, string> = {
   discharged: '🔋',
 };
 
-/** Порядок граней кубика состояний — используется для случайного маркера. */
+/** Порядок Маркеров Состояний для интерфейса и случайных эффектов. */
 export const STATE_MARKER_ORDER: StateMarker[] = [
   'burning',
   'slowed',
@@ -134,6 +134,20 @@ export const STATE_MARKER_ORDER: StateMarker[] = [
   'stunned',
   'bleeding',
   'panic',
+];
+
+/**
+ * Грани Кубика Состояний:
+ * 1 — Отравлен, 2 — Замедлен, 3 — Оглушён, 4 — Горение,
+ * 5 — Замедлен, 6 — Кровотечение.
+ */
+export const STATE_DIE_FACES: StateMarker[] = [
+  'poisoned',
+  'slowed',
+  'stunned',
+  'burning',
+  'slowed',
+  'bleeding',
 ];
 
 /**
