@@ -4324,9 +4324,9 @@ const placeReserveGroupMembers = (args: {
   return { units, logs, error: null };
 };
 
-type BoilerKind = 'soup' | 'fish' | 'sausage';
+export type BoilerKind = 'soup' | 'fish' | 'sausage';
 
-const boilerKindOf = (item: Unit): BoilerKind | null => {
+export const boilerKindOf = (item: Unit): BoilerKind | null => {
   if (/Суп|Бул-Рагв/i.test(item.name)) return 'soup';
   if (/Рыб/i.test(item.name)) return 'fish';
   if (/Колбас/i.test(item.name)) return 'sausage';

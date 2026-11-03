@@ -1,9 +1,12 @@
 import {
+  boilerKindOf,
   canSeeInState,
   godCardDomainCost,
   reflectorTargetAllowed,
   specialActionAvailable,
   specialActionCategory,
+  takeItemCandidates,
+  type BoilerKind,
   type GameState,
 } from '../../store/gameStore';
 import { actionById } from '../../lib/actions';
@@ -179,7 +182,8 @@ const positionScore = (
     vortex +
     smoke +
     investigateSpot +
-    safety
+    safety +
+    boilerPositionBonus(state, player, unit, hex)
   );
 };
 
@@ -249,6 +253,238 @@ const bestEnemyAttackScore = (
   return Math.max(...enemies.map(enemy => attackScore(state, unit, enemy)));
 };
 
+const isBrugmar = (unit: Unit): boolean => hasKeyword(unit, 'БРУМГАР');
+
+const fieldBoilers = (state: GameState, player: PlayerId): Unit[] =>
+  state.units.filter(
+    item =>
+      item.player === player &&
+      item.isItem &&
+      item.deployed &&
+      !item.reserve &&
+      !item.dead &&
+      item.hp > 0 &&
+      !item.boundToUnitId &&
+      boilerKindOf(item) !== null,
+  );
+
+const carriedBoiler = (state: GameState, unit: Unit): Unit | undefined =>
+  state.units.find(
+    item =>
+      item.player === unit.player &&
+      item.isItem &&
+      item.boundToUnitId === unit.id &&
+      !item.dead &&
+      item.hp > 0 &&
+      boilerKindOf(item) !== null,
+  );
+
+/**
+ * Насколько конкретный котёл нужен носителю сейчас.
+ * Суп — лечение/Разгул, рыба — мобильность, колбаса — ближний бой.
+ */
+const boilerNeedScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  kind: BoilerKind,
+): number => {
+  const missing = Math.max(0, unit.maxHp - unit.hp);
+  const enemies = enemiesOf(state, player);
+  const nearest = nearestEnemyDistance(state, player, unit.position);
+  const incoming = threatAt(state, player, unit, unit.position);
+  const meleeFocused =
+    (unit.attackTiles ?? []).some(tile => tile.kind === 'meleeAttack') &&
+    !(unit.attackTiles ?? []).some(tile => tile.kind === 'rangedAttack');
+  if (kind === 'soup') {
+    let value = 0;
+    if (missing > 0) value += 1.4 + Math.min(2, missing) * 0.8;
+    if (!unit.statuses.includes('rampage') && (missing > 0 || incoming > 0)) {
+      value += 0.8;
+    }
+    if (incoming > 0) value += 0.8;
+    if (unit.statuses.includes('rampage') && missing === 0) value -= 3;
+    // При Голоде обмен на Разгул оправдан только как лечение или защита.
+    if (
+      unit.statuses.includes('hunger') &&
+      meleeFocused &&
+      missing === 0 &&
+      incoming === 0
+    ) {
+      value -= 1;
+    }
+    return value;
+  }
+  if (kind === 'fish') {
+    const movement = unit.runMovement ?? unit.movement * 2;
+    const needsReach = nearest > movement;
+    const objective = state.scenarioMarkers.length
+      ? Math.min(
+          ...state.scenarioMarkers.map(marker =>
+            hexDistance(unit.position, marker.position),
+          ),
+        )
+      : 0;
+    return needsReach || objective > movement ? 1.8 : -0.5;
+  }
+  const meleeTargets = enemies.filter(
+    enemy => unitDistance(unit, enemy, state.hexsonCenters) <= 1,
+  );
+  const inChargeRange = enemies.some(
+    enemy =>
+      unitDistance(unit, enemy, state.hexsonCenters) <=
+      (unit.runMovement ?? unit.movement * 2) + 1,
+  );
+  let value =
+    (meleeTargets.length > 0 ? 2.4 : 0) +
+    (inChargeRange ? 0.8 : 0);
+  if (
+    (unit.meleeAttackBonusUntilActivation ?? 0) > 0 ||
+    (unit.meleeMasteryBonusUntilActivation ?? 0) > 0
+  ) {
+    value -= 1.5;
+  }
+  return value;
+};
+
+/** Насколько стоит активировать именно эту миниатюру ради котла. */
+const boilerPlanScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+): number => {
+  if (!isBrugmar(unit) || unit.isItem) return 0;
+  const carried = carriedBoiler(state, unit);
+  if (carried) {
+    const kind = boilerKindOf(carried);
+    if (!kind) return 0;
+    return Math.min(2, Math.max(0, boilerNeedScore(state, player, unit, kind)));
+  }
+  let best = 0;
+  const movement = unit.runMovement ?? unit.movement * 2;
+  for (const item of fieldBoilers(state, player)) {
+    const kind = boilerKindOf(item);
+    if (!kind) continue;
+    const need = boilerNeedScore(state, player, unit, kind);
+    if (need <= 0) continue;
+    const distance = unitDistance(unit, item, state.hexsonCenters);
+    if (distance <= 1) {
+      best = Math.max(best, need * 1.1);
+    } else if (distance <= movement + 1) {
+      best = Math.max(best, need * 0.45);
+    } else if (distance <= movement * 3 + 1) {
+      best = Math.max(best, need * 0.2 - distance * 0.03);
+    }
+  }
+  return Math.min(3, best);
+};
+
+const boilerPositionBonus = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  hex: HexCoord,
+): number => {
+  if (!isBrugmar(unit) || unit.isItem) return 0;
+  const moved = { ...unit, position: hex };
+  let best = 0;
+  for (const item of fieldBoilers(state, player)) {
+    const kind = boilerKindOf(item);
+    if (!kind) continue;
+    const need = boilerNeedScore(state, player, unit, kind);
+    if (need <= 0) continue;
+    const current = unitDistance(unit, item, state.hexsonCenters);
+    const after = unitDistance(moved, item, state.hexsonCenters);
+    if (after <= 1) {
+      best = Math.max(best, Math.min(2.5, need * 0.8));
+    } else if (after < current) {
+      best = Math.max(best, Math.min(1, need * 0.18));
+    }
+  }
+  return best;
+};
+
+const scoreTakeItemAction = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+): number => {
+  if (!isBrugmar(unit)) return 2;
+  let best = 2;
+  for (const candidate of takeItemCandidates(state, unit)) {
+    if (candidate.kind !== 'item') continue;
+    const item = unitById(state, candidate.targetId);
+    const kind = item ? boilerKindOf(item) : null;
+    if (!kind) continue;
+    const need = boilerNeedScore(state, player, unit, kind);
+    if (need > 0) best = Math.max(best, 2 + need * 1.1);
+  }
+  return best;
+};
+
+const scoreBoilerAction = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  tile: { id: string },
+): number | null => {
+  const match = /^item-boiler:([^:]+):(.+)$/.exec(tile.id);
+  if (!match || !isBrugmar(unit)) return null;
+  const kind = match[1] as BoilerKind;
+  if (kind !== 'soup' && kind !== 'fish' && kind !== 'sausage') return null;
+  const item = unitById(state, match[2]!);
+  if (
+    !item ||
+    item.boundToUnitId !== unit.id ||
+    item.hp <= 0 ||
+    item.dead
+  ) {
+    return null;
+  }
+  const need = boilerNeedScore(state, player, unit, kind);
+  return need > 0 ? 2 + need : -1;
+};
+
+const scoreTakeItemChoice = (
+  state: GameState,
+  prompt: AgentPrompt,
+  command: AgentCommand,
+): number => {
+  if (command.type !== 'promptOption') return 0;
+  const pending = state.pendingTakeItem;
+  const selectedId =
+    pending?.selectedId ??
+    (typeof prompt.payload?.selectedId === 'string'
+      ? prompt.payload.selectedId
+      : null);
+  if (command.optionId === 'cancel') return selectedId ? 0.5 : 0;
+  if (command.optionId === 'resolve') {
+    if (!pending) return selectedId ? 3 : 0;
+    const selected = pending.candidates.find(
+      candidate => candidate.id === selectedId,
+    );
+    if (!selected) return 0;
+    if (selected.kind !== 'item') return 3;
+    const item = unitById(state, selected.targetId);
+    const kind = item ? boilerKindOf(item) : null;
+    const unit = unitById(state, pending.unitId);
+    if (!kind || !unit) return 3;
+    if (!isBrugmar(unit)) return 0;
+    return 3 + Math.max(0, boilerNeedScore(state, unit.player, unit, kind)) * 1.1;
+  }
+  if (!pending) return 2;
+  const candidate = pending.candidates.find(
+    item => item.id === command.optionId,
+  );
+  if (!candidate || candidate.kind !== 'item') return 2;
+  const item = unitById(state, candidate.targetId);
+  const kind = item ? boilerKindOf(item) : null;
+  const unit = unitById(state, pending.unitId);
+  if (!kind || !unit) return 2;
+  if (!isBrugmar(unit)) return 0;
+  return 2 + Math.max(0, boilerNeedScore(state, unit.player, unit, kind)) * 1.1;
+};
+
 const scoreActivation = (
   state: GameState,
   player: PlayerId,
@@ -283,7 +519,8 @@ const scoreActivation = (
     alreadyActivated +
     prior +
     support * 0.7 +
-    planBias
+    planBias +
+    boilerPlanScore(state, player, unit)
   );
 };
 
@@ -407,7 +644,9 @@ const scoreAction = (
   if (tile.kind === 'investigate') {
     return 2 + equipmentInvestigateScore(unit) * 2;
   }
-  if (tile.kind === 'takeItem') return 2;
+  if (tile.kind === 'takeItem') {
+    return scoreTakeItemAction(state, player, unit);
+  }
   if (tile.kind === 'burrow') {
     const enemies = enemiesOf(state, player);
     const closest = enemies.length
@@ -425,7 +664,12 @@ const scoreAction = (
   if (tile.kind === 'concentrate') return 1;
   if (tile.kind === 'defend') return 1;
   if (tile.kind === 'summon') return 2;
-  if (tile.kind === 'equipment' || tile.kind === 'itemAction') {
+  if (tile.kind === 'itemAction') {
+    const boiler = scoreBoilerAction(state, player, unit, tile);
+    if (boiler !== null) return boiler;
+    return 1;
+  }
+  if (tile.kind === 'equipment') {
     return 1 + equipmentActionScore(unit, tile.id);
   }
   return 1;
@@ -1536,12 +1780,7 @@ const scoreCommand = (
         return command.optionId === 'pass' ? 1 : 0;
       }
       if (prompt.kind === 'takeItem') {
-        // «Подтвердить» без выбранного объекта — пустое действие: движок
-        // оставляет окно открытым, и бот зацикливается. Сначала объект.
-        const selected = Boolean(prompt.payload?.selectedId);
-        if (command.optionId === 'resolve') return selected ? 3 : 0;
-        if (command.optionId === 'cancel') return selected ? 0.5 : 0;
-        return 2;
+        return scoreTakeItemChoice(state, prompt, command);
       }
       if (prompt.kind === 'feast') {
         return scoreFeastTransfer(state, command.optionId);
