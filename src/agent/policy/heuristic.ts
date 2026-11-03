@@ -135,6 +135,89 @@ const terrainScore = (state: GameState, hex: HexCoord): number => {
 const isRangedUnit = (unit: Unit): boolean =>
   unit.attackTiles.some(tile => tile.kind === 'rangedAttack');
 
+/** Действия лечения, доступные миниатюре (включая карточные). */
+const healActionTilesFor = (unit: Unit) =>
+  [
+    ...(unit.attackTiles ?? []),
+    ...(unit.specialAttackTiles ?? []),
+    ...(unit.temporaryActionTiles ?? []),
+  ].filter(
+    tile =>
+      specialActionCategory(tile) === 'heal' ||
+      /ИСЦЕЛЕНИЕ|ПЕРЕВЯЗКА|ЛЕЧЕНИЕ НЕ-ЖИЗНИ|РЕМОНТ МАШИН/i.test(tile.name),
+  );
+
+/**
+ * Позиция лекаря: быть в радиусе лечения от раненых союзников.
+ * Для Гомункула-Помощника и Некро-Алхимика дополнительно важно стоять
+ * в 3 Гексах от живых пехотинцев, которых можно вернуть к Не-Жизни.
+ */
+const healerPositionScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  hex: HexCoord,
+): number => {
+  const moved = { ...unit, position: hex };
+  const healTiles = healActionTilesFor(moved);
+  const assistant = hasAbility(moved, 'ПОМОЩНИК');
+  const returner = hasAbility(moved, 'ВОЗВРАТИТЬ К НЕ-ЖИЗНИ');
+  if (healTiles.length === 0 && !assistant && !returner) return 0;
+  const range = healTiles.length
+    ? Math.max(1, ...healTiles.map(tile => Math.max(1, tile.range)))
+    : 1;
+  const allies = state.units.filter(
+    ally =>
+      ally.player === player &&
+      ally.id !== unit.id &&
+      ally.deployed &&
+      !ally.reserve &&
+      !ally.dead &&
+      ally.hp > 0,
+  );
+  let score = 0;
+  if (healTiles.length > 0 || assistant) {
+    const wounded = allies.filter(
+      ally =>
+        ally.hp < ally.maxHp &&
+        unitDistance(moved, ally, state.hexsonCenters) <= range,
+    );
+    score += Math.min(
+      2,
+      wounded.reduce(
+        (sum, ally) =>
+          sum +
+          (ally.maxHp - ally.hp) / Math.max(1, ally.maxHp) * 0.8 +
+          (hasKeyword(ally, 'ЗОМБИ') ? 0.3 : 0),
+        0,
+      ),
+    );
+  }
+  if (assistant || returner) {
+    const recoverable = allies.filter(
+      ally =>
+        hasKeyword(ally, 'ЖИВОЙ') &&
+        ally.size === 'infantry' &&
+        ally.hp * 10 <= ally.maxHp * 6 &&
+        unitDistance(moved, ally, state.hexsonCenters) <= 3,
+    );
+    score += Math.min(
+      1.5,
+      recoverable.reduce(
+        (sum, ally) =>
+          sum +
+          (1 - ally.hp / Math.max(1, ally.maxHp)) * 1.2 +
+          Math.min(
+            0.5,
+            threatAt(state, player, ally, ally.position) * 0.15,
+          ),
+        0,
+      ),
+    );
+  }
+  return Math.min(2.5, score);
+};
+
 /** Грубая ценность миниатюры для оценок без «тяжёлых» зависимостей. */
 const quickUnitValue = (unit: Unit): number =>
   1 +
@@ -302,7 +385,8 @@ const positionScore = (
     investigateSpot +
     safety +
     boilerPositionBonus(state, player, unit, hex) +
-    conduitPositionScore(state, player, unit, hex)
+    conduitPositionScore(state, player, unit, hex) +
+    healerPositionScore(state, player, unit, hex)
   );
 };
 
@@ -664,6 +748,10 @@ const scoreActivation = (
     unitSupportValue(unit) + synergyScore(state, player, unit);
   const planBias =
     plan.mode === 'pressure' ? attackValue * 0.1 : plan.mode === 'defend' ? health * 0.2 : carrier * 0.2;
+  const healerBias =
+    (healActionTilesFor(unit).length > 0 ? 0.45 : 0) +
+    (hasAbility(unit, 'ПОМОЩНИК') ? 0.5 : 0) +
+    (hasAbility(unit, 'ВОЗВРАТИТЬ К НЕ-ЖИЗНИ') ? 0.25 : 0);
   return (
     attackValue +
     carrier +
@@ -673,6 +761,7 @@ const scoreActivation = (
     prior +
     support * 0.7 +
     planBias +
+    healerBias +
     boilerPlanScore(state, player, unit)
   );
 };
@@ -836,11 +925,10 @@ const scoreSpecialAction = (
       0,
       ...wounded.map(ally => conduitHealBonus(state, ally)),
     );
-    return (
-      5 +
-      Math.max(...wounded.map(ally => ally.maxHp - ally.hp)) * 0.6 +
-      conduit
+    const bestTarget = Math.max(
+      ...wounded.map(ally => healTargetScore(state, player, ally, unit)),
     );
+    return 5 + Math.min(8, bestTarget * 0.55) + conduit;
   }
   if (category === 'cleanse') {
     const marked = allies.filter(ally => inRange(ally) && ally.stateMarkers.length > 0);
@@ -1117,7 +1205,8 @@ const scoreDeployment = (
     cohesion +
     whirlwindPlan -
     threatAt(state, player, unit, hex) * 1.1 +
-    conduitPositionScore(state, player, unit, hex)
+    conduitPositionScore(state, player, unit, hex) +
+    healerPositionScore(state, player, unit, hex)
   );
 };
 
@@ -1256,6 +1345,34 @@ const scoreSealFaithDomain = (
   return scoreFaithPools(state, player, domain, pools, null);
 };
 
+/**
+ * Ценность цели лечения: закрытая нехватка Жизней, важность миниатюры,
+ * угроза и будущая польза (Зомби можно поднять, раненого — спасти).
+ */
+const healTargetScore = (
+  state: GameState,
+  player: PlayerId,
+  target: Unit,
+  healer?: Unit,
+): number => {
+  const missing = Math.max(0, target.maxHp - target.hp);
+  if (missing <= 0) return -1;
+  const threat = threatAt(state, player, target, target.position);
+  let value =
+    4 +
+    missing * 1.7 +
+    quickUnitValue(target) * 0.3 +
+    Math.min(2, threat * 0.3);
+  if (hasKeyword(target, 'ЗОМБИ') || hasKeyword(target, 'НЕЖИТЬ')) {
+    value += 0.8;
+  }
+  if (hasKeyword(target, 'МАШИНА')) value += 0.5;
+  if (target.hp <= 3) value += 1.2;
+  if (lifeConduitLevel(target) > 0) value += 0.5;
+  if (healer && target.id === healer.id) value -= 0.4;
+  return value;
+};
+
 const scoreSpecialChoice = (
   state: GameState,
   player: PlayerId,
@@ -1296,7 +1413,7 @@ const scoreSpecialChoice = (
   const target = unitById(state, optionId);
   if (!target) return 1;
   if (category === 'heal') {
-    return 3 + (target.maxHp - target.hp) * 2;
+    return healTargetScore(state, player, target, unit);
   }
   if (category === 'cleanse') {
     return 3 + target.stateMarkers.length * 2;

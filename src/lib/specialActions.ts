@@ -7,6 +7,7 @@ import type {
 } from '../types/game';
 import { unitDistance } from './footprint';
 import { deployedUnits } from './unitFactory';
+import { hasAbility } from './abilities';
 
 /** Поля состояния, нужные особым Действиям. */
 type SpecialActionState = {
@@ -205,8 +206,30 @@ export const specialActionTargets = (
   }
   const healKeyword = specialHealKeyword(tile);
   const markers = specialCleanseMarkers(tile);
+  // «Помощник»: Некро-Алхимик измеряет дистанцию Лечения Не-Жизни
+  // от связанного Гомункула, а не от себя.
+  const healOrigins =
+    category === 'heal' && /НЕ-ЖИЗНИ/i.test(tile.name)
+      ? [
+          unit,
+          ...deployedUnits(state.units).filter(
+            ally =>
+              ally.player === unit.player &&
+              ally.id !== unit.id &&
+              ally.linkGroupId &&
+              ally.linkGroupId === unit.linkGroupId &&
+              hasAbility(ally, 'ПОМОЩНИК'),
+          ),
+        ]
+      : [unit];
   return allies.filter(ally => {
-    if (tile.range > 0 && unitDistance(unit, ally, state.hexsonCenters) > tile.range) {
+    if (
+      tile.range > 0 &&
+      !healOrigins.some(
+        origin =>
+          unitDistance(origin, ally, state.hexsonCenters) <= tile.range,
+      )
+    ) {
       return false;
     }
     if (
