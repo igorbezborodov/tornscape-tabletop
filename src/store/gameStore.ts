@@ -2946,6 +2946,8 @@ type ActivationState = {
   pendingWhirlwindHits?: Array<{ context: EtherealContext }>;
   /** Выбранная цель атаки до подтверждения и заявления Реакций (Шаг 6). */
   selectedTargetId: string | null;
+  /** «Мультиатака»: выбранные дополнительные цели, кроме основной. */
+  multiTargetIds?: string[];
   /** Цель подтверждена; теперь можно заявлять Реакции и разрешать атаку. */
   targetConfirmed?: boolean;
   /** Окно Реакций защитника-человека, пока атакующий — бот. */
@@ -3560,6 +3562,8 @@ export type GameState = {
     },
   ) => boolean;
   selectAttackTarget: (targetId: string) => void;
+  /** «Мультиатака»: выбрать/снять дополнительную цель до подтверждения. */
+  toggleMultiTarget: (targetId: string) => void;
   /** Подтвердить текущий этап; skipAgility — отказаться от Шага 3/7. */
   continueAttack: (
     skipAgility?: boolean,
@@ -7085,8 +7089,7 @@ export const secondaryTargetCandidates = (
         (a, b) =>
           distanceTo(a) - distanceTo(b) ||
           a.id.localeCompare(b.id),
-      )
-      .slice(0, Math.max(0, tile.multi - 1));
+      );
   }
 
   return { area, chain, multi };
@@ -23829,6 +23832,24 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Эта цель недоступна для выбранного Действия.', 'Шаг 6');
       return;
     }
+    const attacker = state.units.find(
+      unit => unit.id === activation.unitId,
+    );
+    const target = state.units.find(unit => unit.id === targetId);
+    const tile =
+      attacker && activation.selectedActionId
+        ? actionById(
+            attacker,
+            activation.selectedActionId,
+            state.terrain.get(hexKey(attacker.position)),
+          )
+        : undefined;
+    const defaultMultiTargets =
+      attacker && target && tile?.multi && tile.multi > 1
+        ? secondaryTargetCandidates(state, attacker, target, tile)
+            .multi.slice(0, Math.max(0, tile.multi - 1))
+            .map(unit => unit.id)
+        : undefined;
     const attackSelection = [...state.selectionStack]
       .reverse()
       .find(request => request.payload?.purpose === 'attackTarget');
@@ -23836,6 +23857,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activation: {
         ...activation,
         selectedTargetId: targetId,
+        multiTargetIds: defaultMultiTargets,
         targetConfirmed: false,
         counterOptions: [],
         pendingCounters: [],
@@ -23849,6 +23871,50 @@ export const useGameStore = create<GameState>((set, get) => ({
         : state.selectionStack,
     });
     log('Цель выбрана. Подтвердите атаку или выберите другую цель.', 'Шаг 6');
+  },
+
+  toggleMultiTarget: targetId => {
+    const state = get();
+    const activation = state.activation;
+    if (!activation || !activation.selectedTargetId) return;
+    const attacker = state.units.find(
+      unit => unit.id === activation.unitId,
+    );
+    const primary = state.units.find(
+      unit => unit.id === activation.selectedTargetId,
+    );
+    const tile =
+      attacker && activation.selectedActionId
+        ? actionById(
+            attacker,
+            activation.selectedActionId,
+            state.terrain.get(hexKey(attacker.position)),
+          )
+        : undefined;
+    if (!attacker || !primary || !tile?.multi || tile.multi <= 1) return;
+    const candidates = secondaryTargetCandidates(
+      state,
+      attacker,
+      primary,
+      tile,
+    ).multi;
+    if (!candidates.some(unit => unit.id === targetId)) return;
+    const limit = Math.max(0, tile.multi - 1);
+    const defaultTargets = candidates
+      .slice(0, limit)
+      .map(unit => unit.id);
+    const current = activation.multiTargetIds ?? defaultTargets;
+    const next = current.includes(targetId)
+      ? current.filter(id => id !== targetId)
+      : current.length < limit
+        ? [...current, targetId]
+        : current;
+    set({
+      activation: {
+        ...activation,
+        multiTargetIds: next,
+      },
+    });
   },
 
   confirmAttack: (targetId, options = {}) => {
@@ -25276,20 +25342,24 @@ export const useGameStore = create<GameState>((set, get) => ({
     // отдельно бросает Защиту. Цели фиксируются до броска; при отсутствии
     // явного выбора берутся ближайшие враги в дистанции.
     if (tile.multi && tile.multi > 1) {
-      const plannedMulti = options.secondaryMultiTargets
-        ? new Set(options.secondaryMultiTargets)
-        : null;
+      const requestedMulti =
+        options.secondaryMultiTargets ?? activation.multiTargetIds;
+      const requestedSet =
+        requestedMulti === undefined ? null : new Set(requestedMulti);
       const multiCandidates = secondaryTargetCandidates(
         state,
         attacker,
         target,
         tile,
       ).multi.filter(
-        candidate =>
-          !plannedMulti || plannedMulti.has(candidate.id),
+        candidate => !requestedSet || requestedSet.has(candidate.id),
       );
+      const selectedMulti =
+        requestedMulti === undefined
+          ? multiCandidates.slice(0, Math.max(0, tile.multi - 1))
+          : multiCandidates;
       const pendingMulti: PendingAreaTarget[] = [];
-      for (const secondary of multiCandidates.slice(0, Math.max(0, tile.multi - 1))) {
+      for (const secondary of selectedMulti.slice(0, Math.max(0, tile.multi - 1))) {
         const current = units.find(unit => unit.id === secondary.id);
         if (!current || current.hp <= 0 || current.dead) continue;
         if (current.damageImmunities?.includes(result.damageType)) {

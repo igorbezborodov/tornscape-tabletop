@@ -232,6 +232,7 @@ function App() {
     cancelActionSelection,
     toggleOverload,
     confirmAttack,
+    toggleMultiTarget,
     continueAttack,
     rerollStagedAgility,
     finishStep11,
@@ -323,7 +324,7 @@ function App() {
     ? tiles.find(tile => tile.id === activation.selectedActionId)
     : undefined;
   const secondaryCandidates =
-    targetConfirmed && active && selectedTarget && selectedAttackTile
+    active && selectedTarget && selectedAttackTile
       ? secondaryTargetCandidates(
           state,
           active,
@@ -331,10 +332,22 @@ function App() {
           selectedAttackTile,
         )
       : { area: [], chain: [], multi: [] };
+  const multiLimit = Math.max(
+    0,
+    (selectedAttackTile?.multi ?? 1) - 1,
+  );
+  const defaultMultiTargetIds = secondaryCandidates.multi
+    .slice(0, multiLimit)
+    .map(unit => unit.id);
+  const selectedMultiTargetIds =
+    activation?.multiTargetIds ?? defaultMultiTargetIds;
+  const selectedMultiTargetSet = new Set(selectedMultiTargetIds);
   const secondaryTargets = [
     ...secondaryCandidates.area,
     ...secondaryCandidates.chain,
-    ...secondaryCandidates.multi,
+    ...secondaryCandidates.multi.filter(unit =>
+      selectedMultiTargetSet.has(unit.id),
+    ),
   ].filter(
     (unit, index, all) =>
       all.findIndex(candidate => candidate.id === unit.id) === index,
@@ -354,7 +367,7 @@ function App() {
         secondaryDefense,
         secondaryAreaTargets: secondaryCandidates.area.map(unit => unit.id),
         secondaryChainTargets: secondaryCandidates.chain.map(unit => unit.id),
-        secondaryMultiTargets: secondaryCandidates.multi.map(unit => unit.id),
+        secondaryMultiTargets: selectedMultiTargetIds,
       });
       return;
     }
@@ -2034,6 +2047,55 @@ function App() {
                   другую миниатюру. Для начала атаки подтвердите цель.
                 </div>
               )}
+              {!targetConfirmed &&
+                multiLimit > 0 &&
+                secondaryCandidates.multi.length > 0 && (
+                  <div
+                    style={{
+                      marginTop: 10,
+                      padding: 10,
+                      borderRadius: 6,
+                      background: '#203244',
+                      border: '1px solid #55708a',
+                    }}
+                  >
+                    <div style={{ fontSize: 13, opacity: 0.9, marginBottom: 7 }}>
+                      Мультиатака: выберите до {multiLimit}{' '}
+                      {multiLimit === 1 ? 'дополнительной цели' : 'дополнительных целей'}.
+                      Уже выбрано: {selectedMultiTargetIds.length}/{multiLimit}.
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {secondaryCandidates.multi.map(unit => {
+                        const selected = selectedMultiTargetSet.has(unit.id);
+                        return (
+                          <button
+                            key={unit.id}
+                            type="button"
+                            disabled={
+                              !selected &&
+                              selectedMultiTargetIds.length >= multiLimit
+                            }
+                            onClick={() => toggleMultiTarget(unit.id)}
+                            style={{
+                              padding: '6px 8px',
+                              borderRadius: 6,
+                              border: selected
+                                ? '2px solid #c9a227'
+                                : '1px solid #55708a',
+                              background: selected ? '#5a4a1f' : '#33506d',
+                              color: '#fff',
+                              cursor: 'pointer',
+                              fontSize: 13,
+                            }}
+                          >
+                            {selected ? '✓ ' : ''}
+                            «{unit.name}» ({unit.hp}/{unit.maxHp})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               {targetConfirmed && (
                 <>
                   {targetCounterOptions.length === 0 ? (

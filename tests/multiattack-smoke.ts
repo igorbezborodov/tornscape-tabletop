@@ -217,6 +217,83 @@ if (!after.logs.some(entry => entry.text.includes('Мультиатака'))) {
   throw new Error('В журнале нет записи о Мультиатаке');
 }
 
+/** При трёх целях вторичную цель можно явно заменить до подтверждения. */
+const thirdBase = p2[1]!;
+const thirdHex = hexNeighbors(center).find(
+  hex =>
+    hexKey(hex) !== hexKey(targetHex!) &&
+    hexKey(hex) !== hexKey(secondaryHex!) &&
+    plain.some(cell => hexKey(cell) === hexKey(hex)),
+);
+if (!thirdHex) throw new Error('Не найден третий смежный Гекс');
+const third: Unit = {
+  ...thirdBase,
+  id: `${secondaryBase.id}-third`,
+  position: thirdHex,
+  deployed: true,
+  reserve: false,
+  hp: 20,
+  maxHp: 20,
+  attackTiles: [],
+  stateMarkers: [],
+  statuses: [],
+  defensePool: { defense: 0, agility: 0 },
+};
+store.setState({
+  ...base,
+  units: base.units.map(unit => {
+    if (unit.id === attacker.id) return attacker;
+    if (unit.id === target.id) return target;
+    if (unit.id === secondary.id) return secondary;
+    return { ...unit, deployed: false, reserve: false, hp: 1 };
+  }).concat([third]),
+  setupStage: 'complete',
+  phase: 'activation',
+  currentPlayer: 'player1',
+  activeUnitId: attacker.id,
+  activation: {
+    unitId: attacker.id,
+    owner: 'player1',
+    controller: 'player1',
+    usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
+    selectedActionId: multiTile.id,
+    selectedTargetId: null,
+    multiTargetIds: undefined,
+    targetConfirmed: false,
+    reachable: [],
+    targetIds: [target.id],
+    hazardsTriggered: [],
+    counterOptions: [],
+    pendingCounters: [],
+    startPosition: center,
+  },
+  pendingAttackStage: null,
+  pendingStep11: null,
+  pendingAreaTargets: [],
+  matchFinished: false,
+} as never);
+store.getState().selectAttackTarget(target.id);
+const defaultMultiIds = store.getState().activation?.multiTargetIds ?? [];
+if (defaultMultiIds.length !== 1) {
+  throw new Error(
+    `Для Мультиатаки:2 должна быть выбрана одна вторичная цель, а не ${defaultMultiIds.length}`,
+  );
+}
+const alternate = [secondary.id, third.id].find(
+  id => !defaultMultiIds.includes(id),
+)!;
+store.getState().toggleMultiTarget(defaultMultiIds[0]!);
+store.getState().toggleMultiTarget(alternate);
+const chosenMultiIds = store.getState().activation?.multiTargetIds ?? [];
+if (
+  !chosenMultiIds.includes(alternate) ||
+  chosenMultiIds.includes(defaultMultiIds[0]!)
+) {
+  throw new Error(
+    `Не удалось заменить вторичную цель Мультиатаки: ${JSON.stringify(chosenMultiIds)}`,
+  );
+}
+
 /** «Опытный Рубака» даёт мечу Налётчика Мультиатаку 2, а не лишнее действие. */
 const commanderBase = p1[1]!;
 const sword: ActionTile = {
