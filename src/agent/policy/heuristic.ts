@@ -39,6 +39,12 @@ import {
   threatAt,
   unitSupportValue,
 } from '../tactics';
+import {
+  describeStrategicPlan,
+  strategicCommandBonus,
+  strategicPlanFor,
+  type StrategicPlan,
+} from '../strategy';
 import type {
   DieResult,
   DomainSlug,
@@ -2046,7 +2052,7 @@ const scoreDeathConduitChoice = (
   return score;
 };
 
-const scoreCommand = (
+const scoreCommandBase = (
   state: GameState,
   prompt: AgentPrompt,
   command: AgentCommand,
@@ -2346,6 +2352,18 @@ const scoreCommand = (
   }
 };
 
+/** Базовая оценка команды плюс многотуровый стратегический план. */
+const scoreCommand = (
+  state: GameState,
+  prompt: AgentPrompt,
+  command: AgentCommand,
+  priors: AgentPriors | undefined,
+  profile: AgentProfile,
+  plan: StrategicPlan,
+): number =>
+  scoreCommandBase(state, prompt, command, priors, profile) +
+  strategicCommandBonus(plan, state, prompt, command);
+
 /**
  * Эвристическая политика: оценивает легальные команды по приблизительной
  * выгоде (урон, убийство, ПО, позиция, укрытия и опасный ландшафт).
@@ -2359,10 +2377,11 @@ export const createHeuristicPolicy = (
   const random = createSeededRandom(seed);
   return ({ state, prompt, commands }: AgentPolicyInput): AgentDecision | null => {
     if (commands.length === 0) return null;
+    const plan = strategicPlanFor(state, prompt.player);
     const scored = commands.map(command => ({
       command,
       score:
-        scoreCommand(state, prompt, command, priors, profile) +
+        scoreCommand(state, prompt, command, priors, profile, plan) +
         lookaheadBonus(state, prompt, command, difficulty, profile) +
         profileBonus(prompt, command, profile) +
         random() * 0.001,
@@ -2373,7 +2392,7 @@ export const createHeuristicPolicy = (
       promptId: prompt.id,
       command: best.command,
       score: best.score,
-      rationale: `Эвристика: ${describeCommand(best.command)} (оценка ${best.score.toFixed(1)}).`,
+      rationale: `Эвристика: ${describeCommand(best.command)} (оценка ${best.score.toFixed(1)}; план: ${describeStrategicPlan(plan)}).`,
       alternatives: scored.slice(1, 4).map(item => ({
         command: item.command,
         score: item.score,
