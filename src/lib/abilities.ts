@@ -1,4 +1,4 @@
-import type { Unit, UnitAbilityInfo } from '../types/game';
+import type { StateMarker, Unit, UnitAbilityInfo } from '../types/game';
 import type { EffectDefinition } from '../types/effects';
 import { unitProperties } from './effects';
 import { unitDistance, unitsAdjacent } from './footprint';
@@ -631,6 +631,34 @@ export const abilityNames = (unit: Unit): string[] =>
   (unit.abilities ?? []).map(ability => ability.name);
 
 /**
+ * Слова-маркеры в названиях способностей. В отличие от ключевых слов,
+ * они проверяют Маркер Состояния цели: «Отравленный» — это цель с
+ * Маркером Отравления, а не цель с ключевым словом «Отравленный».
+ */
+const ABILITY_STATE_MARKERS: Array<[string, StateMarker]> = [
+  ['ОТРАВЛ', 'poisoned'],
+  ['ГОРЯЩ', 'burning'],
+  ['ГОРЕНИ', 'burning'],
+  ['КРОВОТОЧ', 'bleeding'],
+  ['КРОВОТЕЧ', 'bleeding'],
+  ['ОГЛУШ', 'stunned'],
+  ['ЗАМЕДЛ', 'slowed'],
+  ['ПАНИК', 'panic'],
+  ['РАЗРЯЖ', 'discharged'],
+  ['РАЗРЯД', 'discharged'],
+];
+
+const stateMarkerFromAbilityMarker = (
+  marker: string,
+): StateMarker | null => {
+  const normalized = normalize(marker);
+  return (
+    ABILITY_STATE_MARKERS.find(([word]) => normalized.includes(word))?.[1] ??
+    null
+  );
+};
+
+/**
  * Компилирует именованные способности в эффекты боевых окон.
  * Пока автоматически разбирается «Заклятый Враг»; остальные способности
  * обрабатываются специализированными функциями выше.
@@ -654,11 +682,14 @@ export const compileAbilityEffects = (
     // В части карт цвет кубика не указан — по умолчанию это Кубик Атаки.
     if (operations.length === 0) operations.push({ op: 'pool', pool: 'attack', amount });
 
+    const stateMarker = stateMarkerFromAbilityMarker(marker);
     const condition: EffectDefinition['condition'] = marker.includes('РАНЕН')
       ? { targetWounded: true }
-      : marker.includes('НЕ ЧЕЛОВЕК')
-        ? { targetNotKeyword: 'Человек' }
-        : { targetKeyword: marker };
+      : stateMarker
+        ? { stateMarker }
+        : marker.includes('НЕ ЧЕЛОВЕК')
+          ? { targetNotKeyword: 'Человек' }
+          : { targetKeyword: marker };
 
     effects.push({
       id: `ability:${ability.name}`,

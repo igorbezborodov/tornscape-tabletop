@@ -186,6 +186,8 @@ export type AttackContext = {
     ignoreCrushing?: boolean;
     /** Пассивные бонусы снаряжения защищающегося. */
     equipmentBonuses?: EquipmentBonuses;
+    /** Маркеры Состояния цели — условия способностей вроде «Отравленный». */
+    stateMarkers?: StateMarker[];
     /** «Техника»: игнорирует 1 урон и запрет Кубиков Защиты. */
     technique?: boolean;
     /** Атакующий находится в передней арке защищающегося. */
@@ -422,6 +424,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     targetKeywords: ctx.defenderKeywords ?? [],
     targetWounded: ctx.defenderWounded ?? false,
     targetStatuses: ctx.defenderStatuses ?? [],
+    targetStateMarkers: ctx.defender?.stateMarkers ?? [],
     range: action.range,
   };
   const attackOperations = effectOperationsFor(ctx.attackerEffects, effectContext);
@@ -1175,6 +1178,7 @@ const effectSetup = (ctx: AttackContext) => {
     targetKeywords: ctx.defenderKeywords ?? [],
     targetWounded: ctx.defenderWounded ?? false,
     targetStatuses: ctx.defenderStatuses ?? [],
+    targetStateMarkers: ctx.defender?.stateMarkers ?? [],
     range: action.range,
   };
   const attackOperations = effectOperationsFor(ctx.attackerEffects, effectContext);

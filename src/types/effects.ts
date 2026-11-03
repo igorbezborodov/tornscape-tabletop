@@ -57,6 +57,7 @@ export type EffectCondition = {
   attackKind?: 'melee' | 'ranged';
   damageType?: DamageType;
   ether?: boolean;
+  /** У цели есть этот Маркер Состояния. */
   stateMarker?: StateMarker;
   status?: MiniStatus;
   keyword?: string;
@@ -79,6 +80,7 @@ export type EffectRuntimeContext = {
   targetKeywords?: string[];
   targetWounded?: boolean;
   targetStatuses?: MiniStatus[];
+  targetStateMarkers?: StateMarker[];
   range?: number;
 };
 

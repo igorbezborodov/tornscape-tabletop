@@ -1545,6 +1545,7 @@ const resolveFreeAttack = (
       },
       defender: {
         name: target.name,
+        stateMarkers: target.stateMarkers,
         size: target.size,
         defensePool: scenarioDefensePool(target, defenseArc),
         meleeAction: meleeTile,
@@ -1981,6 +1982,7 @@ const resolveEtherealMelee = (
       },
       defender: {
         name: target.name,
+        stateMarkers: target.stateMarkers,
         size: target.size,
         defensePool: scenarioDefensePool(target, defenseArc),
         meleeAction: targetMelee,
@@ -2621,6 +2623,7 @@ const resolvePush = (
           defenderStatuses: targetNow.statuses,
           defender: {
             name: targetNow.name,
+            stateMarkers: targetNow.stateMarkers,
             size: targetNow.size,
             defensePool: scenarioDefensePool(targetNow),
             maxHp: targetNow.maxHp,
@@ -4637,6 +4640,7 @@ const resolveChargedWeapon = (
       defenderStatuses: target.statuses,
       defender: {
         name: target.name,
+        stateMarkers: target.stateMarkers,
         size: target.size,
         defensePool: scenarioDefensePool(target, defenseArc),
         meleeAction: target.attackTiles.find(
@@ -4868,6 +4872,7 @@ const resolveHazardAttack = (
       defenderStatuses: target.statuses,
       defender: {
         name: target.name,
+        stateMarkers: target.stateMarkers,
         size: target.size,
         defensePool: scenarioDefensePool(target, defenseArc),
         meleeAction: target.attackTiles.find(
@@ -5168,6 +5173,7 @@ const onUnitDeath = (
             ),
           defender: {
             name: target.name,
+            stateMarkers: target.stateMarkers,
             size: target.size,
             defensePool: scenarioDefensePool(target, defenseArc),
             meleeAction: target.attackTiles.find(
@@ -6859,6 +6865,7 @@ const buildAttackContextFor = (
       defenseBonus,
       defender: {
         name: target.name,
+        stateMarkers: target.stateMarkers,
         size: target.size,
         defensePool: {
           ...scenarioDefensePool(target, defenseArc),
@@ -7469,6 +7476,7 @@ const counterAttackContextFor = (
       ),
     defender: {
       name: attacker.name,
+      stateMarkers: attacker.stateMarkers,
       size: attacker.size,
       defensePool: scenarioDefensePool(attacker, counterDefenseArc),
       meleeAction: attacker.attackTiles.find(
@@ -8618,6 +8626,7 @@ const resolveGodCardAttack = (
           : 0),
       defender: {
         name: defender.name,
+        stateMarkers: defender.stateMarkers,
         size: defender.size,
         defensePool: scenarioDefensePool(defender),
         maxHp: defender.maxHp,
@@ -12592,6 +12601,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 ),
               defender: {
                 name: attackerUnit.name,
+                stateMarkers: attackerUnit.stateMarkers,
                 size: attackerUnit.size,
                 defensePool: scenarioDefensePool(attackerUnit),
                 maxHp: attackerUnit.maxHp,
@@ -13052,6 +13062,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 defenderStatuses: enemy.statuses,
                 defender: {
                   name: enemy.name,
+                  stateMarkers: enemy.stateMarkers,
                   size: enemy.size,
                   defensePool: scenarioDefensePool(enemy),
                   maxHp: enemy.maxHp,
@@ -13859,6 +13870,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                   defenderStatuses: enemy.statuses,
                   defender: {
                     name: enemy.name,
+                    stateMarkers: enemy.stateMarkers,
                     size: enemy.size,
                     defensePool: scenarioDefensePool(enemy),
                     maxHp: enemy.maxHp,
@@ -14084,6 +14096,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 ),
               defender: {
                 name: killer.name,
+                stateMarkers: killer.stateMarkers,
                 size: killer.size,
                 defensePool: scenarioDefensePool(killer),
                 meleeAction: killer.attackTiles.find(
@@ -24911,6 +24924,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             ),
           defender: {
             name: attacker.name,
+            stateMarkers: attacker.stateMarkers,
             size: attacker.size,
             defensePool: scenarioDefensePool(attacker, counterDefenseArc),
             meleeAction: attacker.attackTiles.find(item => item.kind === 'meleeAttack'),
@@ -25318,6 +25332,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             ),
           defender: {
             name: current.name,
+            stateMarkers: current.stateMarkers,
             size: current.size,
             defensePool: scenarioDefensePool(current),
             maxHp: current.maxHp,
@@ -26400,6 +26415,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             defenderStatuses: current.statuses,
             defender: {
               name: current.name,
+              stateMarkers: current.stateMarkers,
               size: current.size,
               defensePool: scenarioDefensePool(current),
               maxHp: current.maxHp,
@@ -28434,6 +28450,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           ),
         defender: {
           name: victim.name,
+          stateMarkers: victim.stateMarkers,
           size: victim.size,
           defensePool: scenarioDefensePool(victim, madnessDefenseArc),
           maxHp: victim.maxHp,
@@ -33136,6 +33153,7 @@ const resolveGroupAttack = (
       },
       defender: {
         name: second.name,
+        stateMarkers: second.stateMarkers,
         size: second.size,
         defensePool: scenarioDefensePool(second, groupDefenseArc),
         meleeAction: meleeTile,

@@ -36,6 +36,12 @@ export const effectConditionMatches = (
     const statuses: MiniStatus[] = context.targetStatuses ?? [];
     if (!statuses.includes(condition.targetStatus)) return false;
   }
+  if (
+    condition.stateMarker &&
+    !(context.targetStateMarkers ?? []).includes(condition.stateMarker)
+  ) {
+    return false;
+  }
 
   const keywords = (context.targetKeywords ?? []).map(normalize);
   if (condition.targetKeyword) {
