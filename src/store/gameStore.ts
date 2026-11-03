@@ -25,6 +25,7 @@ import type {
   GodCardInput,
   HexCoord,
   InitiativeRoll,
+  MiniSize,
   MiniStatus,
   PendingFaithChoice,
   PlayerId,
@@ -1286,6 +1287,7 @@ const freeAttackChoicesFor = (
     .filter(
       tile =>
         tile.kind === 'meleeAttack' &&
+        shieldStrikeAllowsTarget(unit, targetAtPass, tile) &&
         (!isHexsonMover(unit.size) || hexAdjacent) &&
         targetMaxRange(targetAtPass, tile.range, 'melee') >= meleeDistance,
     )
@@ -2261,6 +2263,26 @@ const protectedByLordGuard = (
   );
 };
 
+/** Порядок размеров: Пехотная < Крупная Пехотная < Большая < Огромная. */
+const UNIT_SIZE_RANK: Record<MiniSize, number> = {
+  infantry: 0,
+  largeInfantry: 1,
+  big: 2,
+  huge: 3,
+};
+
+/**
+ * «Удар Щитом» действует только на Миниатюры своего размера или меньше:
+ * Пехотная — по Пехоте, Крупная Пехотная — по Пехоте и Крупной Пехоте и т.д.
+ */
+const shieldStrikeAllowsTarget = (
+  attacker: Unit,
+  target: Unit,
+  tile: ActionTile,
+): boolean =>
+  !/УДАР\s+ЩИТОМ/i.test(tile.name) ||
+  UNIT_SIZE_RANK[target.size] <= UNIT_SIZE_RANK[attacker.size];
+
 /** «Боевое Безумие»: есть ли доступная цель для обязательной Атаки Ближнего Боя. */
 const battleMadnessForced = (
   state: GameState,
@@ -2405,6 +2427,15 @@ const resolvePush = (
   const logs: string[] = [];
   const target = units.find(item => item.id === targetId);
   if (!target || target.hp <= 0 || target.dead || distance <= 0) {
+    return { units, stats, faithMarkers, logs, killed: false };
+  }
+  if (
+    /УДАР\s+ЩИТОМ/i.test(reason) &&
+    UNIT_SIZE_RANK[target.size] > UNIT_SIZE_RANK[pusher.size]
+  ) {
+    logs.push(
+      `«Удар Щитом»: «${target.name}» крупнее «${pusher.name}» — Толчок не срабатывает.`,
+    );
     return { units, stats, faithMarkers, logs, killed: false };
   }
   if (target.player === pusher.player) {
@@ -7203,6 +7234,7 @@ const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
       return candidate.attackTiles.some(tile => {
         if (
           tile.reaction ||
+          !shieldStrikeAllowsTarget(candidate, attacker, tile) ||
           (tile.kind !== 'meleeAttack' &&
             !(tile.kind === 'rangedAttack' && tile.assault))
         ) {
@@ -7222,6 +7254,7 @@ const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
         .filter(tile => {
           if (
             tile.reaction ||
+            !shieldStrikeAllowsTarget(candidate, attacker, tile) ||
             (tile.kind !== 'meleeAttack' &&
               !(tile.kind === 'rangedAttack' && tile.assault))
           ) {
@@ -22790,6 +22823,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         ) {
           return false;
         }
+        if (
+          isEnemy &&
+          !shieldStrikeAllowsTarget(unit, target, tile)
+        ) {
+          return false;
+        }
 
         const distance = attackDistance(
           unit,
@@ -24146,6 +24185,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     ) {
       log(
         `«Писания Стены Веры»: «${target.name}» не может стать целью Эфирного действия.`,
+        'Шаг 1',
+      );
+      return;
+    }
+    if (target && !shieldStrikeAllowsTarget(attacker, target, tile)) {
+      log(
+        `«Удар Щитом»: «${attacker.name}» может бить только Миниатюры своего размера или меньше — «${target.name}» крупнее.`,
         'Шаг 1',
       );
       return;
