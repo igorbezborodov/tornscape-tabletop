@@ -6,6 +6,7 @@ import {
   investigateReaches,
   pendingLinkedDeploymentIds,
   sealSacrificeCandidatesFor,
+  secondaryTargetCandidates,
   specialActionAvailable,
   specialActionCategory,
   takeItemCandidates,
@@ -20,7 +21,7 @@ import {
   unitFootprint,
   unitsAdjacent,
 } from '../lib/footprint';
-import { checkActionLegality } from '../lib/actions';
+import { actionById, checkActionLegality } from '../lib/actions';
 import { actionRollAgilityBudget } from '../lib/actionRolls';
 import { hasAbility, hasPrayerWallProtection, isProtectedByDefenderOfWeak, targetMaxRange } from '../lib/abilities';
 import { defenseArcFor } from '../lib/technique';
@@ -334,7 +335,49 @@ export const commandsForPrompt = (
         typeof prompt.payload?.targetId === 'string'
           ? prompt.payload.targetId
           : state.activation?.selectedTargetId;
-      return targetId ? [{ type: 'confirmAttack', targetId }] : [];
+      if (!targetId) return [];
+      const activation = state.activation;
+      const active = activation
+        ? state.units.find(unit => unit.id === activation.unitId)
+        : undefined;
+      const target = state.units.find(unit => unit.id === targetId);
+      const tile =
+        active && activation?.selectedActionId
+          ? actionById(
+              active,
+              activation.selectedActionId,
+              state.terrain.get(hexKey(active.position)),
+            )
+          : undefined;
+      const base = {
+        type: 'confirmAttack' as const,
+        targetId,
+      };
+      if (!active || !target || !tile?.multi || tile.multi <= 1) {
+        return [base];
+      }
+      const candidates = secondaryTargetCandidates(
+        state,
+        active,
+        target,
+        tile,
+      ).multi.slice(0, 8);
+      if (candidates.length === 0) return [base];
+      const limit = Math.min(tile.multi - 1, candidates.length);
+      const combinations: string[][] = [[]];
+      const walk = (start: number, current: string[]) => {
+        if (current.length > 0) combinations.push([...current]);
+        if (current.length >= limit || combinations.length >= 32) return;
+        for (let index = start; index < candidates.length; index += 1) {
+          walk(index + 1, [...current, candidates[index]!.id]);
+          if (combinations.length >= 32) break;
+        }
+      };
+      walk(0, []);
+      return combinations.map(ids => ({
+        ...base,
+        secondaryMultiTargets: ids,
+      }));
     }
     case 'attackStage':
       return commandsForAttackStage(state);
@@ -815,6 +858,7 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
         evasion: command.evasion,
         skipReactions: command.skipReactions,
         skipAgility: command.skipAgility,
+        secondaryMultiTargets: command.secondaryMultiTargets,
       });
       return true;
     case 'finishActivation':

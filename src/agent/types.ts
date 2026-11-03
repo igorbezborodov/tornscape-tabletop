@@ -176,6 +176,8 @@ export type AgentCommand =
       evasion?: boolean;
       skipReactions?: boolean;
       skipAgility?: boolean;
+      /** «Мультиатака»: выбранные дополнительные цели. */
+      secondaryMultiTargets?: string[];
     }
   | { type: 'finishActivation' }
   | {

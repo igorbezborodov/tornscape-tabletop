@@ -77,15 +77,25 @@ export const expectedAttackValue = (
   const damage = tile.damage ?? 1;
   const attackDice =
     (tile.pool?.attack ?? 0) + (tile.pool?.mastery ?? 0);
-  const defense =
+  let defense =
     (target.defensePool?.defense ?? 0) + (target.defenseBonus ?? 0);
+  if (!target.ignoreArmorRules && !target.ignoreArmorPiercing) {
+    if (tile.armorPiercing === 1 && defense > 0) {
+      defense = Math.max(1, defense - 1);
+    } else if (tile.armorPiercing === 2) {
+      defense = Math.max(0, defense - 2);
+    }
+  }
   const expected = Math.max(
     0.5,
     damage * ((attackDice + 1) / 2 - defense * 0.3),
   );
   const kill = expected >= target.hp ? target.points * 0.8 : 0;
   const wounded = target.hp * 2 <= target.maxHp ? 2 : 0;
-  return expected + kill + wounded;
+  const firstStrike =
+    tile.firstStrike && expected >= target.hp ? 0.8 : 0;
+  const parry = tile.parry ? 0.2 : 0;
+  return expected + kill + wounded + firstStrike + parry;
 };
 
 const attackOptionsFrom = (

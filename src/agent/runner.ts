@@ -5,7 +5,7 @@ import {
   useGameStore,
   type GameState,
 } from '../store/gameStore';
-import type { DomainSlug, PlayerId } from '../types/game';
+import type { ActionTile, DomainSlug, PlayerId } from '../types/game';
 import type {
   AgentCommand,
   AgentDecision,
@@ -323,9 +323,27 @@ export class AgentRunner {
     }
     const reactor =
       state.units.find(item => item.id === choice.unitId) ?? target;
-    const counter = choice.tiles.find(
-      tile => tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
-    );
+    const reactionTileScore = (candidate: ActionTile): number => {
+      const damage = candidate.damage ?? 1;
+      const pool =
+        (candidate.pool?.attack ?? 0) +
+        (candidate.pool?.mastery ?? 0);
+      let score = damage * (1 + pool * 0.15);
+      if (candidate.firstStrike) score += 0.6;
+      if (candidate.parry) score += 0.3;
+      if (candidate.fastAttack) score += 0.2;
+      if (candidate.armorPiercing) score += 0.2;
+      return score;
+    };
+    const counter = choice.tiles
+      .filter(
+        candidate =>
+          candidate.kind === 'meleeAttack' ||
+          candidate.kind === 'rangedAttack',
+      )
+      .sort(
+        (a, b) => reactionTileScore(b) - reactionTileScore(a),
+      )[0];
     const defend = choice.tiles.find(tile => tile.kind === 'defend');
     const tile = reactor.hp <= 3 && defend ? defend : (counter ?? defend);
     if (!tile) return null;

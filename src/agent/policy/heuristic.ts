@@ -234,15 +234,26 @@ const attackScore = (
         (tile.pool?.attack ?? 0) +
         (tile.pool?.mastery ?? 0) +
         equipmentAttackScore(attacker);
-      const defense =
+      let defense =
         target.defensePool.defense +
         target.defenseBonus +
         equipmentDefenseScore(target, tile.damageType);
+      if (!target.ignoreArmorRules && !target.ignoreArmorPiercing) {
+        if (tile.armorPiercing === 1 && defense > 0) {
+          defense = Math.max(1, defense - 1);
+        } else if (tile.armorPiercing === 2) {
+          defense = Math.max(0, defense - 2);
+        }
+      }
       const expected = damage * Math.max(0.5, (attackDice + 1) / 2 - defense * 0.3);
       const kill = expected >= target.hp ? target.points * 2 : 0;
       const wounded = target.hp * 2 <= target.maxHp ? 2 : 0;
       const leader = target.isLeader ? 3 : 0;
-      return expected + kill + wounded + leader;
+      const firstStrike =
+        tile.firstStrike && expected >= target.hp ? 1 : 0;
+      const parry = tile.parry ? 0.25 : 0;
+      const multi = tile.multi && tile.multi > 1 ? 0.4 : 0;
+      return expected + kill + wounded + leader + firstStrike + parry + multi;
     });
   return best.length > 0 ? Math.max(...best) : Number.NEGATIVE_INFINITY;
 };
@@ -708,7 +719,16 @@ const scoreAction = (
     );
     if (!canHitEnemy) return -4;
     const attack = bestEnemyAttackScore(state, player, unit);
-    return Number.isFinite(attack) ? attack + 3 : -4;
+    if (!Number.isFinite(attack)) return -4;
+    let value = attack + 3;
+    if (tile.fastAttack) {
+      value += state.activation?.usage.attackUsed ? 1.5 : 0.2;
+    }
+    if (tile.firstStrike) value += 0.4;
+    if (tile.parry) value += 0.3;
+    if (tile.armorPiercing) value += 0.4;
+    if (tile.multi && tile.multi > 1) value += 0.8;
+    return value;
   }
   if (
     tile.kind === 'step' ||
@@ -771,6 +791,34 @@ const scoreAction = (
     return 1 + equipmentActionScore(unit, tile.id);
   }
   return 1;
+};
+
+/** «Мультиатака»: ценность выбранного набора вторичных целей. */
+const scoreConfirmAttack = (
+  state: GameState,
+  command: AgentCommand,
+): number => {
+  if (command.type !== 'confirmAttack') return 0;
+  const activation = state.activation;
+  if (!activation) return 2;
+  const attacker = unitById(state, activation.unitId);
+  const primary = unitById(state, command.targetId);
+  if (!attacker || !primary) return 2;
+  let extra = 0;
+  for (const targetId of command.secondaryMultiTargets ?? []) {
+    if (targetId === primary.id) continue;
+    const target = unitById(state, targetId);
+    if (
+      !target ||
+      target.dead ||
+      target.hp <= 0 ||
+      target.player === attacker.player
+    ) {
+      continue;
+    }
+    extra += Math.max(0, attackScore(state, attacker, target));
+  }
+  return 2 + extra * 0.45;
 };
 
 const scoreTarget = (
@@ -1758,7 +1806,7 @@ const scoreCommand = (
           )
         : 0;
     case 'confirmAttack':
-      return 2;
+      return scoreConfirmAttack(state, command);
     case 'finishActivation':
       return 0;
     case 'advancePhase':
