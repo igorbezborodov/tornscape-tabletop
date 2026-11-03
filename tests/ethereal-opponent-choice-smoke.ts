@@ -5,6 +5,7 @@ import {
   emptyEtherealState,
   makeEtherealDraw,
 } from '../src/lib/etherealPhenomena';
+import { hexKey } from '../src/lib/hex';
 
 const fixture = JSON.parse(
   readFileSync('tests/fixtures/investigate-ui.json', 'utf8'),
@@ -63,12 +64,20 @@ if (!prompt || prompt.player !== 'player2') {
   );
 }
 
-const option = request.options[0];
-if (!option) throw new Error('У выбора «Портала» нет Гексов');
+const option = request.options.find(
+  item => item.id !== hexKey(unit.position),
+);
+if (!option) throw new Error('У выбора «Портала» нет другого Гекса');
 afterOpen.chooseEtherealOption(option.id);
 const afterChoice = store.getState();
 if (afterChoice.selectionStack.some(item => item.payload?.purpose === 'ethereal')) {
   throw new Error('Выбор «Портала» не закрылся после ответа противника');
 }
+const moved = afterChoice.units.find(item => item.id === unit.id)!;
+if (hexKey(moved.position) !== option.id) {
+  throw new Error(
+    `«Портал» не переместил исследователя в ${option.id}: остался в ${hexKey(moved.position)}`,
+  );
+}
 
-console.log('OK: «Портал» — выбор противника принадлежит противнику и не блокирует игру');
+console.log('OK: «Портал» — выбор противника принадлежит противнику и перемещает цель');

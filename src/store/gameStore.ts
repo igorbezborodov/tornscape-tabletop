@@ -30836,8 +30836,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             'Эфирные Явления',
           );
           return;
+          }
         }
       }
+      // Перемещение выполняется и при provoke=false, и после разрешения
+      // Свободных Атак: этот блок не должен входить в условие провокации.
       moveUnit(
         parseHex(),
         Boolean(payload.provokeFreeAttacks),
@@ -30849,7 +30852,6 @@ export const useGameStore = create<GameState>((set, get) => ({
         options?.freeAttackEvasion,
       );
       return;
-      }
     }
 
     const fogDirections = (
