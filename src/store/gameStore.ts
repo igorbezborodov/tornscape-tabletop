@@ -23524,23 +23524,31 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingNext = null;
       queue = [];
     }
+    let activeUnitDied = false;
+    if (state.activation) {
+      const active = units.find(
+        unit => unit.id === state.activation?.unitId,
+      );
+      activeUnitDied = !active || active.hp <= 0 || Boolean(active.dead);
+    }
     set({
       units,
       stats,
       pendingExternalDamage: pendingNext,
       pendingExternalDamageQueue: queue,
-      ...(state.activation && 
-      !units.find(
-        unit =>
-          unit.id === state.activation?.unitId &&
-          unit.hp > 0 &&
-          !unit.dead,
-      )
-        ? { activation: null, activeUnitId: null, reachable: [] }
-        : {}),
     });
     addLogs(logs.map(text => ({ text, step: 'Урон' })));
-    if (isSideWiped(units)) get().finishMatch();
+    if (isSideWiped(units)) {
+      get().finishMatch();
+      return;
+    }
+    if (activeUnitDied) {
+      log(
+        'Активная миниатюра погибла — Активация переходит к следующему игроку.',
+        'Урон',
+      );
+      get().finishActivation();
+    }
   },
 
   rerollAreaDefense: (source, dieIds) => {
@@ -23699,24 +23707,32 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats = applied.stats;
       entries.push(...applied.logs);
     }
+    let activeUnitDied = false;
+    if (state.activation) {
+      const active = units.find(
+        unit => unit.id === state.activation?.unitId,
+      );
+      activeUnitDied = !active || active.hp <= 0 || Boolean(active.dead);
+    }
     set({
       units,
       stats,
       faithMarkers,
       faithByDomain,
       pendingAreaTargets: state.pendingAreaTargets.slice(1),
-      ...(state.activation &&
-      !units.find(
-        unit =>
-          unit.id === state.activation?.unitId &&
-          unit.hp > 0 &&
-          !unit.dead,
-      )
-        ? { activation: null, activeUnitId: null, reachable: [] }
-        : {}),
     });
     addLogs(entries.map(text => ({ text, step: 'Шаг 11' })));
-    if (isSideWiped(units)) get().finishMatch();
+    if (isSideWiped(units)) {
+      get().finishMatch();
+      return;
+    }
+    if (activeUnitDied) {
+      log(
+        'Активная миниатюра погибла — Активация переходит к следующему игроку.',
+        'Шаг 11',
+      );
+      get().finishActivation();
+    }
   },
 
   spendEtherCrystalReroll: dieIds => {
@@ -27331,7 +27347,22 @@ export const useGameStore = create<GameState>((set, get) => ({
       get().finishMatch();
       return;
     }
-    if (get().ethereal.copyActivation) {
+    const activeAfterStep11 = activation
+      ? units.find(item => item.id === activation.unitId)
+      : undefined;
+    const activeUnitDied = Boolean(
+      activation &&
+        (!activeAfterStep11 ||
+          activeAfterStep11.hp <= 0 ||
+          activeAfterStep11.dead),
+    );
+    if (activeUnitDied) {
+      log(
+        `Активная миниатюра «${activation?.unitId ?? ''}» погибла — Активация завершается.`,
+        'Шаг 11',
+      );
+    }
+    if (get().ethereal.copyActivation || activeUnitDied) {
       get().finishActivation();
     }
   },
