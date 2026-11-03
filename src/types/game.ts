@@ -139,14 +139,14 @@ export const STATE_MARKER_ORDER: StateMarker[] = [
 /**
  * Грани Кубика Состояний:
  * 1 — Отравлен, 2 — Замедлен, 3 — Оглушён, 4 — Горение,
- * 5 — Замедлен, 6 — Кровотечение.
+ * 5 — Паника, 6 — Кровотечение.
  */
 export const STATE_DIE_FACES: StateMarker[] = [
   'poisoned',
   'slowed',
   'stunned',
   'burning',
-  'slowed',
+  'panic',
   'bleeding',
 ];
 

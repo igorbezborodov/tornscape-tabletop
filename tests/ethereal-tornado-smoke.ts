@@ -53,7 +53,7 @@ const faces: Array<[number, StateMarker]> = [
   [0.2, 'slowed'],
   [0.4, 'stunned'],
   [0.6, 'burning'],
-  [0.8, 'slowed'],
+  [0.8, 'panic'],
   [0.99, 'bleeding'],
 ];
 const originalRandom = Math.random;
