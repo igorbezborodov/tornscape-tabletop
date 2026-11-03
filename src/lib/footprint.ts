@@ -171,6 +171,43 @@ export const minHexDistanceBetween = (a: Footprint, b: Footprint): number => {
   return best;
 };
 
+/**
+ * Зона «Атаки по Региону»: Гекс первичной цели и два соседних Гекса,
+ * образующих с ним треугольник из трёх попарно смежных Гексов
+ * (схема в правилах). Из шести таких треугольников выбирается тот,
+ * что дальше всего от атакующего, — зона уходит за цель.
+ */
+export const regionAttackHexes = (
+  primary: Unit,
+  reference?: Unit | null,
+): HexCoord[] => {
+  const anchor = primary.position;
+  const neighbors = hexNeighbors(anchor);
+  const target = reference?.position ?? anchor;
+  let best: HexCoord[] = [anchor, neighbors[0]!, neighbors[1]!];
+  let bestScore = -1;
+  for (let index = 0; index < neighbors.length; index += 1) {
+    const first = neighbors[index]!;
+    const second = neighbors[(index + 1) % neighbors.length]!;
+    const score =
+      hexDistance(first, target) + hexDistance(second, target);
+    if (score > bestScore) {
+      bestScore = score;
+      best = [anchor, first, second];
+    }
+  }
+  return best;
+};
+
+/** Пересекается ли след Миниатюры с заданным набором Гексов. */
+export const footprintTouchesHexes = (
+  footprint: Footprint,
+  hexes: HexCoord[],
+): boolean => {
+  const keys = new Set(hexes.map(hexKey));
+  return footprint.hexes.some(hex => keys.has(hexKey(hex)));
+};
+
 /** Минимальная дистанция в Гексонах между следами. */
 export const minHexsonDistanceBetween = (a: Footprint, b: Footprint): number => {
   let best = Number.POSITIVE_INFINITY;

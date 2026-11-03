@@ -72,6 +72,7 @@ import {
   anchorPathBetween,
   attackDistance,
   footprintAt,
+  footprintTouchesHexes,
   footprintsOverlap,
   isHexsonMover,
   minHexDistanceBetween,
@@ -79,6 +80,7 @@ import {
   occupiedHexKeys,
   orientationCount,
   reachableAnchors,
+  regionAttackHexes,
   unitDistance,
   unitFootprint,
   unitsAdjacent,
@@ -7007,6 +7009,7 @@ export const secondaryTargetCandidates = (
     const primaryHexson = hexKey(
       hexsonOf(primaryTarget.position, state.hexsonCenters),
     );
+    const regionHexes = regionAttackHexes(primaryTarget, attacker);
     // Атака по Площади/Региону/Полю задевает и союзников атакующего.
     area = otherUnits.filter(candidate => {
       if (tile.area === 'field') return true;
@@ -7016,11 +7019,9 @@ export const secondaryTargetCandidates = (
           primaryHexson
         );
       }
-      return (
-        minHexsonDistanceBetween(
-          unitFootprint(primaryTarget, state.hexsonCenters),
-          unitFootprint(candidate, state.hexsonCenters),
-        ) <= 2
+      return footprintTouchesHexes(
+        unitFootprint(candidate, state.hexsonCenters),
+        regionHexes,
       );
     });
   }
@@ -13211,6 +13212,23 @@ export const useGameStore = create<GameState>((set, get) => ({
             const primaryHexson = hexKey(
               hexsonOf(primaryTarget.position, state.hexsonCenters),
             );
+            // У Карты Бога нет своей Миниатюры-атакующего: ориентируем зону
+            // от ближайшей дружественной Миниатюры владельца карты.
+            const regionSource = deployedUnits(units)
+              .filter(
+                candidate =>
+                  candidate.player === player &&
+                  candidate.id !== primaryTarget!.id,
+              )
+              .sort(
+                (a, b) =>
+                  unitDistance(a, primaryTarget!, state.hexsonCenters) -
+                  unitDistance(b, primaryTarget!, state.hexsonCenters),
+              )[0];
+            const regionHexes = regionAttackHexes(
+              primaryTarget,
+              regionSource,
+            );
             const secondaries = deployedUnits(units).filter(candidate => {
               if (candidate.id === primaryTarget!.id || candidate.isItem) {
                 return false;
@@ -13222,11 +13240,9 @@ export const useGameStore = create<GameState>((set, get) => ({
                   primaryHexson
                 );
               }
-              return (
-                minHexsonDistanceBetween(
-                  unitFootprint(primaryTarget!, state.hexsonCenters),
-                  unitFootprint(candidate, state.hexsonCenters),
-                ) <= 2
+              return footprintTouchesHexes(
+                unitFootprint(candidate, state.hexsonCenters),
+                regionHexes,
               );
             });
             for (const candidate of secondaries) {
@@ -25179,6 +25195,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const plannedArea = options.secondaryAreaTargets
         ? new Set(options.secondaryAreaTargets)
         : null;
+      const regionHexes = regionAttackHexes(target, attacker);
       const areaTargets = deployedUnits(units).filter(candidate => {
         if (
           candidate.id === target.id ||
@@ -25195,11 +25212,9 @@ export const useGameStore = create<GameState>((set, get) => ({
             ) === primaryHexson
           );
         }
-        return (
-          minHexsonDistanceBetween(
-            unitFootprint(target, state.hexsonCenters),
-            unitFootprint(candidate, state.hexsonCenters),
-          ) <= 2
+        return footprintTouchesHexes(
+          unitFootprint(candidate, state.hexsonCenters),
+          regionHexes,
         );
       });
       const areaLabel =
@@ -25285,7 +25300,9 @@ export const useGameStore = create<GameState>((set, get) => ({
             ? true
             : tile.area === 'area'
               ? hexKey(markerCenter) === primaryHexson
-              : hexDistance(markerCenter, hexsonOf(target.position, state.hexsonCenters)) / 3 <= 2;
+              : regionHexes.some(
+                  hex => hexKey(hex) === hexKey(marker.position),
+                );
         if (!inArea) continue;
         const attackSuccesses = result.attackDice.filter(
           die =>
@@ -26862,6 +26879,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         const primaryHexson = hexKey(
           hexsonOf(active.position, state.hexsonCenters),
         );
+        const regionHexes = regionAttackHexes(active, unit);
         const secondaryTargets = deployedUnits(units).filter(candidate => {
           if (candidate.id === active.id || candidate.id === unit.id) {
             return false;
@@ -26874,11 +26892,9 @@ export const useGameStore = create<GameState>((set, get) => ({
               ) === primaryHexson
             );
           }
-          return (
-            minHexsonDistanceBetween(
-              unitFootprint(active, state.hexsonCenters),
-              unitFootprint(candidate, state.hexsonCenters),
-            ) <= 2
+          return footprintTouchesHexes(
+            unitFootprint(candidate, state.hexsonCenters),
+            regionHexes,
           );
         });
         for (const secondary of secondaryTargets) {

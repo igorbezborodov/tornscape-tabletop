@@ -243,6 +243,24 @@ const expectAttackerFaithUnchanged = (state: ReturnType<typeof store.getState>) 
   expectHp(state, 'b', 2);
   expectHp(state, 'c', 2);
 }
+
+// Регион — ровно три смежных Гекса: цель в двух Гексах от первичной,
+// но вне треугольника, урона не получает.
+{
+  const state = resolve(
+    card('hellfire', 'Адское Пламя'),
+    [
+      unit('a', 'player1', { position: { q: 0, r: 0 } }),
+      unit('b', 'player2', { position: { q: 3, r: 0 } }),
+      unit('c', 'player2', { position: { q: 4, r: 0 } }),
+      unit('d', 'player2', { position: { q: 3, r: 1 } }),
+    ],
+    'b',
+  );
+  expectHp(state, 'b', 2);
+  expectHp(state, 'c', 2);
+  expectHp(state, 'd', 10);
+}
 {
   const state = resolve(
     card('dust_fist', 'Пылевой Кулак'),
