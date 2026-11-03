@@ -481,6 +481,22 @@ export const terrainActivationEffect = (
  */
 export const gainStatus = (unit: Unit, status: MiniStatus): { unit: Unit; log: string } => {
   if (unit.statuses.includes(status)) {
+    // Защита от старых сохранений: «Разгул» и «Голод» не могут быть вместе.
+    const conflicting =
+      status === 'rampage'
+        ? 'hunger'
+        : status === 'hunger'
+          ? 'rampage'
+          : null;
+    if (conflicting && unit.statuses.includes(conflicting)) {
+      return {
+        unit: {
+          ...unit,
+          statuses: unit.statuses.filter(item => item !== conflicting),
+        },
+        log: `Статусы «${MINI_STATUS_LABEL[status]}» и «${MINI_STATUS_LABEL[conflicting]}» не могут сосуществовать: «${MINI_STATUS_LABEL[conflicting]}» снят.`,
+      };
+    }
     return { unit, log: `Статус «${MINI_STATUS_LABEL[status]}» уже активен.` };
   }
 

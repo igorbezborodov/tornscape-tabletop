@@ -13822,8 +13822,14 @@ export const useGameStore = create<GameState>((set, get) => ({
             entries.push(`Призван «Древесный Двойник» в ${hexKey(slot)}.`);
             continue;
           }
+          // «Голод» заменяет «Разгул»: оба статуса одновременно невозможны.
           twin.statuses = [
-            ...new Set([...currentTarget.statuses, 'hunger' as const]),
+            ...new Set([
+              ...currentTarget.statuses.filter(
+                status => status !== 'rampage',
+              ),
+              'hunger' as const,
+            ]),
           ];
           units = [...units, twin];
           if (operation.attackNearest) {
@@ -22133,7 +22139,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           next = {
             ...next,
             stateMarkers: [],
-            statuses: [...next.statuses.filter(status => status !== 'rampage'), 'rampage'],
+            // Исцеление за грань уже применено выше; здесь именно смена
+            // статуса, поэтому +2 Жизни от Разгула повторно не даём.
+            statuses: [
+              ...next.statuses.filter(status => status !== 'hunger'),
+              'rampage',
+            ],
           };
         } else {
           const rampage = gainStatus(next, 'rampage');
