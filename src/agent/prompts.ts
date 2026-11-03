@@ -453,9 +453,15 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
 
   const faithAction = state.pendingFaithAction;
   if (faithAction) {
+    // Печать принадлежит противнику действующей миниатюры: именно он решает,
+    // тратить её или пропустить действие. `faithAction.player` — владелец
+    // действия, поэтому для окна берём владельца носителя печати.
+    const sealOwner =
+      state.units.find(unit => unit.id === faithAction.bearerIds[0])?.player ??
+      faithAction.player;
     return makePrompt(state, {
       kind: 'faithAction',
-      player: faithAction.player,
+      player: sealOwner,
       title: `«${faithAction.actionName}» за Веру: можно отменить Печатью`,
       required: true,
       options: [

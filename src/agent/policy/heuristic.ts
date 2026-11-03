@@ -34,6 +34,11 @@ import {
   equipmentInvestigateScore,
 } from '../equipment';
 import {
+  portalPartnerScore,
+  stasisWhirlwindScore,
+  wildForceOptionScore,
+} from '../phaseEquipment';
+import {
   battlePlanFor,
   synergyScore,
   threatAt,
@@ -1653,6 +1658,90 @@ const combatUnitValue = (state: GameState, unit: Unit): number => {
   );
 };
 
+/** Насколько действие за Веру стоит отменять одноразовой Печатью. */
+const faithActionCancelImpact = (state: GameState): number => {
+  const pending = state.pendingFaithAction;
+  if (!pending) return 0;
+  const actor = unitById(state, pending.unitId);
+  const tile = actor?.attackTiles.find(item => item.id === pending.actionId);
+  const equipment = actor?.equipment?.find(
+    item => item.action?.id === pending.actionId,
+  );
+  const text = [
+    pending.actionName,
+    tile?.name,
+    tile?.description,
+    equipment?.name,
+    equipment?.effectText,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  let impact = 1;
+  if (tile?.kind === 'summon' || tile?.summon) impact += 3;
+  if (
+    tile?.kind === 'meleeAttack' ||
+    tile?.kind === 'rangedAttack' ||
+    (tile?.damage ?? 0) > 0
+  ) {
+    impact += 2.5;
+  }
+  if (/призыв|призвать|выставить|вернуть|воскрес|реактив|дополнительн|активир/i.test(text)) {
+    impact += 2.5;
+  }
+  if (/урон|атак|смерт|убить|уничтож/i.test(text)) impact += 2;
+  if (/лечен|восстанов|исцел|жизн/i.test(text)) impact += 1.4;
+  if (/перемест|телепорт|контрол|отодвиг|притян/i.test(text)) impact += 1.2;
+  if (/карт|вера|домен|кристалл|ресурс|эфир/i.test(text)) impact += 0.5;
+  if (pending.timeCost >= 2) impact += 0.5;
+  return impact;
+};
+
+/** Печать Искоренения: тратить её только на заметный эффект. */
+const scoreFaithActionOption = (
+  state: GameState,
+  player: PlayerId,
+  optionId: string,
+): number => {
+  const impact = faithActionCancelImpact(state);
+  if (optionId === 'decline') return impact >= 2.8 ? 0 : 3;
+  const bearer = unitById(state, optionId);
+  if (!bearer || bearer.player !== player) return Number.NEGATIVE_INFINITY;
+  if (impact < 2.8) return 0.2;
+  return (
+    4.5 +
+    impact -
+    combatUnitValue(state, bearer) * 0.1
+  );
+};
+
+/**
+ * Сфера Поглощения: отменять негативный эффект только на своём искателе.
+ * Если Вихрь задел врага, владельцу сферы выгоднее сохранить предмет.
+ */
+const scoreAbsorptionOption = (
+  state: GameState,
+  prompt: AgentPrompt,
+  optionId: string,
+): number => {
+  const targetId =
+    typeof prompt.payload?.unitId === 'string'
+      ? prompt.payload.unitId
+      : null;
+  const target = targetId ? unitById(state, targetId) : undefined;
+  if (!target) return optionScore(optionId);
+  if (optionId === 'decline') {
+    return target.player === prompt.player ? 0 : 5;
+  }
+  if (target.player !== prompt.player) return 0;
+  const bearer = unitById(state, optionId);
+  if (!bearer) return Number.NEGATIVE_INFINITY;
+  return (
+    5 +
+    combatUnitValue(state, target) * 0.35 -
+    combatUnitValue(state, bearer) * 0.08
+  );
+};
+
 /**
  * Опасность Маркера Состояния в ближайшей Активации. Это не правило, а
  * приоритет бота: «снять Горение» почти всегда важнее, чем сохранить +1
@@ -2514,6 +2603,9 @@ const scoreCommandBase = (
               target.defenseBonus +
               (target.defenseAgilityBonus ?? 0);
       }
+      if (prompt.kind === 'faithAction') {
+        return scoreFaithActionOption(state, player, command.optionId);
+      }
       if (prompt.kind === 'sealFaith') {
         return scoreSealFaithDomain(
           state,
@@ -2523,6 +2615,29 @@ const scoreCommandBase = (
       }
       if (prompt.kind === 'selection') {
         const purpose = prompt.payload?.purpose;
+        if (
+          purpose === 'equipmentChoice' &&
+          typeof prompt.payload?.unitId === 'string' &&
+          typeof prompt.payload?.kind === 'string'
+        ) {
+          const bearer = unitById(state, prompt.payload.unitId);
+          if (!bearer) return Number.NEGATIVE_INFINITY;
+          if (prompt.payload.kind === 'portalStone') {
+            const partner = unitById(state, command.optionId);
+            return partner
+              ? portalPartnerScore(state, bearer, partner)
+              : Number.NEGATIVE_INFINITY;
+          }
+          if (prompt.payload.kind === 'wildForce') {
+            return wildForceOptionScore(state, bearer, command.optionId);
+          }
+          if (prompt.payload.kind === 'stasisPendant') {
+            return stasisWhirlwindScore(state, bearer, command.optionId);
+          }
+        }
+        if (purpose === 'ethereal' && prompt.payload?.stage === 'absorption') {
+          return scoreAbsorptionOption(state, prompt, command.optionId);
+        }
         if (purpose === 'faithChoice') {
           const choiceId =
             typeof prompt.payload?.choiceId === 'string'

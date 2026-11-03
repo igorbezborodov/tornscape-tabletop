@@ -21,6 +21,7 @@ import {
   recommendedConsumable,
   type ConsumableContext,
 } from './equipment';
+import { recommendedPhaseEquipment } from './phaseEquipment';
 import { hasKeyword } from '../lib/abilities';
 import { hexDistance } from '../lib/hex';
 import { unitDistance } from '../lib/footprint';
@@ -115,6 +116,8 @@ export class AgentRunner {
   /** Действия, которые движок отверг в текущей Активации (нет целей/места). */
   private readonly blockedActions = new Set<string>();
   private blockedActivationKey: string | null = null;
+  /** Фазовое снаряжение, уже использованное в этом Ходу. */
+  private readonly phaseEquipmentHandled = new Set<string>();
 
   constructor(config: AgentRunnerConfig) {
     this.config = config;
@@ -244,6 +247,53 @@ export class AgentRunner {
       promptId: decision.promptId,
       promptKind: 'consumable',
       player: unit.player,
+      commandType: command.type,
+      command,
+    });
+    this.config.onDecision?.(decision, state);
+    return decision;
+  }
+
+  /**
+   * Фазовое снаряжение: портальный камень и кулон дикой силы в Активации,
+   * засада в Фазе III, слияние в начале третьего Хода, стасис перед Фазой V.
+   * Такие предметы не входят в список обычных Действий, поэтому раннер
+   * сбрасывает их сам, а выбор цели затем оценивает эвристика.
+   */
+  private evaluatePhaseEquipment(prompt: AgentPrompt): AgentDecision | null {
+    const state = useGameStore.getState();
+    if (state.matchFinished) return null;
+    const recommendation = recommendedPhaseEquipment(
+      state,
+      prompt,
+      player => this.config.controllers[player].kind === 'bot',
+    );
+    if (!recommendation) return null;
+    const key = [
+      state.turn,
+      state.phase,
+      recommendation.unit.id,
+      recommendation.slug,
+    ].join(':');
+    if (this.phaseEquipmentHandled.has(key)) return null;
+    this.phaseEquipmentHandled.add(key);
+
+    const command: AgentCommand = {
+      type: 'discardEquipment',
+      unitId: recommendation.unit.id,
+      slug: recommendation.slug,
+    };
+    if (!applyAgentCommand(command)) return null;
+    const decision: AgentDecision = {
+      promptId: `phaseEquipment:${key}`,
+      command,
+      rationale: recommendation.rationale,
+      score: recommendation.score,
+    };
+    state.logAgentDecision(decision.rationale, {
+      promptId: decision.promptId,
+      promptKind: 'phaseEquipment',
+      player: recommendation.unit.player,
       commandType: command.type,
       command,
     });
@@ -779,6 +829,10 @@ export class AgentRunner {
     }
     const prompt = promptFor(state);
     if (!prompt) return null;
+    // Фазовые предметы может применять и не текущий игрок: проигравший
+    // инициативу использует засаду, а владелец стасиса — перед Фазой V.
+    const phaseEquipment = this.evaluatePhaseEquipment(prompt);
+    if (phaseEquipment) return phaseEquipment;
     const controller = this.config.controllers[prompt.player];
     if (controller.kind !== 'bot') return null;
     const etherConversion = this.evaluateEtherConversion(prompt);
