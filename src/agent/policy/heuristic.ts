@@ -135,6 +135,26 @@ const terrainScore = (state: GameState, hex: HexCoord): number => {
 const isRangedUnit = (unit: Unit): boolean =>
   unit.attackTiles.some(tile => tile.kind === 'rangedAttack');
 
+/** Сколько кубиков даёт лучшее действие «Исследовать» (0 — его нет). */
+const investigateDiceFor = (unit: Unit): number => {
+  const tiles = [
+    ...(unit.attackTiles ?? []),
+    ...(unit.specialAttackTiles ?? []),
+    ...(unit.temporaryActionTiles ?? []),
+  ].filter(
+    tile => tile.kind === 'investigate' || /ИССЛЕДОВАТЬ/i.test(tile.name),
+  );
+  if (tiles.length === 0) return 0;
+  return Math.max(
+    ...tiles.map(
+      tile =>
+        (tile.pool?.attack ?? 0) +
+        (tile.pool?.mastery ?? 0) +
+        (tile.pool?.agility ?? 0),
+    ),
+  );
+};
+
 /** Действия лечения, доступные миниатюре (включая карточные). */
 const healActionTilesFor = (unit: Unit) =>
   [
@@ -1284,14 +1304,28 @@ const scoreDeployment = (
       ),
     Number.POSITIVE_INFINITY,
   );
-  const whirlwindPlan =
-    Number.isFinite(whirlwindDistance)
+  // Исследователи с >1 кубиком Исследования ставятся ближе к Вихрям,
+  // чтобы быстрее начать исследование; центр Вихря всё ещё штрафуется.
+  const investigateDice = investigateDiceFor(unit);
+  const investigateBias =
+    Number.isFinite(whirlwindDistance) &&
+    whirlwindDistance <= 2 &&
+    investigateDice > 1
       ? whirlwindDistance === 0
         ? -4
-        : compass > 0 && whirlwindDistance <= 2
-          ? compass
-          : 0
+        : whirlwindDistance === 1
+          ? 1.2 + Math.min(1.2, (investigateDice - 1) * 0.5)
+          : 0.6 + Math.min(0.8, (investigateDice - 1) * 0.3)
       : 0;
+  const compassBias =
+    Number.isFinite(whirlwindDistance) &&
+    whirlwindDistance <= 2 &&
+    compass > 0
+      ? whirlwindDistance === 0
+        ? -4
+        : compass
+      : 0;
+  const whirlwindPlan = Math.max(investigateBias, compassBias);
   return (
     -enemyDistance * distanceWeight +
     objective +
