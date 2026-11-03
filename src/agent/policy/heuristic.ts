@@ -1146,6 +1146,90 @@ const scoreTarget = (
   );
 };
 
+const hasRangedAttack = (unit: Unit): boolean =>
+  (unit.attackTiles ?? []).some(tile => tile.kind === 'rangedAttack');
+
+const hasMeleeAttack = (unit: Unit): boolean =>
+  (unit.attackTiles ?? []).some(tile => tile.kind === 'meleeAttack');
+
+const deployedEnemiesFor = (
+  state: GameState,
+  player: PlayerId,
+): Unit[] =>
+  state.units.filter(
+    unit =>
+      unit.player !== player &&
+      unit.deployed &&
+      !unit.reserve &&
+      !unit.isItem &&
+      !unit.dead &&
+      unit.hp > 0,
+  );
+
+/**
+ * Приоритет выставления: смотрит на уже выставленных соперником и решает,
+ * кого выгоднее поставить следующим — быстрый ближний бой против стрелков,
+ * стрелков против ближнего боя, носителей Бронебойности против крупных.
+ */
+const deploymentCounterScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+): number => {
+  const enemies = deployedEnemiesFor(state, player);
+  if (enemies.length === 0) return 0;
+  const ranged = enemies.filter(hasRangedAttack).length;
+  const melee = enemies.filter(hasMeleeAttack).length;
+  const enemyLeader = enemies.some(enemy => enemy.isLeader);
+  const enemyBig = enemies.some(
+    enemy => enemy.size === 'big' || enemy.size === 'huge',
+  );
+  const enemySupport = enemies.some(enemy => unitSupportValue(enemy) >= 2);
+  const unitRanged = hasRangedAttack(unit);
+  const unitMelee = hasMeleeAttack(unit);
+  const fast =
+    (unit.movement ?? 0) >= 4 || (unit.runMovement ?? 0) >= 7;
+  const durable =
+    unit.hp >= 12 ||
+    (unit.defensePool?.defense ?? 0) >= 2 ||
+    unit.size === 'largeInfantry' ||
+    unit.size === 'big' ||
+    unit.size === 'huge';
+  const armorPiercing =
+    (unit.attackTiles ?? []).some(tile => Boolean(tile.armorPiercing)) ||
+    unit.keywords?.some(keyword => /БРОНЕБОЙН/i.test(keyword)) ||
+    unit.abilities?.some(ability => /БРОНЕБОЙН/i.test(ability.name));
+  const flanker =
+    hasAbility(unit, 'АТАКА С ФЛАНГА') ||
+    hasAbility(unit, 'ЗАСАДА') ||
+    hasAbility(unit, 'ЛЕСНАЯ ЗАСАДА');
+  let score = 0;
+  if (ranged > melee) {
+    if (unitMelee) score += fast ? 1.3 : durable ? 1.0 : 0.6;
+    if (unitRanged) score -= 0.35;
+    if (flanker) score += 0.5;
+  } else if (melee > ranged) {
+    if (unitRanged) score += 1.0;
+    if (unitMelee && !durable) score -= 0.35;
+    if (flanker) score += 0.25;
+  } else if (ranged > 0) {
+    if (unitMelee && fast) score += 0.5;
+    if (unitRanged) score += 0.25;
+  }
+  if (enemyLeader) {
+    if (unitRanged) score += 0.45;
+    if (unitMelee && fast) score += 0.55;
+    if (armorPiercing) score += 0.25;
+  }
+  if (enemyBig) {
+    score += armorPiercing ? 0.7 : 0.15;
+    if (unitRanged) score += 0.2;
+  }
+  if (enemySupport && (unitMelee || unitRanged)) score += 0.3;
+  if (unitSupportValue(unit) >= 2) score += 0.2;
+  return Math.max(-1.5, Math.min(1.8, score));
+};
+
 const scoreDeployment = (
   state: GameState,
   player: PlayerId,
@@ -1167,6 +1251,16 @@ const scoreDeployment = (
   const enemyDistance = enemyAnchor
     ? hexDistance(hex, enemyAnchor)
     : nearestEnemyDistance(state, player, hex);
+  // Ближний бой не должен отсиживаться в самом дальнем углу, а стрелки
+  // и поддержка — наоборот, держатся подальше от линии соперника.
+  const distanceWeight =
+    unit.canStep === false
+      ? 0.9
+      : hasRangedAttack(unit)
+        ? 1.5
+        : hasMeleeAttack(unit)
+          ? 0.8
+          : 1.2;
   const allies = state.units.filter(
     ally =>
       ally.player === player &&
@@ -1199,14 +1293,15 @@ const scoreDeployment = (
           : 0
       : 0;
   return (
-    -enemyDistance * (unit.canStep === false ? 0.9 : 1.5) +
+    -enemyDistance * distanceWeight +
     objective +
     terrainScore(state, hex) +
     cohesion +
     whirlwindPlan -
     threatAt(state, player, unit, hex) * 1.1 +
     conduitPositionScore(state, player, unit, hex) +
-    healerPositionScore(state, player, unit, hex)
+    healerPositionScore(state, player, unit, hex) +
+    deploymentCounterScore(state, player, unit)
   );
 };
 
@@ -2196,13 +2291,15 @@ const scoreCommandBase = (
     case 'deployToFlank': {
       const unit = unitById(state, command.unitId);
       return unit
-        ? scoreSpecialDeployment(state, player, unit, 'flank')
+        ? scoreSpecialDeployment(state, player, unit, 'flank') +
+            deploymentCounterScore(state, player, unit)
         : 0.5;
     }
     case 'deployToAmbush': {
       const unit = unitById(state, command.unitId);
       return unit
-        ? scoreSpecialDeployment(state, player, unit, 'ambush')
+        ? scoreSpecialDeployment(state, player, unit, 'ambush') +
+            deploymentCounterScore(state, player, unit)
         : 0.5;
     }
     case 'finishDeployment':
