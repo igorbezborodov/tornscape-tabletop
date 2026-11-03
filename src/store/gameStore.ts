@@ -2090,17 +2090,27 @@ const sealBearersFor = (state: GameState, actor: Unit): Unit[] =>
       ) <= 3,
   );
 
+/** Пустое использование Активации — для проверок на её старте. */
+const FRESH_ACTIVATION_USAGE = {
+  actionIds: [] as string[],
+  attackUsed: false,
+  timeSpent: 0,
+};
+
 /** Есть ли у миниатюры доступная Атака Ближнего Боя по цели. */
-const meleeAttackAvailable = (state: GameState, unit: Unit): boolean => {
-  const activation = state.activation;
-  if (!activation) return false;
+const meleeAttackAvailable = (
+  state: GameState,
+  unit: Unit,
+  usage = state.activation?.usage,
+): boolean => {
+  if (!usage) return false;
   const enemies = deployedUnits(state.units).filter(
     enemy => enemy.player !== unit.player,
   );
   return unit.attackTiles
     .filter(tile => tile.kind === 'meleeAttack')
     .some(melee => {
-      if (!checkActionLegality(unit, melee, activation.usage).allowed) {
+      if (!checkActionLegality(unit, melee, usage).allowed) {
         return false;
       }
       return enemies.some(enemy => {
@@ -2252,12 +2262,58 @@ const protectedByLordGuard = (
 };
 
 /** «Боевое Безумие»: есть ли доступная цель для обязательной Атаки Ближнего Боя. */
-const battleMadnessForced = (state: GameState, unit: Unit): boolean =>
+const battleMadnessForced = (
+  state: GameState,
+  unit: Unit,
+  usage = state.activation?.usage,
+): boolean =>
   (hasEquipmentSlug(unit, 'mark_wild_rage') ||
     hasAbility(unit, 'БОЕВОЕ БЕЗУМИЕ') ||
     unit.forcedMeleeUntilActivation === true) &&
   !unit.underground &&
-  meleeAttackAvailable(state, unit);
+  meleeAttackAvailable(state, unit, usage);
+
+/**
+ * Обязанность «Боевого Безумия» действует, если она была зафиксирована
+ * в начале Активации. Для старых сохранений без отметки — динамическая
+ * проверка, как раньше.
+ */
+const battleMadnessActive = (
+  state: GameState,
+  unit: Unit,
+  activation = state.activation,
+): boolean => {
+  if (!activation) return false;
+  const required =
+    activation.battleMadnessAtStart === undefined
+      ? true
+      : activation.battleMadnessAtStart;
+  return required && battleMadnessForced(state, unit, activation.usage);
+};
+
+/** Пропускает ли «Боевое Безумие» выбранное Действие. */
+export const battleMadnessAllowsAction = (
+  state: GameState,
+  unit: Unit,
+  tile: ActionTile,
+): boolean => {
+  if (!battleMadnessActive(state, unit)) return true;
+  if (
+    tile.kind === 'meleeAttack' ||
+    tile.kind === 'counterAttack' ||
+    tile.reaction
+  ) {
+    return true;
+  }
+  if (tile.kind === 'concentrate') {
+    return meleeAttackAvailable(
+      state,
+      { ...unit, timeMarkers: unit.timeMarkers - tile.timeCost },
+      state.activation?.usage,
+    );
+  }
+  return false;
+};
 
 /** Маркер блокируется Защитой от соответствующего источника. */
 const etherealMarkerBlocked = (unit: Unit, marker: StateMarker): boolean =>
@@ -2418,6 +2474,13 @@ const resolvePush = (
   }
 
   const freeHex = (hex: HexCoord, unit: Unit): boolean => {
+    // Большая/Огромная стоят только на центрах Гексонов.
+    if (
+      isHexsonMover(unit.size) &&
+      !state.hexsonCenters.has(hexKey(hex))
+    ) {
+      return false;
+    }
     const footprint = footprintAt(unit, hex, state.hexsonCenters);
     if (!footprint.hexes.every(inBounds)) return false;
     if (footprint.hexes.some(cell => isCoverCell(state.terrain, cell))) {
@@ -2440,6 +2503,17 @@ const resolvePush = (
   };
 
   let current = targetNow.position;
+  // Если крупную миниатюру предыдущий эффект оставил на стыке, сначала
+  // возвращаем её на центр Гексона: иначе Толчок уводит её с сетки.
+  if (isHexsonMover(targetNow.size)) {
+    const snapped = hexsonOf(current, state.hexsonCenters);
+    if (hexKey(snapped) !== hexKey(current)) {
+      current = snapped;
+      units = units.map(item =>
+        item.id === targetNow.id ? { ...item, position: snapped } : item,
+      );
+    }
+  }
   let moved = 0;
   const dodgeDice = rollPool({ attack: 0, agility: targetNow.defensePool.agility, mastery: 0 });
   const dodged = countAnySuccess(dodgeDice) > 0;
@@ -2622,15 +2696,25 @@ const shiftUnitAwayFrom = (
   target: Unit,
   distance: number,
 ): { units: Unit[]; moved: number } => {
-  let current = unit.position;
+  const hexsonMover = isHexsonMover(unit.size);
+  let current = hexsonMover
+    ? hexsonOf(unit.position, state.hexsonCenters)
+    : unit.position;
   let moved = 0;
   for (let step = 0; step < distance; step += 1) {
     const occupied = occupiedHexKeys(
       deployedUnits(units).filter(item => item.id !== unit.id),
       state.hexsonCenters,
     );
-    const candidates = hexNeighbors(current)
-      .filter(hex => inBounds(hex) && !isCoverCell(state.terrain, hex))
+    const neighbors = hexsonMover ? hexsonNeighbors : hexNeighbors;
+    const candidates = neighbors(current)
+      .filter(
+        hex =>
+          (hexsonMover
+            ? state.hexsonCenters.has(hexKey(hex))
+            : inBounds(hex)) &&
+          !isCoverCell(state.terrain, hex),
+      )
       .filter(hex => !occupied.has(hexKey(hex)))
       .filter(
         hex =>
@@ -2977,6 +3061,12 @@ type ActivationState = {
     kind: 'meleeAttack';
     candidateIds: string[];
   };
+  /**
+   * «Боевое Безумие»: в начале Активации в дистанции Атаки Ближнего Боя
+   * был враг. Обязанность фиксируется на старте и не возникает позже,
+   * если враг подошёл уже в ходе Активации.
+   */
+  battleMadnessAtStart?: boolean;
 };
 
 export type ExternalDamageWindow = {
@@ -15017,6 +15107,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(`Сейчас выставляет Миниатюры ${playerTitle(state.deployingPlayer!)}.`, 'Шаг 3');
       return false;
     }
+    if (
+      isHexsonMover(unit.size) &&
+      !state.hexsonCenters.has(hexKey(hex))
+    ) {
+      log(
+        'Большая/Огромная Миниатюра выставляется только на центр Гексона.',
+        'Шаг 3',
+      );
+      return false;
+    }
 
     // Связка выставляется подряд: пока ждут спутники уже выставленного
     // Лидера, остальные миниатюры игрока выставить нельзя.
@@ -18385,6 +18485,28 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     }
 
+    // Большая/Огромная Миниатюра обязана стоять на центре Гексона.
+    // Если предыдущий эффект оставил её на стыке — выравниваем, иначе
+    // построение маршрута движения ломается.
+    unitsForActivation = unitsForActivation.map(item =>
+      isHexsonMover(item.size) &&
+      !state.hexsonCenters.has(hexKey(item.position))
+        ? {
+            ...item,
+            position: hexsonOf(item.position, state.hexsonCenters),
+          }
+        : item,
+    );
+    working =
+      unitsForActivation.find(item => item.id === unit.id) ?? working;
+
+    // «Боевое Безумие» проверяется ровно в начале Активации: враг,
+    // подошедший позже, не создаёт обязанности.
+    const battleMadnessAtStart = battleMadnessForced(
+      { ...state, units: unitsForActivation },
+      unitsForActivation.find(item => item.id === unit.id) ?? working,
+      FRESH_ACTIVATION_USAGE,
+    );
     set({
       units: unitsForActivation,
       ...(panicStatsAfter
@@ -18402,6 +18524,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         owner: unit.player,
         controller: unit.player,
         usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
+        battleMadnessAtStart,
         selectedActionId: null,
         reachable: [],
         targetIds: [],
@@ -20790,7 +20913,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
-    if (tile.kind === 'concentrate' && battleMadnessForced(state, unit)) {
+    if (tile.kind === 'concentrate' && battleMadnessActive(state, unit)) {
       const afterConcentration: Unit = {
         ...unit,
         timeMarkers: unit.timeMarkers - tile.timeCost,
@@ -20808,7 +20931,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       tile.kind !== 'meleeAttack' &&
       tile.kind !== 'counterAttack' &&
       !tile.reaction &&
-      battleMadnessForced(state, unit)
+      battleMadnessActive(state, unit)
     ) {
       log(
         `«Боевое Безумие»: «${unit.name}» обязана потратить Маркер Времени на Атаку Ближнего Боя — сначала атакуйте или объявите Концентрацию.`,
@@ -31353,7 +31476,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         return;
       }
     }
-    if (unit && battleMadnessForced(state, unit)) {
+    if (unit && battleMadnessActive(state, unit, activation)) {
       log(
         `«Боевое Безумие»: «${unit.name}» обязана совершить Атаку Ближнего Боя до завершения Активации.`,
         'Снаряжение',

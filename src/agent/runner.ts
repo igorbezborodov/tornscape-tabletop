@@ -706,10 +706,30 @@ export class AgentRunner {
   step(): AgentDecision | null {
     const state = useGameStore.getState();
     if (state.matchFinished) return null;
-    // Окно Свободных Атак блокирует остальные решения: сначала выбираем,
-    // какие атаки объявить, иначе оценки Реакций/Защиты будут крутиться
-    // вокруг старой цели и не дадут сдвинуть партию.
-    if (!state.pendingFreeAttackPlan) {
+    // Окно Свободных Атак блокирует остальные решения. Бот-владелец сразу
+    // объявляет все атаки; человеку окно оставляем.
+    if (state.pendingFreeAttackPlan) {
+      const plan = state.pendingFreeAttackPlan;
+      if (this.config.controllers[plan.player].kind !== 'bot') return null;
+      useGameStore.getState().resolveFreeAttackPlan('all');
+      const decision: AgentDecision = {
+        promptId: `freeAttackPlan:${state.turn}:${state.phase}:${plan.player}`,
+        command: { type: 'promptOption', optionId: 'all' },
+        rationale: 'Свободные Атаки: объявляем все случаи.',
+        score: 0,
+      };
+      useGameStore.getState().logAgentDecision(decision.rationale, {
+        promptId: decision.promptId,
+        promptKind: 'freeAttackPlan',
+        player: plan.player,
+        commandType: 'promptOption',
+        command: decision.command,
+      });
+      this.config.onDecision?.(decision, state);
+      return decision;
+    }
+    // Свободных Атак нет: обычные окна Реакций/Защиты/расходников.
+    {
       const defense = this.evaluateDefenseChoice();
       if (defense) return defense;
       const consumable = this.evaluateConsumable();
@@ -729,7 +749,23 @@ export class AgentRunner {
     if (proactiveGodCard) return proactiveGodCard;
 
     let commands = legalCommandsFor(state, prompt.player);
-    const activationKey = state.activation?.unitId ?? null;
+    // Блокировка «действие не дало целей» живёт только до следующего
+    // успешного действия: после Концентрации, Шага или иного изменения
+    // состояния цели могли появиться, и Атаку нужно попробовать снова.
+    const activeForKey = state.activation
+      ? state.units.find(unit => unit.id === state.activation?.unitId)
+      : undefined;
+    const activationKey = state.activation
+      ? [
+          state.activation.unitId,
+          state.activation.usage.actionIds.join(','),
+          state.activation.usage.attackUsed ? '1' : '0',
+          state.activation.usage.timeSpent,
+          activeForKey?.position.q ?? '',
+          activeForKey?.position.r ?? '',
+          activeForKey?.orientation ?? '',
+        ].join(':')
+      : null;
     const godWindowKey =
       prompt.kind === 'godCard' &&
       prompt.payload?.stage === 'reactionWindow'
@@ -764,7 +800,10 @@ export class AgentRunner {
     }
 
     const observation = observationFor(state, prompt.player);
-    for (let attempt = 0; attempt < Math.min(commands.length, 6); attempt += 1) {
+    const beforeActivation = state.activation;
+    // Не ограничиваем число попыток текущей длиной списка: после отказа
+    // «Завершить Активацию» список пересобирается и может вырасти.
+    for (let attempt = 0; attempt < 8 && commands.length > 0; attempt += 1) {
       const decision = this.policies[prompt.player]({
         state,
         observation,
@@ -773,6 +812,35 @@ export class AgentRunner {
       });
       if (!decision) return null;
       if (applyAgentCommand(decision.command)) {
+        if (decision.command.type === 'finishActivation') {
+          const afterFinish = useGameStore.getState();
+          const afterPrompt = promptFor(afterFinish);
+          if (
+            afterFinish.activation === beforeActivation &&
+            afterFinish.activation &&
+            afterPrompt?.kind === 'actionSelect' &&
+            afterPrompt.id === prompt.id
+          ) {
+            // Движок отказался завершить Активацию (например, «Боевое
+            // Безумие» требует Атаку Ближнего Боя): состояние не изменилось.
+            // Снимаем блокировки и пробуем оставшиеся действия — среди них
+            // может быть обязательная Атака, которую бот отклонил раньше.
+            this.blockedActions.clear();
+            commands = legalCommandsFor(
+              useGameStore.getState(),
+              prompt.player,
+            ).filter(
+              command =>
+                command.type !== 'finishActivation' &&
+                !(
+                  command.type === 'selectAction' &&
+                  this.blockedActions.has(command.actionId)
+                ),
+            );
+            if (commands.length === 0) return null;
+            continue;
+          }
+        }
         if (
           godWindowKey &&
           decision.command.type === 'promptOption' &&

@@ -404,11 +404,9 @@ export const zoneHexKeys = (zone: DeploymentZone): Set<string> => {
 /**
  * Проверяет, помещается ли Миниатюра в Зону Расстановки.
  *
- *  - Пехотная — занимает один Гекс в зоне;
- *  - Крупная Пехотная — все 3 Гекса линии в зоне;
- *  - Большая — целый Гексон в зоне;
- *  - Огромная — хотя бы один из 3 Гексонов в зоне; остальные могут выходить
- *    за её пределы (structure_game / movement, «Шаг Расстановки»).
+ * Миниатюра должна стоять в зоне целиком: крупная пехота — всеми 3 Гексами,
+ * большая — всем Гексоном, огромная — всеми 3 Гексонами. Частично выходить
+ * за линию расстановки нельзя.
  */
 export const fitsInZone = (
   zone: DeploymentZone,
@@ -418,12 +416,10 @@ export const fitsInZone = (
 ): boolean => {
   const keys = zoneHexKeys(zone);
   const centers = new Set(zone.hexsons.map(hexKey));
+  // Проверяем именно выбранный якорь, а не ближайший центр зоны: иначе
+  // Большая/Огромная Миниатюра могла бы «прилипнуть» к зоне якорем снаружи.
+  centers.add(hexKey(hex));
   const footprint = footprintFor(size as MiniSize, hex, orientation, centers);
-  if (size === 'huge') {
-    return footprint.hexsons.some(center =>
-      hexesOfHexson(center).every(item => keys.has(hexKey(item))),
-    );
-  }
   return footprint.hexes.every(item => keys.has(hexKey(item)));
 };
 

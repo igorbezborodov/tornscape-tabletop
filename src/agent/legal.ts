@@ -1,6 +1,7 @@
 import {
   activeActions,
   autoMovePathFor,
+  battleMadnessAllowsAction,
   canSeeInState,
   fitsInDeploymentZone,
   investigateReaches,
@@ -17,10 +18,12 @@ import {
   attackDistance,
   footprintAt,
   footprintsOverlap,
+  isHexsonMover,
   minHexDistanceBetween,
   unitFootprint,
   unitsAdjacent,
 } from '../lib/footprint';
+import { isCoverCell } from '../lib/boardHelpers';
 import { actionById, checkActionLegality } from '../lib/actions';
 import { actionRollAgilityBudget } from '../lib/actionRolls';
 import { hasAbility, hasPrayerWallProtection, isProtectedByDefenderOfWeak, targetMaxRange } from '../lib/abilities';
@@ -293,6 +296,7 @@ export const commandsForPrompt = (
               tile.timeCost <= unit.timeMarkers &&
               faithEnough(state, prompt.player, tile) &&
               actionUseful(state, unit, tile) &&
+              battleMadnessAllowsAction(state, unit, tile) &&
               !(
                 state.activation?.selectedActionId === tile.id &&
                 (state.activation.targetIds.length ?? 0) === 0
@@ -485,6 +489,12 @@ const deploymentPlacements = (
   const seen = new Set<string>();
   const placements: Array<{ hex: HexCoord; orientation: number }> = [];
   for (const hex of state.grid) {
+    if (
+      isHexsonMover(unit.size) &&
+      !state.hexsonCenters.has(hexKey(hex))
+    ) {
+      continue;
+    }
     for (const orientation of orientations) {
       if (!fitsInDeploymentZone(state, zone, unit, hex, orientation)) {
         continue;
@@ -496,6 +506,14 @@ const deploymentPlacements = (
         orientation,
       );
       if (!footprint.hexes.every(cell => gridKeys.has(hexKey(cell)))) {
+        continue;
+      }
+      // Тот же запрет, что и в deployUnit: кроме Огромных, Миниатюры
+      // не могут выставляться на Объёмный Ландшафт.
+      if (
+        unit.size !== 'huge' &&
+        footprint.hexes.some(cell => isCoverCell(state.terrain, cell))
+      ) {
         continue;
       }
       if (occupied.some(item => footprintsOverlap(footprint, item))) {
