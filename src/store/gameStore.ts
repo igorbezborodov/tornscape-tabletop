@@ -7229,7 +7229,9 @@ const counterPlanEntriesFor = (
           counterKind === 'melee'
             ? spearWallBonusFor(state, reactor, attacker)
             : 0,
-        firstStrike: spearWallFirstStrikeFor(reactor, attacker),
+        firstStrike:
+          spearWallFirstStrikeFor(reactor, attacker) ||
+          Boolean(counterTile.firstStrike),
       };
     })
     .filter(
@@ -24568,6 +24570,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
         if (
           tile.firstStrike &&
+          !counterTile.firstStrike &&
           !result.immune &&
           result.damageToDefender >= target.hp
         ) {
@@ -24585,7 +24588,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           reactor,
           tile: counterTile,
           spearWallBonus,
-          firstStrike: spearWallFirstStrikeFor(reactor, attacker),
+          firstStrike:
+          spearWallFirstStrikeFor(reactor, attacker) ||
+          Boolean(counterTile.firstStrike),
         };
       })
       .filter(
@@ -24600,14 +24605,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
 
     const counterResults = state.pendingCounterPlan
-      ? state.pendingCounterPlan.results.filter(
-          () =>
-            !(
-              tile.firstStrike &&
-              !result.immune &&
-              result.damageToDefender >= target.hp
-            ),
-        )
+      ? state.pendingCounterPlan.results.filter((_counter, index) => {
+          const counterFirstStrike =
+            state.pendingCounterPlan?.entries[index]?.firstStrike ?? false;
+          return !(
+            tile.firstStrike &&
+            !counterFirstStrike &&
+            !result.immune &&
+            result.damageToDefender >= target.hp
+          );
+        })
       : declaredCounters.map(
       ({ reactor, tile: counterTile, spearWallBonus, firstStrike }) => {
       const counterPoorVisibility =
@@ -24735,6 +24742,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const spearWallFirstStrike = counterResults.some(
       counter =>
         counter.firstStrike &&
+        !tile.firstStrike &&
         !counter.result.immune &&
         counter.result.damageToDefender >= attacker.hp,
     );

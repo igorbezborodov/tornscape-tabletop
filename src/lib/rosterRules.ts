@@ -1064,6 +1064,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
       ? 1
       : undefined;
   const breaching = /Пробивание/i.test(description);
+  const firstStrike = /Первый\s+удар/i.test(description);
+  const parry = /Парирование/i.test(description);
   const areaMatch = description.match(/Атака\s+по\s+(площади|региону|полю)/i);
   const area = areaMatch
     ? areaMatch[1].toLowerCase().startsWith('площ')
@@ -1166,6 +1168,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     fastAttack: /быстр\S*\s+атак/i.test(description),
     armorPiercing,
     breaching,
+    firstStrike: isAttack && firstStrike ? true : undefined,
+    parry: isAttack && parry ? true : undefined,
     push: pushMatch ? Number(pushMatch[1]) : undefined,
     displacement: displacementMatch ? Number(displacementMatch[1]) : undefined,
     displacementSmall: displacementSmall || undefined,

@@ -533,22 +533,6 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     }
   }
 
-  if (ctx.parry) {
-    const parried = attackDice.find(
-      die =>
-        die.type === 'attack' &&
-        (die.face === 'success' || die.face === 'critical'),
-    );
-    if (parried) {
-      attackDice = rerollFaces(attackDice, 'attack', ['success', 'critical'], 1);
-      steps.push({
-        step: 2,
-        title: 'Парирование',
-        detail: `Переброшен 1 успешный Кубик Атаки → ${describeDice(attackDice)}`,
-      });
-    }
-  }
-
   if (ctx.rerollAllAttackOnce) {
     attackDice = attackDice.map(die =>
       die.type === 'attack' ? rerollDie(die) : die,
@@ -585,6 +569,28 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
         step: 3,
         title: 'Зона Плохой Видимости',
         detail: `Переброшены все успешные Кубики Атаки (${successful}) → ${describeDice(attackDice)}`,
+      });
+    }
+  }
+
+  // Парирование применяется после Ловкости противоположной стороны.
+  if (ctx.parry) {
+    const parried = attackDice.find(
+      die =>
+        die.type === 'attack' &&
+        (die.face === 'success' || die.face === 'critical'),
+    );
+    if (parried) {
+      attackDice = rerollFaces(
+        attackDice,
+        'attack',
+        ['success', 'critical'],
+        1,
+      );
+      steps.push({
+        step: 3,
+        title: 'Парирование',
+        detail: `Переброшен 1 успешный Кубик Атаки → ${describeDice(attackDice)}`,
       });
     }
   }
@@ -1350,21 +1356,6 @@ export const beginStagedAttack = (
     title: 'Бросок Атаки',
     detail: `Кубики: ${describeDicePool(pool)} → ${describeDice(attackDice)}`,
   });
-  if (ctx.parry) {
-    const parried = attackDice.find(
-      die =>
-        die.type === 'attack' &&
-        (die.face === 'success' || die.face === 'critical'),
-    );
-    if (parried) {
-      attackDice = rerollFaces(attackDice, 'attack', ['success', 'critical'], 1);
-      steps.push({
-        step: 2,
-        title: 'Парирование',
-        detail: `Переброшен 1 успешный Кубик Атаки → ${describeDice(attackDice)}`,
-      });
-    }
-  }
   return {
     ctx,
     targetName,
@@ -1558,6 +1549,27 @@ export const advanceStagedAttack = (
             step: 3,
             title: 'Зона Плохой Видимости',
             detail: `Переброшены все успешные Кубики Атаки (${successful}) → ${describeDice(next.attackDice)}`,
+          });
+        }
+      }
+      // Парирование применяется после Ловкости противоположной стороны.
+      if (next.ctx.parry) {
+        const parried = next.attackDice.find(
+          die =>
+            die.type === 'attack' &&
+            (die.face === 'success' || die.face === 'critical'),
+        );
+        if (parried) {
+          next.attackDice = rerollFaces(
+            next.attackDice,
+            'attack',
+            ['success', 'critical'],
+            1,
+          );
+          next.steps.push({
+            step: 3,
+            title: 'Парирование',
+            detail: `Переброшен 1 успешный Кубик Атаки → ${describeDice(next.attackDice)}`,
           });
         }
       }
