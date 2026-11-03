@@ -651,7 +651,10 @@ export const deathConduitLevel = (unit: Unit): number => {
 };
 
 /** Цепь союзных Проводников Смерти, начиная с повреждённой миниатюры. */
-const deathConduitChainFor = (state: GameState, source: Unit): Unit[] => {
+export const deathConduitChainFor = (
+  state: GameState,
+  source: Unit,
+): Unit[] => {
   const chain: Unit[] = [source];
   const queue: Unit[] = [source];
   while (queue.length > 0) {
@@ -674,7 +677,7 @@ const deathConduitChainFor = (state: GameState, source: Unit): Unit[] => {
 };
 
 /** Враги в 1 Гексоне от любой точки цепи Проводника Смерти. */
-const deathConduitVictimsFor = (
+export const deathConduitVictimsFor = (
   state: GameState,
   source: Unit,
 ): Unit[] => {

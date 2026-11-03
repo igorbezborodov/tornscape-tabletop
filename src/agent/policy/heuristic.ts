@@ -2,9 +2,14 @@ import {
   ambushEntryHexes,
   boilerKindOf,
   canSeeInState,
+  deathConduitChainFor,
+  deathConduitLevel,
+  deathConduitVictimsFor,
   fitsInDeploymentZone,
   flankEntryHexes,
   godCardDomainCost,
+  lifeConduitAlliesFor,
+  lifeConduitLevel,
   reflectorTargetAllowed,
   specialActionAvailable,
   specialActionCategory,
@@ -21,7 +26,7 @@ import {
   unitFootprint,
   unitsAdjacent,
 } from '../../lib/footprint';
-import { hasKeyword } from '../../lib/abilities';
+import { hasAbility, hasKeyword } from '../../lib/abilities';
 import {
   equipmentActionScore,
   equipmentAttackScore,
@@ -124,6 +129,109 @@ const terrainScore = (state: GameState, hex: HexCoord): number => {
 const isRangedUnit = (unit: Unit): boolean =>
   unit.attackTiles.some(tile => tile.kind === 'rangedAttack');
 
+/** Грубая ценность миниатюры для оценок без «тяжёлых» зависимостей. */
+const quickUnitValue = (unit: Unit): number =>
+  1 +
+  Math.max(0, unit.points ?? 10) / 30 +
+  (unit.isLeader ? 1 : 0) +
+  unit.hp / Math.max(1, unit.maxHp);
+
+/**
+ * Ценность позиции для цепочек Проводников.
+ *
+ *  - Проводник Смерти: стоять в 1 Гексоне от союзного звена и держать в
+ *    радиусе цепи врагов;
+ *  - Проводник Жизни: стоять рядом с партнёрами, которым не хватает Жизней,
+ *    и с «ёмкими» союзниками для переноса потери.
+ */
+const conduitPositionScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  hex: HexCoord,
+): number => {
+  const moved = { ...unit, position: hex };
+  const deathLevel = deathConduitLevel(moved);
+  const lifeLevel = lifeConduitLevel(moved);
+  if (deathLevel < 0 && lifeLevel < 0) return 0;
+  const allies = state.units.filter(
+    ally =>
+      ally.player === player &&
+      ally.id !== unit.id &&
+      ally.deployed &&
+      !ally.reserve &&
+      !ally.dead &&
+      ally.hp > 0,
+  );
+  let score = 0;
+  if (deathLevel >= 0) {
+    // Оцениваем не только соседей, но и всю цепь, которую они образуют:
+    // звено, соединяющее две группы Проводников, ценнее одиночного соседа.
+    const hypotheticalState: GameState = {
+      ...state,
+      units: state.units.map(item =>
+        item.id === unit.id ? moved : item,
+      ),
+    };
+    const chain = deathConduitChainFor(hypotheticalState, moved);
+    const chainLinks = Math.max(0, chain.length - 1);
+    if (chainLinks > 0) {
+      score += 1.0 + Math.min(2, chainLinks * 0.4);
+    }
+    if (deathLevel > 0) {
+      const inReach = enemiesOf(state, player).filter(enemy =>
+        chain.some(
+          node =>
+            unitDistance(node, enemy, state.hexsonCenters) <= 1,
+        ),
+      );
+      score += Math.min(
+        2.2,
+        inReach.reduce(
+          (sum, enemy) => sum + 0.3 + quickUnitValue(enemy) * 0.18,
+          0,
+        ),
+      );
+    }
+    // «Волны Боли»: Дриадинта получает +1 уровень Проводника Смерти,
+    // если союзник с этим правилом стоит в пределах 2 Гексонов.
+    if (
+      hasKeyword(moved, 'ДРИАДИНТА') &&
+      allies.some(
+        ally =>
+          hasAbility(ally, 'ВОЛНЫ БОЛИ') &&
+          unitDistance(moved, ally, state.hexsonCenters) <= 2,
+      )
+    ) {
+      score += 0.8;
+    }
+  }
+  if (lifeLevel >= 0) {
+    const partners = allies.filter(
+      ally =>
+        lifeConduitLevel(ally) >= 0 &&
+        unitDistance(moved, ally, state.hexsonCenters) <= 1,
+    );
+    if (partners.length > 0) {
+      score += 0.7 + Math.min(0.8, partners.length * 0.2);
+    }
+    const wounded = partners.filter(ally => ally.hp < ally.maxHp);
+    score += Math.min(
+      1.5,
+      wounded.reduce(
+        (sum, ally) =>
+          sum + (ally.maxHp - ally.hp) / Math.max(1, ally.maxHp),
+        0,
+      ),
+    );
+    if (lifeLevel > 0) {
+      const sinks = partners.filter(ally => ally.hp >= ally.maxHp * 0.7);
+      score += Math.min(0.6, sinks.length * 0.2);
+    }
+  }
+  return Math.max(-2.5, Math.min(3, score));
+};
+
 const positionScore = (
   state: GameState,
   player: PlayerId,
@@ -187,7 +295,8 @@ const positionScore = (
     smoke +
     investigateSpot +
     safety +
-    boilerPositionBonus(state, player, unit, hex)
+    boilerPositionBonus(state, player, unit, hex) +
+    conduitPositionScore(state, player, unit, hex)
   );
 };
 
@@ -215,6 +324,13 @@ const attackScore = (
   const tiles = attacker.attackTiles.filter(
     tile => tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
   );
+  const targetDeathConduit = deathConduitLevel(target);
+  const conduitVictims =
+    targetDeathConduit > 0 ? deathConduitVictimsFor(state, target) : [];
+  const conduitRisk =
+    conduitVictims.length > 0
+      ? Math.max(...conduitVictims.map(unit => quickUnitValue(unit)))
+      : 0;
   const best = tiles
     .filter(tile => {
       const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
@@ -253,7 +369,23 @@ const attackScore = (
         tile.firstStrike && expected >= target.hp ? 1 : 0;
       const parry = tile.parry ? 0.25 : 0;
       const multi = tile.multi && tile.multi > 1 ? 0.4 : 0;
-      return expected + kill + wounded + leader + firstStrike + parry + multi;
+      const retaliation =
+        expected < target.hp && conduitRisk > 0
+          ? 0.6 + conduitRisk * 0.3 * Math.min(2, targetDeathConduit)
+          : 0;
+      const conduitKill =
+        expected >= target.hp && targetDeathConduit > 0 ? 0.5 : 0;
+      return (
+        expected +
+        kill +
+        wounded +
+        leader +
+        firstStrike +
+        parry +
+        multi +
+        conduitKill -
+        retaliation
+      );
     });
   return best.length > 0 ? Math.max(...best) : Number.NEGATIVE_INFINITY;
 };
@@ -629,6 +761,44 @@ const scoreFlightAction = (
   return 3 + benefit + (chainReady ? 1 : 0);
 };
 
+/**
+ * Бонус к лечению: если получатель — Проводник Жизни и рядом есть раненый
+ * союзник, лечение можно перераспределить, а не «сжечь» на одном юните.
+ */
+const conduitHealReady = (
+  state: GameState,
+  player: PlayerId,
+): boolean =>
+  state.units.some(
+    ally =>
+      ally.player === player &&
+      ally.deployed &&
+      !ally.dead &&
+      ally.hp > 0 &&
+      ally.hp < ally.maxHp &&
+      lifeConduitLevel(ally) > 0 &&
+      lifeConduitAlliesFor(state, ally).some(
+        partner => partner.hp < partner.maxHp,
+      ),
+  );
+
+const conduitHealBonus = (
+  state: GameState,
+  healed: Unit,
+): number => {
+  if (lifeConduitLevel(healed) <= 0) return 0;
+  const transferTargets = lifeConduitAlliesFor(state, healed).filter(
+    ally => ally.hp < ally.maxHp,
+  );
+  if (transferTargets.length === 0) return 0;
+  const missing = Math.max(0, healed.maxHp - healed.hp);
+  return (
+    1.1 +
+    Math.min(2, missing * 0.25) +
+    Math.min(1, transferTargets.length * 0.3)
+  );
+};
+
 const scoreSpecialAction = (
   state: GameState,
   player: PlayerId,
@@ -656,7 +826,15 @@ const scoreSpecialAction = (
   if (category === 'heal') {
     const wounded = allies.filter(ally => inRange(ally) && ally.hp < ally.maxHp);
     if (wounded.length === 0) return -4;
-    return 5 + Math.max(...wounded.map(ally => ally.maxHp - ally.hp)) * 0.6;
+    const conduit = Math.max(
+      0,
+      ...wounded.map(ally => conduitHealBonus(state, ally)),
+    );
+    return (
+      5 +
+      Math.max(...wounded.map(ally => ally.maxHp - ally.hp)) * 0.6 +
+      conduit
+    );
   }
   if (category === 'cleanse') {
     const marked = allies.filter(ally => inRange(ally) && ally.stateMarkers.length > 0);
@@ -757,7 +935,9 @@ const scoreAction = (
   if (tile.kind === 'special') {
     return scoreSpecialAction(state, player, unit, tile);
   }
-  if (tile.kind === 'healWounds') return 8;
+  if (tile.kind === 'healWounds') {
+    return 8 + (conduitHealReady(state, player) ? 1.2 : 0);
+  }
   if (tile.kind === 'dispel') return 6;
   if (tile.kind === 'investigate') {
     return 2 + equipmentInvestigateScore(unit) * 2;
@@ -930,7 +1110,8 @@ const scoreDeployment = (
     terrainScore(state, hex) +
     cohesion +
     whirlwindPlan -
-    threatAt(state, player, unit, hex) * 1.1
+    threatAt(state, player, unit, hex) * 1.1 +
+    conduitPositionScore(state, player, unit, hex)
   );
 };
 
@@ -1743,6 +1924,128 @@ const scoreSealSacrifice = (
   return 3 + targetValue - sealValue;
 };
 
+/**
+ * «Проводник Жизни»: выбирает не просто передачу, а лучшего получателя
+ * и безопасное количество.
+ *
+ *  - gain — источник отдаёт полученное лечение: важно закрыть нехватку
+ *    Жизней у ценного союзника и не оставить источник на грани смерти;
+ *  - loss — источник перекладывает потерю на союзника: важно, чтобы
+ *    союзник пережил урон, а источник не потерял важную миниатюру.
+ */
+const scoreLifeConduitChoice = (
+  state: GameState,
+  prompt: AgentPrompt,
+  optionId: string,
+  player: PlayerId,
+): number => {
+  if (optionId === 'cancel') return 0.15;
+  const sourceId =
+    typeof prompt.payload?.unitId === 'string'
+      ? prompt.payload.unitId
+      : '';
+  const source = unitById(state, sourceId);
+  if (!source) return -1;
+  const separator = optionId.lastIndexOf(':');
+  if (separator <= 0) return -1;
+  const ally = unitById(state, optionId.slice(0, separator));
+  const amount = Number(optionId.slice(separator + 1));
+  if (!ally || !Number.isInteger(amount) || amount < 1) return -1;
+  if (ally.player !== player) return -1;
+  const kind = prompt.payload?.kind === 'loss' ? 'loss' : 'gain';
+  const missing = Math.max(0, ally.maxHp - ally.hp);
+  const sourceMissing = Math.max(0, source.maxHp - source.hp);
+  const sourceThreat = threatAt(state, player, source, source.position);
+  const allyThreat = threatAt(state, player, ally, ally.position);
+  const allyValue =
+    combatUnitValue(state, ally) + unitSupportValue(ally);
+  const sourceValue =
+    combatUnitValue(state, source) + unitSupportValue(source);
+
+  if (kind === 'gain') {
+    const actual = Math.min(amount, missing, Math.max(0, source.hp - 1));
+    if (actual <= 0) return -1;
+    const sourceAfter = source.hp - actual;
+    let score = actual * (0.5 + allyValue * 0.09);
+    if (ally.hp + actual >= ally.maxHp) score += 0.7;
+    if (allyThreat > 0) score += actual * 0.25;
+    if (sourceAfter <= 2) {
+      score -= sourceThreat > 0 ? 4 : 1.2;
+    } else if (sourceAfter <= 3 && sourceThreat > 0) {
+      score -= 1.5;
+    }
+    return score;
+  }
+
+  const actual = Math.min(amount, sourceMissing);
+  if (actual <= 0) return -1;
+  const allyAfter = ally.hp - actual;
+  let score = actual * (0.45 + sourceValue * 0.1);
+  if (source.hp + actual >= source.maxHp) score += 0.5;
+  score -= actual * allyValue * 0.12;
+  if (allyAfter <= 0) {
+    score -= 10 + allyValue;
+  } else if (allyAfter <= 2) {
+    score -= allyThreat > 0 ? 4 : 1.5;
+  } else if (allyThreat > 0) {
+    score -= actual * 0.25;
+  }
+  return score;
+};
+
+/** «Проводник Смерти»: добивание, ценность цели и «Любимица Терновника». */
+const scoreDeathConduitChoice = (
+  state: GameState,
+  prompt: AgentPrompt,
+  optionId: string,
+  player: PlayerId,
+): number => {
+  if (optionId === 'cancel') return 0.2;
+  const sourceId =
+    typeof prompt.payload?.sourceUnitId === 'string'
+      ? prompt.payload.sourceUnitId
+      : '';
+  const source = unitById(state, sourceId);
+  const victim = unitById(state, optionId);
+  const level = Number(
+    prompt.payload?.level ?? (source ? deathConduitLevel(source) : 0),
+  );
+  if (
+    !source ||
+    !victim ||
+    victim.player === player ||
+    victim.hp <= 0 ||
+    victim.dead ||
+    victim.damageImmunities?.includes('physical')
+  ) {
+    return -1;
+  }
+  const value =
+    combatUnitValue(state, victim) + unitSupportValue(victim);
+  const kill = level >= victim.hp;
+  let score = 0.6 + value * 0.22;
+  if (kill) {
+    score +=
+      3.2 +
+      (victim.isLeader ? 1.2 : 0) +
+      (victim.hp >= victim.maxHp ? 0.4 : 0);
+  } else {
+    if (victim.hp - level <= 2) score += 0.7;
+    if (victim.isLeader) score += 0.7;
+  }
+  const patron = state.units.some(
+    ally =>
+      ally.player === player &&
+      ally.deployed &&
+      !ally.dead &&
+      ally.hp > 0 &&
+      hasAbility(ally, 'ЛЮБИМИЦА ТЕРНОВНИКА') &&
+      unitDistance(ally, victim, state.hexsonCenters) <= 1,
+  );
+  if (patron) score += 0.8 + level * 0.6;
+  return score;
+};
+
 const scoreCommand = (
   state: GameState,
   prompt: AgentPrompt,
@@ -2019,6 +2322,22 @@ const scoreCommand = (
       }
       if (prompt.kind === 'rampageCancel') {
         return scoreRampageChoice(state, prompt, command, profile);
+      }
+      if (prompt.kind === 'lifeConduit') {
+        return scoreLifeConduitChoice(
+          state,
+          prompt,
+          command.optionId,
+          player,
+        );
+      }
+      if (prompt.kind === 'deathConduit') {
+        return scoreDeathConduitChoice(
+          state,
+          prompt,
+          command.optionId,
+          player,
+        );
       }
       return optionScore(command.optionId);
     }
