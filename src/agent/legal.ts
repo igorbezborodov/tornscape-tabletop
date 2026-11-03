@@ -239,10 +239,17 @@ export const commandsForPrompt = (
         unit =>
           canActivate(unit, prompt.player) &&
           (!groupId || groupOf(unit) === groupId) &&
-          // Связанный участник активируется только в окне своей группы,
-          // а не отдельной Активацией.
+          // Связанный участник может начать окно своей группы раньше
+          // Лидера, если Лидер ещё доступен для Активации.
           (unit.linkRole !== 'member' ||
-            Boolean(groupId && groupOf(unit) === groupId)),
+            (groupId
+              ? groupOf(unit) === groupId
+              : state.units.some(
+                  leader =>
+                    leader.linkRole === 'leader' &&
+                    leader.linkGroupId === unit.linkGroupId &&
+                    canActivate(leader, prompt.player),
+                ))),
       );
       const fromReserve = state.units.filter(
         unit =>

@@ -93,4 +93,32 @@ if (switched.activation?.unitId !== b.id) {
   throw new Error('После отмены действия Активация не переключилась');
 }
 
+// «Концентрация» — мгновенное Действие: повторное нажатие отменяет его
+// и возвращает Маркер Времени и снятую концентрацию.
+const beforeConcentration = useGameStore
+  .getState()
+  .units.find(entry => entry.id === b.id)!;
+useGameStore.getState().selectAction('concentrate');
+const concentrated = useGameStore.getState();
+const concentrationUnit = concentrated.units.find(entry => entry.id === b.id)!;
+if (
+  concentrated.activation?.selectedActionId !== 'concentrate' ||
+  concentrationUnit.concentration !== beforeConcentration.concentration + 1 ||
+  concentrationUnit.timeMarkers !== beforeConcentration.timeMarkers - 1
+) {
+  throw new Error('«Концентрация» не применилась как мгновенное действие');
+}
+useGameStore.getState().cancelActionSelection();
+const cancelledConcentration = useGameStore.getState();
+const concentrationAfter = cancelledConcentration.units.find(
+  entry => entry.id === b.id,
+)!;
+if (
+  cancelledConcentration.activation?.selectedActionId !== null ||
+  concentrationAfter.concentration !== beforeConcentration.concentration ||
+  concentrationAfter.timeMarkers !== beforeConcentration.timeMarkers
+) {
+  throw new Error('«Концентрация» не отменилась повторным нажатием');
+}
+
 console.log('action-cancel-smoke: ok');

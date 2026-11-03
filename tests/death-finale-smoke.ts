@@ -126,4 +126,64 @@ if (!state.logs.some(entry => entry.text.includes('Смертельный Фин
   throw new Error('Нет записи о «Смертельном Финале»');
 }
 
+// Фламмальеро: Смертельный Финал — огненная атака, крит поджигает,
+// а не накладывает Отравление.
+const flammero: Unit = {
+  ...bomber,
+  name: 'Фламмальеро с топорами',
+  hp: 0,
+  dead: false,
+  deathFinaleResolved: undefined,
+  stateMarkers: [],
+  statuses: [],
+};
+const flameVictim: Unit = {
+  ...victim,
+  hp: 10,
+  maxHp: 10,
+  dead: false,
+  stateMarkers: [],
+  statuses: [],
+  position: victimHex,
+};
+store.setState({
+  ...store.getState(),
+  units: store.getState().units.map(entry =>
+    entry.id === flammero.id
+      ? flammero
+      : entry.id === flameVictim.id
+        ? flameVictim
+        : { ...entry, deployed: false, reserve: false },
+  ),
+  whirlwinds: [],
+  setupStage: 'complete',
+  phase: 'activation',
+  activeUnitId: null,
+  activation: null,
+  pendingStep11: {
+    attackerId: flameVictim.id,
+    targetId: flammero.id,
+    kind: 'melee',
+    damageType: 'physical',
+    dyingIds: [flammero.id],
+  },
+  pendingAttack: null,
+  matchFinished: false,
+  logs: [],
+});
+Math.random = () => 0;
+store.getState().finishStep11();
+const flameState = store.getState();
+const flameVictimAfter = flameState.units.find(
+  entry => entry.id === flameVictim.id,
+)!;
+if (
+  !flameVictimAfter.stateMarkers.includes('burning') ||
+  flameVictimAfter.stateMarkers.includes('poisoned')
+) {
+  throw new Error(
+    `Фламмальеро должен поджигать при крите: ${flameVictimAfter.stateMarkers.join(', ')}`,
+  );
+}
+
 console.log('OK death finale');

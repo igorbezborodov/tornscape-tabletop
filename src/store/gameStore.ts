@@ -110,6 +110,7 @@ import {
   previewDamageBonus,
   previewDefensePool,
   resolveAttack,
+  spendAgilityReroll,
   spendCrystalReroll,
   stagedAttackPreview,
   type AttackContext,
@@ -2960,6 +2961,12 @@ type ActivationState = {
   protectorFreeAttackChoice?: 'allow' | 'decline';
   /** «Перегрузка» объявлена для следующей Атаки Ближнего Боя. */
   overload?: boolean;
+  /** Последнее мгновенное действие, которое можно отменить повторным кликом. */
+  lastInstantAction?: {
+    actionId: string;
+    timeCost: number;
+    concentrationGain: number;
+  };
   /** «Безумие»: обязательная атака по выбранной цели. */
   forcedAction?: {
     kind: 'meleeAttack';
@@ -3558,6 +3565,8 @@ export type GameState = {
     agilityRerollIds?: string[],
     abilityRerollIds?: string[],
   ) => void;
+  /** Потратить успехи Ловкости и остаться на Шаге 3/7 для нового выбора. */
+  rerollStagedAgility: (dieIds: string[]) => void;
   /** Потратить Кристаллы Эфира на выбранные кубики (или первый пустой). */
   spendEtherCrystalReroll: (dieIds?: string[]) => void;
   /** Шаг 10: как защищающийся использует Критические Успехи Защиты. */
@@ -4965,15 +4974,18 @@ const onUnitDeath = (
   // «Смертельный Финал»: погибшая миниатюра атакует всех в пределах
   // 1 Гекса профилем из своей карточки — 3 Яда, 2 Кубика Атаки.
   if (hasAbility(unit, 'СМЕРТЕЛЬНЫЙ ФИНАЛ') && !unit.deathFinaleResolved) {
+    const fireFinale =
+      /Фламмальеро|Разрушитель Бездны/i.test(unit.name) ||
+      /flammalero_|void_walker_/i.test(unit.id);
     const finaleTile: ActionTile = {
       id: `${unit.id}-death-finale`,
       name: 'Смертельный Финал',
-      kind: 'meleeAttack',
+      kind: fireFinale ? 'rangedAttack' : 'meleeAttack',
       timeCost: 0,
       range: 1,
-      damage: 3,
-      damageType: 'physical',
-      effectOnCritical: 'poisoned',
+      damage: fireFinale ? 2 : 3,
+      damageType: fireFinale ? 'fire' : 'physical',
+      effectOnCritical: fireFinale ? 'burning' : 'poisoned',
       pool: { attack: 2, agility: 0, mastery: 0 },
     };
     const finaleAttacker: Unit = {
@@ -5005,7 +5017,7 @@ const onUnitDeath = (
       const result = resolveAttack(
         {
           action: finaleTile,
-          kind: 'melee',
+          kind: fireFinale ? 'ranged' : 'melee',
           attackerEffects: unit.effects,
           defenderEffects: target.effects,
           defenderKeywords: target.keywords,
@@ -5049,7 +5061,7 @@ const onUnitDeath = (
             killer: unit,
             attackCritical: dealtCriticalDamage(result),
             fromAttack: true,
-            attackKind: 'melee',
+            attackKind: fireFinale ? 'ranged' : 'melee',
           },
         );
         units = applied.units;
@@ -16926,8 +16938,28 @@ export const useGameStore = create<GameState>((set, get) => ({
     const resolution = pending.resolution;
     let units = state.units;
     let stats = state.stats;
+    let faithMarkers = { ...state.faithMarkers };
+    let faithByDomain = { ...state.faithByDomain };
     const entries: string[] = [];
     const successes = countAnySuccess(pending.dice);
+    const criticals = countCriticals(pending.dice);
+    if (criticals > 0) {
+      const credited = creditFaithMarkers(
+        faithMarkers,
+        faithByDomain,
+        stats,
+        unit.player,
+        criticals,
+        unit.domain ?? 'torgvar',
+        unit,
+      );
+      faithMarkers = credited.faithMarkers;
+      faithByDomain = credited.faithByDomain;
+      stats = credited.stats;
+      entries.push(
+        `Критические успехи действия: +${criticals} Маркер(ов) Веры.`,
+      );
+    }
     if (resolution.kind === 'specialHeal') {
       const healed = Math.min(
         successes,
@@ -16966,6 +16998,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       units,
       stats,
+      faithMarkers,
+      faithByDomain,
       activation: state.activation
         ? {
             ...state.activation,
@@ -17268,11 +17302,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || unit.hp <= 0) return;
     if (unit.linkRole === 'member' && !state.pendingActivationGroupId) {
-      log(
-        `«${unit.name}» — связанная миниатюра: она активируется вместе с Лидером связки.`,
-        'Фаза IV',
-      );
-      return;
+      // Помощник связки может начать общую Активацию раньше Лидера.
+      const leader = linkedGroupLeader(state.units, unit);
+      if (
+        !leader ||
+        leader.hp <= 0 ||
+        leader.dead ||
+        (!leader.deployed && !leader.airborne)
+      ) {
+        log(
+          `«${unit.name}» — связанная миниатюра: сначала должен быть выставлен Лидер связки.`,
+          'Фаза IV',
+        );
+        return;
+      }
     }
 
     if (unit.isItem) {
@@ -19924,6 +19967,49 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Действие уже начато.', 'Шаг 5');
       return;
     }
+    const lastInstant = activation.lastInstantAction;
+    const lastUsed = activation.usage.actionIds[activation.usage.actionIds.length - 1];
+    if (
+      lastInstant &&
+      lastInstant.actionId === activation.selectedActionId &&
+      lastUsed === lastInstant.actionId
+    ) {
+      const unit = state.units.find(item => item.id === activation.unitId);
+      if (unit) {
+        const revertedUnit: Unit = {
+          ...unit,
+          timeMarkers: unit.timeMarkers + lastInstant.timeCost,
+          concentration: Math.max(
+            0,
+            unit.concentration - lastInstant.concentrationGain,
+          ),
+        };
+        set({
+          units: state.units.map(item =>
+            item.id === unit.id ? revertedUnit : item,
+          ),
+          activation: {
+            ...activation,
+            selectedActionId: null,
+            lastInstantAction: undefined,
+            reachable: [],
+            targetIds: [],
+            selectedTargetId: null,
+            usage: {
+              ...activation.usage,
+              actionIds: activation.usage.actionIds.slice(0, -1),
+              timeSpent: Math.max(
+                0,
+                activation.usage.timeSpent - lastInstant.timeCost,
+              ),
+            },
+          },
+          reachable: [],
+        });
+        log('Шаг 5: действие «Концентрация» отменено.', 'Шаг 5');
+        return;
+      }
+    }
     const rollMatches =
       state.pendingActionRoll?.unitId === activation.unitId &&
       state.pendingActionRoll.actionId === activation.selectedActionId;
@@ -19931,6 +20017,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activation: {
         ...activation,
         selectedActionId: null,
+        lastInstantAction: undefined,
         reachable: [],
         targetIds: [],
         selectedTargetId: null,
@@ -21106,7 +21193,12 @@ export const useGameStore = create<GameState>((set, get) => ({
             attackUsed: activation.usage.attackUsed,
             timeSpent: activation.usage.timeSpent + tile.timeCost,
           },
-          selectedActionId: null,
+          selectedActionId: tile.id,
+          lastInstantAction: {
+            actionId: tile.id,
+            timeCost: tile.timeCost,
+            concentrationGain: 1,
+          },
           reachable: [],
           targetIds: [],
           selectedTargetId: null,
@@ -23268,6 +23360,30 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     if (isSideWiped(units)) get().finishMatch();
     return true;
+  },
+
+  rerollStagedAgility: dieIds => {
+    const state = get();
+    const stage = state.pendingAttackStage;
+    if (!stage) return;
+    if (state.godReactionWindow) return;
+    if (
+      stage.phase !== 'attackAgility' &&
+      stage.phase !== 'defenseAgility'
+    ) {
+      return;
+    }
+    const staged = spendAgilityReroll(stage.staged, dieIds);
+    if (staged === stage.staged) return;
+    set({
+      pendingAttackStage: {
+        ...stage,
+        staged,
+        attackDice: staged.attackDice,
+        defenseDice: staged.defenseDice,
+        steps: staged.steps,
+      },
+    });
   },
 
   continueAttack: (
@@ -27406,11 +27522,62 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
 
+    const equipment = unit.equipment ?? [];
+    const equipmentModifiers = equipment.map(item =>
+      equipmentModifierForSlug(item.slug),
+    );
+    const equipmentMaxHp = equipmentModifiers.reduce(
+      (sum, modifier) => sum + (modifier?.maxHp ?? 0),
+      0,
+    );
+    const equipmentDefense = equipmentModifiers.reduce(
+      (sum, modifier) => sum + (modifier?.defense ?? 0),
+      0,
+    );
+    const equipmentMovement = equipmentModifiers.reduce(
+      (sum, modifier) => sum + (modifier?.movement ?? 0),
+      0,
+    );
+    const equipmentKeywords = new Set(
+      equipmentModifiers.flatMap(modifier => modifier?.keywords ?? []),
+    );
+    const equipmentTileIds = new Set(
+      equipment
+        .map(item => equipmentActionForSlug(item.slug)?.id)
+        .filter((id): id is string => Boolean(id)),
+    );
+    const equipmentPoints = equipment.reduce(
+      (sum, item) => sum + (item.points ?? 0),
+      0,
+    );
     const returned: Unit = {
       ...unit,
       position: footprint.anchor,
       orientation: footprint.orientation,
       hp: 1,
+      maxHp: Math.max(1, unit.maxHp - equipmentMaxHp),
+      movement: Math.max(1, unit.movement - equipmentMovement),
+      runMovement: Math.max(
+        1,
+        (unit.runMovement ?? unit.movement * 2) - equipmentMovement,
+      ),
+      defensePool: {
+        ...unit.defensePool,
+        defense: Math.max(0, unit.defensePool.defense - equipmentDefense),
+      },
+      attackTiles: unit.attackTiles.filter(
+        tile =>
+          !tile.id.startsWith('equip:') && !equipmentTileIds.has(tile.id),
+      ),
+      abilities: (unit.abilities ?? []).filter(
+        ability => !ability.name.startsWith('Снаряжение:'),
+      ),
+      keywords: (unit.keywords ?? []).filter(
+        keyword => !equipmentKeywords.has(keyword),
+      ),
+      equipment: [],
+      equipmentBonuses: undefined,
+      points: Math.max(0, unit.points - equipmentPoints),
       dead: false,
       diedTurn: undefined,
       transformed: false,
@@ -27427,7 +27594,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...state.stats,
       [opponent]: {
         ...state.stats[opponent],
-        lossesPoints: Math.max(0, state.stats[opponent].lossesPoints - unit.points),
+        lossesPoints: Math.max(
+          0,
+          state.stats[opponent].lossesPoints - returned.points,
+        ),
         lieutenantKills: Math.max(
           0,
           state.stats[opponent].lieutenantKills -
@@ -29127,6 +29297,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       title: string,
       hexes: HexCoord[],
       payload: Record<string, unknown> = {},
+      allowStay = false,
     ): void => {
       if (hexes.length === 0) {
         logs.push('Подходящих Гексов нет — эффект не применяется.');
@@ -29141,10 +29312,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         kind: 'hex',
         title,
         required: true,
-        options: hexes.map(hex => ({
-          id: hexKey(hex),
-          label: `${hex.q},${hex.r}`,
-        })),
+        options: [
+          ...hexes.map(hex => ({
+            id: hexKey(hex),
+            label: `${hex.q},${hex.r}`,
+          })),
+          ...(allowStay
+            ? [{ id: 'stay', label: 'Оставить на месте' }]
+            : []),
+        ],
         payload: {
           purpose: 'ethereal',
           drawId: draw.id,
@@ -29516,9 +29692,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (draw.side === 'positive') {
           openHexChoice(
             'portalMove',
-            `${card.name}: выберите Гекс, смежный с любым Вихрем`,
+            `${card.name}: выберите Гекс, смежный с любым Вихрем, или оставьтесь на месте`,
             portalDestinations,
             { provokeFreeAttacks: true },
+            true,
           );
           break;
         }
@@ -30126,6 +30303,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     };
 
     if (payload.stage === 'move' || payload.stage === 'portalMove') {
+      if (optionId === 'stay') {
+        addLogs([
+          {
+            text: `«${unit.name}» остаётся на месте — перемещение не выполняется.`,
+            step: 'Эфирные Явления',
+          },
+        ]);
+        finishChoice();
+        return;
+      }
       if (payload.provokeFreeAttacks && !options?.freeAttackDecisions) {
         const enemies = adjacentEnemies(state, unit);
         if (enemies.length > 0) {

@@ -1080,8 +1080,74 @@ export type StagedAttack = {
   attackerStep9: number;
   attackCrystalUsed: boolean;
   defenseCrystalUsed: boolean;
+  /** Сколько успехов Ловкости уже потрачено на перебросы Атаки. */
+  attackAgilityUsed?: number;
+  /** Сколько успехов Ловкости уже потрачено на перебросы Защиты. */
+  defenseAgilityUsed?: number;
   /** Итог Шагов 10–11, ожидающий подтверждения и окна Карт Богов. */
   pendingResult?: AttackResult;
+};
+
+/**
+ * Потратить выбранные успехи Ловкости на перебросы, оставаясь на Шаге 3/7.
+ * Позволяет после каждого переброса увидеть результат и решить, тратить ли
+ * следующий успех. Один и тот же кубик можно указать несколько раз.
+ */
+export const spendAgilityReroll = (
+  state: StagedAttack,
+  selectedIds: string[],
+): StagedAttack => {
+  const isAttack = state.phase === 'attackAgility';
+  const isDefense = state.phase === 'defenseAgility';
+  if ((!isAttack && !isDefense) || selectedIds.length === 0) return state;
+  const dice = isAttack ? state.attackDice : state.defenseDice;
+  const targetTypes: Array<DieResult['type']> = isAttack
+    ? ['attack', 'mastery']
+    : state.ctx.evasion
+      ? []
+      : ['defense'];
+  if (targetTypes.length === 0) return state;
+  const agilitySuccesses = dice.filter(
+    die => die.type === 'agility' && die.face === 'success',
+  ).length;
+  const alreadyUsed = isAttack
+    ? state.attackAgilityUsed ?? 0
+    : state.defenseAgilityUsed ?? 0;
+  const budget = Math.max(0, agilitySuccesses - alreadyUsed);
+  if (budget <= 0) return state;
+
+  let rerolled = 0;
+  const nextDice = applyAgility(
+    dice,
+    targetTypes,
+    () => {
+      rerolled += 1;
+    },
+    selectedIds.slice(0, budget),
+  );
+  if (rerolled === 0) return state;
+  return {
+    ...state,
+    steps: [
+      ...state.steps,
+      {
+        step: isAttack ? 3 : 7,
+        title: isAttack
+          ? 'Использование Ловкости (атакующий)'
+          : 'Использование Ловкости (защищающийся)',
+        detail: `Переброшено кубиков: ${rerolled} за ${rerolled} успех(ов) Ловкости → ${describeDice(nextDice)}.`,
+      },
+    ],
+    ...(isAttack
+      ? {
+          attackDice: nextDice,
+          attackAgilityUsed: alreadyUsed + rerolled,
+        }
+      : {
+          defenseDice: nextDice,
+          defenseAgilityUsed: alreadyUsed + rerolled,
+        }),
+  };
 };
 
 const effectSetup = (ctx: AttackContext) => {

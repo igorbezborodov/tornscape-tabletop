@@ -1,5 +1,9 @@
 /** Игрок сам выбирает кубики для переброса Ловкостью и Кристаллом Эфира. */
-import { advanceStagedAttack, spendCrystalReroll } from '../src/lib/combat';
+import {
+  advanceStagedAttack,
+  spendAgilityReroll,
+  spendCrystalReroll,
+} from '../src/lib/combat';
 import type { ActionTile, AttackContext, DieResult, StagedAttack } from '../src/lib/combat';
 import type { DieFace, DieType } from '../src/types/game';
 
@@ -55,7 +59,8 @@ try {
   }
 
   // Два успеха Ловкости можно потратить на один и тот же белый кубик:
-  // первый бросок оставляет «Ничего», второй делает «Успех».
+  // первый переброс оставляет «Ничего», второй — «Успех». Успехи
+  // расходуются по одному, с возможностью увидеть промежуточный результат.
   const defenseStaged = {
     ...staged,
     attackDice: [die('attack', 'attack', 'success')],
@@ -66,20 +71,32 @@ try {
     ],
     phase: 'defenseAgility',
   } as StagedAttack;
-  const rerollSequence = [0.99, 0.2];
-  Math.random = () => rerollSequence.shift() ?? 0.2;
-  const defenseAdvanced = advanceStagedAttack(defenseStaged, {
-    agilityRerollIds: ['white', 'white'],
-  });
-  Math.random = () => 0;
-  const white = defenseAdvanced.state.defenseDice.find(
+  Math.random = () => 0.99;
+  const afterFirst = spendAgilityReroll(defenseStaged, ['white']);
+  const whiteFirst = afterFirst.defenseDice.find(
     item => item.id === 'white',
   )!;
-  if (white.face !== 'success') {
-    throw new Error(
-      `Второй успех Ловкости не перебросил тот же кубик: ${white.face}`,
-    );
+  if (
+    whiteFirst.face !== 'blank' ||
+    (afterFirst.defenseAgilityUsed ?? 0) !== 1
+  ) {
+    throw new Error('Первый успех Ловкости не был потрачен отдельно');
   }
+  Math.random = () => 0.2;
+  const afterSecond = spendAgilityReroll(afterFirst, ['white']);
+  const whiteSecond = afterSecond.defenseDice.find(
+    item => item.id === 'white',
+  )!;
+  if (
+    whiteSecond.face !== 'success' ||
+    (afterSecond.defenseAgilityUsed ?? 0) !== 2
+  ) {
+    throw new Error('Второй успех Ловкости не перебросил тот же кубик');
+  }
+  if (spendAgilityReroll(afterSecond, ['white']) !== afterSecond) {
+    throw new Error('Ловкость потратила больше успехов, чем было');
+  }
+  Math.random = () => 0;
 
   const crystal = spendCrystalReroll(
     {

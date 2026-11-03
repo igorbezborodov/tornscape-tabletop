@@ -232,6 +232,7 @@ function App() {
     toggleOverload,
     confirmAttack,
     continueAttack,
+    rerollStagedAgility,
     finishStep11,
     spendEtherCrystalReroll,
     setDefenseCriticalStrategy,
@@ -808,10 +809,14 @@ function App() {
                             key={tile.id}
                             tile={tile}
                             unit={active}
-                            enabled={affordable}
+                            enabled={affordable || isSelected}
                             selected={isSelected}
                             disabledReason={disabledReason}
-                            onSelect={() => selectAction(tile.id)}
+                            onSelect={() =>
+                              isSelected
+                                ? cancelActionSelection()
+                                : selectAction(tile.id)
+                            }
                           />
                         );
                       })}
@@ -1265,9 +1270,15 @@ function App() {
                     : pendingAttackStage.ctx.evasion
                       ? []
                       : ['defense'];
-                const agilityBudget = agilityDice.filter(
-                  die => die.type === 'agility' && die.face === 'success',
-                ).length;
+                const agilityBudget = Math.max(
+                  0,
+                  agilityDice.filter(
+                    die => die.type === 'agility' && die.face === 'success',
+                  ).length -
+                    (pendingAttackStage.phase === 'attackAgility'
+                      ? (pendingAttackStage.staged.attackAgilityUsed ?? 0)
+                      : (pendingAttackStage.staged.defenseAgilityUsed ?? 0)),
+                );
                 const crystalPhase =
                   pendingAttackStage.phase === 'attackerReroll' ||
                   pendingAttackStage.phase === 'defenderDefenseReroll';
@@ -1323,18 +1334,8 @@ function App() {
                   : crystalPhase && crystalBudget > 0
                     ? crystalDice.filter(die => crystalTypes.includes(die.type))
                     : [];
-                const toggleRerollDie = (
-                  id: string,
-                  budget: number,
-                  repeatable = false,
-                ) => {
+                const toggleRerollDie = (id: string, budget: number) => {
                   setSelectedRerollIds(current => {
-                    if (repeatable) {
-                      // Несколько успехов Ловкости можно потратить на один
-                      // и тот же кубик: каждое нажатие добавляет переброс.
-                      if (current.length >= budget) return current;
-                      return [...current, id];
-                    }
                     if (current.includes(id)) {
                       return current.filter(value => value !== id);
                     }
@@ -1379,23 +1380,18 @@ function App() {
                     {agilityPhase && (
                       <div style={{ fontSize: 12, opacity: 0.9 }}>
                         {agilityBudget > 0
-                          ? `Успехов Ловкости: ${agilityBudget}. Нажимайте на кубик столько раз, сколько успехов хотите на него потратить; несколько перебросов можно назначить на один кубик.`
+                          ? `Успехов Ловкости: ${agilityBudget}. Отметьте кубики для одного переброса, затем посмотрите результат и решите, тратить ли следующий успех.`
                           : 'Успехов Ловкости нет — переброс недоступен.'}
                         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6 }}>
                           {selectableRerollDice.map(die => {
-                            const count = selectedRerollIds.filter(
-                              value => value === die.id,
-                            ).length;
-                            const selected = count > 0;
+                            const selected = selectedRerollIds.includes(die.id);
                             const meta = DIE_META[die.type];
                             return (
                               <button
                                 key={die.id}
                                 type="button"
-                                onClick={() =>
-                                  toggleRerollDie(die.id, agilityBudget, true)
-                                }
-                                disabled={selectedRerollIds.length >= agilityBudget}
+                                onClick={() => toggleRerollDie(die.id, agilityBudget)}
+                                disabled={!selected && selectedRerollIds.length >= agilityBudget}
                                 style={{
                                   padding: '7px 9px',
                                   borderRadius: 6,
@@ -1403,18 +1399,17 @@ function App() {
                                   background: selected ? '#4a5a2f' : meta.color,
                                   color: die.type === 'defense' ? '#101820' : '#fff',
                                   cursor:
-                                    selectedRerollIds.length >= agilityBudget
+                                    !selected && selectedRerollIds.length >= agilityBudget
                                       ? 'not-allowed'
                                       : 'pointer',
                                   opacity:
-                                    selectedRerollIds.length >= agilityBudget
+                                    !selected && selectedRerollIds.length >= agilityBudget
                                       ? 0.55
                                       : 1,
                                   fontSize: 12,
                                 }}
                               >
                                 {meta.glyph} {FACE_LABEL[die.face]}
-                                {count > 1 ? ` ×${count}` : ''}
                               </button>
                             );
                           })}
@@ -1656,7 +1651,7 @@ function App() {
                         onClick={() => {
                           const ids = selectedRerollIds;
                           setSelectedRerollIds([]);
-                          continueAttack(false, ids);
+                          rerollStagedAgility(ids);
                         }}
                         disabled={selectedRerollIds.length === 0}
                         style={{
@@ -1705,7 +1700,7 @@ function App() {
                           color: '#fff',
                         }}
                       >
-                        Пропустить Ловкость
+                        Завершить Ловкость
                       </button>
                     )}
                   </div>
