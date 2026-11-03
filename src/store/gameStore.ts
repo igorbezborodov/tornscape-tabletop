@@ -1482,7 +1482,7 @@ const resolveFreeAttack = (
   const meleeTile = target.attackTiles.find(item => item.kind === 'meleeAttack');
   const freeMirage = miragePenaltyFor(target, {
     area: Boolean(tile.area),
-    multi: Boolean(tile.chain || tile.circular),
+    multi: Boolean(tile.chain || tile.circular || tile.multi),
   });
   const freeFullEvasion =
     tile.kind === 'rangedAttack' &&
@@ -2919,6 +2919,7 @@ export type PendingCounterPlan = {
     secondaryDefense?: Record<string, 'defend' | 'evasion'>;
     secondaryAreaTargets?: string[];
     secondaryChainTargets?: string[];
+    secondaryMultiTargets?: string[];
   };
 };
 
@@ -3596,6 +3597,7 @@ export type GameState = {
       /** Вторичные цели, зафиксированные до броска атакующего. */
       secondaryAreaTargets?: string[];
       secondaryChainTargets?: string[];
+      secondaryMultiTargets?: string[];
     },
   ) => void;
   declareReaction: (
@@ -6631,7 +6633,7 @@ const buildAttackContextFor = (
       : 0;
   const mirage = miragePenaltyFor(target, {
     area: Boolean(tile.area),
-    multi: Boolean(tile.chain || tile.circular),
+    multi: Boolean(tile.chain || tile.circular || tile.multi),
   });
   const blurredTarget =
     rangedTarget &&
@@ -6975,6 +6977,7 @@ const resolveChainFollowUps = (
 export type SecondaryTargetCandidates = {
   area: Unit[];
   chain: Unit[];
+  multi: Unit[];
 };
 
 /**
@@ -7057,7 +7060,36 @@ export const secondaryTargetCandidates = (
     }
   }
 
-  return { area, chain };
+  // «Мультиатака: N»: первичная цель уже считается одной из N. Дополнительные
+  // цели выбираются среди ближайших врагов в дистанции атаки.
+  let multi: Unit[] = [];
+  if (tile.multi && tile.multi > 1) {
+    const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+    const distanceTo = (candidate: Unit): number =>
+      attackDistance(attacker, candidate, state.hexsonCenters, kind);
+    multi = enemies
+      .filter(
+        candidate =>
+          candidate.player !== attacker.player &&
+          !candidate.dead &&
+          candidate.hp > 0 &&
+          candidate.deployed &&
+          distanceTo(candidate) <= targetMaxRange(
+            candidate,
+            tile.range,
+            kind,
+          ) &&
+          canSeeInState(state, attacker, candidate).visible,
+      )
+      .sort(
+        (a, b) =>
+          distanceTo(a) - distanceTo(b) ||
+          a.id.localeCompare(b.id),
+      )
+      .slice(0, Math.max(0, tile.multi - 1));
+  }
+
+  return { area, chain, multi };
 };
 
 /** Варианты Встречной Атаки по активной миниатюре (Шаг 6). */
@@ -7232,7 +7264,7 @@ const counterAttackContextFor = (
   );
   const counterMirage = miragePenaltyFor(attacker, {
     area: Boolean(effectiveCounterTile.area),
-    multi: Boolean(effectiveCounterTile.chain || effectiveCounterTile.circular),
+    multi: Boolean(effectiveCounterTile.chain || effectiveCounterTile.circular || effectiveCounterTile.multi),
   });
   return {
     action: effectiveCounterTile,
@@ -18166,7 +18198,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     }
 
-    // «Опытный Рубака»: Налётчик рядом с командиром получает вторую Атаку.
+    // «Опытный Рубака»: Налётчик рядом с командиром получает Мультиатаку 2.
     if (
       hasKeyword(working, 'НАЛЁТЧИК') &&
       hasBladeMasteryAura(working, state.units, state.hexsonCenters)
@@ -18177,16 +18209,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (sword) {
         working = {
           ...working,
-          temporaryActionTiles: [
-            ...(working.temporaryActionTiles ?? []),
-            {
-              ...sword,
-              id: `multiattack:${sword.id}`,
-              name: `${sword.name} (Мультиатака)`,
-              timeCost: 1,
-              fastAttack: true,
-            },
-          ],
+          attackTiles: working.attackTiles.map(tile =>
+            tile.id === sword.id
+              ? {
+                  ...tile,
+                  multi: Math.max(2, tile.multi ?? 0),
+                  description: `${tile.description ?? ''} · Мультиатака: 2`.trim(),
+                }
+              : tile,
+          ),
         };
       }
     }
@@ -24302,6 +24333,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         secondaryDefense: options.secondaryDefense,
         secondaryAreaTargets: options.secondaryAreaTargets,
         secondaryChainTargets: options.secondaryChainTargets,
+        secondaryMultiTargets: options.secondaryMultiTargets,
       });
       if (started) return;
     }
@@ -24531,7 +24563,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       const counterMirage = miragePenaltyFor(attacker, {
         area: Boolean(effectiveCounterTile?.area),
         multi: Boolean(
-          effectiveCounterTile?.chain || effectiveCounterTile?.circular,
+          effectiveCounterTile?.chain ||
+            effectiveCounterTile?.circular ||
+            effectiveCounterTile?.multi,
         ),
       });
         const counterResult = resolveAttack(
@@ -25235,6 +25269,82 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
       if (scenarioMarkersAfter !== markersBefore) {
         set({ scenarioMarkers: scenarioMarkersAfter, stats });
+      }
+    }
+
+    // «Мультиатака: N»: тот же бросок Атаки, но каждая дополнительная цель
+    // отдельно бросает Защиту. Цели фиксируются до броска; при отсутствии
+    // явного выбора берутся ближайшие враги в дистанции.
+    if (tile.multi && tile.multi > 1) {
+      const plannedMulti = options.secondaryMultiTargets
+        ? new Set(options.secondaryMultiTargets)
+        : null;
+      const multiCandidates = secondaryTargetCandidates(
+        state,
+        attacker,
+        target,
+        tile,
+      ).multi.filter(
+        candidate =>
+          !plannedMulti || plannedMulti.has(candidate.id),
+      );
+      const pendingMulti: PendingAreaTarget[] = [];
+      for (const secondary of multiCandidates.slice(0, Math.max(0, tile.multi - 1))) {
+        const current = units.find(unit => unit.id === secondary.id);
+        if (!current || current.hp <= 0 || current.dead) continue;
+        if (current.damageImmunities?.includes(result.damageType)) {
+          entries.push(
+            createNewLog(
+              `Мультиатака: у «${current.name}» Иммунитет к виду урона «${result.damageType}» — урон не применяется.`,
+              'Шаг 11',
+            ),
+          );
+          continue;
+        }
+        const multiContext = buildAttackContextFor(
+          state,
+          attacker,
+          current,
+          tile,
+          {
+            evasion:
+              options.secondaryDefense?.[current.id] === 'evasion',
+          },
+        );
+        const multiResult = resolveAttack(
+          {
+            ...multiContext.context,
+            attackDiceReady: true,
+            initialAttackDice: [...result.attackDice],
+          },
+          current.name,
+        );
+        pendingMulti.push({
+          attackerId: attacker.id,
+          attackerName: attacker.name,
+          targetId: current.id,
+          targetName: current.name,
+          tileName: tile.name,
+          areaLabel: 'Мультиатака',
+          attackKind: isMeleeAttack ? 'melee' : 'ranged',
+          ctx: multiContext.context,
+          attackDice: [...result.attackDice],
+          defenseDice: [...(multiResult.defenseDice ?? [])],
+        });
+        entries.push(
+          createNewLog(
+            `Мультиатака: «${current.name}» — откройте окно броска защиты.`,
+            'Шаг 11',
+          ),
+        );
+      }
+      if (pendingMulti.length > 0) {
+        useGameStore.setState(state => ({
+          pendingAreaTargets: [
+            ...state.pendingAreaTargets,
+            ...pendingMulti,
+          ],
+        }));
       }
     }
 
@@ -32553,7 +32663,7 @@ export const attackForecastForTarget = (
   const attackNotes: string[] = [];
   const mirage = miragePenaltyFor(target, {
     area: Boolean(tile.area),
-    multi: Boolean(tile.chain || tile.circular),
+    multi: Boolean(tile.chain || tile.circular || tile.multi),
   });
   if (mirage.suppress) {
     attackNotes.push('Генератор Миража: без Мастерства и Ловкости');

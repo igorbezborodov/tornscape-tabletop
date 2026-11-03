@@ -1080,6 +1080,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
       ? 'small'
       : 'large'
     : undefined;
+  const multiMatch = description.match(/Мультиатака\s*:\s*(\d+)/i);
+  const multi = multiMatch ? Math.max(1, Number(multiMatch[1])) : undefined;
   const summonName = description.match(/Призвать\s+([^.]+)/i)?.[1]?.trim();
   const summonKind = /мародер/i.test(summonName ?? '')
     ? 'marauder'
@@ -1173,6 +1175,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     control: /Контроль/i.test(description) ? true : undefined,
     area,
     chain,
+    multi,
     circular: /Круговая атака/i.test(description),
     faithCost:
       /НАСЫТИТЬ ОРДУ/i.test(action.name)

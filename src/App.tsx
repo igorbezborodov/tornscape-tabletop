@@ -330,14 +330,15 @@ function App() {
           selectedTarget,
           selectedAttackTile,
         )
-      : { area: [], chain: [] };
+      : { area: [], chain: [], multi: [] };
   const secondaryTargets = [
     ...secondaryCandidates.area,
-    ...secondaryCandidates.chain.filter(
-      unit =>
-        !secondaryCandidates.area.some(areaUnit => areaUnit.id === unit.id),
-    ),
-  ];
+    ...secondaryCandidates.chain,
+    ...secondaryCandidates.multi,
+  ].filter(
+    (unit, index, all) =>
+      all.findIndex(candidate => candidate.id === unit.id) === index,
+  );
   const secondaryStepIndex = Math.min(
     secondaryStep,
     Math.max(0, secondaryTargets.length - 1),
@@ -353,6 +354,7 @@ function App() {
         secondaryDefense,
         secondaryAreaTargets: secondaryCandidates.area.map(unit => unit.id),
         secondaryChainTargets: secondaryCandidates.chain.map(unit => unit.id),
+        secondaryMultiTargets: secondaryCandidates.multi.map(unit => unit.id),
       });
       return;
     }

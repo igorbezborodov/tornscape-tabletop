@@ -287,6 +287,8 @@ export type ActionTile = {
   area?: 'area' | 'region' | 'field';
   /** Атака по цепи: вторая и третья цели. */
   chain?: 'small' | 'large';
+  /** «Мультиатака: N»: до N целей одним броском Атаки. */
+  multi?: number;
   /** Действие призывает указанную миниатюру. */
   summon?: {
     kind: string;
