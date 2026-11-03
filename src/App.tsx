@@ -44,6 +44,7 @@ import PlayerResourcesBadge, {
   type BoardSide,
 } from './components/PlayerResourcesBadge';
 import CombatDock from './components/CombatDock';
+import { MiniStatusIcon, StateMarkerIcon } from './components/StatusIcon';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, secondaryTargetCandidates, sealSacrificeCandidatesFor, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
 import { hungerReminder } from './lib/stateMarkers';
@@ -51,11 +52,9 @@ import { ACTION_GROUP_LABEL, actionGroupFor, formatDicePoolDetailed } from './li
 import { scenarioById, scoreMatch } from './lib/scenarios';
 import {
   DOMAIN_LABEL,
-  MINI_STATUS_LABEL,
   SCENARIO_MARKER_ICON,
   SCENARIO_MARKER_LABEL,
   SETUP_STAGE_LABEL,
-  STATE_MARKER_ICON,
   STATE_MARKER_LABEL,
   TERRAIN_LABEL,
   TURN_PHASE_LABEL,
@@ -623,16 +622,30 @@ function App() {
           Маркеры Времени: {'◆'.repeat(unit.timeMarkers) || '—'} ({unit.timeMarkers}/3)
         </div>
         {unit.stateMarkers.length > 0 && (
-          <div>
-            Маркеры Состояний:{' '}
-            {unit.stateMarkers
-              .map(marker => `${STATE_MARKER_ICON[marker]} ${STATE_MARKER_LABEL[marker]}`)
-              .join(', ')}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'center' }}>
+            <span>Маркеры Состояний:</span>
+            {unit.stateMarkers.map(marker => (
+              <span
+                key={marker}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              >
+                <StateMarkerIcon marker={marker} size={18} />
+                {STATE_MARKER_LABEL[marker]}
+              </span>
+            ))}
           </div>
         )}
         {unit.statuses.length > 0 && (
-          <div>
-            Статусы: {unit.statuses.map(status => MINI_STATUS_LABEL[status]).join(', ')}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'center' }}>
+            <span>Статусы:</span>
+            {unit.statuses.map(status => (
+              <MiniStatusIcon
+                key={status}
+                status={status}
+                size={18}
+                showLabel
+              />
+            ))}
           </div>
         )}
         {hunger && (

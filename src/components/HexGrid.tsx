@@ -13,6 +13,7 @@ import {
 } from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
 import { formatDicePoolDetailed } from '../lib/actionPresentation';
+import { MINI_STATUS_IMAGE, STATE_MARKER_IMAGE } from '../lib/statusIcons';
 import {
   SCENARIO_MARKER_ICON,
   STATE_MARKER_ICON,
@@ -2131,17 +2132,59 @@ const HexGrid = () => {
                           transform={`rotate(${45 - ICON_COUNTER_ROTATION} ${centerX - iconRadius + index * HEX_SIZE * 0.22 + HEX_SIZE * 0.075} ${centerY + iconRadius * 0.55 + HEX_SIZE * 0.075})`}
                         />
                       ))}
-                      {unit.stateMarkers.map((marker, index) => (
-                        <text
-                          key={`sm-${key}-${marker}-${index}`}
-                          x={centerX + iconRadius * 0.9}
-                          y={centerY - iconRadius * 0.6 + index * MARKER_FONT * 0.9}
-                          fontSize={MARKER_FONT}
-                          textAnchor="middle"
-                        >
-                          {STATE_MARKER_ICON[marker]}
-                        </text>
-                      ))}
+                      {unit.stateMarkers.map((marker, index) => {
+                        const src = STATE_MARKER_IMAGE[marker];
+                        const size = MARKER_FONT * 0.95;
+                        const x = centerX + iconRadius * 0.62;
+                        const y =
+                          centerY - iconRadius * 0.9 + index * size * 1.02;
+                        return src ? (
+                          <image
+                            key={`sm-${key}-${marker}-${index}`}
+                            href={src}
+                            x={x}
+                            y={y}
+                            width={size}
+                            height={size}
+                            preserveAspectRatio="xMidYMid meet"
+                            transform={`rotate(${-ICON_COUNTER_ROTATION} ${x + size / 2} ${y + size / 2})`}
+                          />
+                        ) : (
+                          <text
+                            key={`sm-${key}-${marker}-${index}`}
+                            x={centerX + iconRadius * 0.9}
+                            y={centerY - iconRadius * 0.6 + index * MARKER_FONT * 0.9}
+                            fontSize={MARKER_FONT}
+                            textAnchor="middle"
+                          >
+                            {STATE_MARKER_ICON[marker]}
+                          </text>
+                        );
+                      })}
+                      {(() => {
+                        const statuses = unit.statuses.filter(
+                          status => MINI_STATUS_IMAGE[status],
+                        );
+                        if (statuses.length === 0) return null;
+                        const size = HEX_SIZE * 0.38;
+                        const total = statuses.length * size;
+                        return statuses.map((status, index) => {
+                          const x = centerX - total / 2 + index * size;
+                          const y = centerY - iconRadius - size * 0.85;
+                          return (
+                            <image
+                              key={`status-${key}-${status}-${index}`}
+                              href={MINI_STATUS_IMAGE[status]!}
+                              x={x}
+                              y={y}
+                              width={size}
+                              height={size}
+                              preserveAspectRatio="xMidYMid meet"
+                              transform={`rotate(${-ICON_COUNTER_ROTATION} ${x + size / 2} ${y + size / 2})`}
+                            />
+                          );
+                        });
+                      })()}
                       {markerOnUnit && (
                         <g>
                           <circle

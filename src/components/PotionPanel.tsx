@@ -1,5 +1,6 @@
 import { useGameStore } from '../store/gameStore';
-import { STATE_MARKER_ICON, STATE_MARKER_LABEL } from '../types/game';
+import { STATE_MARKER_LABEL } from '../types/game';
+import { StateMarkerIcon } from './StatusIcon';
 
 const PotionPanel = () => {
   const { pendingPotion, confirmPotionUse, cancelPotionUse } = useGameStore();
@@ -42,7 +43,8 @@ const PotionPanel = () => {
               onClick={() => confirmPotionUse(marker)}
               style={buttonStyle}
             >
-              {STATE_MARKER_ICON[marker]} Снять «{STATE_MARKER_LABEL[marker]}»
+              <StateMarkerIcon marker={marker} size={18} /> Снять «
+              {STATE_MARKER_LABEL[marker]}»
             </button>
           ))
         ) : (
