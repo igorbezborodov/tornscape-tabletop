@@ -46,6 +46,7 @@ import PlayerResourcesBadge, {
 import CombatDock from './components/CombatDock';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, secondaryTargetCandidates, sealSacrificeCandidatesFor, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
+import { hungerReminder } from './lib/stateMarkers';
 import { ACTION_GROUP_LABEL, actionGroupFor, formatDicePoolDetailed } from './lib/actionPresentation';
 import { scenarioById, scoreMatch } from './lib/scenarios';
 import {
@@ -589,41 +590,47 @@ function App() {
   };
 
   // Информация о миниатюре: здоровья, защита, маркеры и ландшафт.
-  const renderUnitStateInfo = (unit: NonNullable<typeof active>) => (
-    <div style={{ fontSize: 15, lineHeight: 1.55 }}>
-      <div><b>{unit.name}</b> {unit.isLeader ? '· Лидер' : ''}</div>
-      <div>Жизни: {unit.hp}/{unit.maxHp} · Движение: {unit.movement}</div>
-      <div>
-        Защита:{' '}
-        {formatDicePoolDetailed({
-          defense: unit.defensePool.defense,
-          agility: unit.defensePool.agility,
-        }) || 'нет кубиков'}
-        {unit.id === activeUnitId && unit.defenseBonus > 0 ? ` (+${unit.defenseBonus} от Реакции)` : ''}
-      </div>
-      <div>
-        Маркеры Времени: {'◆'.repeat(unit.timeMarkers) || '—'} ({unit.timeMarkers}/3)
-      </div>
-      {unit.stateMarkers.length > 0 && (
+  const renderUnitStateInfo = (unit: NonNullable<typeof active>) => {
+    const hunger = hungerReminder(unit);
+    return (
+      <div style={{ fontSize: 15, lineHeight: 1.55 }}>
+        <div><b>{unit.name}</b> {unit.isLeader ? '· Лидер' : ''}</div>
+        <div>Жизни: {unit.hp}/{unit.maxHp} · Движение: {unit.movement}</div>
         <div>
-          Маркеры Состояний:{' '}
-          {unit.stateMarkers
-            .map(marker => `${STATE_MARKER_ICON[marker]} ${STATE_MARKER_LABEL[marker]}`)
-            .join(', ')}
+          Защита:{' '}
+          {formatDicePoolDetailed({
+            defense: unit.defensePool.defense,
+            agility: unit.defensePool.agility,
+          }) || 'нет кубиков'}
+          {unit.id === activeUnitId && unit.defenseBonus > 0 ? ` (+${unit.defenseBonus} от Реакции)` : ''}
         </div>
-      )}
-      {unit.statuses.length > 0 && (
         <div>
-          Статусы: {unit.statuses.map(status => MINI_STATUS_LABEL[status]).join(', ')}
+          Маркеры Времени: {'◆'.repeat(unit.timeMarkers) || '—'} ({unit.timeMarkers}/3)
         </div>
-      )}
-      {terrain.get(hexKey(unit.position)) && (
-        <div style={{ opacity: 0.8 }}>
-          Ландшафт: {TERRAIN_LABEL[terrain.get(hexKey(unit.position))!.type]}
-        </div>
-      )}
-    </div>
-  );
+        {unit.stateMarkers.length > 0 && (
+          <div>
+            Маркеры Состояний:{' '}
+            {unit.stateMarkers
+              .map(marker => `${STATE_MARKER_ICON[marker]} ${STATE_MARKER_LABEL[marker]}`)
+              .join(', ')}
+          </div>
+        )}
+        {unit.statuses.length > 0 && (
+          <div>
+            Статусы: {unit.statuses.map(status => MINI_STATUS_LABEL[status]).join(', ')}
+          </div>
+        )}
+        {hunger && (
+          <div style={{ color: '#e0b050' }}>{hunger}</div>
+        )}
+        {terrain.get(hexKey(unit.position)) && (
+          <div style={{ opacity: 0.8 }}>
+            Ландшафт: {TERRAIN_LABEL[terrain.get(hexKey(unit.position))!.type]}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   // Панель активной миниатюры: карточка с переворотом, состояние и Действия.
   const renderActiveUnitPanel = () => {

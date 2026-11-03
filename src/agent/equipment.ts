@@ -158,7 +158,12 @@ export const equipmentMobilityScore = (unit: {
   );
 
 export const equipmentActionScore = (
-  unit: { equipment?: Array<{ slug: string; discarded?: boolean }> },
+  unit: {
+    equipment?: Array<{ slug: string; discarded?: boolean }>;
+    statuses?: string[];
+    hp?: number;
+    maxHp?: number;
+  },
   actionId: string,
 ): number => {
   if (!actionId.startsWith('equip:')) return 0;
@@ -170,11 +175,35 @@ export const equipmentActionScore = (
   ) {
     return 0;
   }
+  // «Запасы Пищи» уже дают Разгул: повторное использование сбросит карту
+  // без лечения и без нового статуса. При Голоде обмен на Разгул имеет
+  // смысл только как лечение, а не как обычный бафф.
+  if (slug === 'food_supplies') {
+    if (unit.statuses?.includes('rampage')) return 0;
+    if (
+      unit.statuses?.includes('hunger') &&
+      unit.hp !== undefined &&
+      unit.maxHp !== undefined &&
+      unit.hp > Math.ceil(unit.maxHp / 2)
+    ) {
+      return 0;
+    }
+  }
   const profile = equipmentProfileFor(slug);
   return profile.utility + profile.attack;
 };
 
 export type ConsumableTag = NonNullable<EquipmentProfile['consumable']>;
+
+/** Ситуация, в которой бот решает, стоит ли менять Голод на Разгул. */
+export type ConsumableContext = {
+  /** Бот собирается использовать Бег в этой Активации. */
+  wantsRun?: boolean;
+  /** Миниатюра под угрозой атаки до начала следующего Хода. */
+  threatened?: boolean;
+  /** Миниатюра специализируется на ближнем бое. */
+  meleeFocused?: boolean;
+};
 
 /** Приоритет расходников: лечение и снятие состояний раньше баффов. */
 const CONSUMABLE_PRIORITY: ConsumableTag[] = [
@@ -196,8 +225,10 @@ export const recommendedConsumable = (
     hp: number;
     maxHp: number;
     stateMarkers: string[];
+    statuses?: string[];
     equipment?: Array<{ slug: string; discarded?: boolean }>;
   },
+  context: ConsumableContext = {},
 ): string | null => {
   const candidates: Array<{ slug: string; tag: ConsumableTag }> = [];
   const markers = new Set(unit.stateMarkers);
@@ -206,6 +237,20 @@ export const recommendedConsumable = (
     const tag = equipmentProfileFor(item.slug).consumable;
     if (!tag) continue;
     if (tag === 'heal' && unit.hp >= unit.maxHp) continue;
+    if (tag === 'defensive' && item.slug === 'food_supplies') {
+      if (unit.statuses?.includes('rampage')) continue;
+      // Разгул запрещает Бег: не включаем его в план перед Рывком/Бегом.
+      if (context.wantsRun && unit.hp > 2) continue;
+      // При Голоде обмен оправдан, если миниатюра рискует погибнуть или
+      // не полагается на ближний бой. Иначе +1 атака/движение ценнее.
+      if (
+        unit.statuses?.includes('hunger') &&
+        !context.threatened &&
+        (context.meleeFocused || unit.hp > Math.ceil(unit.maxHp / 2))
+      ) {
+        continue;
+      }
+    }
     if (tag === 'poisonCleanse' && !markers.has('poisoned')) continue;
     if (tag === 'markerCleanse' && unit.stateMarkers.length === 0) continue;
     if (tag === 'panicCleanse' && !markers.has('panic')) continue;

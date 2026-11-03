@@ -17,7 +17,13 @@ import { promptFor } from './prompts';
 import { applyAgentCommand, legalCommandsFor } from './legal';
 import { createRandomPolicy, type AgentPolicy } from './policy/random';
 import { createHeuristicPolicy } from './policy/heuristic';
-import { recommendedConsumable } from './equipment';
+import {
+  recommendedConsumable,
+  type ConsumableContext,
+} from './equipment';
+import { hasKeyword } from '../lib/abilities';
+import { unitDistance } from '../lib/footprint';
+import { threatAt } from './tactics';
 import type { AgentPriors } from '../lib/agentPriors';
 
 /**
@@ -37,6 +43,11 @@ const PROACTIVE_GOD_CARDS = new Set([
   'foretell',
   'providence',
   'word_of_war',
+  'feast_of_zurbags',
+  'feast',
+  'belly_emptying',
+  'vargat_gift',
+  'hungry_twin',
 ]);
 
 const PROACTIVE_GOD_CARD_VALUE: Record<string, number> = {
@@ -51,6 +62,11 @@ const PROACTIVE_GOD_CARD_VALUE: Record<string, number> = {
   foretell: 7,
   providence: 9,
   word_of_war: 8,
+  feast_of_zurbags: 12,
+  feast: 9,
+  belly_emptying: 7,
+  vargat_gift: 10,
+  hungry_twin: 11,
 };
 
 export type AgentRunnerConfig = {
@@ -141,7 +157,32 @@ export class AgentRunner {
     if (!unit || unit.dead || unit.hp <= 0) return null;
     if (this.config.controllers[unit.player].kind !== 'bot') return null;
 
-    const slug = recommendedConsumable(unit);
+    const enemies = state.units.filter(
+      item =>
+        item.player !== unit.player &&
+        item.deployed &&
+        !item.reserve &&
+        !item.dead &&
+        item.hp > 0 &&
+        !item.isItem,
+    );
+    const nearestEnemy = enemies.length
+      ? Math.min(
+          ...enemies.map(enemy =>
+            unitDistance(unit, enemy, state.hexsonCenters),
+          ),
+        )
+      : Number.POSITIVE_INFINITY;
+    const context: ConsumableContext = {
+      wantsRun:
+        (unit.attackTiles ?? []).some(tile => tile.kind === 'run') &&
+        nearestEnemy > (unit.runMovement ?? unit.movement * 2),
+      threatened: threatAt(state, unit.player, unit, unit.position) > 0,
+      meleeFocused:
+        (unit.attackTiles ?? []).some(tile => tile.kind === 'meleeAttack') &&
+        !(unit.attackTiles ?? []).some(tile => tile.kind === 'rangedAttack'),
+    };
+    const slug = recommendedConsumable(unit, context);
     if (!slug) return null;
     const potion = (unit.equipment ?? []).find(item => item.slug === slug);
     if (!potion) return null;
@@ -369,6 +410,23 @@ export class AgentRunner {
     );
     if (allies.length === 0) return null;
     const hasWoundedAlly = allies.some(unit => unit.hp < unit.maxHp);
+    const brugmars = allies.filter(unit => hasKeyword(unit, 'БРУМГАР'));
+    const zurbags = allies.filter(unit => hasKeyword(unit, 'ЗУРБАГ'));
+    const usefulZurbags = zurbags.filter(
+      unit => !unit.statuses.includes('rampage') || unit.hp < unit.maxHp,
+    );
+    const hungryBrugmars = brugmars.filter(unit =>
+      unit.statuses.includes('hunger'),
+    );
+    const enemies = state.units.filter(
+      unit =>
+        unit.player !== prompt.player &&
+        unit.deployed &&
+        !unit.reserve &&
+        !unit.dead &&
+        unit.hp > 0 &&
+        !unit.isItem,
+    );
     const candidates = state.godHand[prompt.player]
       .filter(card => {
         if (!PROACTIVE_GOD_CARDS.has(card.slug)) return false;
@@ -392,11 +450,44 @@ export class AgentRunner {
         }
         return /в конце (хода|активации)/.test(condition);
       })
-      .filter(card =>
-        ['healing', 'recovery', 'wave_of_life'].includes(card.slug)
-          ? hasWoundedAlly
-          : true,
-      )
+      .filter(card => {
+        if (['healing', 'recovery', 'wave_of_life'].includes(card.slug)) {
+          return hasWoundedAlly;
+        }
+        if (card.slug === 'feast_of_zurbags') {
+          return usefulZurbags.length >= 2;
+        }
+        if (card.slug === 'feast') {
+          return brugmars.some(
+            unit =>
+              !unit.statuses.includes('rampage') &&
+              (unit.hp < unit.maxHp || unit.stateMarkers.length > 0),
+          );
+        }
+        if (card.slug === 'belly_emptying') {
+          return (
+            brugmars.length >= 2 &&
+            brugmars.some(unit => !unit.statuses.includes('hunger'))
+          );
+        }
+        if (card.slug === 'vargat_gift') {
+          return hungryBrugmars.some(unit =>
+            enemies.some(
+              enemy =>
+                unitDistance(unit, enemy, state.hexsonCenters) <=
+                Math.max(2, (unit.runMovement ?? unit.movement ?? 0) + 1),
+            ),
+          );
+        }
+        if (card.slug === 'hungry_twin') {
+          return hungryBrugmars.some(unit =>
+            enemies.some(
+              enemy => unitDistance(unit, enemy, state.hexsonCenters) <= 3,
+            ),
+          );
+        }
+        return true;
+      })
       .sort(
         (a, b) =>
           (PROACTIVE_GOD_CARD_VALUE[b.slug] ?? 0) -

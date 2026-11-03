@@ -9,7 +9,12 @@ import {
 import { actionById } from '../../lib/actions';
 import { resolveAttack } from '../../lib/combat';
 import { hexDistance, hexKey, hexsonDistance, hexsonOf } from '../../lib/hex';
-import { attackDistance, unitDistance } from '../../lib/footprint';
+import {
+  attackDistance,
+  unitDistance,
+  unitsAdjacent,
+} from '../../lib/footprint';
+import { hasKeyword } from '../../lib/abilities';
 import {
   equipmentActionScore,
   equipmentAttackScore,
@@ -28,6 +33,7 @@ import type {
   HexCoord,
   PendingFaithChoice,
   PlayerId,
+  StateMarker,
   TerrainType,
   Unit,
 } from '../../types/game';
@@ -447,9 +453,26 @@ const scoreTarget = (
           )
         ? 1.5
         : 0;
+  let hungerBonus = 0;
+  if (attacker.statuses.includes('hunger')) {
+    const nearest = enemiesOf(state, attacker.player).reduce<Unit | null>(
+      (best, enemy) => {
+        if (!best) return enemy;
+        return unitDistance(attacker, enemy, state.hexsonCenters) <
+          unitDistance(attacker, best, state.hexsonCenters)
+          ? enemy
+          : best;
+      },
+      null,
+    );
+    if (nearest) {
+      hungerBonus = target.id === nearest.id ? 0.6 : -3.5;
+    }
+  }
   return (
     attackScore(state, attacker, target) +
     planBonus +
+    hungerBonus +
     priceAdjustedUnitPriorBonus(
       unitPriorFor(priors, target.name, undefined, undefined, target.id),
       target.points,
@@ -665,6 +688,338 @@ const combatUnitValue = (state: GameState, unit: Unit): number => {
     (unit.isLeader ? 1.5 : 0) +
     (carrier ? 2 : 0) +
     unit.hp / Math.max(1, unit.maxHp)
+  );
+};
+
+/**
+ * Опасность Маркера Состояния в ближайшей Активации. Это не правило, а
+ * приоритет бота: «снять Горение» почти всегда важнее, чем сохранить +1
+ * кубик защиты от Разгула, а «Замедление» при Разгуле почти бесполезно, так
+ * как Бег уже запрещён.
+ */
+const MARKER_DANGER: Record<StateMarker, number> = {
+  burning: 4.2,
+  bleeding: 3.8,
+  poisoned: 2.4,
+  stunned: 2.6,
+  panic: 3,
+  slowed: 0.7,
+  discharged: 0.9,
+};
+
+const MARKER_CLEANSE: Partial<Record<StateMarker, string>> = {
+  burning: 'frost_potion',
+  bleeding: 'healing_potion',
+  poisoned: 'antidote',
+  stunned: 'clarity_potion',
+  slowed: 'warming_potion',
+  panic: 'will_potion',
+};
+
+const markerDangerFor = (
+  state: GameState,
+  unit: Unit,
+  marker: StateMarker,
+): number => {
+  const hpFactor =
+    unit.hp <= 3
+      ? 1.55
+      : unit.hp <= Math.ceil(unit.maxHp / 2)
+        ? 1.25
+        : 1;
+  let danger = MARKER_DANGER[marker] * hpFactor;
+  if (marker === 'stunned' && unit.timeMarkers <= 1) danger += 0.8;
+  if (
+    marker === 'panic' &&
+    state.scenarioMarkers.some(
+      entry =>
+        entry.carrierUnitId === unit.id ||
+        hexKey(entry.position) === hexKey(unit.position),
+    )
+  ) {
+    danger += 0.8;
+  }
+  return danger;
+};
+
+const hasMarkerCleanse = (unit: Unit, marker: StateMarker): boolean => {
+  const items = (unit.equipment ?? [])
+    .filter(item => !item.discarded)
+    .map(item => item.slug);
+  return (
+    items.includes('potion_of_purity') ||
+    (MARKER_CLEANSE[marker] !== undefined &&
+      items.includes(MARKER_CLEANSE[marker]!))
+  );
+};
+
+/**
+ * Сколько для бота стоит сохранить Разгул до начала своего следующего хода:
+ * +1 Кубик Защиты, защита от следующего Маркера, но запрет Бега.
+ */
+const rampageKeepValue = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  profile: AgentProfile,
+): number => {
+  const incoming = threatAt(state, player, unit, unit.position);
+  let keep = 1.2 + Math.min(1.8, incoming * 0.25);
+  if (unit.isLeader) keep += 0.6;
+  if (profile === 'defensive') keep += 0.4;
+  if (profile === 'aggressive') keep -= 0.15;
+  if (
+    profile === 'objective' &&
+    state.scenarioMarkers.some(
+      entry =>
+        entry.carrierUnitId === unit.id ||
+        hexKey(entry.position) === hexKey(unit.position),
+    )
+  ) {
+    keep += 0.3;
+  }
+  const nearest = nearestEnemyDistance(state, player, unit.position);
+  const wantsRun =
+    (unit.attackTiles ?? []).some(tile => tile.kind === 'run') &&
+    nearest > (unit.runMovement ?? unit.movement * 2);
+  if (wantsRun) keep -= 0.35;
+  return keep;
+};
+
+/** Реакция «Разгула»: оставить маркер или потратить статус на его отмену. */
+const scoreRampageChoice = (
+  state: GameState,
+  prompt: AgentPrompt,
+  command: AgentCommand,
+  profile: AgentProfile,
+): number => {
+  if (command.type !== 'promptOption') return 0;
+  const optionId = command.optionId;
+  const entryId =
+    typeof prompt.payload?.entryId === 'string'
+      ? prompt.payload.entryId
+      : null;
+  const entry =
+    state.pendingRampageCancel?.find(item => item.id === entryId) ??
+    state.pendingRampageCancel?.find(item => optionId.endsWith(item.id));
+  if (!entry) return 0;
+  const unit = unitById(state, entry.unitId);
+  if (!unit) return 0;
+  const entries = (state.pendingRampageCancel ?? []).filter(
+    item => item.unitId === unit.id,
+  );
+  const danger = markerDangerFor(state, unit, entry.marker);
+  const worst = Math.max(
+    ...entries.map(item => markerDangerFor(state, unit, item.marker)),
+  );
+  let keep = rampageKeepValue(state, unit.player, unit, profile);
+  let cancelBonus = 0;
+
+  // Окно закрывается после первой отмены: если впереди есть маркер опаснее,
+  // выгодно сохранить Разгул и потратить его на худший вариант.
+  if (entries.length > 1) {
+    if (danger < worst - 0.01) {
+      keep += 0.9 + Math.min(1.5, (worst - danger) * 0.25);
+    } else {
+      cancelBonus += 0.5;
+    }
+  }
+  if (hasMarkerCleanse(unit, entry.marker)) keep += 1.5;
+
+  return optionId.startsWith('cancel:')
+    ? danger + cancelBonus
+    : keep;
+};
+
+const aliveAlliesOf = (state: GameState, player: PlayerId): Unit[] =>
+  state.units.filter(
+    unit =>
+      unit.player === player &&
+      unit.deployed &&
+      !unit.reserve &&
+      !unit.isItem &&
+      !unit.dead &&
+      unit.hp > 0,
+  );
+
+const hasBrugmarKeyword = (unit: Unit): boolean =>
+  hasKeyword(unit, 'БРУМГАР');
+
+const hasZurbagKeyword = (unit: Unit): boolean =>
+  hasKeyword(unit, 'ЗУРБАГ');
+
+/** Насколько брумгарская Карта Бога полезна именно сейчас. */
+const brugmarCardPlayScore = (
+  state: GameState,
+  player: PlayerId,
+  slug: string,
+): number => {
+  const allies = aliveAlliesOf(state, player);
+  const brugmars = allies.filter(hasBrugmarKeyword);
+  const zurbags = allies.filter(hasZurbagKeyword);
+  if (slug === 'feast_of_zurbags') {
+    if (zurbags.length === 0) return -2;
+    const useful = zurbags.filter(
+      unit => !unit.statuses.includes('rampage') || unit.hp < unit.maxHp,
+    );
+    if (useful.length === 0) return -2;
+    const wounded = useful.filter(unit => unit.hp < unit.maxHp).length;
+    return 2 + useful.length * 0.6 + wounded * 0.5;
+  }
+  if (slug === 'feast') {
+    const targets = brugmars.filter(
+      unit => !unit.statuses.includes('rampage'),
+    );
+    if (targets.length === 0) return -2;
+    const best = Math.max(
+      ...targets.map(unit => {
+        const missing = Math.max(1, unit.maxHp - unit.hp);
+        return (
+          missing * 0.35 +
+          unit.stateMarkers.length * 0.35 +
+          (unit.isLeader ? 0.4 : 0) +
+          Math.min(1.5, threatAt(state, player, unit, unit.position) * 0.2)
+        );
+      }),
+    );
+    return 2 + best;
+  }
+  if (slug === 'belly_emptying') {
+    const movers = brugmars.filter(
+      unit =>
+        (unit.size === 'infantry' || unit.size === 'largeInfantry') &&
+        unit.canStep !== false,
+    );
+    if (movers.length === 0) return -2;
+    const hungry = movers.filter(
+      unit => !unit.statuses.includes('hunger'),
+    ).length;
+    return 2 + Math.min(2.5, movers.length * 0.35) + hungry * 0.2;
+  }
+  if (slug === 'vargat_gift') {
+    const hungry = brugmars.filter(
+      unit =>
+        unit.statuses.includes('hunger') &&
+        (unit.attackTiles ?? []).some(tile => tile.kind === 'meleeAttack'),
+    );
+    if (hungry.length === 0) return -2;
+    const attacks = hungry
+      .map(unit => bestEnemyAttackScore(state, player, unit))
+      .filter(Number.isFinite);
+    if (attacks.length === 0) return -2;
+    return 2 + Math.min(3, Math.max(...attacks) * 0.5);
+  }
+  if (slug === 'hungry_twin') {
+    const hungry = brugmars.filter(unit => unit.statuses.includes('hunger'));
+    if (hungry.length === 0) return -2;
+    const canReach = hungry.some(unit =>
+      enemiesOf(state, player).some(
+        enemy => unitDistance(unit, enemy, state.hexsonCenters) <= 3,
+      ),
+    );
+    return canReach ? 2 + Math.min(2, hungry.length * 0.5) : -2;
+  }
+  return 2;
+};
+
+const scoreGodCardTarget = (
+  state: GameState,
+  prompt: AgentPrompt,
+  targetId: string,
+): number => {
+  const target = unitById(state, targetId);
+  if (!target) return 0;
+  const slug =
+    typeof prompt.payload?.pendingSlug === 'string'
+      ? prompt.payload.pendingSlug
+      : null;
+  const missing = Math.max(0, target.maxHp - target.hp);
+  if (slug === 'vargat_gift' || slug === 'hungry_twin') {
+    if (!target.statuses.includes('hunger')) return -5;
+    if (slug === 'hungry_twin' && !hasBrugmarKeyword(target)) return -5;
+    const attack = bestEnemyAttackScore(state, target.player, target);
+    return (
+      2 +
+      1.5 +
+      (Number.isFinite(attack) ? Math.max(0, attack * 0.3) : 0) +
+      (target.isLeader ? 0.2 : 0)
+    );
+  }
+  if (slug === 'feast') {
+    if (!hasBrugmarKeyword(target) || target.statuses.includes('rampage')) {
+      return -5;
+    }
+    const markerRisk = target.stateMarkers.reduce(
+      (best, marker) => Math.max(best, markerDangerFor(state, target, marker)),
+      0,
+    );
+    return (
+      2 +
+      missing * 0.4 +
+      markerRisk * 0.35 +
+      (target.isLeader ? 0.5 : 0)
+    );
+  }
+  return 2 + (target.hp <= 3 ? 1 : 0);
+};
+
+/** «Пир»: перенос одного Маркера на союзника — оценка риска и пользы. */
+const scoreFeastTransfer = (
+  state: GameState,
+  optionId: string,
+): number => {
+  if (optionId === 'skip') return 1;
+  const separator = optionId.indexOf(':');
+  if (separator <= 0) return 0;
+  const marker = optionId.slice(0, separator) as StateMarker;
+  const allyId = optionId.slice(separator + 1);
+  const pending = state.pendingFeast;
+  if (!pending) return 0;
+  const source = unitById(state, pending.sourceUnitId);
+  const ally = unitById(state, allyId);
+  if (!source || !ally) return 0;
+  if (
+    !pending.markers.includes(marker) ||
+    !pending.allies.some(item => item.id === allyId)
+  ) {
+    return 0;
+  }
+  const danger = markerDangerFor(state, source, marker);
+  const sourceValue = combatUnitValue(state, source);
+  const allyValue = combatUnitValue(state, ally);
+  const risk =
+    allyValue * 0.25 +
+    (ally.isLeader ? 1.2 : 0) +
+    (ally.stateMarkers.includes(marker) ? 3 : 0);
+  return 1 + danger * 0.8 + (sourceValue - allyValue) * 0.15 - risk;
+};
+
+/** «Опустошение Брюха»: необязательное смещение на 1 Гекс. */
+const scoreBellyEmptying = (
+  state: GameState,
+  optionId: string,
+): number => {
+  const pending = state.pendingBellyEmptying;
+  if (!pending) return 0;
+  const unit = unitById(state, pending.unitId);
+  if (!unit) return 0;
+  const skipHex = unit.position;
+  const skip = positionScore(state, unit.player, unit, skipHex) + 0.3;
+  if (optionId === 'skip') return skip;
+  const [q, r] = optionId.split(',').map(Number);
+  if (!Number.isFinite(q) || !Number.isFinite(r)) return 0;
+  const hex = { q: q!, r: r! };
+  const moved = { ...unit, position: hex };
+  const engaged = enemiesOf(state, unit.player).some(enemy =>
+    unitsAdjacent(unit, enemy, state.hexsonCenters),
+  );
+  const adjacentAfter = enemiesOf(state, unit.player).some(enemy =>
+    unitsAdjacent(moved, enemy, state.hexsonCenters),
+  );
+  return (
+    positionScore(state, unit.player, unit, hex) +
+    (adjacentAfter ? 0.8 : 0) -
+    (engaged ? 1.2 : 0)
   );
 };
 
@@ -942,6 +1297,7 @@ const scoreCommand = (
   prompt: AgentPrompt,
   command: AgentCommand,
   priors?: AgentPriors,
+  profile: AgentProfile = 'balanced',
 ): number => {
   const player = prompt.player;
   const activation = state.activation;
@@ -1157,11 +1513,11 @@ const scoreCommand = (
         const stage = prompt.payload?.stage;
         if (pending && stage === 'chooseTarget') {
           if (command.optionId.startsWith('target:')) {
-            const target = unitById(
+            return scoreGodCardTarget(
               state,
+              prompt,
               command.optionId.slice('target:'.length),
             );
-            return target ? 2 + (target.hp <= 3 ? 1 : 0) : 0;
           }
           return command.optionId === 'cancelGodCard' ? 0.5 : 0;
         }
@@ -1170,7 +1526,13 @@ const scoreCommand = (
           if (command.optionId === 'cancelGodCard') return 0.5;
           return command.optionId === 'pass' ? 1 : 0;
         }
-        if (command.optionId.startsWith('card:')) return 2;
+        if (command.optionId.startsWith('card:')) {
+          return brugmarCardPlayScore(
+            state,
+            player,
+            command.optionId.slice('card:'.length),
+          );
+        }
         return command.optionId === 'pass' ? 1 : 0;
       }
       if (prompt.kind === 'takeItem') {
@@ -1180,6 +1542,15 @@ const scoreCommand = (
         if (command.optionId === 'resolve') return selected ? 3 : 0;
         if (command.optionId === 'cancel') return selected ? 0.5 : 0;
         return 2;
+      }
+      if (prompt.kind === 'feast') {
+        return scoreFeastTransfer(state, command.optionId);
+      }
+      if (prompt.kind === 'bellyEmptying') {
+        return scoreBellyEmptying(state, command.optionId);
+      }
+      if (prompt.kind === 'rampageCancel') {
+        return scoreRampageChoice(state, prompt, command, profile);
       }
       return optionScore(command.optionId);
     }
@@ -1204,7 +1575,7 @@ export const createHeuristicPolicy = (
     const scored = commands.map(command => ({
       command,
       score:
-        scoreCommand(state, prompt, command, priors) +
+        scoreCommand(state, prompt, command, priors, profile) +
         lookaheadBonus(state, prompt, command, difficulty, profile) +
         profileBonus(prompt, command, profile) +
         random() * 0.001,
