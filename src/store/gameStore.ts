@@ -30179,21 +30179,14 @@ export const useGameStore = create<GameState>((set, get) => ({
               !item.dead &&
               etherealFootprintWithin(state, item, whirlwindPosition, 2),
           );
-          if (targets.length === 0) {
-            logs.push(
-              '«Эфирный Смерч»: в пределах 2 Гексонов от Вихря нет врагов — эффект не применяется.',
-            );
-            finish();
-            break;
-          }
-          const roll = rollStateDie();
-          logs.push(
-            `«Эфирный Смерч»: бросок Кубика Состояний — ${roll.face} («${STATE_MARKER_LABEL[roll.marker]}»).`,
+          openChoice(
+            'tornadoEnemy',
+            `${card.name}: выберите врага в пределах 2 Гексонов от Вихря`,
+            targets.map(item => ({
+              id: item.id,
+              label: `${item.name} (${item.hp}/${item.maxHp})`,
+            })),
           );
-          for (const target of targets) {
-            applyMarker(target.id, roll.marker, unit.size === 'huge');
-          }
-          finish();
           break;
         }
         const current = units.find(item => item.id === unit.id);
