@@ -23,6 +23,7 @@ export const ACTION_KIND_ICON: Record<ActionKind, string> = {
   dispel: '💨',
   rush: '💨',
   leap: '🦘',
+  raidMove: '🏇',
   untangle: '🪢',
   special: '✦',
 };
@@ -132,6 +133,7 @@ export const actionTags = (tile: ActionTile): string[] => {
   if (tile.requiresRunAction) tags.push('После Бега');
   if (tile.kind === 'rush') tags.push('Движение + Атака');
   if (tile.kind === 'leap') tags.push('Через ландшафт и врагов');
+  if (tile.kind === 'raidMove') tags.push('Второе движение');
   if (tile.reaction) tags.push('Реакция');
   return tags;
 };
@@ -152,6 +154,7 @@ export const actionGroupFor = (tile: ActionTile): ActionGroupId => {
     tile.kind === 'run' ||
     tile.kind === 'rush' ||
     tile.kind === 'leap' ||
+    tile.kind === 'raidMove' ||
     tile.kind === 'burrow' ||
     tile.kind === 'surface'
   ) {

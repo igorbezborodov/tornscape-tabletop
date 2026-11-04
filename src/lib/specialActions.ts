@@ -38,15 +38,21 @@ export type SpecialActionCategory =
   | 'airdrop'
   | 'platform'
   | 'telekinesis'
-  | 'bane';
+  | 'bane'
+  /** «Вдохновение»: +1 красный кубик союзникам до конца Хода. */
+  | 'inspire'
+  /** «Восстановление»: лечение себя за X Веры и X красных кубиков. */
+  | 'restore';
 
 export const specialActionCategory = (
   tile: ActionTile,
 ): SpecialActionCategory | null => {
   const name = tile.name.toUpperCase();
-  if (/ИСЦЕЛЕНИЕ|ПЕРЕВЯЗКА|ЛЕЧЕНИЕ НЕ-ЖИЗНИ|РЕМОНТ МАШИН/i.test(name)) {
+  if (/ИСЦЕЛЕНИЕ|ИСЦЕЛЯЮЩИЙ СВЕТ|ПЕРЕВЯЗКА|ЛЕЧЕНИЕ НЕ-ЖИЗНИ|РЕМОНТ МАШИН/i.test(name)) {
     return 'heal';
   }
+  if (/ВОССТАНОВЛЕНИЕ/i.test(name)) return 'restore';
+  if (/ВДОХНОВЕНИЕ/i.test(name)) return 'inspire';
   if (/ПЕРЕЗАРЯДИТЬ|ПОМОЩЬ|ВЗЯТЬ КАМЕНЬ/i.test(name)) {
     return 'cleanse';
   }
@@ -75,14 +81,62 @@ const baneRange = (tile: ActionTile): number => {
   return Number(match?.[1] ?? 3);
 };
 
-export const specialOrderFaithCost = (tile: ActionTile): number => {
-  const match = /Стоимость Веры:\s*(\d+)/i.exec(
-    `${tile.description ?? ''} ${tile.name}`,
-  );
-  return match ? Number(match[1]) : 0;
+/** Дистанция особого Действия с учётом пропущенного поля range в данных. */
+export const specialActionRange = (tile: ActionTile): number => {
+  if (tile.range > 0) return tile.range;
+  const text = `${tile.description ?? ''} ${tile.name}`;
+  const described = /пределах\s+(\d+)\s+(?:значок\s+)?Гексон/i.exec(text);
+  if (described) return Number(described[1]);
+  if (/НА ПРИСТУП!/i.test(tile.name)) return 1;
+  if (/ПЕСОЧНЫЙ ВИХРЬ/i.test(tile.name)) return 2;
+  if (/ПОРТАЛЬНЫЙ КАМЕНЬ/i.test(tile.name)) return 1;
+  if (/МАСТЕР КОНТРОЛЯ/i.test(tile.name)) return 3;
+  if (/ОЧИСТИТЬ ОТ СТРАХА/i.test(tile.name)) return 1;
+  if (/^ИСЦЕЛЕНИЕ$/i.test(tile.name)) return 1;
+  if (/ВДОХНОВЕНИЕ/i.test(tile.name) && /пределах\s+1\s+Гексон/i.test(text)) {
+    return 1;
+  }
+  return 0;
 };
 
-const specialHealKeyword = (tile: ActionTile): string | null => {  if (/НЕ-ЖИЗНИ/i.test(tile.name)) return 'ЗОМБИ';
+export type SpecialActionCost = {
+  amount: number;
+  /** Домен; если не указан, берётся домен миниатюры. */
+  domain?: DomainSlug;
+  variable?: boolean;
+};
+
+/** Стоимость особого Действия из его текста. */
+export const specialActionCost = (
+  tile: ActionTile,
+): SpecialActionCost | null => {
+  const text = `${tile.description ?? ''} ${tile.name}`;
+  const faith = /Стоимость Веры:\s*(\d+|X)/i.exec(text);
+  if (faith) {
+    return faith[1].toUpperCase() === 'X'
+      ? { amount: 0, variable: true }
+      : { amount: Number(faith[1]) };
+  }
+  // «Золотой ромб» — Маркер Веры Торгвара.
+  const gold = /Стоимость:\s*(\d+)\s+золот/i.exec(text);
+  if (gold) return { amount: Number(gold[1]), domain: 'torgvar' };
+  return null;
+};
+
+export const specialOrderFaithCost = (tile: ActionTile): number => {
+  const cost = specialActionCost(tile);
+  return cost && !cost.variable ? cost.amount : 0;
+};
+
+/** Радиус паники: «Очищающий свет» действует в пределах своего Гексона. */
+export const specialPanicRadius = (tile: ActionTile): number => {
+  if (/ОЧИЩАЮЩИЙ СВЕТ/i.test(tile.name)) return 0;
+  const match = /пределах\s+(\d+)\s+Гексон/i.exec(tile.description ?? '');
+  return Number(match?.[1] ?? 1);
+};
+
+const specialHealKeyword = (tile: ActionTile): string | null => {
+  if (/НЕ-ЖИЗНИ/i.test(tile.name)) return 'ЗОМБИ';
   if (/РЕМОНТ МАШИН/i.test(tile.name)) return 'МАШИНА';
   return null;
 };
@@ -112,18 +166,24 @@ export const specialActionTargets = (
       target.hp > 0,
   );
   if (category === 'damage') {
+    const range = specialActionRange(tile);
     return enemies.filter(
       enemy =>
-        tile.range > 0 &&
-        unitDistance(unit, enemy, state.hexsonCenters) <= tile.range,
+        range > 0 &&
+        unitDistance(unit, enemy, state.hexsonCenters) <= range,
     );
   }
   if (category === 'swap') {
+    const range = specialActionRange(tile);
+    const origin = unitFootprint(unit, state.hexsonCenters);
     return allies.filter(
       ally =>
         ally.id !== unit.id &&
-        tile.range > 0 &&
-        unitDistance(unit, ally, state.hexsonCenters) <= tile.range &&
+        range > 0 &&
+        minHexsonDistanceBetween(
+          origin,
+          unitFootprint(ally, state.hexsonCenters),
+        ) <= range &&
         [...(ally.keywords ?? []), ally.name].some(keyword =>
           /ИМП|КАТТИМП|ЭТТИМП/i.test(keyword),
         ),
@@ -165,9 +225,17 @@ export const specialActionTargets = (
   }
   if (category === 'reactivate') {
     const incubus = /ЖЕСТОКИЙ ПРИКАЗ/i.test(tile.name);
+    const range = specialActionRange(tile);
+    const origin = unitFootprint(unit, state.hexsonCenters);
     return allies.filter(ally => {
       if (ally.id === unit.id) return false;
-      if (tile.range > 0 && unitDistance(unit, ally, state.hexsonCenters) > tile.range) {
+      if (
+        range > 0 &&
+        minHexsonDistanceBetween(
+          origin,
+          unitFootprint(ally, state.hexsonCenters),
+        ) > range
+      ) {
         return false;
       }
       if (incubus) {
@@ -184,12 +252,17 @@ export const specialActionTargets = (
     });
   }
   if (category === 'moveAlly') {
+    const range = specialActionRange(tile);
+    const origin = unitFootprint(unit, state.hexsonCenters);
     return allies.filter(
       ally =>
         ally.id !== unit.id &&
         ally.size === 'infantry' &&
-        tile.range > 0 &&
-        unitDistance(unit, ally, state.hexsonCenters) <= tile.range,
+        range > 0 &&
+        minHexsonDistanceBetween(
+          origin,
+          unitFootprint(ally, state.hexsonCenters),
+        ) <= range,
     );
   }
   if (category === 'platform') {
@@ -206,15 +279,34 @@ export const specialActionTargets = (
     );
   }
   if (category === 'sacrifice') {
+    const range = specialActionRange(tile);
+    const origin = unitFootprint(unit, state.hexsonCenters);
     return allies.filter(
       ally =>
-        ally.id !== unit.id &&
         ally.size === 'infantry' &&
-        unitDistance(unit, ally, state.hexsonCenters) <= Math.max(1, tile.range) &&
+        minHexsonDistanceBetween(
+          origin,
+          unitFootprint(ally, state.hexsonCenters),
+        ) <= range &&
         [...(ally.keywords ?? []), ally.name].some(keyword =>
           /ЧЕЛОВЕК/i.test(keyword),
         ),
     );
+  }
+  if (category === 'inspire') {
+    const range = specialActionRange(tile);
+    const origin = unitFootprint(unit, state.hexsonCenters);
+    return allies.filter(
+      ally =>
+        range <= 0 ||
+        minHexsonDistanceBetween(
+          origin,
+          unitFootprint(ally, state.hexsonCenters),
+        ) <= range,
+    );
+  }
+  if (category === 'restore') {
+    return unit.hp < unit.maxHp ? [unit] : [];
   }
   if (
     category === 'panic' ||
@@ -227,8 +319,12 @@ export const specialActionTargets = (
   ) {
     return [];
   }
+  if (/ВЗЯТЬ КАМЕНЬ/i.test(tile.name)) {
+    return unit.stateMarkers.includes('discharged') ? [unit] : [];
+  }
   const healKeyword = specialHealKeyword(tile);
   const markers = specialCleanseMarkers(tile);
+  const range = specialActionRange(tile);
   // «Помощник»: Некро-Алхимик измеряет дистанцию Лечения Не-Жизни
   // от связанного Гомункула, а не от себя.
   const healOrigins =
@@ -247,10 +343,10 @@ export const specialActionTargets = (
       : [unit];
   return allies.filter(ally => {
     if (
-      tile.range > 0 &&
+      range > 0 &&
       !healOrigins.some(
         origin =>
-          unitDistance(origin, ally, state.hexsonCenters) <= tile.range,
+          unitDistance(origin, ally, state.hexsonCenters) <= range,
       )
     ) {
       return false;

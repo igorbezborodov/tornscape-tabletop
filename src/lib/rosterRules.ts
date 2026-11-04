@@ -998,7 +998,21 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
   const leapAction =
     /ПРЫЖОК|РАЗБЕГ И ВЗЛЁТ|РАЗБЕГ И ВЗЛЕТ|ТЕНЕВОЙ ШАГ/i.test(action.name);
   const airdropAction = /УДАР\s+С\s+НЕБЕС/i.test(action.name);
+  const raidAction = /^НАЛЁТ$/i.test(action.name);
   const kuroshCommand = /ЗАПАС ЕДЫ|НАСЫТИТЬ ОРДУ/i.test(action.name);
+  const specialRangeMatch = description.match(
+    /пределах\s+(\d+)\s+(?:значок\s+)?Гексон/i,
+  );
+  const specialRange = specialRangeMatch
+    ? Number(specialRangeMatch[1])
+    : /^ИСЦЕЛЕНИЕ$/i.test(action.name)
+      ? 1
+      : undefined;
+  const raidRange = raidAction
+    ? Number(
+        description.match(/дистанцию\s+(?:до\s+)?(\d+)\s+Гекс/i)?.[1] ?? 5,
+      )
+    : 0;
   const rushRange = Number(
     description.match(/дистанцию\s+(?:до\s+)?(\d+)\s+Гекс/i)?.[1] ?? 0,
   );
@@ -1023,6 +1037,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     kind = 'itemAction';
   } else if (airdropAction) {
     kind = 'special';
+  } else if (raidAction) {
+    kind = 'rush';
   } else if (action.kind === 'meleeAttack' || action.kind === 'rangedAttack') {
     kind = action.kind;
   } else if (furiousRush) {
@@ -1146,14 +1162,17 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     name: action.name,
     kind,
     timeCost: isReactionCard ? (action.timeCost ?? 2) : (action.timeCost ?? 1),
-    range: knowledgeOfEther
-      ? 1
-      : furiousRush
-        ? rushRange
-        : leapAction
-          ? leapRange
-          : action.range ??
-            (isReactionCard && kind === 'meleeAttack' ? 1 : 0),
+    range: raidAction
+      ? raidRange
+      : knowledgeOfEther
+        ? 1
+        : furiousRush
+          ? rushRange
+          : leapAction
+            ? leapRange
+            : action.range ??
+              specialRange ??
+              (isReactionCard && kind === 'meleeAttack' ? 1 : 0),
     reaction: isReactionCard || kind === 'defend',
     damage: isAttack ? damage : undefined,
     damageType: damageTypeOf(action.damageType),
@@ -1184,9 +1203,11 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     faithCost:
       /НАСЫТИТЬ ОРДУ/i.test(action.name)
         ? { domain: 'otraaks', amount: 3 }
-        : summon && summonFaith > 0
-          ? { domain: summonFaithDomain, amount: summonFaith }
-          : undefined,
+        : raidAction
+          ? { domain: 'torgvar', amount: 3 }
+          : summon && summonFaith > 0
+            ? { domain: summonFaithDomain, amount: summonFaith }
+            : undefined,
     summon,
     targetNoStepRunUntilTurn: vineCall || undefined,
     poisonCloud: poisonCloudLevel,

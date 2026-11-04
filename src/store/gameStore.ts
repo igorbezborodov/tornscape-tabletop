@@ -276,9 +276,11 @@ import {
 import { deployedUnits, unitFromRoster } from '../lib/unitFactory';
 import {
   specialActionCategory,
+  specialActionCost,
   specialActionTargets,
   specialCleanseMarkers,
   specialOrderFaithCost,
+  specialPanicRadius,
 } from '../lib/specialActions';
 import {
   initialHexes,
@@ -3949,6 +3951,50 @@ const hasActionFaith = (
   (state.faithByDomain[unit.player][tile.faithCost.domain] ?? 0) >=
     tile.faithCost.amount;
 
+type SpecialCostPayment = {
+  ok: boolean;
+  amount: number;
+  domain: DomainSlug;
+  faithByDomain?: Record<PlayerId, Record<DomainSlug, number>>;
+  faithMarkers?: Record<PlayerId, number>;
+};
+
+/** Оплата явной стоимости особого Действия из его текста. */
+const specialCostPaymentFor = (
+  state: GameState,
+  unit: Unit,
+  tile: ActionTile,
+): SpecialCostPayment | null => {
+  const cost = specialActionCost(tile);
+  if (!cost || cost.variable) return null;
+  const domain =
+    cost.domain ?? unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+  const available = state.faithByDomain[unit.player][domain] ?? 0;
+  if (available < cost.amount) {
+    return { ok: false, amount: cost.amount, domain };
+  }
+  if (cost.amount <= 0) {
+    return { ok: true, amount: 0, domain };
+  }
+  return {
+    ok: true,
+    amount: cost.amount,
+    domain,
+    faithByDomain: payDomainCost(
+      unit.player,
+      { [domain]: cost.amount },
+      state.faithByDomain,
+    ),
+    faithMarkers: {
+      ...state.faithMarkers,
+      [unit.player]: Math.max(
+        0,
+        (state.faithMarkers[unit.player] ?? 0) - cost.amount,
+      ),
+    },
+  };
+};
+
 /** Есть ли у особого Действия хотя бы один применимый вариант. */
 export const specialActionAvailable = (
   state: GameState,
@@ -3957,6 +4003,20 @@ export const specialActionAvailable = (
 ): boolean => {
   const category = specialActionCategory(tile);
   if (!category) return false;
+  const explicitCost = specialActionCost(tile);
+  if (explicitCost && !explicitCost.variable) {
+    const domain =
+      explicitCost.domain ??
+      unit.faithDomains?.[0] ??
+      unit.domain ??
+      'torgvar';
+    if (
+      (state.faithByDomain[unit.player][domain] ?? 0) <
+      explicitCost.amount
+    ) {
+      return false;
+    }
+  }
   if (category === 'flight') return !unit.airborne;
   if (category === 'airdrop') return Boolean(unit.airborne);
   if (category === 'telekinesis') {
@@ -3967,11 +4027,8 @@ export const specialActionAvailable = (
     });
   }
   if (category === 'whirlwind') return state.whirlwinds.length > 0;
-  if (category === 'panic' || category === 'blind' || category === 'panicHex') {
-    const radius =
-      category === 'blind'
-        ? Math.max(1, tile.range)
-        : specialActionRadius(tile, 1);
+  if (category === 'blind' || category === 'panicHex') {
+    const radius = Math.max(1, tile.range);
     return deployedUnits(state.units).some(
       enemy =>
         enemy.player !== unit.player &&
@@ -3980,27 +4037,45 @@ export const specialActionAvailable = (
         unitDistance(unit, enemy, state.hexsonCenters) <= radius,
     );
   }
+  if (category === 'panic') {
+    const radius = specialPanicRadius(tile);
+    const origin = unitFootprint(unit, state.hexsonCenters);
+    const enemyAffected = deployedUnits(state.units).some(
+      enemy =>
+        enemy.player !== unit.player &&
+        !enemy.dead &&
+        enemy.hp > 0 &&
+        minHexsonDistanceBetween(
+          origin,
+          unitFootprint(enemy, state.hexsonCenters),
+        ) <= radius,
+    );
+    const mass = /МЕССА РАЗРУШЕНИЯ/i.test(tile.name);
+    const allyAffected = deployedUnits(state.units).some(
+      ally =>
+        ally.player === unit.player &&
+        !ally.isItem &&
+        (mass
+          ? ally.stateMarkers.includes('panic') ||
+            ally.stateMarkers.includes('stunned')
+          : ally.stateMarkers.length > 0 &&
+            minHexsonDistanceBetween(
+              origin,
+              unitFootprint(ally, state.hexsonCenters),
+            ) <= radius),
+    );
+    return enemyAffected || allyAffected;
+  }
+  if (category === 'restore') {
+    if (unit.hp >= unit.maxHp) return false;
+    const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+    return (state.faithByDomain[unit.player][domain] ?? 0) > 0;
+  }
   if (category === 'bane') {
     if (state.activation && state.activation.usage.actionIds.length > 0) {
       return false;
     }
     if (state.baneOfEvil[unit.player]?.turn === state.turn) return false;
-    const cost = specialOrderFaithCost(tile);
-    if (cost > 0) {
-      const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
-      if ((state.faithByDomain[unit.player][domain] ?? 0) < cost) {
-        return false;
-      }
-    }
-  }
-  if (category === 'order') {
-    const cost = specialOrderFaithCost(tile);
-    if (cost > 0) {
-      const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
-      if ((state.faithByDomain[unit.player][domain] ?? 0) < cost) {
-        return false;
-      }
-    }
   }
   return specialActionTargets(state, unit, tile).length > 0;
 };
@@ -9284,36 +9359,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         });
       }
 
-      // «Пища Брумгаров»: котлы дают союзным Брумгарам действие.
-      for (const boiler of result.filter(unit =>
-        (unit.abilities ?? []).some(ability =>
-          ability.name.toUpperCase().includes('ПИЩА БРУМГАРОВ'),
-        ),
-      )) {
-        const meal = boiler.attackTiles.find(tile =>
-          /ОПУСТОШИТЬ КОТЕЛ/i.test(tile.name),
-        );
-        if (!meal) continue;
-        result = result.map(unit =>
-          unit.player === boiler.player &&
-          hasKeyword(unit, 'БРУМГАР') &&
-          !(unit.attackTiles ?? []).some(tile =>
-            tile.id.startsWith(`boiler:${boiler.id}:`),
-          )
-            ? {
-                ...unit,
-                attackTiles: [
-                  ...unit.attackTiles,
-                  {
-                    ...meal,
-                    id: `boiler:${boiler.id}:${meal.id}`,
-                    name: `${meal.name} (${boiler.name})`,
-                  },
-                ],
-              }
-            : unit,
-        );
-      }
+      // «Пища Брумгаров» выдаётся динамически через itemActionTilesFor:
+      // только Брумгарам в пределах 3 Гексов от котла.
+
       // «Лидер Стаи»: Зурбаги теряют «Совместную Актив.
       if (
         result.some(
@@ -16973,6 +17021,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             freeAttacksUsed: [],
             meleeAttackBonus: 0,
             rangedAttackBonus: 0,
+            inspiredUntilTurn: false,
             movementBonus: 0,
             runBonus: 0,
             noShieldDiceUntilActivation: false,
@@ -19047,6 +19096,55 @@ export const useGameStore = create<GameState>((set, get) => ({
         set({ pendingAbilityChoice: null });
         return;
       }
+      if (category === 'restore') {
+        const x = Number(optionId.replace(/^x:/, ''));
+        if (!Number.isFinite(x) || x <= 0) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+        const available = state.faithByDomain[unit.player][domain] ?? 0;
+        if (available < x) {
+          set({ pendingAbilityChoice: null });
+          log(
+            `«${tile.name}»: нужно ${x} Маркер(ов) Веры «${DOMAIN_LABEL[domain]}», есть ${available}.`,
+            'Шаг 6',
+          );
+          return;
+        }
+        set({
+          pendingAbilityChoice: null,
+          faithByDomain: payDomainCost(
+            unit.player,
+            { [domain]: x },
+            state.faithByDomain,
+          ),
+          faithMarkers: {
+            ...state.faithMarkers,
+            [unit.player]: Math.max(0, state.faithMarkers[unit.player] - x),
+          },
+          pendingActionRoll: {
+            unitId: unit.id,
+            actionId: tile.id,
+            dice: rollPool({
+              attack: x + (unit.inspiredUntilTurn ? 1 : 0),
+              mastery: 0,
+              agility: 0,
+            }),
+            resolution: {
+              kind: 'specialHeal',
+              targetId: unit.id,
+              tileName: tile.name,
+              timeCost: tile.timeCost,
+            },
+          },
+        });
+        log(
+          `«${tile.name}»: X = ${x}; открыт бросок ${x} красных кубиков.`,
+          'Шаг 6',
+        );
+        return;
+      }
       if (category === 'bane') {
         const target = state.units.find(
           item =>
@@ -19564,7 +19662,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         let units = state.units.map(item =>
           item.id === ally.id ? { ...item, position: { q, r } } : item,
         );
-        if (!choice.payload?.second) {
+        if (
+          !choice.payload?.second &&
+          /НА ПРИСТУП/i.test(tile.name)
+        ) {
           const remaining = specialActionTargets(
             { ...state, units },
             unit,
@@ -19642,7 +19743,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       let stats = state.stats;
       const entries: string[] = [];
       if (category === 'heal' || category === 'damage') {
-        const pool = tile.pool ?? { attack: 1, mastery: 0, agility: 0 };
+        const pool = {
+          ...(tile.pool ?? { attack: 1, mastery: 0, agility: 0 }),
+        };
+        if (unit.inspiredUntilTurn) pool.attack += 1;
         set({
           pendingAbilityChoice: null,
           pendingActionRoll: {
@@ -20633,6 +20737,121 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (tile.kind === 'special') {
       const category = specialActionCategory(tile);
       const targets = category ? specialActionTargets(state, unit, tile) : [];
+      const payCost = (): boolean => {
+        const payment = specialCostPaymentFor(state, unit, tile);
+        if (!payment) return true;
+        if (!payment.ok) {
+          log(
+            `«${tile.name}»: нужно ${payment.amount} Маркер(а) Веры «${
+              DOMAIN_LABEL[payment.domain]
+            }».`,
+            'Шаг 5',
+          );
+          return false;
+        }
+        if (payment.faithByDomain && payment.faithMarkers) {
+          set({
+            faithByDomain: payment.faithByDomain,
+            faithMarkers: payment.faithMarkers,
+          });
+        }
+        return true;
+      };
+      if (
+        targets.length > 0 &&
+        ['heal', 'damage', 'swap', 'reactivate', 'moveAlly', 'cleanse', 'sacrifice', 'platform'].includes(
+          category ?? '',
+        ) &&
+        !payCost()
+      ) {
+        return;
+      }
+      if (category === 'inspire') {
+        if (targets.length === 0) {
+          log(`«${tile.name}»: нет союзников в радиусе действия.`, 'Шаг 5');
+          return;
+        }
+        if (!payCost()) return;
+        const affected = new Set(targets.map(target => target.id));
+        let units = state.units.map(item =>
+          affected.has(item.id)
+            ? {
+                ...item,
+                meleeAttackBonus: (item.meleeAttackBonus ?? 0) + 1,
+                rangedAttackBonus: (item.rangedAttackBonus ?? 0) + 1,
+                inspiredUntilTurn: true,
+              }
+            : item,
+        );
+        const actor = units.find(item => item.id === unit.id) ?? unit;
+        units = units.map(item =>
+          item.id === unit.id
+            ? {
+                ...actor,
+                timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+              }
+            : item,
+        );
+        set({
+          units,
+          activation: state.activation
+            ? {
+                ...state.activation,
+                usage: {
+                  actionIds: [...state.activation.usage.actionIds, tile.id],
+                  attackUsed: state.activation.usage.attackUsed,
+                  timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                },
+                selectedActionId: null,
+                selectedTargetId: null,
+                targetIds: [],
+                reachable: [],
+              }
+            : null,
+          reachable: [],
+        });
+        log(
+          `«${tile.name}»: союзники получают +1 красный кубик к Действиям до конца Хода.`,
+          'Шаг 6',
+        );
+        return;
+      }
+      if (category === 'restore') {
+        if (unit.hp >= unit.maxHp) {
+          log(`«${tile.name}»: «${unit.name}» уже имеет полный запас Жизней.`, 'Шаг 5');
+          return;
+        }
+        const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+        const available = state.faithByDomain[unit.player][domain] ?? 0;
+        if (available <= 0) {
+          log(
+            `«${tile.name}»: нужно хотя бы 1 Маркер Веры «${DOMAIN_LABEL[domain]}».`,
+            'Шаг 5',
+          );
+          return;
+        }
+        const maxX = Math.min(available, 20);
+        set({
+          pendingAbilityChoice: {
+            id: 'specialAction',
+            unitId: unit.id,
+            player: unit.player,
+            title: tile.name,
+            description: 'Выберите X: стоимость Веры и число красных кубиков лечения.',
+            options: Array.from({ length: maxX }, (_, index) => {
+              const x = index + 1;
+              return {
+                id: `x:${x}`,
+                label: `X = ${x}`,
+                detail: `${x} Веры · ${x} красных кубиков`,
+              };
+            }),
+            payload: { actionId: tile.id, category },
+          },
+        });
+        log(`«${tile.name}»: выберите X от 1 до ${maxX}.`, 'Шаг 5');
+        return;
+      }
       if (category === 'bane') {
         if (activation.usage.actionIds.length > 0) {
           log(
@@ -20921,19 +21140,26 @@ export const useGameStore = create<GameState>((set, get) => ({
         return;
       }
       if (category === 'blind' || category === 'panic') {
+        if (!payCost()) return;
         let units = state.units;
         let stats = state.stats;
         const entries: string[] = [];
         const radius =
           category === 'blind'
             ? Math.max(1, tile.range)
-            : specialActionRadius(tile, 1);
+            : specialPanicRadius(tile);
+        const origin = unitFootprint(unit, state.hexsonCenters);
         const affectedEnemies = deployedUnits(units).filter(
           enemy =>
             enemy.player !== unit.player &&
             !enemy.dead &&
             enemy.hp > 0 &&
-            unitDistance(unit, enemy, state.hexsonCenters) <= radius &&
+            (category === 'blind'
+              ? unitDistance(unit, enemy, state.hexsonCenters) <= radius
+              : minHexsonDistanceBetween(
+                  origin,
+                  unitFootprint(enemy, state.hexsonCenters),
+                ) <= radius) &&
             (category !== 'blind' ||
               [...(enemy.keywords ?? []), enemy.name].some(keyword =>
                 /ЖИВОЙ/i.test(keyword),
@@ -20993,6 +21219,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           category === 'panic' &&
           /МЕССА РАЗРУШЕНИЯ|ОЧИЩАЮЩИЙ СВЕТ/i.test(tile.name);
         if (cleanseAllies) {
+          const mass = /МЕССА РАЗРУШЕНИЯ/i.test(tile.name);
           const markersToClear = /ОЧИЩАЮЩИЙ СВЕТ/i.test(tile.name)
             ? ([
                 'burning',
@@ -21007,7 +21234,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           for (const ally of deployedUnits(units)) {
             if (
               ally.player !== unit.player ||
-              unitDistance(unit, ally, state.hexsonCenters) > radius
+              (!mass &&
+                minHexsonDistanceBetween(
+                  origin,
+                  unitFootprint(ally, state.hexsonCenters),
+                ) > radius)
             ) {
               continue;
             }
@@ -21780,6 +22011,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const actionPool = {
         ...(tile.pool ?? { attack: 1, agility: 1, mastery: 0 }),
       };
+      if (unit.inspiredUntilTurn) actionPool.attack += 1;
       actionPool.agility += inspiringBalladBonus(
         unit,
         state.units,
@@ -22341,6 +22573,19 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
+      if (
+        !boiler.deployed ||
+        minHexDistanceBetween(
+          unitFootprint(unit, state.hexsonCenters),
+          unitFootprint(boiler, state.hexsonCenters),
+        ) > 3
+      ) {
+        log(
+          '«Пища Брумгаров»: Брумгар должен находиться в пределах 3 Гексов от котла.',
+          'Шаг 6',
+        );
+        return;
+      }
       const mealName = (boiler.abilities ?? [])
         .find(ability => ability.name.toUpperCase().includes('ПИЩА БРУМГАРОВ'))
         ?.name.toUpperCase() ?? '';
@@ -22371,6 +22616,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         const bonus = face === 'critical' ? 4 : face === 'success' ? 3 : 2;
         next = {
           ...next,
+          movement: next.movement + bonus,
+          runMovement:
+            next.runMovement !== undefined
+              ? next.runMovement + bonus
+              : undefined,
           movementBonus: (next.movementBonus ?? 0) + bonus,
           runBonus: (next.runBonus ?? 0) + bonus,
         };
@@ -22382,6 +22632,12 @@ export const useGameStore = create<GameState>((set, get) => ({
             (face === 'critical' || face === 'blank' ? 1 : 0),
           meleeMasteryBonusUntilActivation:
             (next.meleeMasteryBonusUntilActivation ?? 0) +
+            (face === 'critical' || face === 'success' ? 1 : 0),
+          rangedAttackBonusUntilActivation:
+            (next.rangedAttackBonusUntilActivation ?? 0) +
+            (face === 'critical' || face === 'blank' ? 1 : 0),
+          rangedMasteryBonusUntilActivation:
+            (next.rangedMasteryBonusUntilActivation ?? 0) +
             (face === 'critical' || face === 'success' ? 1 : 0),
         };
       }
@@ -22505,6 +22761,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         const pool = {
           ...(tile.pool ?? { attack: 1, agility: 0, mastery: 0 }),
         };
+        if (unit.inspiredUntilTurn) pool.attack += 1;
         // «Концентрация» даёт +1 Кубик Атаки следующему Действию,
         // в том числе Исследованию, а не только атакам.
         const concentrationBonus = unit.concentration > 0 ? 1 : 0;
@@ -22930,11 +23187,32 @@ export const useGameStore = create<GameState>((set, get) => ({
       tile.kind === 'step' ||
       tile.kind === 'run' ||
       tile.kind === 'rush' ||
-      tile.kind === 'leap'
+      tile.kind === 'leap' ||
+      tile.kind === 'raidMove'
     ) {
+      if (/НАЛЁТ/i.test(tile.name)) {
+        const payment = specialCostPaymentFor(state, unit, tile);
+        if (payment && !payment.ok) {
+          log(
+            `«${tile.name}»: нужно ${payment.amount} Маркер(а) Веры «${
+              DOMAIN_LABEL[payment.domain]
+            }».`,
+            'Шаг 5',
+          );
+          return;
+        }
+        if (payment?.faithByDomain && payment.faithMarkers) {
+          set({
+            faithByDomain: payment.faithByDomain,
+            faithMarkers: payment.faithMarkers,
+          });
+        }
+      }
       const profile = movementProfile(state, unit, tile.kind === 'leap');
       const movementRange =
-        tile.kind === 'rush' || tile.kind === 'leap'
+        tile.kind === 'rush' ||
+        tile.kind === 'leap' ||
+        tile.kind === 'raidMove'
           ? Math.max(0, tile.range)
           : tile.kind === 'run'
             ? effectiveRunMovement(unit, terrain)
@@ -33515,7 +33793,7 @@ const rushFollowUpTiles = (
   if (allowed.length === 0) {
     allowed = attacks.filter(attack => attack.kind === 'meleeAttack');
   }
-  return allowed.map(attack => ({
+  const followUps = allowed.map(attack => ({
     ...attack,
     id: `rush:${rushTile.id}:${attack.id}`,
     timeCost: 0,
@@ -33524,13 +33802,22 @@ const rushFollowUpTiles = (
       attack.description ?? attack.name
     }`,
   }));
-};
-
-const specialActionRadius = (tile: ActionTile, fallback = 1): number => {
-  const match = (tile.description ?? '').match(
-    /пределах\s+(\d+)\s+Гексон|пределах\s+(\d+)\s+Гекс/i,
-  );
-  return Number(match?.[1] ?? match?.[2] ?? fallback);
+  // «Налёт»: после первой Атаки доступно второе движение на 5 Гексов.
+  if (/^НАЛЁТ$/i.test(rushTile.name)) {
+    followUps.push({
+      ...rushTile,
+      id: `raid-move:${rushTile.id}`,
+      name: 'НАЛЁТ: второе движение',
+      kind: 'raidMove',
+      timeCost: 0,
+      range: 5,
+      rushAttackNames: [],
+      requiresRunAction: false,
+      faithCost: undefined,
+      description: 'После Атаки по «Налёту»: движение на 5 Гексов.',
+    });
+  }
+  return followUps;
 };
 
 const selectedMovementTile = (
@@ -33548,7 +33835,8 @@ const selectedMovementTile = (
     (tile.kind === 'step' ||
       tile.kind === 'run' ||
       tile.kind === 'rush' ||
-      tile.kind === 'leap')
+      tile.kind === 'leap' ||
+      tile.kind === 'raidMove')
     ? tile
     : undefined;
 };
