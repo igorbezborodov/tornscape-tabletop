@@ -1026,6 +1026,20 @@ const scoreSpecialAction = (
     );
     return 5 + Math.min(8, bestTarget * 0.55) + conduit;
   }
+  if (category === 'inspire') {
+    const targets = specialActionTargets(state, unit, tile);
+    return targets.length > 0
+      ? 4 + Math.min(4, targets.length * 0.35)
+      : -4;
+  }
+  if (category === 'restore') {
+    const missing = unit.maxHp - unit.hp;
+    return missing > 0 ? 4 + Math.min(4, missing * 0.5) : -4;
+  }
+  if (category === 'order') {
+    const targets = specialActionTargets(state, unit, tile);
+    return targets.length > 0 ? 4 : -4;
+  }
   if (category === 'cleanse') {
     const marked = allies.filter(ally => inRange(ally) && ally.stateMarkers.length > 0);
     return marked.length > 0 ? 5 + marked.length * 0.5 : -4;
@@ -1641,6 +1655,22 @@ const scoreSpecialChoice = (
   }
   if (category === 'telekinesis') {
     return 2;
+  }
+  if (optionId.startsWith('x:')) {
+    const x = Number(optionId.slice(2));
+    if (category === 'restore' && unit && Number.isFinite(x)) {
+      const missing = Math.max(0, unit.maxHp - unit.hp);
+      return 3 + Math.min(missing, x) * 0.8 - Math.max(0, x - missing) * 0.35;
+    }
+    if (category === 'order' && Number.isFinite(x)) {
+      const orderTarget = unitById(
+        state,
+        String(payload.orderXTargetId ?? ''),
+      );
+      if (orderTarget) {
+        return 5 + orderTarget.points / 40 - Math.max(0, x - orderTarget.hp) * 0.2;
+      }
+    }
   }
   const target = unitById(state, optionId);
   if (!target) return 1;
