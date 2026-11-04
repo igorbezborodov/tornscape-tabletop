@@ -3268,6 +3268,7 @@ export type GameState = {
       | 'delivery'
       | 'breakthrough'
       | 'cover'
+      | 'itemPlacement'
       | 'specialAction';
     unitId: string;
     player: PlayerId;
@@ -8224,6 +8225,76 @@ const syncBoundItemUnits = (
     }
   }
   return current;
+};
+
+/** Свободные смежные Гексы, куда можно перенести связанный предмет. */
+const itemPlacementOptionsFor = (
+  units: Unit[],
+  carrier: Unit,
+  item: Unit,
+  hexsonCenters: Set<string>,
+  terrain: Map<string, TerrainData>,
+): HexCoord[] => {
+  const footprint = unitFootprint(carrier, hexsonCenters);
+  const ownKeys = new Set(footprint.hexes.map(hexKey));
+  const ring: HexCoord[] = [];
+  for (const hex of footprint.hexes) {
+    for (const next of hexNeighbors(hex)) {
+      if (ownKeys.has(hexKey(next))) continue;
+      if (ring.some(entry => hexKey(entry) === hexKey(next))) continue;
+      ring.push(next);
+    }
+  }
+  const occupied = occupiedHexKeys(
+    units.filter(
+      unit =>
+        unit.id !== item.id &&
+        unit.deployed &&
+        !unit.dead &&
+        unit.hp > 0,
+    ),
+    hexsonCenters,
+  );
+  return ring.filter(
+    hex =>
+      inBounds(hex) &&
+      !occupied.has(hexKey(hex)) &&
+      !isCoverCell(terrain, hex),
+  );
+};
+
+type ItemPlacementRequest = {
+  itemId: string;
+  options: HexCoord[];
+};
+
+/** Предметы, которые после движения носителя должны сменить Гекс. */
+const itemPlacementRequestsFor = (
+  units: Unit[],
+  carrier: Unit,
+  itemIds: string[],
+  hexsonCenters: Set<string>,
+  terrain: Map<string, TerrainData>,
+): ItemPlacementRequest[] => {
+  const requests: ItemPlacementRequest[] = [];
+  const footprint = unitFootprint(carrier, hexsonCenters);
+  for (const itemId of itemIds) {
+    const item = units.find(entry => entry.id === itemId);
+    if (!item || item.boundToUnitId !== carrier.id) continue;
+    const adjacent = footprint.hexes.some(hex =>
+      hexDistance(hex, item.position) <= 1,
+    );
+    if (adjacent && !isCoverCell(terrain, item.position)) continue;
+    const options = itemPlacementOptionsFor(
+      units,
+      carrier,
+      item,
+      hexsonCenters,
+      terrain,
+    );
+    if (options.length > 0) requests.push({ itemId, options });
+  }
+  return requests;
 };
 
 const occupantsOfMarkerHexson = (
@@ -19087,6 +19158,71 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({ pendingAbilityChoice: null });
       return;
     }
+    if (choice.id === 'itemPlacement') {
+      const itemId = String(choice.payload?.itemId ?? '');
+      const carrierId = String(choice.payload?.carrierId ?? '');
+      const item = state.units.find(entry => entry.id === itemId);
+      const carrier = state.units.find(entry => entry.id === carrierId);
+      const [q, r] = optionId.split(',').map(Number);
+      if (
+        !item ||
+        !carrier ||
+        !Number.isFinite(q) ||
+        !Number.isFinite(r) ||
+        !choice.options.some(option => option.id === optionId)
+      ) {
+        set({ pendingAbilityChoice: null });
+        log('Размещение предмета: выбранный Гекс больше не доступен.', 'Шаг 7');
+        return;
+      }
+      const units = state.units.map(entry =>
+        entry.id === item.id
+          ? { ...entry, position: { q: q!, r: r! } }
+          : entry,
+      );
+      const queue = Array.isArray(choice.payload?.queue)
+        ? (choice.payload.queue as string[]).filter(id => id !== item.id)
+        : [];
+      const requests = itemPlacementRequestsFor(
+        units,
+        units.find(entry => entry.id === carrier.id) ?? carrier,
+        queue,
+        state.hexsonCenters,
+        state.terrain,
+      );
+      const next = requests[0];
+      if (next) {
+        const nextItem = units.find(entry => entry.id === next.itemId);
+        set({
+          units,
+          pendingAbilityChoice: {
+            id: 'itemPlacement',
+            unitId: carrier.id,
+            player: carrier.player,
+            title: `Разместить «${nextItem?.name ?? 'предмет'}»`,
+            description:
+              'Выберите свободный Гекс рядом с носителем для связанного предмета.',
+            options: next.options.map(hex => ({
+              id: hexKey(hex),
+              label: `${hex.q},${hex.r}`,
+            })),
+            payload: {
+              category: 'itemPlacement',
+              carrierId: carrier.id,
+              itemId: next.itemId,
+              queue: requests.slice(1).map(request => request.itemId),
+            },
+          },
+        });
+      } else {
+        set({ units, pendingAbilityChoice: null });
+      }
+      log(
+        `«${item.name}» размещён в ${hexKey({ q: q!, r: r! })} рядом с «${carrier.name}».`,
+        'Шаг 7',
+      );
+      return;
+    }
     if (choice.payload?.category === 'tailSweep') {
       let units = state.units;
       let stats = state.stats;
@@ -24161,7 +24297,54 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     }
 
-    units = syncBoundItemUnits(units, state.hexsonCenters, terrainAfterMove);
+    const movedCarrier =
+      units.find(item => item.id === unit.id) ?? unit;
+    const boundItemIds = units
+      .filter(
+        item =>
+          item.isItem &&
+          item.boundToUnitId === movedCarrier.id &&
+          item.deployed &&
+          !item.dead,
+      )
+      .map(item => item.id);
+    const itemPlacementRequests = itemPlacementRequestsFor(
+      units,
+      movedCarrier,
+      boundItemIds,
+      state.hexsonCenters,
+      terrainAfterMove,
+    );
+    const firstItemPlacement = itemPlacementRequests[0];
+    const itemPlacementChoice: NonNullable<
+      GameState['pendingAbilityChoice']
+    > | null = firstItemPlacement
+      ? (() => {
+          const item = units.find(
+            entry => entry.id === firstItemPlacement.itemId,
+          );
+          return {
+            id: 'itemPlacement',
+            unitId: movedCarrier.id,
+            player: movedCarrier.player,
+            title: `Разместить «${item?.name ?? 'предмет'}»`,
+            description:
+              'Выберите свободный Гекс рядом с носителем для связанного предмета.',
+            options: firstItemPlacement.options.map(hex => ({
+              id: hexKey(hex),
+              label: `${hex.q},${hex.r}`,
+            })),
+            payload: {
+              category: 'itemPlacement',
+              carrierId: movedCarrier.id,
+              itemId: firstItemPlacement.itemId,
+              queue: itemPlacementRequests
+                .slice(1)
+                .map(request => request.itemId),
+            },
+          };
+        })()
+      : null;
     set({
       units,
       stats,
@@ -24181,6 +24364,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         state.hexsonCenters,
         state.terrain,
       ),
+      pendingAbilityChoice: itemPlacementChoice,
       selectionStack: state.selectionStack.filter(
         request => request.payload?.purpose !== 'moveDestination',
       ),

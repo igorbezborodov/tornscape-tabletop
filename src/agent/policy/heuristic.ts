@@ -1709,6 +1709,11 @@ const scoreSpecialChoice = (
   const category = String(payload.category ?? '');
   const stage = String(payload.stage ?? '');
   const unit = unitById(state, String(payload.unitId ?? ''));
+  if (category === 'itemPlacement') {
+    const [q, r] = optionId.split(',').map(Number);
+    if (!unit || !Number.isFinite(q) || !Number.isFinite(r)) return 1;
+    return 2 + positionScore(state, player, unit, { q: q!, r: r! });
+  }
   if (stage === 'moveAllyDestination' || category === 'airdrop') {
     const [q, r] = optionId.split(',').map(Number);
     if (

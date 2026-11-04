@@ -129,10 +129,18 @@ if (
 store.getState().selectAction('step');
 const reachable = store.getState().activation?.reachable ?? [];
 const destination = reachable.find(
-  hex => hexKey(hex) !== hexKey(activeAfter.position),
+  hex =>
+    hexKey(hex) !== hexKey(activeAfter.position) &&
+    hexDistance(hex, boundItem.position) > 1,
 );
-if (!destination) throw new Error('Нет доступного Гекса для проверки движения');
+if (!destination) throw new Error('Нет удалённого Гекса для проверки движения');
 store.getState().moveActiveUnit(destination);
+state = store.getState();
+const placementChoice = state.pendingAbilityChoice;
+if (placementChoice?.id !== 'itemPlacement' || placementChoice.options.length === 0) {
+  throw new Error('Не открылось окно выбора Гекса для связанного предмета');
+}
+store.getState().resolveAbilityChoice(placementChoice.options[0]!.id);
 state = store.getState();
 const movedCarrier = state.units.find(unit => unit.id === active.id)!;
 const movedItem = state.units.find(unit => unit.id === item.id)!;
