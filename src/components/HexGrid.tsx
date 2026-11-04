@@ -2065,6 +2065,46 @@ const HexGrid = () => {
                           : markerHere.owner === 'player1'
                             ? '#4d8fd6'
                             : '#b8bcc8';
+                      const ownerSuffix =
+                        markerHere.owner === 'player1'
+                          ? ' · Игрок 1'
+                          : markerHere.owner === 'player2'
+                            ? ' · Игрок 2'
+                            : '';
+                      if (markerHere.kind === 'lindwurmTail') {
+                        const clipId = `marker-tail-${markerHere.id}`;
+                        return (
+                          <g>
+                            <title>
+                              {`${SCENARIO_MARKER_LABEL.lindwurmTail}${ownerSuffix}`}
+                            </title>
+                            <defs>
+                              <clipPath id={clipId}>
+                                <path
+                                  d={hexPath(x, y, HEX_SIZE * 0.98)}
+                                />
+                              </clipPath>
+                            </defs>
+                            <image
+                              href="/lindwurm-tail.png"
+                              x={x - HEX_SIZE}
+                              y={y - HEX_SIZE}
+                              width={HEX_SIZE * 2}
+                              height={HEX_SIZE * 2}
+                              preserveAspectRatio="xMidYMid slice"
+                              clipPath={`url(#${clipId})`}
+                            />
+                            {/* Сторона Хвоста — цветной кант по краю Гекса. */}
+                            <path
+                              d={hexPath(x, y, HEX_SIZE * 0.9)}
+                              fill="none"
+                              stroke={ownerColor}
+                              strokeWidth={HEX_SIZE * 0.07}
+                              strokeLinejoin="round"
+                            />
+                          </g>
+                        );
+                      }
                       const badge = markerHere.isCharge
                         ? '💣'
                         : markerHere.revealed === false
@@ -2079,13 +2119,7 @@ const HexGrid = () => {
                       return (
                         <g>
                           <title>
-                            {`${SCENARIO_MARKER_LABEL[markerHere.kind]}${
-                              markerHere.owner === 'player1'
-                                ? ' · Игрок 1'
-                                : markerHere.owner === 'player2'
-                                  ? ' · Игрок 2'
-                                  : ''
-                            }`}
+                            {`${SCENARIO_MARKER_LABEL[markerHere.kind]}${ownerSuffix}`}
                           </title>
                           <image
                             href="/scenario/marker.png"
