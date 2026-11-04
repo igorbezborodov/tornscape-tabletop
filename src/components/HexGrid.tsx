@@ -2011,6 +2011,15 @@ const HexGrid = () => {
             );
 
             const isUnitAnchor = Boolean(unit && hexKey(unit.position) === key);
+            // Хвост Линдвурма — Большая Миниатюра: его токен занимает
+            // весь Гексон, как и иконка Головы.
+            const markerBigCircle =
+              markerHere?.kind === 'lindwurmTail'
+                ? getInscribedCircleForHexes(
+                    hexesOfHexson(markerHere.position),
+                    HEX_SIZE,
+                  )
+                : null;
 
             return (
               <g key={`decor-${key}`} pointerEvents="none">
@@ -2019,9 +2028,13 @@ const HexGrid = () => {
                     {/* Маркер Сценария: цвет — сторона, иконка — вид маркера. */}
                     {targetSet.has(markerHere.id) && (
                       <circle
-                        cx={x}
-                        cy={y}
-                        r={HEX_SIZE * 0.9}
+                        cx={markerBigCircle?.center.x ?? x}
+                        cy={markerBigCircle?.center.y ?? y}
+                        r={
+                          markerBigCircle
+                            ? markerBigCircle.radius * 1.05
+                            : HEX_SIZE * 0.9
+                        }
                         fill="none"
                         stroke="#ffd166"
                         strokeWidth={HEX_SIZE * 0.05}
@@ -2073,35 +2086,49 @@ const HexGrid = () => {
                             : '';
                       if (markerHere.kind === 'lindwurmTail') {
                         const clipId = `marker-tail-${markerHere.id}`;
+                        const tailCircle = markerBigCircle ?? {
+                          center: { x, y },
+                          radius: HEX_SIZE * 1.5,
+                        };
+                        const tailCenterX = tailCircle.center.x;
+                        const tailCenterY = tailCircle.center.y;
+                        const tailRadius = tailCircle.radius;
                         return (
                           <g>
                             <title>
                               {`${SCENARIO_MARKER_LABEL.lindwurmTail}${ownerSuffix}`}
                             </title>
-                            <defs>
-                              <clipPath id={clipId}>
-                                <path
-                                  d={hexPath(x, y, HEX_SIZE * 0.98)}
-                                />
-                              </clipPath>
-                            </defs>
-                            <image
-                              href="/lindwurm-tail.png"
-                              x={x - HEX_SIZE}
-                              y={y - HEX_SIZE}
-                              width={HEX_SIZE * 2}
-                              height={HEX_SIZE * 2}
-                              preserveAspectRatio="xMidYMid slice"
-                              clipPath={`url(#${clipId})`}
-                            />
-                            {/* Сторона Хвоста — цветной кант по краю Гекса. */}
-                            <path
-                              d={hexPath(x, y, HEX_SIZE * 0.9)}
-                              fill="none"
-                              stroke={ownerColor}
-                              strokeWidth={HEX_SIZE * 0.07}
-                              strokeLinejoin="round"
-                            />
+                            <g
+                              transform={`rotate(${ICON_COUNTER_ROTATION} ${tailCenterX} ${tailCenterY})`}
+                            >
+                              <defs>
+                                <clipPath id={clipId}>
+                                  <circle
+                                    cx={tailCenterX}
+                                    cy={tailCenterY}
+                                    r={tailRadius}
+                                  />
+                                </clipPath>
+                              </defs>
+                              <image
+                                href="/lindwurm-tail.png"
+                                x={tailCenterX - tailRadius}
+                                y={tailCenterY - tailRadius}
+                                width={tailRadius * 2}
+                                height={tailRadius * 2}
+                                preserveAspectRatio="xMidYMid slice"
+                                clipPath={`url(#${clipId})`}
+                              />
+                              {/* Хвост — Большая Миниатюра, как и Голова. */}
+                              <circle
+                                cx={tailCenterX}
+                                cy={tailCenterY}
+                                r={tailRadius}
+                                fill="none"
+                                stroke={ownerColor}
+                                strokeWidth={HEX_SIZE * 0.07}
+                              />
+                            </g>
                           </g>
                         );
                       }
