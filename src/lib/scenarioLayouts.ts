@@ -84,8 +84,10 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
   bloodAndFlame: {
     zones: 'topBottom',
     covers: [
-      { x: 0.22, y: 0.245 },
-      { x: 0.227, y: 0.744 },
+      // Верхнее Укрытие стоит на ряд выше пары верхних Вихрей. Иначе
+      // ближайший свободный Гексон забирал Вихрь и пара распадалась по рядам.
+      { x: 0.19, y: 0.23 },
+      { x: 0.17, y: 0.82 },
       { x: 0.85, y: 0.622 },
     ],
     whirlwinds: [

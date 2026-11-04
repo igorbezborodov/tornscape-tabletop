@@ -79,6 +79,31 @@ if (!relicField.terrain.has('10,-1')) {
   throw new Error('Сценарий 2: центральное Укрытие не на месте');
 }
 
+// Сценарий 4: верхняя пара Вихрей стоит в одном ряду, верхнее Укрытие —
+// на ряд выше неё, а не на месте первого Вихря.
+const flameField = prepareScenarioField('bloodAndFlame', grid.hexes, centers);
+const flameWhirlwinds = flameField.whirlwinds.map(
+  whirlwind => `${whirlwind.position.q},${whirlwind.position.r}:${whirlwind.etherCrystals}`,
+);
+if (flameWhirlwinds.join('/') !== '11,-6:3/14,0:3/10,-1:3/9,4:3') {
+  throw new Error(
+    `Сценарий 4: неверная расстановка Вихрей ${flameWhirlwinds.join('/')}`,
+  );
+}
+const flameTopRows = new Set(
+  flameField.whirlwinds
+    .slice(0, 2)
+    .map(whirlwind => 2 * whirlwind.position.q - whirlwind.position.r),
+);
+if (flameTopRows.size !== 1) {
+  throw new Error('Сценарий 4: верхняя пара Вихрей расставлена не в один ряд');
+}
+for (const coverCenter of ['13,-9', '3,-1', '10,6']) {
+  if (!flameField.terrain.has(coverCenter)) {
+    throw new Error(`Сценарий 4: Укрытие ${coverCenter} не на месте`);
+  }
+}
+
 // Все сценарии: Вихри, Укрытия и Маркеры должны расставляться без потерь,
 // дублей и наложений на Укрывающий Ландшафт.
 for (const [scenarioId, layout] of Object.entries(SCENARIO_LAYOUTS) as [

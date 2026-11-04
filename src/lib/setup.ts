@@ -134,7 +134,7 @@ export const SCENARIO_SCHEMES: Record<ScenarioId, ScenarioScheme> = {
     coverKind: 'ruins',
     coverCount: 3,
     hazard: { kind: 'flame', count: 5 },
-    whirlwinds: { count: 3, ether: 3 },
+    whirlwinds: { count: 4, ether: 3 },
     markers: [],
     notes: [
       'После расстановки каждый игрок назначает Лейтенанта: Миниатюра не менее 20 очков, не Лидер.',
