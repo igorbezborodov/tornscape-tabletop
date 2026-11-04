@@ -12,6 +12,7 @@ import {
   unitFootprint,
 } from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
+import { hexChoiceKey } from '../lib/hexChoice';
 import { formatDicePoolDetailed } from '../lib/actionPresentation';
 import { MINI_STATUS_IMAGE, STATE_MARKER_IMAGE } from '../lib/statusIcons';
 import {
@@ -144,6 +145,8 @@ const HexGrid = () => {
     chooseEtherealOption,
     chooseInvestigateWhirlwind,
     pendingTakeItem,
+    pendingAbilityChoice,
+    resolveAbilityChoice,
     pendingDisplacement,
     pendingFreeAttackPlan,
     pendingSurface,
@@ -562,6 +565,19 @@ const HexGrid = () => {
     );
     return selected ? hexKey(selected.hex) : null;
   }, [pendingTakeItem]);
+
+  const abilityHexOptionByHex = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const option of pendingAbilityChoice?.options ?? []) {
+      const key = hexChoiceKey(option.id);
+      if (key) map.set(key, option.id);
+    }
+    return map;
+  }, [pendingAbilityChoice]);
+  const abilityHexKeys = useMemo(
+    () => new Set(abilityHexOptionByHex.keys()),
+    [abilityHexOptionByHex],
+  );
 
   const godHexKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -1239,6 +1255,11 @@ const HexGrid = () => {
     if (moveAnimationRef.current) return;
     if (pendingFreeAttackPlan) return;
     const key = hexKey(hex);
+    if (pendingAbilityChoice) {
+      const optionId = abilityHexOptionByHex.get(key);
+      if (optionId) resolveAbilityChoice(optionId);
+      return;
+    }
     const unitAt = unitsByHex.get(key);
     setInspectedUnitId(
       unitAt && unitAt.player !== currentPlayer ? unitAt.id : null,
@@ -1517,6 +1538,7 @@ const HexGrid = () => {
     if (bellyOptionKeys.has(key)) fill = '#7a5a2f';
     if (equipmentHexKeys.has(key)) fill = '#6a4f8a';
     if (smokeChargeKeys.has(key)) fill = '#5a6a78';
+    if (abilityHexKeys.has(key)) fill = '#4a6fa8';
     if (isTarget) fill = '#7a2a2a';
     // «Смещение»: все Гексы, куда цель может уйти.
     if (displacementOptionKeys.has(key)) fill = '#8a6a2f';
@@ -2749,7 +2771,7 @@ const HexGrid = () => {
           </div>
           {pendingReturnHex && (
             <div style={{ marginTop: 8 }}>
-              Выбрано: {pendingReturnHex.q},{pendingReturnHex.r}
+              Гекс выбран
             </div>
           )}
           <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
@@ -2816,7 +2838,7 @@ const HexGrid = () => {
           <div>Выберите Гекс в своей Зоне Расстановки.</div>
           {pendingGhostGateHex && (
             <div style={{ marginTop: 8 }}>
-              Выбрано: {pendingGhostGateHex.q},{pendingGhostGateHex.r}
+              Гекс выбран
             </div>
           )}
           <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
@@ -2884,7 +2906,7 @@ const HexGrid = () => {
           <div>Выберите подсвеченный Гекс/Гексон на поле.</div>
           {pendingGodHexChoice && (
             <div style={{ marginTop: 8 }}>
-              Выбрано: {pendingGodHexChoice.q},{pendingGodHexChoice.r}
+              Гекс выбран
               {pendingGodWhirlwindId
                 ? ' — Эфирный Вихрь'
                 : hasTerrainAtPendingHex
@@ -3117,7 +3139,7 @@ const HexGrid = () => {
           {selectedDeployHex && activeDeployId && (
             <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #3a4a5d' }}>
               <div style={{ marginBottom: 6 }}>
-                Выбрано: {selectedDeployHex.q},{selectedDeployHex.r}. Кликните другой гекс, чтобы поменять.
+                Гекс выбран. Кликните другой, чтобы поменять.
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button

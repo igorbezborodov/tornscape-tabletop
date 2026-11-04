@@ -452,26 +452,40 @@ const GodHandPanel = () => {
                 {pendingGodCard.effectText}
               </div>
               {needsTarget(pendingGodCard) ? (
-                <select
-                  value={activeSelection?.selectedId ?? ''}
-                  onChange={event => selectSelectionOption(event.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: 6,
-                    marginBottom: 8,
-                    background: '#243243',
-                    color: '#fff',
-                    border: 'none',
-                    borderRadius: 4,
-                  }}
-                >
-                  <option value="">— выберите цель —</option>
-                  {(activeSelection?.options ?? []).map(option => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                activeSelection?.kind === 'hex' ? (
+                  <div
+                    style={{
+                      padding: '7px 9px',
+                      marginBottom: 8,
+                      borderRadius: 4,
+                      background: '#243243',
+                      color: '#cfe3f7',
+                    }}
+                  >
+                    Доступные Гексы подсвечены на поле — кликните нужный.
+                  </div>
+                ) : (
+                  <select
+                    value={activeSelection?.selectedId ?? ''}
+                    onChange={event => selectSelectionOption(event.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: 6,
+                      marginBottom: 8,
+                      background: '#243243',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: 4,
+                    }}
+                  >
+                    <option value="">— выберите цель —</option>
+                    {(activeSelection?.options ?? []).map(option => (
+                      <option key={option.id} value={option.id}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                )
               ) : null}
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
