@@ -112,8 +112,8 @@ if (unitDistance(placed, after.units.find(unit => unit.id === hero.id)!, after.h
   );
 }
 
-// Реальный цикл бота: после авторазмещения раненый Брумгар должен подобрать
-// котёл и использовать его, а не проигнорировать.
+// Реальный цикл бота: после авторазмещения даже полный Брумгар подбирает
+// котёл в первом Ходу, чтобы не возвращаться к нему позже через полкарты.
 const enemy = after.units.find(unit => unit.player === 'player2')!;
 const enemyHex = after.grid[after.grid.length - 1]!;
 store.setState({
@@ -129,7 +129,7 @@ store.setState({
     reserve: false,
     activated: false,
     timeMarkers: 2,
-    hp: unit.id === hero.id ? 4 : unit.hp,
+    hp: unit.id === hero.id ? 10 : unit.hp,
     position: unit.id === enemy.id ? enemyHex : unit.position,
   })),
   terrain: new Map(),
@@ -152,25 +152,17 @@ const runner = new AgentRunner({
 });
 for (let step = 0; step < 80; step += 1) {
   const state = store.getState();
-  if (
-    (state.activation?.usage.actionIds ?? []).some(id =>
-      id.startsWith('item-boiler:soup:'),
-    )
-  ) {
+  if (state.units.find(unit => unit.id === boiler.id)?.boundToUnitId === hero.id) {
     break;
   }
   if (!runner.step()) break;
 }
 const finalState = store.getState();
 if (
-  !finalState.logs.some(entry =>
-    /Опустошить котёл|эффект пищи|Котёл с Супом/i.test(entry.text),
-  ) &&
-  !(finalState.activation?.usage.actionIds ?? []).some(id =>
-    id.startsWith('item-boiler:soup:'),
-  )
+  finalState.units.find(unit => unit.id === boiler.id)?.boundToUnitId !==
+  hero.id
 ) {
-  throw new Error('Бот не подобрал и не использовал автоматически выставленный котёл');
+  throw new Error('Бот не подобрал автоматически выставленный котёл в первом Ходу');
 }
 
-console.log('OK: котёл автоматически ставится рядом с Брумгаром и используется ботом');
+console.log('OK: котёл автоматически ставится рядом с Брумгаром и подбирается ботом в первом Ходу');

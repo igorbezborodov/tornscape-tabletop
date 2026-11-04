@@ -681,6 +681,21 @@ const boilerNeedScore = (
 };
 
 /** Насколько стоит активировать именно эту миниатюру ради котла. */
+/**
+ * Ранний запас: в первых Ходах Атаки редки, поэтому котёл выгоднее подобрать
+ * рядом с Брумгаром сразу, чем возвращаться к нему через полкарты позже.
+ */
+const boilerFutureValue = (
+  state: GameState,
+  unit: Unit,
+  kind: BoilerKind,
+): number => {
+  if (!isBrugmar(unit) || unit.isItem || state.turn > 2) return 0;
+  const turnFactor = state.turn <= 1 ? 1 : 0.5;
+  const base = kind === 'soup' ? 2 : kind === 'sausage' ? 1.4 : 0.9;
+  return base * turnFactor;
+};
+
 const boilerPlanScore = (
   state: GameState,
   player: PlayerId,
@@ -699,14 +714,16 @@ const boilerPlanScore = (
     const kind = boilerKindOf(item);
     if (!kind) continue;
     const need = boilerNeedScore(state, player, unit, kind);
-    if (need <= 0) continue;
+    const future = boilerFutureValue(state, unit, kind);
+    const value = Math.max(need, future);
+    if (value <= 0) continue;
     const distance = unitDistance(unit, item, state.hexsonCenters);
     if (distance <= 1) {
-      best = Math.max(best, need * 1.1);
+      best = Math.max(best, value * 1.1);
     } else if (distance <= movement + 1) {
-      best = Math.max(best, need * 0.45);
+      best = Math.max(best, value * 0.45);
     } else if (distance <= movement * 3 + 1) {
-      best = Math.max(best, need * 0.2 - distance * 0.03);
+      best = Math.max(best, value * 0.2 - distance * 0.03);
     }
   }
   return Math.min(3, best);
@@ -750,7 +767,10 @@ const scoreTakeItemAction = (
     const kind = item ? boilerKindOf(item) : null;
     if (!kind) continue;
     const need = boilerNeedScore(state, player, unit, kind);
-    if (need > 0) best = Math.max(best, 2 + need * 1.1);
+    const future = boilerFutureValue(state, unit, kind);
+    if (need > 0 || future > 0) {
+      best = Math.max(best, 2 + Math.max(0, need) * 1.1 + future);
+    }
   }
   return best;
 };
@@ -803,7 +823,11 @@ const scoreTakeItemChoice = (
     const unit = unitById(state, pending.unitId);
     if (!kind || !unit) return 3;
     if (!isBrugmar(unit)) return 0;
-    return 3 + Math.max(0, boilerNeedScore(state, unit.player, unit, kind)) * 1.1;
+    return (
+      3 +
+      Math.max(0, boilerNeedScore(state, unit.player, unit, kind)) * 1.1 +
+      boilerFutureValue(state, unit, kind)
+    );
   }
   if (!pending) return 2;
   const candidate = pending.candidates.find(
@@ -815,7 +839,11 @@ const scoreTakeItemChoice = (
   const unit = unitById(state, pending.unitId);
   if (!kind || !unit) return 2;
   if (!isBrugmar(unit)) return 0;
-  return 2 + Math.max(0, boilerNeedScore(state, unit.player, unit, kind)) * 1.1;
+  return (
+    2 +
+    Math.max(0, boilerNeedScore(state, unit.player, unit, kind)) * 1.1 +
+    boilerFutureValue(state, unit, kind)
+  );
 };
 
 const scoreActivation = (
