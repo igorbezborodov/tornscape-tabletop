@@ -4254,7 +4254,17 @@ const autoDeployItemUnits = (
       );
       continue;
     }
-    const hex = state.grid.find(
+    const preferredAllies = state.units.filter(
+      unit =>
+        unit.player === item.player &&
+        !unit.isItem &&
+        unit.deployed &&
+        !unit.reserve &&
+        !unit.dead &&
+        unit.hp > 0 &&
+        (boilerKindOf(item) === null || hasKeyword(unit, 'БРУМГАР')),
+    );
+    const candidates = state.grid.filter(
       candidate =>
         fitsInZone(zone, candidate, item.size, item.orientation) &&
         !occupied.has(hexKey(candidate)) &&
@@ -4263,6 +4273,26 @@ const autoDeployItemUnits = (
           whirlwind => hexKey(whirlwind.position) === hexKey(candidate),
         ),
     );
+    const hex = candidates.sort((left, right) => {
+      if (preferredAllies.length === 0) return 0;
+      const distanceTo = (candidate: HexCoord): number => {
+        const footprint = footprintAt(
+          item,
+          candidate,
+          state.hexsonCenters,
+          item.orientation ?? 0,
+        );
+        return Math.min(
+          ...preferredAllies.map(ally =>
+            minHexDistanceBetween(
+              footprint,
+              unitFootprint(ally, state.hexsonCenters),
+            ),
+          ),
+        );
+      };
+      return distanceTo(left) - distanceTo(right);
+    })[0];
     if (!hex) {
       logs.push(
         `«${item.name}»: в Зоне Расстановки нет свободного Гекса — предмет оставлен вне поля.`,
