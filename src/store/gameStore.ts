@@ -1542,6 +1542,7 @@ const resolveFreeAttack = (
         rangedMasteryBonus:
           freeAttacker.rangedMasteryBonusUntilActivation ?? 0,
         equipmentAgility: freeAttacker.equipmentBonuses?.attackAgility ?? 0,
+        baneOfEvil: baneOfEvilBonus(state, freeAttacker, target),
       },
       defender: {
         name: target.name,
@@ -1979,6 +1980,7 @@ const resolveEtherealMelee = (
         rangedMasteryBonus:
           attacker.rangedMasteryBonusUntilActivation ?? 0,
         equipmentAgility: attacker.equipmentBonuses?.attackAgility ?? 0,
+        baneOfEvil: baneOfEvilBonus(state, attacker, target),
       },
       defender: {
         name: target.name,
@@ -3551,6 +3553,20 @@ export type GameState = {
   crystals: Record<PlayerId, number>;
   /** «Заклятый Враг»: кто убил Верену и Вольфа Бальдауф. */
   vendettaKillerIds: { sister?: string; brother?: string };
+  /**
+   * «Изгнать Зло»: цель, против которой Брэйлон и его союзники получают
+   * +1 Кубик Атаки до конца текущего Хода.
+   */
+  baneOfEvil: Partial<
+    Record<
+      PlayerId,
+      {
+        sourceUnitId: string;
+        targetId: string;
+        turn: number;
+      }
+    >
+  >;
   godCards: Record<PlayerId, number>;
   /** Колода, рука и сброс Карт Богов. */
   godDeck: Record<PlayerId, GodCardInput[]>;
@@ -3963,6 +3979,19 @@ export const specialActionAvailable = (
         enemy.hp > 0 &&
         unitDistance(unit, enemy, state.hexsonCenters) <= radius,
     );
+  }
+  if (category === 'bane') {
+    if (state.activation && state.activation.usage.actionIds.length > 0) {
+      return false;
+    }
+    if (state.baneOfEvil[unit.player]?.turn === state.turn) return false;
+    const cost = specialOrderFaithCost(tile);
+    if (cost > 0) {
+      const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+      if ((state.faithByDomain[unit.player][domain] ?? 0) < cost) {
+        return false;
+      }
+    }
   }
   if (category === 'order') {
     const cost = specialOrderFaithCost(tile);
@@ -4660,6 +4689,7 @@ const resolveChargedWeapon = (
         concentration: 0,
         hunger: false,
         nearEtherCrystals: false,
+        baneOfEvil: baneOfEvilBonus(state, condenser, target),
       },
     },
     target.name,
@@ -6658,6 +6688,16 @@ const canSwitchActivation = (state: GameState): boolean => {
 const isUnitDead = (unit: Unit | undefined): boolean =>
   !unit || Boolean(unit.dead) || (unit.hp <= 0 && !unit.pendingDeathSave);
 
+/** «Изгнать Зло»: +1 Атака по цели, помеченной Брэйлоном до конца Хода. */
+const baneOfEvilBonus = (
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+): number => {
+  const mark = state.baneOfEvil[attacker.player];
+  return mark?.turn === state.turn && mark.targetId === target.id ? 1 : 0;
+};
+
 /**
  * Контекст атаки для разрешения и для предварительного показа пула кубиков.
  * Должен собираться одинаково в обоих случаях, иначе тултип разойдётся с броском.
@@ -6834,6 +6874,7 @@ const buildAttackContextFor = (
         hunger: attacker.statuses.includes('hunger'),
         nearEtherCrystals,
         conditionalMastery: attackingLink,
+        baneOfEvil: baneOfEvilBonus(state, attacker, target),
         meleeAttackBonus:
           meleeAttackBonusFor(attacker) +
           ordaBonus +
@@ -7466,6 +7507,7 @@ const counterAttackContextFor = (
       rangedMasteryBonus:
         reactor.rangedMasteryBonusUntilActivation ?? 0,
       equipmentAgility: reactor.equipmentBonuses?.attackAgility ?? 0,
+      baneOfEvil: baneOfEvilBonus(state, reactor, attacker),
     },
     defenseBonus:
       attacker.defenseBonus +
@@ -9137,6 +9179,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   etherMarkers: { player1: 0, player2: 0 },
   crystals: { player1: 0, player2: 0 },
   vendettaKillerIds: {},
+  baneOfEvil: {},
   godCards: { player1: 0, player2: 0 },
   godDeck: { player1: [], player2: [] },
   godHand: { player1: [], player2: [] },
@@ -9380,6 +9423,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
   vendettaKillerIds: {},
+  baneOfEvil: {},
       godCards: { player1: hand1.length, player2: hand2.length },
       godDeck: { player1: deck1.slice(2), player2: deck2.slice(2) },
       godHand: { player1: hand1, player2: hand2 },
@@ -14666,6 +14710,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       etherMarkers: { player1: 0, player2: 0 },
       crystals: { player1: 0, player2: 0 },
   vendettaKillerIds: {},
+  baneOfEvil: {},
       godCards: { player1: 0, player2: 0 },
   godDeck: { player1: [], player2: [] },
   godHand: { player1: [], player2: [] },
@@ -14765,6 +14810,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Снимки до появления Ядовитых Облаков не содержат поле.
     if (source.poisonClouds === undefined) data.poisonClouds = [];
     if (source.smokeCharges === undefined) data.smokeCharges = [];
+    // Старые сохранения не знают про «Изгнать Зло».
+    if (source.baneOfEvil === undefined) data.baneOfEvil = {};
     // Новые ресурсы и окна выбора в старых снимках.
     if (source.hunterMarksReady === undefined) data.hunterMarksReady = false;
     if (source.pendingHunterMark === undefined) data.pendingHunterMark = null;
@@ -14990,6 +15037,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       whirlwinds: field.whirlwinds,
       poisonClouds: [],
       smokeCharges: [],
+      baneOfEvil: {},
       scenarioMarkers: field.markers,
       relicDeck: scenario === 'lostRelic' ? createRelicDeck() : [],
       deploymentZones: field.zones,
@@ -18999,6 +19047,102 @@ export const useGameStore = create<GameState>((set, get) => ({
         set({ pendingAbilityChoice: null });
         return;
       }
+      if (category === 'bane') {
+        const target = state.units.find(
+          item =>
+            item.id === optionId &&
+            item.player !== unit.player &&
+            !item.dead &&
+            item.hp > 0,
+        );
+        const availableTargets = specialActionTargets(state, unit, tile);
+        if (!target || !availableTargets.some(item => item.id === target.id)) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        const activation = state.activation;
+        if (!activation || activation.usage.actionIds.length > 0) {
+          set({ pendingAbilityChoice: null });
+          log(
+            '«Изгнать Зло»: действие можно применить только в начале Активации.',
+            'Шаг 6',
+          );
+          return;
+        }
+        if (state.baneOfEvil[unit.player]?.turn === state.turn) {
+          set({ pendingAbilityChoice: null });
+          log('«Изгнать Зло»: в этом Ходу уже выбрана цель.', 'Шаг 6');
+          return;
+        }
+        const cost = specialOrderFaithCost(tile);
+        const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+        const available = state.faithByDomain[unit.player][domain] ?? 0;
+        if (cost > 0 && available < cost) {
+          set({ pendingAbilityChoice: null });
+          log(
+            `«Изгнать Зло»: нужно ${cost} Маркеров Веры «${DOMAIN_LABEL[domain]}», есть ${available}.`,
+            'Шаг 6',
+          );
+          return;
+        }
+        const faithByDomain =
+          cost > 0
+            ? payDomainCost(
+                unit.player,
+                { [domain]: cost },
+                state.faithByDomain,
+              )
+            : state.faithByDomain;
+        const faithMarkers =
+          cost > 0
+            ? {
+                ...state.faithMarkers,
+                [unit.player]: Math.max(
+                  0,
+                  state.faithMarkers[unit.player] - cost,
+                ),
+              }
+            : state.faithMarkers;
+        const actor = state.units.find(item => item.id === unit.id) ?? unit;
+        const nextUnit: Unit = {
+          ...actor,
+          timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+        };
+        set({
+          units: state.units.map(item =>
+            item.id === unit.id ? nextUnit : item,
+          ),
+          faithByDomain,
+          faithMarkers,
+          baneOfEvil: {
+            ...state.baneOfEvil,
+            [unit.player]: {
+              sourceUnitId: unit.id,
+              targetId: target.id,
+              turn: state.turn,
+            },
+          },
+          activation: {
+            ...activation,
+            usage: {
+              actionIds: [...activation.usage.actionIds, tile.id],
+              attackUsed: activation.usage.attackUsed,
+              timeSpent: activation.usage.timeSpent + tile.timeCost,
+            },
+            selectedActionId: null,
+            selectedTargetId: null,
+            targetIds: [],
+            reachable: [],
+          },
+          pendingAbilityChoice: null,
+          reachable: [],
+        });
+        log(
+          `«Изгнать Зло»: «${unit.name}» выбирает «${target.name}». До конца Хода Брэйлон и все союзники получают +1 Кубик Атаки против этой цели.`,
+          'Шаг 6',
+        );
+        return;
+      }
       if (
         (choice.payload?.stage === 'platformSecond' ||
           choice.payload?.stage === 'moveAllySecond') &&
@@ -20489,6 +20633,34 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (tile.kind === 'special') {
       const category = specialActionCategory(tile);
       const targets = category ? specialActionTargets(state, unit, tile) : [];
+      if (category === 'bane') {
+        if (activation.usage.actionIds.length > 0) {
+          log(
+            '«Изгнать Зло»: действие можно применить только в начале Активации.',
+            'Шаг 5',
+          );
+          return;
+        }
+        if (state.baneOfEvil[unit.player]?.turn === state.turn) {
+          log(
+            '«Изгнать Зло»: в этом Ходу уже выбрана цель.',
+            'Шаг 5',
+          );
+          return;
+        }
+        const cost = specialOrderFaithCost(tile);
+        const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+        if (
+          cost > 0 &&
+          (state.faithByDomain[unit.player][domain] ?? 0) < cost
+        ) {
+          log(
+            `«Изгнать Зло»: нужно ${cost} Маркеров Веры «${DOMAIN_LABEL[domain]}».`,
+            'Шаг 5',
+          );
+          return;
+        }
+      }
       if (category === 'flight') {
         const units = state.units.map(item =>
           item.id === unit.id
@@ -24942,6 +25114,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             rangedMasteryBonus:
               reactor.rangedMasteryBonusUntilActivation ?? 0,
             equipmentAgility: reactor.equipmentBonuses?.attackAgility ?? 0,
+            baneOfEvil: baneOfEvilBonus(state, reactor, attacker),
           },
           defenseBonus:
             attacker.defenseBonus +
@@ -33184,6 +33357,7 @@ const resolveGroupAttack = (
         rangedMasteryBonus:
           attacker.rangedMasteryBonusUntilActivation ?? 0,
         equipmentAgility: attacker.equipmentBonuses?.attackAgility ?? 0,
+        baneOfEvil: baneOfEvilBonus(state, attacker, second),
       },
       defender: {
         name: second.name,

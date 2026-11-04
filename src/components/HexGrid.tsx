@@ -122,6 +122,8 @@ const HexGrid = () => {
     poisonClouds,
     smokeCharges,
     scenarioMarkers,
+    baneOfEvil,
+    turn,
     activeUnitId,
     activation,
     lastMove,
@@ -2108,6 +2110,22 @@ const HexGrid = () => {
                         stroke={stroke}
                         strokeWidth={HEX_SIZE * 0.04}
                       />
+                      {Object.values(baneOfEvil).some(
+                        mark =>
+                          mark?.turn === turn && mark.targetId === unit.id,
+                      ) && (
+                        <circle
+                          cx={centerX}
+                          cy={centerY}
+                          r={iconRadius * 1.14}
+                          fill="none"
+                          stroke="#e8c34a"
+                          strokeWidth={HEX_SIZE * 0.045}
+                          strokeDasharray={`${HEX_SIZE * 0.14} ${HEX_SIZE * 0.08}`}
+                        >
+                          <title>«Изгнать Зло»: цель</title>
+                        </circle>
+                      )}
                       {unit.activated && (
                         <circle
                           cx={centerX}

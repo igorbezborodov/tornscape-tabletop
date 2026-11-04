@@ -18,6 +18,7 @@ import {
   type GameState,
 } from '../../store/gameStore';
 import { actionById } from '../../lib/actions';
+import { specialActionTargets } from '../../lib/specialActions';
 import { resolveAttack } from '../../lib/combat';
 import { hexDistance, hexKey, hexsonDistance, hexsonOf } from '../../lib/hex';
 import {
@@ -1066,6 +1067,19 @@ const scoreSpecialAction = (
   if (category === 'telekinesis') {
     return state.scenarioMarkers.length > 0 ? 2 : -4;
   }
+  if (category === 'bane') {
+    const targets = specialActionTargets(state, unit, tile);
+    if (targets.length === 0) return -4;
+    const best = Math.max(
+      ...targets.map(
+        target =>
+          combatUnitValue(state, target) +
+          (target.isLeader ? 1 : 0) +
+          (target.stateMarkers.length > 0 ? 0.4 : 0),
+      ),
+    );
+    return 12 + best * 0.4;
+  }
   return 0;
 };
 
@@ -1219,6 +1233,11 @@ const scoreTarget = (
           )
         ? 1.5
         : 0;
+  const baneMark = state.baneOfEvil[attacker.player];
+  const baneBonus =
+    baneMark?.turn === state.turn && baneMark.targetId === target.id
+      ? 1.2
+      : 0;
   let hungerBonus = 0;
   if (attacker.statuses.includes('hunger')) {
     const nearest = enemiesOf(state, attacker.player).reduce<Unit | null>(
@@ -1238,6 +1257,7 @@ const scoreTarget = (
   return (
     attackScore(state, attacker, target) +
     planBonus +
+    baneBonus +
     hungerBonus +
     priceAdjustedUnitPriorBonus(
       unitPriorFor(priors, target.name, undefined, undefined, target.id),
@@ -1641,6 +1661,13 @@ const scoreSpecialChoice = (
     return 2 + target.points / 30;
   }
   if (category === 'swap') return 2;
+  if (category === 'bane') {
+    return (
+      4 +
+      combatUnitValue(state, target) +
+      (target.isLeader ? 1.5 : 0)
+    );
+  }
   return 1;
 };
 

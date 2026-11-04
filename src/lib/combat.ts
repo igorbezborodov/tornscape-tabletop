@@ -140,6 +140,8 @@ export type AttackContext = {
     /** «Заклятый Враг»: кубики Атаки/Мастерства против конкретной цели. */
     conditionalAttack?: number;
     conditionalMastery?: number;
+    /** «Изгнать Зло»: +N Кубиков Атаки по помеченной цели. */
+    baneOfEvil?: number;
     /** «Слово Войны»: бонус к Атаке Ближнего Боя / Дистанционной Атаке. */
     meleeAttackBonus?: number;
     /** «Дар Варгата»: бонус Мастерства/Ловкости к Атаке Ближнего Боя. */
@@ -465,6 +467,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   });
   pool.mastery += vulnerabilityMastery + (ctx.attackerBonuses?.conditionalMastery ?? 0);
   pool.attack += ctx.attackerBonuses?.conditionalAttack ?? 0;
+  pool.attack += ctx.attackerBonuses?.baneOfEvil ?? 0;
   pool.attack +=
     isMelee
       ? (ctx.attackerBonuses?.meleeAttackBonus ?? 0)
@@ -510,6 +513,11 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
         ? ` (+ за «Заклятого Врага»: ${describeDicePool({
             attack: ctx.attackerBonuses?.conditionalAttack ?? 0,
             mastery: ctx.attackerBonuses?.conditionalMastery ?? 0,
+          })})`
+        : '') +
+      ((ctx.attackerBonuses?.baneOfEvil ?? 0) > 0
+        ? ` (+ за «Изгнать Зло»: ${describeDicePool({
+            attack: ctx.attackerBonuses?.baneOfEvil ?? 0,
           })})`
         : '') +
       (immune ? ' Иммунитет цели: урон и эффекты не будут применены.' : ''),
@@ -1218,6 +1226,7 @@ export const previewAttackPool = (ctx: AttackContext): DicePool => {
   pool.mastery +=
     setup.vulnerabilityMastery + (ctx.attackerBonuses?.conditionalMastery ?? 0);
   pool.attack += ctx.attackerBonuses?.conditionalAttack ?? 0;
+  pool.attack += ctx.attackerBonuses?.baneOfEvil ?? 0;
   pool.attack +=
     ctx.kind === 'melee'
       ? (ctx.attackerBonuses?.meleeAttackBonus ?? 0)
@@ -1328,6 +1337,7 @@ export const beginStagedAttack = (
   });
   pool.mastery += setup.vulnerabilityMastery + (ctx.attackerBonuses?.conditionalMastery ?? 0);
   pool.attack += ctx.attackerBonuses?.conditionalAttack ?? 0;
+  pool.attack += ctx.attackerBonuses?.baneOfEvil ?? 0;
   pool.attack +=
     ctx.kind === 'melee'
       ? (ctx.attackerBonuses?.meleeAttackBonus ?? 0)

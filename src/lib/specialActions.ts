@@ -5,7 +5,11 @@ import type {
   StateMarker,
   Unit,
 } from '../types/game';
-import { unitDistance } from './footprint';
+import {
+  minHexsonDistanceBetween,
+  unitDistance,
+  unitFootprint,
+} from './footprint';
 import { deployedUnits } from './unitFactory';
 import { hasAbility } from './abilities';
 
@@ -33,7 +37,8 @@ export type SpecialActionCategory =
   | 'flight'
   | 'airdrop'
   | 'platform'
-  | 'telekinesis';
+  | 'telekinesis'
+  | 'bane';
 
 export const specialActionCategory = (
   tile: ActionTile,
@@ -61,7 +66,13 @@ export const specialActionCategory = (
   if (/УДАР\s+С\s+НЕБЕС/i.test(name)) return 'airdrop';
   if (/ПОДНЯТЬ\s+НА\s+ПЛАТФОРМУ/i.test(name)) return 'platform';
   if (/ТЕЛЕКИНЕЗ/i.test(name)) return 'telekinesis';
+  if (/ИЗГНАТЬ\s+ЗЛО/i.test(name)) return 'bane';
   return null;
+};
+
+const baneRange = (tile: ActionTile): number => {
+  const match = /пределах\s+(\d+)\s+Гексон/i.exec(tile.description ?? '');
+  return Number(match?.[1] ?? 3);
 };
 
 export const specialOrderFaithCost = (tile: ActionTile): number => {
@@ -116,6 +127,18 @@ export const specialActionTargets = (
         [...(ally.keywords ?? []), ally.name].some(keyword =>
           /ИМП|КАТТИМП|ЭТТИМП/i.test(keyword),
         ),
+    );
+  }
+  if (category === 'bane') {
+    const range = baneRange(tile);
+    const bearerFootprint = unitFootprint(unit, state.hexsonCenters);
+    return enemies.filter(
+      enemy =>
+        !enemy.isItem &&
+        minHexsonDistanceBetween(
+          bearerFootprint,
+          unitFootprint(enemy, state.hexsonCenters),
+        ) <= range,
     );
   }
   if (category === 'order') {

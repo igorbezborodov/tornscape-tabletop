@@ -158,7 +158,11 @@ state = store.getState();
 const attackKey = state.pendingFreeAttackPlan?.opportunities[0]?.key;
 if (!attackKey) throw new Error('Нет случая для выбора Действия');
 store.getState().setFreeAttackTile(attackKey, overhead.id);
+const originalRandom = Math.random;
+// Два Кубика Атаки без Защиты должны гарантированно нанести урон.
+Math.random = () => 0;
 store.getState().resolveFreeAttackPlan('all');
+Math.random = originalRandom;
 state = store.getState();
 if (!state.logs.some(entry => entry.text.includes('Удар сверху'))) {
   throw new Error('Свободная Атака не использовала выбранное Действие');
