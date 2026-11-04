@@ -42,6 +42,9 @@ if (
 if (!existsSync(path.resolve('public/scenario/undead.png'))) {
   throw new Error('Сценарий 11: отсутствует токен public/scenario/undead.png');
 }
+if (!existsSync(path.resolve('public/scenario/marker.png'))) {
+  throw new Error('Отсутствует общий токен маркеров public/scenario/marker.png');
+}
 
 const expectedFog = [
   [1, 0],

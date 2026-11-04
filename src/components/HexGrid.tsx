@@ -18,6 +18,7 @@ import { formatDicePoolDetailed } from '../lib/actionPresentation';
 import { MINI_STATUS_IMAGE, STATE_MARKER_IMAGE } from '../lib/statusIcons';
 import {
   SCENARIO_MARKER_ICON,
+  SCENARIO_MARKER_LABEL,
   STATE_MARKER_ICON,
   DAMAGE_TYPE_LABEL,
   DOMAIN_LABEL,
@@ -2019,16 +2020,8 @@ const HexGrid = () => {
                     {targetSet.has(markerHere.id) && (
                       <circle
                         cx={x}
-                        cy={
-                          markerHere.kind === 'undead'
-                            ? y
-                            : y - UNIT_RADIUS * 0.85
-                        }
-                        r={
-                          markerHere.kind === 'undead'
-                            ? HEX_SIZE * 0.82
-                            : HEX_SIZE * 0.52
-                        }
+                        cy={y}
+                        r={HEX_SIZE * 0.9}
                         fill="none"
                         stroke="#ffd166"
                         strokeWidth={HEX_SIZE * 0.05}
@@ -2065,54 +2058,92 @@ const HexGrid = () => {
                           {markerHere.hp ?? 0}/{markerHere.maxHp ?? markerHere.hp ?? 0}
                         </text>
                       </g>
-                    ) : (
-                      <g>
-                        <circle
-                          cx={x}
-                          cy={y - UNIT_RADIUS * 0.85}
-                          r={HEX_SIZE * 0.42}
-                          fill={
-                            markerHere.owner === 'player2'
-                              ? '#8a4a4a'
-                              : markerHere.owner === 'player1'
-                                ? '#4a6a8a'
-                                : '#5a5a70'
-                          }
-                          stroke="#0a1220"
-                          strokeWidth={HEX_SIZE * 0.03}
-                        />
-                        <text
-                          x={x}
-                          y={y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.13}
-                          textAnchor="middle"
-                          fontSize={HEX_SIZE * 0.5}
-                          transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.13})`}
-                        >
-                          {markerHere.isCharge
-                            ? '💣'
-                            : markerHere.revealed === false
-                              ? '❔'
-                              : markerHere.artifactId
-                                ? '◆'
-                                : SCENARIO_MARKER_ICON[markerHere.kind]}
-                        </text>
-                        {markerHere.hp !== undefined && (
-                          <text
-                            x={x}
-                            y={y - UNIT_RADIUS * 1.3}
-                            textAnchor="middle"
-                            fontSize={HEX_SIZE * 0.2}
-                            fontWeight="bold"
-                            fill="#fff"
-                            stroke="#0a1220"
-                            strokeWidth={HEX_SIZE * 0.02}
-                            transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - UNIT_RADIUS * 1.3})`}
-                          >
-                            {markerHere.hp}/{markerHere.maxHp ?? markerHere.hp}
-                          </text>
-                        )}
-                      </g>
-                    )}
+                    ) : (() => {
+                      const ownerColor =
+                        markerHere.owner === 'player2'
+                          ? '#d95757'
+                          : markerHere.owner === 'player1'
+                            ? '#4d8fd6'
+                            : '#b8bcc8';
+                      const badge = markerHere.isCharge
+                        ? '💣'
+                        : markerHere.revealed === false
+                          ? '❔'
+                          : markerHere.artifactId
+                            ? '◆'
+                            : markerHere.kind === 'common'
+                              ? null
+                              : SCENARIO_MARKER_ICON[markerHere.kind];
+                      const badgeX = x + HEX_SIZE * 0.58;
+                      const badgeY = y - HEX_SIZE * 0.58;
+                      return (
+                        <g>
+                          <title>
+                            {`${SCENARIO_MARKER_LABEL[markerHere.kind]}${
+                              markerHere.owner === 'player1'
+                                ? ' · Игрок 1'
+                                : markerHere.owner === 'player2'
+                                  ? ' · Игрок 2'
+                                  : ''
+                            }`}
+                          </title>
+                          <image
+                            href="/scenario/marker.png"
+                            x={x - HEX_SIZE * 1.08}
+                            y={y - HEX_SIZE * 1.08}
+                            width={HEX_SIZE * 2.16}
+                            height={HEX_SIZE * 2.16}
+                            opacity={markerHere.revealed === false ? 0.55 : 1}
+                            preserveAspectRatio="xMidYMid meet"
+                          />
+                          {/* Сторона маркера — цветной кант по краю Гекса. */}
+                          <path
+                            d={hexPath(x, y, HEX_SIZE * 0.9)}
+                            fill="none"
+                            stroke={ownerColor}
+                            strokeWidth={HEX_SIZE * 0.07}
+                            strokeLinejoin="round"
+                          />
+                          {badge && (
+                            <g
+                              transform={`rotate(${ICON_COUNTER_ROTATION} ${badgeX} ${badgeY})`}
+                            >
+                              <circle
+                                cx={badgeX}
+                                cy={badgeY}
+                                r={HEX_SIZE * 0.18}
+                                fill="#0a1220"
+                                stroke="#c9a227"
+                                strokeWidth={HEX_SIZE * 0.025}
+                              />
+                              <text
+                                x={badgeX}
+                                y={badgeY + HEX_SIZE * 0.065}
+                                textAnchor="middle"
+                                fontSize={HEX_SIZE * 0.2}
+                              >
+                                {badge}
+                              </text>
+                            </g>
+                          )}
+                          {markerHere.hp !== undefined && (
+                            <text
+                              x={x}
+                              y={y + HEX_SIZE * 0.9}
+                              textAnchor="middle"
+                              fontSize={HEX_SIZE * 0.2}
+                              fontWeight="bold"
+                              fill="#fff"
+                              stroke="#0a1220"
+                              strokeWidth={HEX_SIZE * 0.02}
+                              transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y + HEX_SIZE * 0.9})`}
+                            >
+                              {markerHere.hp}/{markerHere.maxHp ?? markerHere.hp}
+                            </text>
+                          )}
+                        </g>
+                      );
+                    })()}
                   </g>
                 )}
                 {unit && isUnitAnchor && (() => {
