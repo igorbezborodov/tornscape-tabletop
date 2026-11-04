@@ -4026,7 +4026,18 @@ export const specialActionAvailable = (
       return hexDistance(unit.position, marker.position) <= Math.max(1, tile.range);
     });
   }
-  if (category === 'whirlwind') return state.whirlwinds.length > 0;
+  if (category === 'whirlwind') {
+    return state.whirlwinds.some(
+      whirlwind =>
+        !whirlwind.special &&
+        investigateReaches(
+          state,
+          unit,
+          whirlwind.position,
+          Math.max(1, tile.range),
+        ),
+    );
+  }
   if (category === 'blind' || category === 'panicHex') {
     const radius = Math.max(1, tile.range);
     return deployedUnits(state.units).some(
@@ -19534,7 +19545,9 @@ export const useGameStore = create<GameState>((set, get) => ({
             enemy.player !== unit.player &&
             !enemy.dead &&
             enemy.hp > 0 &&
-            hexKey(unitFootprint(enemy, state.hexsonCenters).anchor) === optionId,
+            unitFootprint(enemy, state.hexsonCenters).hexes.some(
+              cell => hexKey(cell) === optionId,
+            ),
         );
         let units = state.units;
         let stats = state.stats;
@@ -21225,7 +21238,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           ) {
             continue;
           }
-          hexes.set(hexKey(unitFootprint(enemy, state.hexsonCenters).anchor), unitFootprint(enemy, state.hexsonCenters).anchor);
+          const footprint = unitFootprint(enemy, state.hexsonCenters);
+          for (const cell of footprint.hexes) {
+            hexes.set(hexKey(cell), cell);
+          }
         }
         if (hexes.size === 0) {
           log(`«${tile.name}»: в пределах дистанции нет врагов.`, 'Шаг 6');

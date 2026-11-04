@@ -216,11 +216,7 @@ export const specialActionTargets = (
         return false;
       }
       if (variableCost && ally.hp > availableFaith) return false;
-      return (
-        !infantryOnly ||
-        ally.size === 'infantry' ||
-        ally.size === 'largeInfantry'
-      );
+      return !infantryOnly || ally.size === 'infantry';
     });
   }
   if (category === 'reactivate') {
