@@ -196,11 +196,11 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
     // одно справа снизу; два Вихря по 4 Эфира — справа сверху и в центре.
     covers: [
       { x: 0.315, y: 0.35 },
-      { x: 0.1, y: 0.51 },
-      { x: 0.8, y: 0.66 },
+      { x: 0.02, y: 0.51 },
+      { x: 0.9, y: 0.66 },
     ],
     whirlwinds: [
-      { x: 0.825, y: 0.35, ether: 4, orientation: 3 },
+      { x: 0.9, y: 0.35, ether: 4, orientation: 3 },
       { x: 0.56, y: 0.635, ether: 4, orientation: 0 },
     ],
   },

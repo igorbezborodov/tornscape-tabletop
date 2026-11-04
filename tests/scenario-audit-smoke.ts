@@ -111,12 +111,12 @@ const deathField = prepareScenarioField('embraceOfDeath', grid.hexes, centers);
 const deathWhirlwinds = deathField.whirlwinds.map(
   whirlwind => `${whirlwind.position.q},${whirlwind.position.r}:${whirlwind.etherCrystals}`,
 );
-if (deathWhirlwinds.join('/') !== '14,0:4/8,2:4') {
+if (deathWhirlwinds.join('/') !== '15,2:4/8,2:4') {
   throw new Error(
     `Сценарий 11: неверная расстановка Вихрей ${deathWhirlwinds.join('/')}`,
   );
 }
-for (const coverCenter of ['11,-6', '8,-5', '9,4']) {
+for (const coverCenter of ['11,-6', '7,-7', '10,6']) {
   if (!deathField.terrain.has(coverCenter)) {
     throw new Error(`Сценарий 11: Укрытие ${coverCenter} не на месте`);
   }
