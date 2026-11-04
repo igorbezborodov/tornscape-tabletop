@@ -18,6 +18,7 @@ import {
   type GameState,
 } from '../../store/gameStore';
 import { actionById } from '../../lib/actions';
+import { itemRoleFit } from '../../lib/itemUtility';
 import { specialActionTargets } from '../../lib/specialActions';
 import { resolveAttack } from '../../lib/combat';
 import { hexDistance, hexKey, hexsonDistance, hexsonOf } from '../../lib/hex';
@@ -754,23 +755,65 @@ const boilerPositionBonus = (
   return best;
 };
 
+/**
+ * Будущая польза предметов, которые дают носителю новую возможность
+ * (например, Конденсатор Молний для миниатюры без дальней атаки).
+ */
+const supportItemPlanScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+): number => {
+  if (unit.isItem) return 0;
+  let best = 0;
+  const movement = unit.runMovement ?? unit.movement * 2;
+  for (const item of state.units) {
+    if (
+      item.player !== player ||
+      !item.isItem ||
+      !item.deployed ||
+      item.dead ||
+      item.hp <= 0 ||
+      item.boundToUnitId ||
+      item.reserve
+    ) {
+      continue;
+    }
+    const fit = itemRoleFit(item, unit);
+    if (fit <= 0) continue;
+    const distance = unitDistance(unit, item, state.hexsonCenters);
+    if (distance <= 1) {
+      best = Math.max(best, fit * 0.9);
+    } else if (distance <= movement + 1) {
+      best = Math.max(best, fit * 0.4);
+    } else if (distance <= movement * 3 + 1) {
+      best = Math.max(best, fit * 0.15 - distance * 0.02);
+    }
+  }
+  return Math.min(3, best);
+};
+
 const scoreTakeItemAction = (
   state: GameState,
   player: PlayerId,
   unit: Unit,
 ): number => {
-  if (!isBrugmar(unit)) return 2;
   let best = 2;
   for (const candidate of takeItemCandidates(state, unit)) {
     if (candidate.kind !== 'item') continue;
     const item = unitById(state, candidate.targetId);
-    const kind = item ? boilerKindOf(item) : null;
-    if (!kind) continue;
-    const need = boilerNeedScore(state, player, unit, kind);
-    const future = boilerFutureValue(state, unit, kind);
-    if (need > 0 || future > 0) {
-      best = Math.max(best, 2 + Math.max(0, need) * 1.1 + future);
+    if (!item) continue;
+    const kind = boilerKindOf(item);
+    if (kind) {
+      const need = boilerNeedScore(state, player, unit, kind);
+      const future = boilerFutureValue(state, unit, kind);
+      if (need > 0 || future > 0) {
+        best = Math.max(best, 2 + Math.max(0, need) * 1.1 + future);
+      }
+      continue;
     }
+    const fit = itemRoleFit(item, unit);
+    if (fit > 0) best = Math.max(best, 2 + fit * 1.2);
   }
   return best;
 };
@@ -821,13 +864,17 @@ const scoreTakeItemChoice = (
     const item = unitById(state, selected.targetId);
     const kind = item ? boilerKindOf(item) : null;
     const unit = unitById(state, pending.unitId);
-    if (!kind || !unit) return 3;
-    if (!isBrugmar(unit)) return 0;
-    return (
-      3 +
-      Math.max(0, boilerNeedScore(state, unit.player, unit, kind)) * 1.1 +
-      boilerFutureValue(state, unit, kind)
-    );
+    if (!unit || !item) return 3;
+    if (kind) {
+      if (!isBrugmar(unit)) return 0;
+      return (
+        3 +
+        Math.max(0, boilerNeedScore(state, unit.player, unit, kind)) * 1.1 +
+        boilerFutureValue(state, unit, kind)
+      );
+    }
+    const fit = itemRoleFit(item, unit);
+    return fit > 0 ? 3 + fit * 1.2 : 3;
   }
   if (!pending) return 2;
   const candidate = pending.candidates.find(
@@ -837,13 +884,17 @@ const scoreTakeItemChoice = (
   const item = unitById(state, candidate.targetId);
   const kind = item ? boilerKindOf(item) : null;
   const unit = unitById(state, pending.unitId);
-  if (!kind || !unit) return 2;
-  if (!isBrugmar(unit)) return 0;
-  return (
-    2 +
-    Math.max(0, boilerNeedScore(state, unit.player, unit, kind)) * 1.1 +
-    boilerFutureValue(state, unit, kind)
-  );
+  if (!unit || !item) return 2;
+  if (kind) {
+    if (!isBrugmar(unit)) return 0;
+    return (
+      2 +
+      Math.max(0, boilerNeedScore(state, unit.player, unit, kind)) * 1.1 +
+      boilerFutureValue(state, unit, kind)
+    );
+  }
+  const fit = itemRoleFit(item, unit);
+  return fit > 0 ? 2 + fit * 1.2 : 2;
 };
 
 const scoreActivation = (
@@ -886,7 +937,8 @@ const scoreActivation = (
     support * 0.7 +
     planBias +
     healerBias +
-    boilerPlanScore(state, player, unit)
+    boilerPlanScore(state, player, unit) +
+    supportItemPlanScore(state, player, unit)
   );
 };
 

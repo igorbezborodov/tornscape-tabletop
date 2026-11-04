@@ -275,6 +275,10 @@ import {
 } from '../lib/actionRolls';
 import { deployedUnits, unitFromRoster } from '../lib/unitFactory';
 import {
+  isCondenserItem,
+  itemRoleFit,
+} from '../lib/itemUtility';
+import {
   specialActionCategory,
   specialActionCost,
   specialActionTargets,
@@ -4254,16 +4258,21 @@ const autoDeployItemUnits = (
       );
       continue;
     }
-    const preferredAllies = state.units.filter(
+    const allAllies = state.units.filter(
       unit =>
         unit.player === item.player &&
         !unit.isItem &&
         unit.deployed &&
         !unit.reserve &&
         !unit.dead &&
-        unit.hp > 0 &&
-        (boilerKindOf(item) === null || hasKeyword(unit, 'БРУМГАР')),
+        unit.hp > 0,
     );
+    const boiler = boilerKindOf(item) !== null;
+    const fittedAllies = allAllies.filter(unit =>
+      boiler ? hasKeyword(unit, 'БРУМГАР') : itemRoleFit(item, unit) > 0,
+    );
+    const preferredAllies =
+      fittedAllies.length > 0 ? fittedAllies : allAllies;
     const candidates = state.grid.filter(
       candidate =>
         fitsInZone(zone, candidate, item.size, item.orientation) &&
@@ -4619,13 +4628,6 @@ export const boilerKindOf = (item: Unit): BoilerKind | null => {
 
 const isBoilerItem = (item: Unit): boolean =>
   Boolean(item.isItem && boilerKindOf(item));
-
-const isCondenserItem = (item: Unit): boolean =>
-  Boolean(
-    item.isItem &&
-      (/Конденсатор Молн/i.test(item.name) ||
-        item.abilities?.some(ability => /УДАР МОЛНИИ/i.test(ability.name))),
-  );
 
 /**
  * Действия, которые миниатюры-предметы дают союзникам:
