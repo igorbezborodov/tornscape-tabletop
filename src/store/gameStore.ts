@@ -19145,6 +19145,76 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
+      if (category === 'order' && choice.payload?.orderXTargetId) {
+        const orderTarget = state.units.find(
+          item => item.id === choice.payload?.orderXTargetId,
+        );
+        const x = Number(optionId.replace(/^x:/, ''));
+        const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+        const available = state.faithByDomain[unit.player][domain] ?? 0;
+        if (
+          !orderTarget ||
+          !Number.isFinite(x) ||
+          x < orderTarget.hp ||
+          x > available ||
+          !specialActionTargets(state, unit, tile).some(
+            item => item.id === orderTarget.id,
+          )
+        ) {
+          set({ pendingAbilityChoice: null });
+          log(`«${tile.name}»: неверно выбрано X.`, 'Шаг 6');
+          return;
+        }
+        const activatedNow = orderTarget.activated;
+        const units = state.units.map(item =>
+          item.id === orderTarget.id
+            ? {
+                ...item,
+                activated: false,
+                reactivations: activatedNow
+                  ? item.reactivations + 1
+                  : item.reactivations,
+              }
+            : item,
+        );
+        set({
+          units,
+          faithByDomain: payDomainCost(
+            unit.player,
+            { [domain]: x },
+            state.faithByDomain,
+          ),
+          faithMarkers: {
+            ...state.faithMarkers,
+            [unit.player]: Math.max(0, state.faithMarkers[unit.player] - x),
+          },
+          pendingReactivation: {
+            unitId: orderTarget.id,
+            player: orderTarget.player,
+          },
+          pendingAbilityChoice: null,
+          activation: state.activation
+            ? {
+                ...state.activation,
+                usage: {
+                  actionIds: [...state.activation.usage.actionIds, tile.id],
+                  attackUsed: state.activation.usage.attackUsed,
+                  timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                },
+                selectedActionId: null,
+                selectedTargetId: null,
+                targetIds: [],
+                reachable: [],
+              }
+            : null,
+          reachable: [],
+        });
+        log(
+          `«${tile.name}»: X = ${x}; оплачено ${x} Веры «${DOMAIN_LABEL[domain]}»; «${orderTarget.name}» реактивируется.`,
+          'Шаг 6',
+        );
+        return;
+      }
       if (category === 'bane') {
         const target = state.units.find(
           item =>
@@ -19783,12 +19853,50 @@ export const useGameStore = create<GameState>((set, get) => ({
       } else if (category === 'reactivate' || category === 'order') {
         if (category === 'order') {
           const orderText = `${tile.description ?? ''} ${tile.name}`;
+          const variableCost = /Стоимость Веры:\s*X/i.test(orderText);
           let cost = specialOrderFaithCost(tile);
-          if (
-            cost === 0 &&
-            /Стоимость Веры:\s*X/i.test(orderText)
-          ) {
-            cost = target.hp;
+          if (variableCost) {
+            const domain =
+              unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
+            const available = state.faithByDomain[unit.player][domain] ?? 0;
+            if (target.hp > available) {
+              entries.push(
+                `«${tile.name}»: для «${target.name}» нужно X ≥ ${target.hp}, а Веры «${DOMAIN_LABEL[domain]}» только ${available}.`,
+              );
+              set({ pendingAbilityChoice: null });
+              addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
+              return;
+            }
+            set({
+              pendingAbilityChoice: {
+                id: 'specialAction',
+                unitId: unit.id,
+                player: unit.player,
+                title: `${tile.name}: выберите X`,
+                description: `X — стоимость Веры; HP цели должно быть не больше X.`,
+                options: Array.from(
+                  { length: available - target.hp + 1 },
+                  (_, index) => {
+                    const x = target.hp + index;
+                    return {
+                      id: `x:${x}`,
+                      label: `X = ${x}`,
+                      detail: `${x} Веры · «${target.name}»`,
+                    };
+                  },
+                ),
+                payload: {
+                  ...choice.payload,
+                  category,
+                  orderXTargetId: target.id,
+                },
+              },
+            });
+            log(
+              `«${tile.name}»: выберите X (не меньше ${target.hp}).`,
+              'Шаг 6',
+            );
+            return;
           }
           if (cost > 0) {
             const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';

@@ -225,17 +225,18 @@ export const specialActionTargets = (
   }
   if (category === 'reactivate') {
     const incubus = /ЖЕСТОКИЙ ПРИКАЗ/i.test(tile.name);
+    const hexsonRange = /МАСТЕР КОНТРОЛЯ/i.test(tile.name);
     const range = specialActionRange(tile);
     const origin = unitFootprint(unit, state.hexsonCenters);
     return allies.filter(ally => {
       if (ally.id === unit.id) return false;
-      if (
-        range > 0 &&
-        minHexsonDistanceBetween(
-          origin,
-          unitFootprint(ally, state.hexsonCenters),
-        ) > range
-      ) {
+      const distance = hexsonRange
+        ? minHexsonDistanceBetween(
+            origin,
+            unitFootprint(ally, state.hexsonCenters),
+          )
+        : unitDistance(unit, ally, state.hexsonCenters);
+      if (range > 0 && distance > range) {
         return false;
       }
       if (incubus) {

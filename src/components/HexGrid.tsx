@@ -2203,6 +2203,29 @@ const HexGrid = () => {
                           );
                         });
                       })()}
+                      {unit.inspiredUntilTurn && (
+                        <g>
+                          <title>«Вдохновение»: +1 красный кубик</title>
+                          <circle
+                            cx={centerX + iconRadius * 0.78}
+                            cy={centerY + iconRadius * 0.78}
+                            r={HEX_SIZE * 0.2}
+                            fill="#c9a227"
+                            stroke="#0a1220"
+                            strokeWidth={HEX_SIZE * 0.025}
+                          />
+                          <text
+                            x={centerX + iconRadius * 0.78}
+                            y={centerY + iconRadius * 0.78 + HEX_SIZE * 0.07}
+                            textAnchor="middle"
+                            fontSize={HEX_SIZE * 0.22}
+                            fontWeight="bold"
+                            fill="#1a1408"
+                          >
+                            +1
+                          </text>
+                        </g>
+                      )}
                       {markerOnUnit && (
                         <g>
                           <circle

@@ -356,6 +356,13 @@ export const checkActionLegality = (
     };
   }
 
+  if (tile.kind === 'raidMove' && !usage.attackUsed) {
+    return {
+      allowed: false,
+      reason: '«Налёт»: сначала нужно использовать Атаку, затем второе движение.',
+    };
+  }
+
   if (usage.actionIds.includes(tile.id)) {
     return { allowed: false, reason: `Действие «${tile.name}» уже использовано в этой Активации.` };
   }

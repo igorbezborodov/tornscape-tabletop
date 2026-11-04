@@ -132,11 +132,25 @@ if (!state.activation?.usage.actionIds.includes(raid.id)) {
   throw new Error('«Налёт» не отмечен использованным');
 }
 
-// Второе движение не должно запускать новую цепочку Атак.
+// Второе движение нельзя начать до Атаки.
+store.getState().selectAction(secondMove.id);
+state = store.getState();
+if (state.activation?.selectedActionId === secondMove.id) {
+  throw new Error('Второе движение «Налёта» открылось до Атаки');
+}
+store.setState({
+  ...state,
+  activation: state.activation
+    ? {
+        ...state.activation,
+        usage: { ...state.activation.usage, attackUsed: true },
+      }
+    : null,
+});
 store.getState().selectAction(secondMove.id);
 state = store.getState();
 if (state.activation?.selectedActionId !== secondMove.id) {
-  throw new Error('Второе движение «Налёта» не открылось');
+  throw new Error('Второе движение «Налёта» не открылось после Атаки');
 }
 
 console.log('OK: «Налёт» — 5 Гексов, стоимость, Атака и второе движение');
