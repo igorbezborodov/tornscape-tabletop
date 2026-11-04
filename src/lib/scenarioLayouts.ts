@@ -192,16 +192,16 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
 
   embraceOfDeath: {
     zones: 'topBottom',
+    // По официальной схеме: два Укрытия слева (верхнее и нижнее),
+    // одно справа снизу; два Вихря по 4 Эфира — справа сверху и в центре.
     covers: [
-      { x: 0.16, y: 0.39 },
-      { x: 0.3, y: 0.68 },
-      { x: 0.63, y: 0.5 },
+      { x: 0.315, y: 0.35 },
+      { x: 0.1, y: 0.51 },
+      { x: 0.8, y: 0.66 },
     ],
     whirlwinds: [
-      { x: 0.438, y: 0.37, ether: 3, orientation: 2 },
-      { x: 0.212, y: 0.495, ether: 3, orientation: 1 },
-      { x: 0.769, y: 0.505, ether: 3, orientation: 1 },
-      { x: 0.692, y: 0.615, ether: 3, orientation: 4 },
+      { x: 0.825, y: 0.35, ether: 4, orientation: 3 },
+      { x: 0.56, y: 0.635, ether: 4, orientation: 0 },
     ],
   },
 

@@ -104,18 +104,19 @@ for (const coverCenter of ['13,-9', '3,-1', '10,6']) {
   }
 }
 
-// Сценарий 11: по официальной схеме на поле четыре Вихря с запасом 3,
-// а не два с запасом 4. Раскладка совпадает со «Встречным Боем».
+// Сценарий 11: по официальной схеме два Вихря с запасом 4 —
+// справа сверху и в центре снизу; три Укрытия: слева сверху,
+// слева снизу и справа снизу.
 const deathField = prepareScenarioField('embraceOfDeath', grid.hexes, centers);
 const deathWhirlwinds = deathField.whirlwinds.map(
   whirlwind => `${whirlwind.position.q},${whirlwind.position.r}:${whirlwind.etherCrystals}`,
 );
-if (deathWhirlwinds.join('/') !== '12,-4:3/8,-5:3/12,3:3/9,4:3') {
+if (deathWhirlwinds.join('/') !== '14,0:4/8,2:4') {
   throw new Error(
     `Сценарий 11: неверная расстановка Вихрей ${deathWhirlwinds.join('/')}`,
   );
 }
-for (const coverCenter of ['10,-9', '6,-3', '11,1']) {
+for (const coverCenter of ['11,-6', '8,-5', '9,4']) {
   if (!deathField.terrain.has(coverCenter)) {
     throw new Error(`Сценарий 11: Укрытие ${coverCenter} не на месте`);
   }
