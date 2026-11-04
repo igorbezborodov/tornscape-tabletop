@@ -247,9 +247,9 @@ export const SCENARIO_SCHEMES: Record<ScenarioId, ScenarioScheme> = {
   embraceOfDeath: {
     zoneShare: 0.22,
     coverKind: 'ruins',
-    coverCount: 2,
+    coverCount: 3,
     hazard: { kind: 'swamp', count: 8 },
-    whirlwinds: { count: 3, ether: 3 },
+    whirlwinds: { count: 4, ether: 3 },
     markers: [
       {
         kind: 'common',
