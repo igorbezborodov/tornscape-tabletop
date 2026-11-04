@@ -53,13 +53,11 @@ import {
 } from '../types/game';
 import {
   HEXSON_DIRS,
-  HEX_SIZE,
   generateBattleTerrain,
   hexDistance,
   hexKey,
   hexNeighbors,
   hexesOfHexson,
-  hexToPixel,
   hexsonDistance,
   hexsonNeighbors,
   hexsonOf,
@@ -274,6 +272,11 @@ import {
   rerollActionRollDice,
 } from '../lib/actionRolls';
 import { deployedUnits, unitFromRoster } from '../lib/unitFactory';
+import {
+  deathFogRadiusForTurn,
+  isPositionInDeathFog,
+  isUnitInDeathFog,
+} from '../lib/deathFog';
 import {
   isCondenserItem,
   itemRoleFit,
@@ -6426,6 +6429,37 @@ type EndTurnScenarioResult = {
   logs: Array<{ text: string; step?: string }>;
 };
 
+/** Засчитывает убийство Эфирной Нежити по правилам сценария 11. */
+const creditUndeadKill = (
+  stats: GameState['stats'],
+  damageBy: Partial<Record<PlayerId, number>> | undefined,
+): GameState['stats'] => {
+  const player1Damage = damageBy?.player1 ?? 0;
+  const player2Damage = damageBy?.player2 ?? 0;
+  if (player1Damage === player2Damage) {
+    return {
+      ...stats,
+      player1: {
+        ...stats.player1,
+        etherUndeadKills: stats.player1.etherUndeadKills + 1,
+      },
+      player2: {
+        ...stats.player2,
+        etherUndeadKills: stats.player2.etherUndeadKills + 1,
+      },
+    };
+  }
+  const winner: PlayerId =
+    player1Damage > player2Damage ? 'player1' : 'player2';
+  return {
+    ...stats,
+    [winner]: {
+      ...stats[winner],
+      etherUndeadKills: stats[winner].etherUndeadKills + 1,
+    },
+  };
+};
+
 /**
  * Сценарные правила Фазы VI: Доминация, Саботаж, Смертоносный Туман
  * и ход Эфирной Нежити. Возвращает изменения до перехода к следующему ходу.
@@ -6436,10 +6470,20 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
   let markers = state.scenarioMarkers;
   const logs: Array<{ text: string; step?: string }> = [];
 
-  const applyDamage = (unitId: string, amount: number, label: string): void => {
+  const applyDamage = (
+    unitId: string,
+    amount: number,
+    label: string,
+    damageType?: DamageType,
+  ): void => {
     const target = units.find(unit => unit.id === unitId);
     if (!target || target.hp <= 0 || target.dead) return;
-    const result = damageUnit({ ...state, units, stats }, unitId, amount);
+    const result = damageUnit(
+      { ...state, units, stats },
+      unitId,
+      amount,
+      damageType ? { damageType } : undefined,
+    );
     units = result.units;
     stats = result.stats;
     logs.push(...result.logs.map(text => ({ text: `${label}: ${text}`, step: 'Фаза VI' })));
@@ -6551,25 +6595,64 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
   }
 
   if (state.scenario === 'embraceOfDeath' && state.turn >= 2) {
-    const threshold = state.turn <= 3 ? 1 : state.turn <= 5 ? 2 : 3;
-    const ys = state.grid.map(hex => hexToPixel(hex).y);
-    const minY = Math.min(...ys);
-    const maxY = Math.max(...ys);
+    const radius = deathFogRadiusForTurn(state.turn);
     let affected = 0;
     for (const unit of deployedUnits(units)) {
-      const y = hexToPixel(unit.position).y;
-      // Гексон выше одного ряда Гексов: расстояние до длинного края
-      // измеряется в Гексонах, а не в отдельных рядах Гексов.
-      const edgeDistance =
-        Math.min(y - minY, maxY - y) / (HEX_SIZE * 4.5);
-      if (edgeDistance > threshold) continue;
+      if (
+        !isUnitInDeathFog(
+          unit,
+          state.deploymentZones,
+          radius,
+          state.hexsonCenters,
+        )
+      ) {
+        continue;
+      }
       const marked = addStateMarker(unit, 'poisoned');
       units = units.map(item => (item.id === unit.id ? marked.unit : item));
       affected += 1;
-      applyDamage(unit.id, 2, 'Смертоносный Туман (Ядовитый урон)');
+      applyDamage(
+        unit.id,
+        2,
+        'Смертоносный Туман (Ядовитый урон)',
+        'poison',
+      );
+    }
+    // Маркер Нежити — тоже Миниатюра, но у него нет Unit-записи.
+    const undeadMarker = markers.find(
+      marker => marker.kind === 'undead' && (marker.hp ?? 0) > 0,
+    );
+    if (
+      undeadMarker &&
+      isPositionInDeathFog(
+        undeadMarker.position,
+        state.deploymentZones,
+        radius,
+        state.hexsonCenters,
+      )
+    ) {
+      const hp = Math.max(0, (undeadMarker.hp ?? 0) - 2);
+      markers =
+        hp > 0
+          ? markers.map(marker =>
+              marker.id === undeadMarker.id ? { ...marker, hp } : marker,
+            )
+          : markers.filter(marker => marker.id !== undeadMarker.id);
+      if (hp <= 0) {
+        // Убийство засчитывается по накопленному игроками урону.
+        stats = creditUndeadKill(stats, undeadMarker.damageBy);
+      }
+      affected += 1;
+      logs.push({
+        text:
+          hp > 0
+            ? `Смертоносный Туман: Эфирная Нежить теряет 2 Жизни (${hp}/${undeadMarker.maxHp ?? 20}).`
+            : 'Смертоносный Туман уничтожил Эфирную Нежить.',
+        step: 'Фаза VI',
+      });
     }
     logs.push({
-      text: `Смертоносный Туман: конец хода ${state.turn}, зона ${threshold} Гекс. от длинных краёв, задето миниатюр: ${affected}.`,
+      text: `Смертоносный Туман: конец хода ${state.turn}, зона ${radius} Гекс. от длинных краёв, задето миниатюр: ${affected}.`,
       step: 'Фаза VI',
     });
   }
@@ -6578,36 +6661,68 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
     const undead = markers.find(marker => marker.kind === 'undead' && (marker.hp ?? 0) > 0);
     const targets = deployedUnits(units);
     if (undead && targets.length > 0) {
-      const nearest = [...targets].sort(
-        (a, b) => hexDistance(undead.position, a.position) - hexDistance(undead.position, b.position),
-      )[0];
+      const footprints = new Map(
+        targets.map(target => [
+          target.id,
+          unitFootprint(target, state.hexsonCenters),
+        ]),
+      );
+      const distanceToTarget = (point: HexCoord, target: Unit): number =>
+        Math.min(
+          ...(footprints.get(target.id)?.hexes ?? [target.position]).map(hex =>
+            hexDistance(point, hex),
+          ),
+        );
+      const distances = targets.map(target => ({
+        target,
+        distance: distanceToTarget(undead.position, target),
+      }));
+      const nearestDistance = Math.min(...distances.map(entry => entry.distance));
+      const nearestCandidates = distances.filter(
+        entry => entry.distance === nearestDistance,
+      );
+      // При равной дистанции выбор случаен — как бросок Инициативы.
+      const nearest =
+        nearestCandidates[
+          Math.floor(Math.random() * nearestCandidates.length)
+        ]!.target;
+      const occupied = new Set(
+        [...footprints.values()].flatMap(footprint =>
+          footprint.hexes.map(hexKey),
+        ),
+      );
       let position = undead.position;
-      for (let stepIndex = 0; stepIndex < 4; stepIndex++) {
-        const options = hexNeighbors(position).filter(inBounds);
+      // «Бег 7»: в конце хода Нежить преследует ближайшую Миниатюру.
+      for (let stepIndex = 0; stepIndex < 7; stepIndex++) {
+        const options = hexNeighbors(position)
+          .filter(inBounds)
+          .filter(hex => !occupied.has(hexKey(hex)));
         if (options.length === 0) break;
+        const currentDistance = distanceToTarget(position, nearest);
         const bestDistance = Math.min(
-          ...options.map(option => hexDistance(option, nearest.position)),
+          ...options.map(option => distanceToTarget(option, nearest)),
         );
+        if (bestDistance >= currentDistance) break;
         const best = options.filter(
-          option => hexDistance(option, nearest.position) === bestDistance,
+          option => distanceToTarget(option, nearest) === bestDistance,
         );
-        const next = best[Math.floor(Math.random() * best.length)];
-        if (hexDistance(next, nearest.position) >= hexDistance(position, nearest.position)) {
-          break;
-        }
-        position = next;
+        position = best[Math.floor(Math.random() * best.length)]!;
       }
       markers = markers.map(marker =>
         marker.id === undead.id ? { ...marker, position } : marker,
       );
-      if (hexDistance(position, undead.position) > 0) {
+      if (hexKey(position) !== hexKey(undead.position)) {
         logs.push({
           text: `Эфирная Нежить перемещается к «${nearest.name}»: ${hexKey(undead.position)} → ${hexKey(position)}.`,
           step: 'Фаза VI',
         });
       }
-      const targetFootprint = unitFootprint(nearest, state.hexsonCenters);
-      if (targetFootprint.hexes.some(hex => hexDistance(hex, position) <= 1)) {
+      const targetFootprint = footprints.get(nearest.id);
+      if (
+        targetFootprint?.hexes.some(
+          hex => hexDistance(hex, position) <= 1,
+        )
+      ) {
         const attackDice = rollPool({ attack: 3, agility: 2, mastery: 1 });
         const nearestDefense = scenarioDefensePool(nearest);
         const defenseDice = rollPool({
@@ -6624,10 +6739,12 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
         ).length;
         const damage = Math.max(0, attackSuccesses - defenseSuccesses) * 2;
         logs.push({
-          text: `Эфирная Нежить атакует «${nearest.name}»: 3 Кубика Атаки → ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} урона.`,
+          text: `Эфирная Нежить атакует «${nearest.name}» (Удар Когтями): 3 Кубика Атаки, 1 Мастерства, 2 Ловкости → ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} ядовитого урона.`,
           step: 'Фаза VI',
         });
-        if (damage > 0) applyDamage(nearest.id, damage, 'Удар Когтями');
+        if (damage > 0) {
+          applyDamage(nearest.id, damage, 'Удар Когтями', 'poison');
+        }
       }
     }
   }
@@ -25195,7 +25312,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       const defenseSuccesses = defenseDice.filter(
         die => die.type === 'defense' && die.face !== 'blank',
       ).length;
-      const damage = Math.max(0, attackSuccesses - defenseSuccesses) * (tile.damage ?? 1);
+      // Эфирная Нежить игнорирует урон и эффекты Ментальных источников.
+      const mentalImmune =
+        markerTarget.kind === 'undead' && tile.damageType === 'mental';
+      const damage = mentalImmune
+        ? 0
+        : Math.max(0, attackSuccesses - defenseSuccesses) *
+          (tile.damage ?? 1);
 
       // «Жатва Отраакса»: союзная миниатюра в смежном с Пленником Гексе
       // может принять весь урон вместо маркера.
@@ -25268,36 +25391,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       if (killed) {
         if (markerTarget.kind === 'undead') {
-          const damageBy = markerTarget.damageBy ?? {};
-          const player1Damage = (damageBy.player1 ?? 0) + (attacker.player === 'player1' ? damage : 0);
-          const player2Damage = (damageBy.player2 ?? 0) + (attacker.player === 'player2' ? damage : 0);
-          const winner: PlayerId | null =
-            player1Damage === player2Damage
-              ? null
-              : player1Damage > player2Damage
-                ? 'player1'
-                : 'player2';
-          if (winner) {
-            stats = {
-              ...stats,
-              [winner]: {
-                ...stats[winner],
-                etherUndeadKills: stats[winner].etherUndeadKills + 1,
-              },
-            };
-          } else {
-            stats = {
-              ...stats,
-              player1: {
-                ...stats.player1,
-                etherUndeadKills: stats.player1.etherUndeadKills + 1,
-              },
-              player2: {
-                ...stats.player2,
-                etherUndeadKills: stats.player2.etherUndeadKills + 1,
-              },
-            };
-          }
+          stats = creditUndeadKill(stats, {
+            ...(markerTarget.damageBy ?? {}),
+            [attacker.player]:
+              (markerTarget.damageBy?.[attacker.player] ?? 0) + damage,
+          });
         } else if (markerTarget.homeOwner) {
           stats = {
             ...stats,
@@ -25347,7 +25445,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           step: 'Шаг 2',
         },
         {
-          text: `Шаг 6: защита → ${describeDice(defenseDice)}; ${damage} урона.`,
+          text: mentalImmune
+            ? `Шаг 6: защита → ${describeDice(defenseDice)}; ${markerName} игнорирует Ментальный урон.`
+            : `Шаг 6: защита → ${describeDice(defenseDice)}; ${damage} урона.`,
           step: 'Шаг 6',
         },
         {

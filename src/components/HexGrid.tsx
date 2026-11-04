@@ -12,6 +12,7 @@ import {
   unitFootprint,
 } from '../lib/footprint';
 import { zoneHexKeys } from '../lib/setup';
+import { deathFogHexKeysFor, deathFogRadiusForTurn } from '../lib/deathFog';
 import { hexChoiceKey } from '../lib/hexChoice';
 import { formatDicePoolDetailed } from '../lib/actionPresentation';
 import { MINI_STATUS_IMAGE, STATE_MARKER_IMAGE } from '../lib/statusIcons';
@@ -115,6 +116,7 @@ const buttonStyle: CSSProperties = {
 const HexGrid = () => {
   const gameState = useGameStore();
   const {
+    scenario,
     grid,
     hexsonCenters,
     terrain,
@@ -172,6 +174,21 @@ const HexGrid = () => {
     selectAttackTarget,
     selectWhirlwindForMovement,
   } = gameState;
+
+  const deathFogRadius =
+    scenario === 'embraceOfDeath' ? deathFogRadiusForTurn(turn) : 0;
+  const deathFogHexKeys = useMemo(
+    () =>
+      deathFogRadius > 0
+        ? deathFogHexKeysFor(
+            grid,
+            deploymentZones,
+            deathFogRadius,
+            hexsonCenters,
+          )
+        : new Set<string>(),
+    [deathFogRadius, deploymentZones, grid, hexsonCenters],
+  );
 
   const [selectedDeployId, setSelectedDeployId] = useState<string | null>(null);
   const [pendingMovePath, setPendingMovePath] = useState<HexCoord[]>([]);
@@ -1525,6 +1542,8 @@ const HexGrid = () => {
       if (terrainAt && isHazardTerrain(terrainAt.type)) fill = 'transparent';
       else if (terrainAt && isCoverTerrain(terrainAt.type)) fill = '#2a4a2a';
     }
+    // «В Объятия Смерти»: ряды у длинных краёв накрывает Смертоносный Туман.
+    if (deathFogHexKeys.has(key)) fill = '#4a1d24';
     if (returnZoneKeys.has(key)) fill = '#2f5a45';
     if (godHexKeys.has(key)) fill = '#4a3f6a';
     if (ghostGateOptionKeys.has(key)) fill = '#3f5a6a';
@@ -1835,8 +1854,12 @@ const HexGrid = () => {
                 key={`base-${key}`}
                 d={hexPath(x, y, HEX_SIZE - HEX_INSET)}
                 fill={hexFill(key, unit, terrain.get(key))}
-                stroke="#3a4a5d"
-                strokeWidth={GRID_STROKE}
+                stroke={
+                  deathFogHexKeys.has(key) ? '#b03a46' : '#3a4a5d'
+                }
+                strokeWidth={
+                  deathFogHexKeys.has(key) ? GRID_STROKE * 1.7 : GRID_STROKE
+                }
                 onClick={() => handleClick(hex)}
                 onPointerEnter={() => {
                   if (unit) setHoveredUnitId(unit.id);
@@ -1996,56 +2019,99 @@ const HexGrid = () => {
                     {targetSet.has(markerHere.id) && (
                       <circle
                         cx={x}
-                        cy={y - UNIT_RADIUS * 0.85}
-                        r={HEX_SIZE * 0.52}
+                        cy={
+                          markerHere.kind === 'undead'
+                            ? y
+                            : y - UNIT_RADIUS * 0.85
+                        }
+                        r={
+                          markerHere.kind === 'undead'
+                            ? HEX_SIZE * 0.82
+                            : HEX_SIZE * 0.52
+                        }
                         fill="none"
                         stroke="#ffd166"
                         strokeWidth={HEX_SIZE * 0.05}
                       />
                     )}
-                    <circle
-                      cx={x}
-                      cy={y - UNIT_RADIUS * 0.85}
-                      r={HEX_SIZE * 0.42}
-                      fill={
-                        markerHere.owner === 'player2'
-                          ? '#8a4a4a'
-                          : markerHere.owner === 'player1'
-                            ? '#4a6a8a'
-                            : '#5a5a70'
-                      }
-                      stroke="#0a1220"
-                      strokeWidth={HEX_SIZE * 0.03}
-                    />
-                    <text
-                      x={x}
-                      y={y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.13}
-                      textAnchor="middle"
-                      fontSize={HEX_SIZE * 0.5}
-                      transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.13})`}
-                    >
-                      {markerHere.isCharge
-                        ? '💣'
-                        : markerHere.revealed === false
-                          ? '❔'
-                          : markerHere.artifactId
-                            ? '◆'
-                            : SCENARIO_MARKER_ICON[markerHere.kind]}
-                    </text>
-                    {markerHere.hp !== undefined && (
-                      <text
-                        x={x}
-                        y={y - UNIT_RADIUS * 1.3}
-                        textAnchor="middle"
-                        fontSize={HEX_SIZE * 0.2}
-                        fontWeight="bold"
-                        fill="#fff"
-                        stroke="#0a1220"
-                        strokeWidth={HEX_SIZE * 0.02}
-                        transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - UNIT_RADIUS * 1.3})`}
-                      >
-                        {markerHere.hp}/{markerHere.maxHp ?? markerHere.hp}
-                      </text>
+                    {markerHere.kind === 'undead' ? (
+                      <g>
+                        <title>
+                          {`Эфирная Нежить «Ноктиис»: ${markerHere.hp ?? 0}/${
+                            markerHere.maxHp ?? markerHere.hp ?? 0
+                          }, Защита ${markerHere.defense ?? 2}`}
+                        </title>
+                        {/* Токен — «шильдик» Гекса, поэтому не контр-вращается:
+                            его шестигранник совпадает с сеткой поля. */}
+                        <image
+                          href="/scenario/undead.png"
+                          x={x - HEX_SIZE * 1.05}
+                          y={y - HEX_SIZE * 1.05}
+                          width={HEX_SIZE * 2.1}
+                          height={HEX_SIZE * 2.1}
+                          preserveAspectRatio="xMidYMid meet"
+                        />
+                        <text
+                          x={x}
+                          y={y + HEX_SIZE * 0.9}
+                          textAnchor="middle"
+                          fontSize={HEX_SIZE * 0.22}
+                          fontWeight="bold"
+                          fill="#fff"
+                          stroke="#0a1220"
+                          strokeWidth={HEX_SIZE * 0.02}
+                          transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y + HEX_SIZE * 0.9})`}
+                        >
+                          {markerHere.hp ?? 0}/{markerHere.maxHp ?? markerHere.hp ?? 0}
+                        </text>
+                      </g>
+                    ) : (
+                      <g>
+                        <circle
+                          cx={x}
+                          cy={y - UNIT_RADIUS * 0.85}
+                          r={HEX_SIZE * 0.42}
+                          fill={
+                            markerHere.owner === 'player2'
+                              ? '#8a4a4a'
+                              : markerHere.owner === 'player1'
+                                ? '#4a6a8a'
+                                : '#5a5a70'
+                          }
+                          stroke="#0a1220"
+                          strokeWidth={HEX_SIZE * 0.03}
+                        />
+                        <text
+                          x={x}
+                          y={y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.13}
+                          textAnchor="middle"
+                          fontSize={HEX_SIZE * 0.5}
+                          transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - UNIT_RADIUS * 0.85 + HEX_SIZE * 0.13})`}
+                        >
+                          {markerHere.isCharge
+                            ? '💣'
+                            : markerHere.revealed === false
+                              ? '❔'
+                              : markerHere.artifactId
+                                ? '◆'
+                                : SCENARIO_MARKER_ICON[markerHere.kind]}
+                        </text>
+                        {markerHere.hp !== undefined && (
+                          <text
+                            x={x}
+                            y={y - UNIT_RADIUS * 1.3}
+                            textAnchor="middle"
+                            fontSize={HEX_SIZE * 0.2}
+                            fontWeight="bold"
+                            fill="#fff"
+                            stroke="#0a1220"
+                            strokeWidth={HEX_SIZE * 0.02}
+                            transform={`rotate(${ICON_COUNTER_ROTATION} ${x} ${y - UNIT_RADIUS * 1.3})`}
+                          >
+                            {markerHere.hp}/{markerHere.maxHp ?? markerHere.hp}
+                          </text>
+                        )}
+                      </g>
                     )}
                   </g>
                 )}
@@ -3469,6 +3535,28 @@ const HexGrid = () => {
       }}>
         Колесо мыши — зум, перетаскивание — панорама
       </div>
+
+      {deathFogRadius > 0 && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 34,
+            right: 60,
+            padding: '6px 10px',
+            border: '1px solid #b03a46',
+            borderRadius: 7,
+            background: 'rgba(74, 29, 36, 0.94)',
+            color: '#ffd7dc',
+            fontSize: 12,
+            lineHeight: 1.3,
+            maxWidth: 'calc(100% - 84px)',
+            pointerEvents: 'none',
+          }}
+        >
+          Смертоносный Туман: {deathFogRadius} Гекс. от длинных краёв · 2
+          ядовитого урона и «Отравлен» в конце хода
+        </div>
+      )}
     </div>
   );
 };
