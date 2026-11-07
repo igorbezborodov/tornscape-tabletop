@@ -322,6 +322,130 @@ const quickUnitValue = (unit: Unit): number =>
   unit.hp / Math.max(1, unit.maxHp);
 
 /**
+ * Насколько опасна и ценна вражеская миниатюра как цель фокуса.
+ *
+ * Раньше бот видел только «ценность при добивании»: дорогая цель на полном
+ * здоровье почти не отличалась от дешёвой. Теперь учитывается постоянная
+ * угроза — особенно дальнобойные миниатюры вроде Тяжёлого Стреломета,
+ * которые бот должен снимать первыми, а не прятаться от них.
+ */
+const enemyFocusValue = (state: GameState, enemy: Unit): number => {
+  const attackTiles = (enemy.attackTiles ?? []).filter(
+    tile => tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
+  );
+  const rangedTiles = attackTiles.filter(tile => tile.kind === 'rangedAttack');
+  const maxRangedRange = rangedTiles.reduce(
+    (best, tile) => Math.max(best, tile.range ?? 0),
+    0,
+  );
+  const maxDamage = attackTiles.reduce(
+    (best, tile) => Math.max(best, tile.damage ?? 1),
+    0,
+  );
+  const carrier = state.scenarioMarkers.some(
+    marker => marker.carrierUnitId === enemy.id,
+  );
+  return (
+    quickUnitValue(enemy) +
+    unitSupportValue(enemy) * 0.25 +
+    (enemy.isLeader ? 1.2 : 0) +
+    (carrier ? 2.2 : 0) +
+    (rangedTiles.length > 0
+      ? 1.2 + Math.min(2, maxRangedRange * 0.4)
+      : 0) +
+    Math.min(1.2, maxDamage * 0.2) +
+    (enemy.hp * 2 <= enemy.maxHp ? 0.5 : 0) -
+    (enemy.stateMarkers.includes('stunned') ? 0.4 : 0)
+  );
+};
+
+/** Главная цель фокуса: самая опасная живая вражеская миниатюра. */
+const focusTargetFor = (
+  state: GameState,
+  player: PlayerId,
+): Unit | undefined => {
+  let best: Unit | undefined;
+  let bestValue = Number.NEGATIVE_INFINITY;
+  for (const enemy of enemiesOf(state, player)) {
+    const value = enemyFocusValue(state, enemy);
+    if (
+      value > bestValue ||
+      (value === bestValue && best && enemy.id < best.id)
+    ) {
+      best = enemy;
+      bestValue = value;
+    }
+  }
+  return best;
+};
+
+const maxRangedRangeFor = (unit: Unit): number =>
+  (unit.attackTiles ?? []).reduce(
+    (best, tile) =>
+      tile.kind === 'rangedAttack' ? Math.max(best, tile.range ?? 0) : best,
+    0,
+  );
+
+/**
+ * Оценка стрелковой позиции по главной цели: стоять там, откуда её видно и
+ * можно достать, а не просто держаться на дистанции от ближайшего врага.
+ */
+const rangedFocusPositionScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  hex: HexCoord,
+): number => {
+  if (!isRangedUnit(unit)) return 0;
+  const moved = { ...unit, position: hex };
+  const range = maxRangedRangeFor(unit);
+  if (range <= 0) return 0;
+  const focus = focusTargetFor(state, player);
+  if (!focus) return 0;
+  const distance = attackDistance(
+    moved,
+    focus,
+    state.hexsonCenters,
+    'ranged',
+  );
+  const visible = canSeeInState(state, moved, focus).visible;
+  if (distance <= range && visible) {
+    return (
+      1.6 +
+      Math.min(2.4, enemyFocusValue(state, focus) * 0.25) +
+      (focus.hp * 2 <= focus.maxHp ? 0.4 : 0)
+    );
+  }
+  // Если цель ещё вне дальности, позиция тем лучше, чем ближе к ней.
+  // Это тянет стрелков вперёд на дистанцию выстрела, а не в укрытие.
+  return -Math.min(3, Math.max(0, distance - range) * 0.45);
+};
+
+/** Сколько союзных стрелков уже могут достать цель с текущих позиций. */
+const rangedAlliesCanHit = (
+  state: GameState,
+  player: PlayerId,
+  target: Unit,
+): number =>
+  state.units.filter(
+    ally =>
+      ally.player === player &&
+      ally.id !== target.id &&
+      ally.deployed &&
+      !ally.reserve &&
+      !ally.dead &&
+      ally.hp > 0 &&
+      isRangedUnit(ally) &&
+      attackDistance(
+        ally,
+        target,
+        state.hexsonCenters,
+        'ranged',
+      ) <= maxRangedRangeFor(ally) &&
+      canSeeInState(state, ally, target).visible,
+  ).length;
+
+/**
  * Ценность позиции для цепочек Проводников.
  *
  *  - Проводник Смерти: стоять в 1 Гексоне от союзного звена и держать в
@@ -441,9 +565,23 @@ const positionScore = (
           : 0;
       })()
     : nearestEnemyDistance(state, player, hex);
-  const desired = isRangedUnit(unit) ? 2 : 1;
-  const approach = -Math.abs(enemyDistance - desired) * 2.5;
+  const ranged = isRangedUnit(unit);
+  const desired = ranged
+    ? Math.max(2, Math.min(3, maxRangedRangeFor(unit) - 1))
+    : 1;
+  const approach =
+    -Math.abs(enemyDistance - desired) * (ranged ? 1.8 : 2.5);
   const objective = -nearestObjectiveDistance(state, hex) * 0.6;
+  const focus = ranged ? focusTargetFor(state, player) : undefined;
+  const focusShot =
+    Boolean(focus) &&
+    attackDistance(
+      moved,
+      focus!,
+      state.hexsonCenters,
+      'ranged',
+    ) <= maxRangedRangeFor(unit) &&
+    canSeeInState(state, moved, focus!).visible;
   const onWhirlwind = state.whirlwinds.some(
     whirlwind => hexKey(whirlwind.position) === hexKey(hex),
   );
@@ -471,7 +609,11 @@ const positionScore = (
     ? 0.5
     : 0;
   const threat = threatAt(state, player, unit, hex);
-  const safety = -threat * (unit.hp <= unit.maxHp / 2 ? 1.4 : 0.9);
+  // Если позиция уже позволяет стрелять по главной цели, угроза от неё —
+  // не повод отступать: иначе бот «прячется» вместо размена выстрелами.
+  const safety = -threat * (
+    unit.hp <= unit.maxHp / 2 ? 1.35 : focusShot ? 0.55 : 0.85
+  );
   return (
     approach +
     objective +
@@ -480,6 +622,7 @@ const positionScore = (
     smoke +
     investigateSpot +
     safety +
+    rangedFocusPositionScore(state, player, unit, hex) +
     boilerPositionBonus(state, player, unit, hex) +
     conduitPositionScore(state, player, unit, hex) +
     healerPositionScore(state, player, unit, hex) +
@@ -1190,12 +1333,17 @@ const scoreAction = (
     const canHitEnemy = enemiesOf(state, player).some(
       enemy =>
         attackDistance(unit, enemy, state.hexsonCenters, kind) <= tile.range &&
-        canSeeInState(state, enemy, unit).visible,
+        canSeeInState(state, unit, enemy).visible,
     );
     if (!canHitEnemy) return -4;
     const attack = bestEnemyAttackScore(state, player, unit);
     if (!Number.isFinite(attack)) return -4;
-    let value = attack + 3;
+    const focus = focusTargetFor(state, player);
+    const focusInReach =
+      Boolean(focus) &&
+      attackDistance(unit, focus!, state.hexsonCenters, kind) <= tile.range &&
+      canSeeInState(state, unit, focus!).visible;
+    let value = attack + 3 + (focusInReach ? 1.2 : 0);
     if (tile.fastAttack) {
       value += state.activation?.usage.attackUsed ? 1.5 : 0.2;
     }
@@ -1327,6 +1475,24 @@ const scoreTarget = (
           )
         ? 1.5
         : 0;
+  // Фокус-огонь: приоритет у самой опасной цели, и тем сильнее, чем больше
+  // союзных стрелков уже могут по ней работать. Это не даёт боту
+  // распыляться между целями и уводить стрелков «в укрытие» поодиночке.
+  const focus = focusTargetFor(state, attacker.player);
+  const focusBonus = focus?.id === target.id ? 2.2 : 0;
+  const alliedShooters = rangedAlliesCanHit(
+    state,
+    attacker.player,
+    target,
+  );
+  const coordinatedBonus =
+    focusBonus > 0
+      ? Math.min(
+          1.4,
+          Math.max(0, alliedShooters - (isRangedUnit(attacker) ? 1 : 0)) *
+            0.45,
+        )
+      : 0;
   const baneMark = state.baneOfEvil[attacker.player];
   const baneBonus =
     baneMark?.turn === state.turn && baneMark.targetId === target.id
@@ -1351,6 +1517,8 @@ const scoreTarget = (
   return (
     attackScore(state, attacker, target) +
     planBonus +
+    focusBonus +
+    coordinatedBonus +
     baneBonus +
     hungerBonus +
     priceAdjustedUnitPriorBonus(
@@ -2047,6 +2215,7 @@ const brugmarCardPlayScore = (
   player: PlayerId,
   slug: string,
 ): number => {
+  if (slug === 'lightning') return lightningCardPlayScore(state, player);
   const allies = aliveAlliesOf(state, player);
   const brugmars = allies.filter(hasBrugmarKeyword);
   const zurbags = allies.filter(hasZurbagKeyword);
@@ -2115,6 +2284,84 @@ const brugmarCardPlayScore = (
   return 2;
 };
 
+/**
+ * «Молния» — прежде всего инструмент лишения Активации через Оглушение.
+ * Один урон почти не меняет бой, а потерянный Маркер Времени у дорогой
+ * стрелковой миниатюры — меняет. Поэтому цель выбирается по ценности
+ * Оглушения, а не по остатку Жизней.
+ */
+const lightningTargetScore = (
+  state: GameState,
+  player: PlayerId,
+  target: Unit,
+): number => {
+  if (
+    target.player === player ||
+    target.dead ||
+    target.hp <= 0 ||
+    !target.deployed ||
+    target.reserve
+  ) {
+    return -2;
+  }
+  if (
+    state.scenario === 'wildHunt' &&
+    target.player !== player &&
+    target.scenarioRole === 'huntTarget'
+  ) {
+    return -2;
+  }
+  const alreadyStunned = target.stateMarkers.includes('stunned');
+  const stunPossible =
+    !target.isItem &&
+    target.size !== 'huge' &&
+    !alreadyStunned &&
+    !(state.scenario === 'wildHunt' && target.scenarioRole === 'huntTarget');
+  const techniqueChance =
+    target.technique === true || hasAbility(target, 'ТЕХНИКА')
+      ? 0.55
+      : 1;
+  const stunValue = stunPossible
+    ? (3 +
+        quickUnitValue(target) * 0.6 +
+        unitSupportValue(target) * 0.3 +
+        (target.isLeader ? 1.2 : 0) +
+        (isRangedUnit(target) ? 1.2 : 0) +
+        enemyFocusValue(state, target) * 0.25) *
+      techniqueChance
+    : 0;
+  const defense =
+    (target.defensePool?.defense ?? 0) + (target.defenseBonus ?? 0);
+  const expectedDamage = Math.max(0.5, 1 - defense * 0.3);
+  const killBonus =
+    expectedDamage >= target.hp
+      ? Math.min(3, Math.max(0, target.points ?? 10) * 0.12)
+      : 0;
+  const damageValue = expectedDamage + killBonus;
+  if (!stunPossible) {
+    // Если Оглушение уже висит или невозможно, карта почти всегда хуже
+    // пропуска окна: остаётся только слабый урон.
+    return target.isItem || target.size === 'huge'
+      ? -1
+      : damageValue - 0.6;
+  }
+  return stunValue + damageValue;
+};
+
+const lightningCardPlayScore = (
+  state: GameState,
+  player: PlayerId,
+): number => {
+  const enemies = enemiesOf(state, player);
+  if (enemies.length === 0) return -2;
+  const best = Math.max(
+    ...enemies.map(target => lightningTargetScore(state, player, target)),
+  );
+  // Пропуск окна оценивается в 1. Играем только если Оглушение реально
+  // снимает с поля важное действие, а не тратит Веру на 1 урон по слабой цели.
+  return best >= 7 ? 1 + Math.min(4, best * 0.4) : 0.3;
+};
+
 const scoreGodCardTarget = (
   state: GameState,
   prompt: AgentPrompt,
@@ -2126,6 +2373,9 @@ const scoreGodCardTarget = (
     typeof prompt.payload?.pendingSlug === 'string'
       ? prompt.payload.pendingSlug
       : null;
+  if (slug === 'lightning') {
+    return lightningTargetScore(state, prompt.player, target);
+  }
   const missing = Math.max(0, target.maxHp - target.hp);
   if (slug === 'vargat_gift' || slug === 'hungry_twin') {
     if (!target.statuses.includes('hunger')) return -5;
