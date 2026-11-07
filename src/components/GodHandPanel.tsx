@@ -60,6 +60,8 @@ const GodHandPanel = () => {
     currentPlayer,
     turn,
     units,
+    scenario,
+    scenarioMarkers,
     pendingGodCard,
     pendingGodCardPlayer,
     resolvingGodCardPlayer,
@@ -129,29 +131,58 @@ const GodHandPanel = () => {
       ['sun_mark', 'will_of_light', 'strengthen_the_armor', 'gift_of_life', 'unlife'].includes(
         pendingGodCard.slug,
       );
-    return units.filter(unit => {
-      const dyingTarget =
-        (pendingGodCard.slug === 'restlessness' ||
-          pendingGodCard.slug === 'vengeance_of_thorns') &&
-        Boolean(pendingStep11?.dyingIds.includes(unit.id));
-      const returnTarget =
-        pendingGodCard.slug === 'return' &&
-        canReturnUnit(unit, cardOwner, turn);
-      const reserveAmbush =
-        pendingGodCard.slug === 'strike_from_the_shadows' &&
-        unit.reserve &&
-        hasAbility(unit, 'ЛЕСНАЯ ЗАСАДА');
-      if (
-        !dyingTarget &&
-        !returnTarget &&
-        !reserveAmbush &&
-        (unit.hp <= 0 || unit.dead || !unit.deployed)
-      ) {
-        return false;
-      }
-      return ally ? unit.player === cardOwner : unit.player !== cardOwner;
-    });
-  }, [pendingGodCard, pendingStep11, turn, units, cardOwner]);
+    const unitTargets = units
+      .filter(unit => {
+        const dyingTarget =
+          (pendingGodCard.slug === 'restlessness' ||
+            pendingGodCard.slug === 'vengeance_of_thorns') &&
+          Boolean(pendingStep11?.dyingIds.includes(unit.id));
+        const returnTarget =
+          pendingGodCard.slug === 'return' &&
+          canReturnUnit(unit, cardOwner, turn);
+        const reserveAmbush =
+          pendingGodCard.slug === 'strike_from_the_shadows' &&
+          unit.reserve &&
+          hasAbility(unit, 'ЛЕСНАЯ ЗАСАДА');
+        if (
+          !dyingTarget &&
+          !returnTarget &&
+          !reserveAmbush &&
+          (unit.hp <= 0 || unit.dead || !unit.deployed)
+        ) {
+          return false;
+        }
+        return ally ? unit.player === cardOwner : unit.player !== cardOwner;
+      })
+      .map(unit => ({
+        id: unit.id,
+        label: `${unit.name} (${unit.hp}/${unit.maxHp})`,
+      }));
+    // «Жатва Отраакса»: союзные Связанные Маркеры можно выбирать целью
+    // собственных Карт Богов.
+    const markerTargets =
+      ally && scenario === 'otraaksHarvest'
+        ? scenarioMarkers
+            .filter(
+              marker =>
+                marker.kind === 'bound' &&
+                marker.homeOwner === cardOwner,
+            )
+            .map(marker => ({
+              id: `marker:${marker.id}`,
+              label: `Маркер Торна (${marker.hp ?? 0}/${marker.maxHp ?? marker.hp ?? 0})`,
+            }))
+        : [];
+    return [...unitTargets, ...markerTargets];
+  }, [
+    pendingGodCard,
+    pendingStep11,
+    turn,
+    units,
+    scenario,
+    scenarioMarkers,
+    cardOwner,
+  ]);
 
   const activeSelection = selectionStack[selectionStack.length - 1];
   const godChoiceRequest = [...selectionStack]
@@ -186,10 +217,7 @@ const GodHandPanel = () => {
       kind: 'unit',
       title: `Цель карты «${pendingGodCard.name}»`,
       required: true,
-      options: targets.map(unit => ({
-        id: unit.id,
-        label: `${unit.name} (${unit.hp}/${unit.maxHp})`,
-      })),
+      options: targets,
       payload: {
         source: 'godCard',
         cardSlug: pendingGodCard.slug,

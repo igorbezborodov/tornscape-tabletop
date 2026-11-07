@@ -8036,6 +8036,39 @@ const advanceCounterStage = (
 const markerOnField = (marker: ScenarioMarker): boolean =>
   !(marker.kind === 'portable' && marker.carrierUnitId);
 
+/**
+ * Временный Unit-представитель Связанного Маркера для Карт Богов.
+ * Позволяет применить к маркеру обычные операции лечения/урона, не вводя
+ * маркер в список Миниатюр на всё время партии.
+ */
+const markerProxyUnit = (
+  marker: ScenarioMarker,
+  template: Unit,
+): Unit => ({
+  ...template,
+  id: `marker-unit-${marker.id}`,
+  name: 'Маркер Торна',
+  player: marker.homeOwner ?? template.player,
+  position: marker.position,
+  size: 'infantry',
+  hp: marker.hp ?? 1,
+  maxHp: marker.maxHp ?? marker.hp ?? 1,
+  defensePool: { defense: marker.defense ?? 1, agility: 0 },
+  deployed: true,
+  reserve: false,
+  dead: false,
+  activated: true,
+  isItem: false,
+  scenarioRole: undefined,
+  scenarioArtifact: undefined,
+  stateMarkers: [],
+  statuses: [],
+  equipment: [],
+  attackTiles: [],
+  abilities: [],
+  keywords: [],
+});
+
 /** Одна миниатюра не может держать больше одного маркера. */
 const markerCarrierBusy = (marker: ScenarioMarker, unitId: string): boolean =>
   marker.carrierUnitId !== null && marker.carrierUnitId === unitId;
@@ -12426,7 +12459,22 @@ export const useGameStore = create<GameState>((set, get) => ({
       state.pendingGodCardPlayer ??
       state.godPriority ??
       state.currentPlayer;
-    const target = targetId ? state.units.find(unit => unit.id === targetId) : undefined;
+    const markerTargetId = targetId?.startsWith('marker:')
+      ? targetId.slice('marker:'.length)
+      : null;
+    const markerTarget = markerTargetId
+      ? state.scenarioMarkers.find(marker => marker.id === markerTargetId)
+      : undefined;
+    const markerTemplate = markerTarget
+      ? state.units.find(unit => unit.player === markerTarget.homeOwner) ??
+        state.units[0]
+      : undefined;
+    const target =
+      markerTarget && markerTemplate
+        ? markerProxyUnit(markerTarget, markerTemplate)
+        : targetId
+          ? state.units.find(unit => unit.id === targetId)
+          : undefined;
     const amuletReduction =
       target && hasEquipmentSlug(target, 'amulet_divine_gaze') ? 1 : 0;
     let domainCost = reduceDomainCost(
@@ -12516,7 +12564,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    let units = state.units;
+    let units =
+      markerTarget && target ? [...state.units, target] : state.units;
+    let scenarioMarkers = state.scenarioMarkers;
     let stats = state.stats;
     let faith = { ...state.faithMarkers };
     let faithByDomain = { ...state.faithByDomain };
@@ -14829,8 +14879,41 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    if (markerTarget && target) {
+      const proxy = units.find(unit => unit.id === target.id);
+      const hp = Math.max(0, proxy?.hp ?? markerTarget.hp ?? 1);
+      scenarioMarkers = scenarioMarkers
+        .map(marker =>
+          marker.id === markerTarget.id ? { ...marker, hp } : marker,
+        )
+        .filter(marker => marker.id !== markerTarget.id || hp > 0);
+      if (hp <= 0 && markerTarget.homeOwner) {
+        const owner = markerTarget.homeOwner;
+        stats = {
+          ...stats,
+          [player]: {
+            ...stats[player],
+            prisonersKilled: stats[player].prisonersKilled + 1,
+            ...(owner === player
+              ? { prisonersLost: stats[player].prisonersLost + 1 }
+              : {}),
+          },
+          ...(owner !== player
+            ? {
+                [owner]: {
+                  ...stats[owner],
+                  prisonersLost: stats[owner].prisonersLost + 1,
+                },
+              }
+            : {}),
+        };
+      }
+      units = units.filter(unit => unit.id !== target.id);
+    }
+
     set({
       units,
+      scenarioMarkers,
       stats: {
         ...stats,
         [player]: {
