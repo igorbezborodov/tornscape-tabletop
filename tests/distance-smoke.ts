@@ -2,7 +2,12 @@ import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from
 import { useGameStore } from '../src/store/gameStore';
 import { attackDistance, unitDistance } from '../src/lib/footprint';
 import { canSee } from '../src/lib/visibility';
-import { hexDistance, hexKey, hexsonDistance } from '../src/lib/hex';
+import {
+  hexDistance,
+  hexKey,
+  hexsonDistance,
+  hexsonStepDistance,
+} from '../src/lib/hex';
 
 const store = useGameStore;
 const build = (tag: string): RosterSelection => {
@@ -42,6 +47,28 @@ if (attackDistance(infA, infB, base.hexsonCenters, 'ranged') !== 2) throw new Er
 if (attackDistance(infA, infB, base.hexsonCenters, 'melee') !== 6) throw new Error('infantry melee not hex');
 console.log('big ranged/melee:', attackDistance(bigA, bigB, base.hexsonCenters, 'ranged'), attackDistance(bigA, bigB, base.hexsonCenters, 'melee'));
 if (attackDistance(bigA, bigB, base.hexsonCenters, 'melee') !== 2) throw new Error('big melee not hexson');
+
+// Регрессия: цель на 5 Гексонов не должна попадать в дальность 4 из-за
+// дробного пересчёта raw hexDistance / 3.
+let farPair: [{ q: number; r: number }, { q: number; r: number }] | null = null;
+for (const from of centers) {
+  for (const to of centers) {
+    if (
+      hexsonStepDistance(from, to) === 5 &&
+      hexDistance(from, to) / 3 <= 4
+    ) {
+      farPair = [from, to];
+      break;
+    }
+  }
+  if (farPair) break;
+}
+if (!farPair) throw new Error('Не найдена пара Гексонов на дистанции 5');
+const farA = { ...p1, position: farPair[0], size: 'infantry' as const };
+const farB = { ...p2, position: farPair[1], size: 'infantry' as const };
+if (attackDistance(farA, farB, base.hexsonCenters, 'ranged') !== 5) {
+  throw new Error('Дистанция 5 Гексонов считается меньше 5');
+}
 
 const rangedTile = { id: 'ranged-test', name: 'Тестовый выстрел', kind: 'rangedAttack' as const, timeCost: 1, range: 4, damage: 1, damageType: 'physical' as const, pool: { attack: 1, agility: 0, mastery: 0 } };
 const units = base.units.map(u => {

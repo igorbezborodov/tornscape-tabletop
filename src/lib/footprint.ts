@@ -7,6 +7,7 @@ import {
   hexesOfHexson,
   hexsonNeighbors,
   hexsonOf,
+  hexsonStepDistance,
 } from './hex';
 
 /**
@@ -220,6 +221,21 @@ export const minHexsonDistanceBetween = (a: Footprint, b: Footprint): number => 
   return best;
 };
 
+/** Минимальная дискретная дистанция в Гексонах между следами. */
+export const minHexsonStepDistanceBetween = (
+  a: Footprint,
+  b: Footprint,
+): number => {
+  let best = Number.POSITIVE_INFINITY;
+  for (const sa of a.hexsons) {
+    for (const sb of b.hexsons) {
+      const distance = hexsonStepDistance(sa, sb);
+      if (distance < best) best = distance;
+    }
+  }
+  return best;
+};
+
 /** Дистанция между Миниатюрами: Большие/Огромные измеряются в Гексонах. */
 export const unitDistance = (
   a: Unit,
@@ -246,7 +262,7 @@ export const attackDistance = (
   kind: 'melee' | 'ranged',
 ): number => {
   if (kind === 'ranged') {
-    return minHexsonDistanceBetween(
+    return minHexsonStepDistanceBetween(
       unitFootprint(attacker, hexsonCenters),
       unitFootprint(target, hexsonCenters),
     );

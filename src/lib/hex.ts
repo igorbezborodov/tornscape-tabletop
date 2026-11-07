@@ -364,9 +364,24 @@ export const hexsonLine = (a: HexCoord, b: HexCoord): HexCoord[] => {
   return result;
 };
 
-/** Расстояние в Гексонах. */
+/** Расстояние в Гексонах (дробная аппроксимация для произвольных Гексов). */
 export const hexsonDistance = (a: HexCoord, b: HexCoord): number =>
   hexDistance(a, b) / 3;
+
+/**
+ * Дискретное расстояние между центрами Гексонов: число шагов по решётке
+ * Гексонов. В отличие от `hexDistance / 3`, оно всегда целое и корректно
+ * считает дальность Дистанционных Атак.
+ */
+export const hexsonStepDistance = (a: HexCoord, b: HexCoord): number => {
+  const aq = (a.q + 3 * a.r) / 7;
+  const ar = (2 * a.q - a.r) / 7;
+  const bq = (b.q + 3 * b.r) / 7;
+  const br = (2 * b.q - b.r) / 7;
+  const dq = aq - bq;
+  const dr = ar - br;
+  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
+};
 
 /** Направления на гексы внутри Гексона — для движения по гексам. */
 export const hexesInsideHexson = (center: HexCoord, inBounds: (h: HexCoord) => boolean) =>
