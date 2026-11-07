@@ -260,9 +260,9 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
       { x: 0.692, y: 0.614 },
     ],
     whirlwinds: [
-      { x: 0.118, y: 0.499, ether: 3, orientation: 0 },
+      { x: 0.02, y: 0.499, ether: 3, orientation: 0 },
       { x: 0.5, y: 0.496, ether: 6, orientation: 1 },
-      { x: 0.884, y: 0.496, ether: 3, orientation: 4 },
+      { x: 0.98, y: 0.496, ether: 3, orientation: 4 },
     ],
   },
 

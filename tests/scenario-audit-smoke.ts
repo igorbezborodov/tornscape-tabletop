@@ -134,6 +134,22 @@ for (const coverCenter of ['11,-6', '7,-7', '10,6']) {
   }
 }
 
+// Сценарий 15: крайние Вихри стоят на боковых Гексонах, центральный — в центре.
+const hunterField = prepareScenarioField(
+  'whirlwindHunter',
+  grid.hexes,
+  centers,
+);
+const hunterWhirlwinds = hunterField.whirlwinds.map(
+  whirlwind =>
+    `${whirlwind.position.q},${whirlwind.position.r}:${whirlwind.etherCrystals}`,
+);
+if (hunterWhirlwinds.join('/') !== '7,-7:3/10,-1:6/13,5:3') {
+  throw new Error(
+    `Сценарий 15: неверная расстановка Вихрей ${hunterWhirlwinds.join('/')}`,
+  );
+}
+
 // Все сценарии: Вихри, Укрытия и Маркеры должны расставляться без потерь,
 // дублей и наложений на Укрывающий Ландшафт.
 for (const [scenarioId, layout] of Object.entries(SCENARIO_LAYOUTS) as [
