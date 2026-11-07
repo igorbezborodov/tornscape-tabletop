@@ -378,6 +378,47 @@ export const pushOverlappingUnits = (
   return { units: current, logs, ok: true };
 };
 
+/**
+ * Свободные Гексы, ближайшие к Маркеру, вне следа Миниатюры.
+ * Возвращает все варианты на минимальной дистанции — игрок выбирает один.
+ */
+export const markerPushCandidates = (
+  state: MovementState,
+  units: Unit[],
+  footprint: ReturnType<typeof footprintAt>,
+  marker: ScenarioMarker,
+): HexCoord[] => {
+  const footprintKeys = new Set(footprint.hexes.map(hexKey));
+  const occupied = occupiedHexKeys(units, state.hexsonCenters);
+  const visited = new Set<string>([hexKey(marker.position)]);
+  const queue: HexCoord[] = [marker.position];
+
+  for (let depth = 0; queue.length > 0 && depth < 4; depth += 1) {
+    const layer = queue.splice(0, queue.length);
+    const found: HexCoord[] = [];
+    for (const current of layer) {
+      for (const next of hexNeighbors(current)) {
+        const key = hexKey(next);
+        if (visited.has(key) || !inBounds(next)) continue;
+        visited.add(key);
+        if (
+          !footprintKeys.has(key) &&
+          !occupied.has(key) &&
+          !isCoverCell(state.terrain, next) &&
+          !state.scenarioMarkers.some(
+            item => item.carrierUnitId === null && hexKey(item.position) === key,
+          )
+        ) {
+          found.push(next);
+        }
+        queue.push(next);
+      }
+    }
+    if (found.length > 0) return found;
+  }
+  return [];
+};
+
 /** Выталкивает Переносимые Маркеры из итогового следа Миниатюры. */
 export const pushMarkersFromFootprint = (
   state: MovementState,
@@ -397,7 +438,6 @@ export const pushMarkersFromFootprint = (
     return { markers: state.scenarioMarkers, logs: [], ok: true };
   }
 
-  const occupied = occupiedHexKeys(units, state.hexsonCenters);
   let markers = state.scenarioMarkers;
   const logs: string[] = [];
 
@@ -407,32 +447,7 @@ export const pushMarkersFromFootprint = (
       return { markers: state.scenarioMarkers, logs, ok: false };
     }
 
-    const freeHex = (() => {
-      const visited = new Set<string>([hexKey(marker.position)]);
-      const queue: HexCoord[] = [marker.position];
-      for (let depth = 0; queue.length > 0 && depth < 4; depth += 1) {
-        const layer = queue.splice(0, queue.length);
-        for (const current of layer) {
-          for (const next of hexNeighbors(current)) {
-            const key = hexKey(next);
-            if (visited.has(key) || !inBounds(next)) continue;
-            visited.add(key);
-            if (
-              !footprintKeys.has(key) &&
-              !occupied.has(key) &&
-              !isCoverCell(state.terrain, next) &&
-              !markers.some(
-                item => item.carrierUnitId === null && hexKey(item.position) === key,
-              )
-            ) {
-              return next;
-            }
-            queue.push(next);
-          }
-        }
-      }
-      return null;
-    })();
+    const freeHex = markerPushCandidates(state, units, footprint, marker)[0];
 
     if (!freeHex) {
       logs.push(`Маркер некуда вытолкнуть — движение отменено.`);
@@ -442,6 +457,7 @@ export const pushMarkersFromFootprint = (
     markers = markers.map(item =>
       item.id === marker.id ? { ...item, position: freeHex } : item,
     );
+    state = { ...state, scenarioMarkers: markers };
     logs.push(`Маркер сценария вытолкнут на ${hexKey(freeHex)}.`);
   }
 

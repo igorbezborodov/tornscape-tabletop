@@ -305,6 +305,7 @@ import {
   footprintHazardContacts,
   pushOverlappingUnits,
   pushMarkersFromFootprint,
+  markerPushCandidates,
   resolvePull,
   panicMovePath,
 } from '../lib/movementRules';
@@ -1237,14 +1238,26 @@ export const ARTIFACT_NAME: Record<ScenarioArtifactId, string> = {
   stoneNoktiis: 'Камень Ноктиис',
 };
 
-const RELICS: ScenarioArtifactId[] = [
-  'livingMetalShield',
-  'bloodStone',
-  'skyWings',
-  'obfuscationSphere',
-  'ringOfFour',
-  'doomBlade',
-];
+/** «Маркер Торгвара»: грань Кубика Состояний определяет Реликвию. */
+export const relicForStateMarker = (
+  marker: StateMarker,
+): ScenarioArtifactId => {
+  switch (marker) {
+    case 'burning':
+      return 'livingMetalShield';
+    case 'bleeding':
+      return 'bloodStone';
+    case 'stunned':
+      return 'skyWings';
+    case 'poisoned':
+      return 'obfuscationSphere';
+    case 'slowed':
+      return 'ringOfFour';
+    case 'panic':
+    default:
+      return 'doomBlade';
+  }
+};
 
 // --- Свободные Атаки, Толчок и вспомогательные проверки движения ---
 
@@ -3272,6 +3285,8 @@ export type GameState = {
       | 'breakthrough'
       | 'cover'
       | 'itemPlacement'
+      | 'relicPlacement'
+      | 'markerPush'
       | 'specialAction';
     unitId: string;
     player: PlayerId;
@@ -11936,7 +11951,23 @@ export const useGameStore = create<GameState>((set, get) => ({
       let markerAfterReveal = marker;
       if (!marker.revealed) {
         const revealedArtifact = marker.artifactId;
-        if (state.scenario === 'lostRelic' && !revealedArtifact) {
+        if (
+          state.scenario === 'lostRelic' &&
+          marker.relicDomain === 'torgvar' &&
+          !revealedArtifact
+        ) {
+          const roll = rollStateDie();
+          const artifact = relicForStateMarker(roll.marker);
+          markerAfterReveal = {
+            ...marker,
+            revealed: true,
+            artifactId: artifact,
+          };
+          entries.push(
+            `«Взять предмет»: Маркер Торгвара — Кубик Состояний ${roll.face}: «${STATE_MARKER_LABEL[roll.marker]}» → ${ARTIFACT_NAME[artifact]}.`,
+          );
+          success = true;
+        } else if (state.scenario === 'lostRelic' && !revealedArtifact) {
           scenarioMarkers = scenarioMarkers.filter(
             item => item.id !== marker.id,
           );
@@ -19275,6 +19306,88 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({ pendingAbilityChoice: null });
       return;
     }
+    const chosenHexIsFree = (
+      q: number,
+      r: number,
+      ignoreMarkerId?: string,
+    ): boolean => {
+      const key = hexKey({ q, r });
+      return (
+        !occupiedHexKeys(
+          deployedUnits(state.units),
+          state.hexsonCenters,
+        ).has(key) &&
+        !state.scenarioMarkers.some(
+          marker =>
+            marker.id !== ignoreMarkerId &&
+            marker.carrierUnitId === null &&
+            hexKey(marker.position) === key,
+        )
+      );
+    };
+    if (choice.id === 'relicPlacement') {
+      const marker = choice.payload?.marker as ScenarioMarker | undefined;
+      const [q, r] = optionId.split(',').map(Number);
+      if (
+        !marker ||
+        !Number.isFinite(q) ||
+        !Number.isFinite(r) ||
+        !choice.options.some(option => option.id === optionId) ||
+        !chosenHexIsFree(q!, r!, marker.id)
+      ) {
+        set({ pendingAbilityChoice: null });
+        log('Размещение хранилища: выбранный Гекс больше не доступен.', 'Шаг 6');
+        return;
+      }
+      set({
+        scenarioMarkers: state.scenarioMarkers.some(
+          item => item.id === marker.id,
+        )
+          ? state.scenarioMarkers.map(item =>
+              item.id === marker.id
+                ? { ...marker, position: { q: q!, r: r! } }
+                : item,
+            )
+          : [
+              ...state.scenarioMarkers,
+              { ...marker, position: { q: q!, r: r! } },
+            ],
+        pendingAbilityChoice: null,
+      });
+      log(
+        `Хранилище «Утерянной Реликвии» размещено в Гексе ${q},${r}.`,
+        'Шаг 6',
+      );
+      return;
+    }
+    if (choice.id === 'markerPush') {
+      const marker = choice.payload?.marker as ScenarioMarker | undefined;
+      const [q, r] = optionId.split(',').map(Number);
+      if (
+        !marker ||
+        !Number.isFinite(q) ||
+        !Number.isFinite(r) ||
+        !choice.options.some(option => option.id === optionId) ||
+        state.scenarioMarkers.some(item => item.id === marker.id) ||
+        !chosenHexIsFree(q!, r!)
+      ) {
+        set({ pendingAbilityChoice: null });
+        log('Выталкивание маркера: выбранный Гекс больше не доступен.', 'Шаг 7');
+        return;
+      }
+      set({
+        scenarioMarkers: [
+          ...state.scenarioMarkers,
+          { ...marker, position: { q: q!, r: r! } },
+        ],
+        pendingAbilityChoice: null,
+      });
+      log(
+        `Маркер сценария вытолкнут на ${q},${r}.`,
+        'Шаг 7',
+      );
+      return;
+    }
     if (choice.id === 'itemPlacement') {
       const itemId = String(choice.payload?.itemId ?? '');
       const carrierId = String(choice.payload?.carrierId ?? '');
@@ -23111,6 +23224,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         | null = null;
       let stabilizedWhirlwindId: string | null = null;
       let depletedWhirlwindId: string | null = null;
+      let pendingRelicChoice: {
+        marker: ScenarioMarker;
+        options: HexCoord[];
+      } | null = null;
 
       if (tile.kind === 'investigate') {
         const candidates = state.whirlwinds.filter(item =>
@@ -23380,26 +23497,61 @@ export const useGameStore = create<GameState>((set, get) => ({
                 const [domain, ...rest] = relicDeck;
                 relicDeck = rest;
                 const isRelic = domain === 'torgvar';
-                const relic = isRelic
-                  ? RELICS[Math.floor(Math.random() * RELICS.length)] ?? RELICS[0]
-                  : undefined;
-                scenarioMarkers = [
-                  ...scenarioMarkers,
-                  {
-                    id: `relic-cache-${domain}-${state.turn}-${scenarioMarkers.length + 1}`,
-                    kind: 'portable',
-                    position: whirlwind.position,
-                    owner: null,
-                    carrierUnitId: null,
-                    revealed: false,
-                    artifactId: relic,
-                  },
-                ];
-                entries.push(
-                  isRelic
-                    ? 'В занятом Вихре обнаружилось хранилище с Реликвией — положите Маркер в его Гексон.'
-                    : 'В занятом Вихре обнаружилось пустое хранилище — положите Маркер в его Гексон.',
+                const cacheMarker: ScenarioMarker = {
+                  id: `relic-cache-${domain}-${state.turn}-${scenarioMarkers.length + 1}`,
+                  kind: 'portable',
+                  position: whirlwind.position,
+                  owner: null,
+                  carrierUnitId: null,
+                  revealed: false,
+                  relicDomain: domain,
+                };
+                const occupiedByUnits = occupiedHexKeys(
+                  deployedUnits(state.units),
+                  state.hexsonCenters,
                 );
+                const freeHexes = hexesOfHexson(whirlwind.position)
+                  .filter(inBounds)
+                  .filter(hex => !occupiedByUnits.has(hexKey(hex)))
+                  .filter(
+                    hex =>
+                      !scenarioMarkers.some(
+                        marker =>
+                          marker.carrierUnitId === null &&
+                          hexKey(marker.position) === hexKey(hex),
+                      ),
+                  );
+                if (freeHexes.length === 0) {
+                  entries.push(
+                    'Хранилище обнаружено, но в Гексоне не осталось свободного Гекса для Маркера.',
+                  );
+                } else if (freeHexes.length === 1) {
+                  scenarioMarkers = [
+                    ...scenarioMarkers,
+                    { ...cacheMarker, position: freeHexes[0]! },
+                  ];
+                  entries.push(
+                    isRelic
+                      ? 'В занятом Вихре обнаружилось хранилище с Реликвией — Маркер размещён в его Гексоне.'
+                      : 'В занятом Вихре обнаружилось пустое хранилище — Маркер размещён в его Гексоне.',
+                  );
+                } else {
+                  // Маркер сразу появляется в первом свободном Гексе; выбор
+                  // позволяет переставить его в любой другой Гекс Гексона.
+                  scenarioMarkers = [
+                    ...scenarioMarkers,
+                    { ...cacheMarker, position: freeHexes[0]! },
+                  ];
+                  pendingRelicChoice = {
+                    marker: cacheMarker,
+                    options: freeHexes,
+                  };
+                  entries.push(
+                    isRelic
+                      ? 'В занятом Вихре обнаружилось хранилище с Реликвией — выберите свободный Гекс его Гексона.'
+                      : 'В занятом Вихре обнаружилось пустое хранилище — выберите свободный Гекс его Гексона.',
+                  );
+                }
               }
             }
           }
@@ -23587,6 +23739,23 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingEthereal.context,
           pendingEthereal.allegiance,
         );
+      }
+      if (pendingRelicChoice) {
+        set({
+          pendingAbilityChoice: {
+            id: 'relicPlacement',
+            unitId: unit.id,
+            player: unit.player,
+            title: 'Размещение хранилища',
+            description:
+              'Выберите любой свободный Гекс в Гексоне опустевшего Эфирного Вихря.',
+            options: pendingRelicChoice.options.map(hex => ({
+              id: hexKey(hex),
+              label: `Гекс ${hex.q},${hex.r}`,
+            })),
+            payload: { marker: pendingRelicChoice.marker },
+          },
+        });
       }
       return;
     }
@@ -24174,10 +24343,64 @@ export const useGameStore = create<GameState>((set, get) => ({
     units = pushed.units;
     entries.push(...pushed.logs.map(text => ({ text, step: 'Шаг 7' })));
 
+    const destinationFootprint = footprintAt(
+      moved,
+      to,
+      state.hexsonCenters,
+    );
+    // Большая/Огромная Миниатюра, вставшая на Гексон с Маркером, выталкивает
+    // его; если ближайших свободных Гексов несколько, владелец выбирает один.
+    let markerPushChoice: {
+      marker: ScenarioMarker;
+      options: HexCoord[];
+    } | null = null;
+    let markerPushState = state;
+    if (isHexsonMover(unit.size)) {
+      const hasBoundCompanion = units.some(
+        item =>
+          item.isItem &&
+          item.boundToUnitId === unit.id &&
+          item.deployed &&
+          !item.dead,
+      );
+      const markersOnFootprint = state.scenarioMarkers.filter(
+        marker =>
+          marker.carrierUnitId === null &&
+          marker.kind !== 'common' &&
+          marker.kind !== 'undead' &&
+          marker.kind !== 'lindwurmTail' &&
+          destinationFootprint.hexes.some(
+            hex => hexKey(hex) === hexKey(marker.position),
+          ),
+      );
+      if (markersOnFootprint.length === 1 && !hasBoundCompanion) {
+        const marker = markersOnFootprint[0]!;
+        const options = markerPushCandidates(
+          state,
+          units,
+          destinationFootprint,
+          marker,
+        );
+        if (options.length > 1) {
+          markerPushChoice = { marker, options };
+          markerPushState = {
+            ...state,
+            scenarioMarkers: state.scenarioMarkers.filter(
+              item => item.id !== marker.id,
+            ),
+          };
+          entries.push({
+            text: `«${unit.name}» останавливается на Гексоне с маркером — выберите, куда вытолкнуть маркер.`,
+            step: 'Шаг 7',
+          });
+        }
+      }
+    }
+
     const pushedMarkers = pushMarkersFromFootprint(
-      state,
+      markerPushState,
       units,
-      footprintAt(moved, to, state.hexsonCenters),
+      destinationFootprint,
     );
     if (!pushedMarkers.ok) {
       addLogs([...entries, ...pushedMarkers.logs.map(text => ({ text, step: 'Шаг 7' }))]);
@@ -24432,6 +24655,23 @@ export const useGameStore = create<GameState>((set, get) => ({
       state.hexsonCenters,
       terrainAfterMove,
     );
+    const markerPushAbilityChoice: NonNullable<
+      GameState['pendingAbilityChoice']
+    > | null = markerPushChoice
+      ? {
+          id: 'markerPush',
+          unitId: unit.id,
+          player: unit.player,
+          title: 'Выталкивание маркера',
+          description:
+            'Выберите один из ближайших свободных Гексов, куда вытолкнуть маркер сценария.',
+          options: markerPushChoice.options.map(hex => ({
+            id: hexKey(hex),
+            label: `Гекс ${hex.q},${hex.r}`,
+          })),
+          payload: { marker: markerPushChoice.marker },
+        }
+      : null;
     const firstItemPlacement = itemPlacementRequests[0];
     const itemPlacementChoice: NonNullable<
       GameState['pendingAbilityChoice']
@@ -24481,7 +24721,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         state.hexsonCenters,
         state.terrain,
       ),
-      pendingAbilityChoice: itemPlacementChoice,
+      pendingAbilityChoice: itemPlacementChoice ?? markerPushAbilityChoice,
       selectionStack: state.selectionStack.filter(
         request => request.payload?.purpose !== 'moveDestination',
       ),

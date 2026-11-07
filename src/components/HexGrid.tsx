@@ -2132,10 +2132,12 @@ const HexGrid = () => {
                           </g>
                         );
                       }
-                      const badge = markerHere.isCharge
-                        ? '💣'
-                        : markerHere.revealed === false
-                          ? '❔'
+                      const hidden = markerHere.revealed === false;
+                      const torgvar = !hidden && markerHere.relicDomain === 'torgvar';
+                      const badge = hidden
+                        ? null
+                        : markerHere.isCharge
+                          ? '💣'
                           : markerHere.artifactId
                             ? '◆'
                             : markerHere.kind === 'common'
@@ -2143,28 +2145,47 @@ const HexGrid = () => {
                               : SCENARIO_MARKER_ICON[markerHere.kind];
                       const badgeX = x + HEX_SIZE * 0.58;
                       const badgeY = y - HEX_SIZE * 0.58;
+                      const torgvarClipId = `marker-torgvar-${markerHere.id}`;
                       return (
                         <g>
                           <title>
-                            {`${SCENARIO_MARKER_LABEL[markerHere.kind]}${ownerSuffix}`}
+                            {`${hidden ? 'Закрытый маркер' : SCENARIO_MARKER_LABEL[markerHere.kind]}${ownerSuffix}`}
                           </title>
+                          {torgvar && (
+                            <defs>
+                              <clipPath id={torgvarClipId}>
+                                <path d={hexPath(x, y, HEX_SIZE * 0.98)} />
+                              </clipPath>
+                            </defs>
+                          )}
                           <image
-                            href="/scenario/marker.png"
+                            href={
+                              torgvar
+                                ? '/scenario/torgvar-marker.png'
+                                : '/scenario/marker.png'
+                            }
                             x={x - HEX_SIZE * 1.08}
                             y={y - HEX_SIZE * 1.08}
                             width={HEX_SIZE * 2.16}
                             height={HEX_SIZE * 2.16}
-                            opacity={markerHere.revealed === false ? 0.55 : 1}
-                            preserveAspectRatio="xMidYMid meet"
+                            preserveAspectRatio={
+                              torgvar ? 'xMidYMid slice' : 'xMidYMid meet'
+                            }
+                            clipPath={
+                              torgvar ? `url(#${torgvarClipId})` : undefined
+                            }
                           />
-                          {/* Сторона маркера — цветной кант по краю Гекса. */}
-                          <path
-                            d={hexPath(x, y, HEX_SIZE * 0.9)}
-                            fill="none"
-                            stroke={ownerColor}
-                            strokeWidth={HEX_SIZE * 0.07}
-                            strokeLinejoin="round"
-                          />
+                          {/* Сторона маркера — цветной кант по краю Гекса.
+                              У закрытого и Торгвар-маркера оставляем чистую картинку. */}
+                          {!hidden && !torgvar && (
+                            <path
+                              d={hexPath(x, y, HEX_SIZE * 0.9)}
+                              fill="none"
+                              stroke={ownerColor}
+                              strokeWidth={HEX_SIZE * 0.07}
+                              strokeLinejoin="round"
+                            />
+                          )}
                           {badge && (
                             <g
                               transform={`rotate(${ICON_COUNTER_ROTATION} ${badgeX} ${badgeY})`}
@@ -2407,30 +2428,62 @@ const HexGrid = () => {
                         </g>
                       )}
                       {markerOnUnit && (
-                        <g>
-                          <circle
-                            cx={centerX - iconRadius * 0.75}
-                            cy={centerY - iconRadius * 0.75}
-                            r={HEX_SIZE * 0.36}
-                            fill={markerOnUnit.owner === 'player2' ? '#8a4a4a' : '#4a6a8a'}
-                            stroke="#0a1220"
-                            strokeWidth={HEX_SIZE * 0.03}
-                          />
-                          <text
-                            x={centerX - iconRadius * 0.75}
-                            y={centerY - iconRadius * 0.75 + HEX_SIZE * 0.13}
-                            textAnchor="middle"
-                            fontSize={HEX_SIZE * 0.4}
-                          >
-                            {markerOnUnit.isCharge
-                              ? '💣'
-                              : markerOnUnit.revealed === false
-                                ? '❔'
-                                : markerOnUnit.artifactId
-                                  ? '◆'
-                                  : SCENARIO_MARKER_ICON[markerOnUnit.kind]}
-                          </text>
-                        </g>
+                        markerOnUnit.relicDomain === 'torgvar' ? (() => {
+                          const markerSize = HEX_SIZE * 0.82;
+                          const markerX = centerX - iconRadius * 0.78;
+                          const markerY = centerY - iconRadius * 0.78;
+                          const clipId = `carried-torgvar-${unit.id}-${key}`;
+                          return (
+                            <g>
+                              <title>Маркер Торгвара у носителя</title>
+                              <defs>
+                                <clipPath id={clipId}>
+                                  <path
+                                    d={hexPath(
+                                      markerX,
+                                      markerY,
+                                      markerSize * 0.48,
+                                    )}
+                                  />
+                                </clipPath>
+                              </defs>
+                              <image
+                                href="/scenario/torgvar-marker.png"
+                                x={markerX - markerSize / 2}
+                                y={markerY - markerSize / 2}
+                                width={markerSize}
+                                height={markerSize}
+                                preserveAspectRatio="xMidYMid slice"
+                                clipPath={`url(#${clipId})`}
+                              />
+                            </g>
+                          );
+                        })() : (
+                          <g>
+                            <circle
+                              cx={centerX - iconRadius * 0.75}
+                              cy={centerY - iconRadius * 0.75}
+                              r={HEX_SIZE * 0.36}
+                              fill={markerOnUnit.owner === 'player2' ? '#8a4a4a' : '#4a6a8a'}
+                              stroke="#0a1220"
+                              strokeWidth={HEX_SIZE * 0.03}
+                            />
+                            <text
+                              x={centerX - iconRadius * 0.75}
+                              y={centerY - iconRadius * 0.75 + HEX_SIZE * 0.13}
+                              textAnchor="middle"
+                              fontSize={HEX_SIZE * 0.4}
+                            >
+                              {markerOnUnit.isCharge
+                                ? '💣'
+                                : markerOnUnit.revealed === false
+                                  ? '❔'
+                                  : markerOnUnit.artifactId
+                                    ? '◆'
+                                    : SCENARIO_MARKER_ICON[markerOnUnit.kind]}
+                            </text>
+                          </g>
+                        )
                       )}
                       {unit.scenarioRole && (
                         <g>
