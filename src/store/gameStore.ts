@@ -23795,7 +23795,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             );
           }
           if (depleted) {
-            if (hasAbility(unit, 'ЭФИРНАЯ ПОРЧА')) {
+            if (hasAbility(unit, 'ЭФИРНАЯ ПОРЧА') && whirlwind.special && !whirlwind.isMaelstrom) {
+              entries.push(
+                '«Эфирная Порча»: сценарный Вихрь не может получить приверженность.',
+              );
+            } else if (hasAbility(unit, 'ЭФИРНАЯ ПОРЧА')) {
               const available = faithByDomain[unit.player]?.noktiis ?? 0;
               const spend = Math.min(3, available);
               if (spend > 0) {
@@ -32878,17 +32882,26 @@ export const useGameStore = create<GameState>((set, get) => ({
           item => item.id === payload.whirlwindId,
         );
         if (targetWhirlwind) {
-          whirlwinds = whirlwinds.map(item =>
-            item.id === targetWhirlwind.id
-              ? { ...item, domain: earthDomain }
-              : item,
-          );
-          addLogs([
-            {
-              text: `«Оковы Земли»: Приверженность Вихря изменена на ${DOMAIN_LABEL[earthDomain]}.`,
-              step: 'Эфирные Явления',
-            },
-          ]);
+          if (targetWhirlwind.special && !targetWhirlwind.isMaelstrom) {
+            addLogs([
+              {
+                text: '«Оковы Земли»: сценарный Вихрь остаётся нейтральным и не получает приверженность.',
+                step: 'Эфирные Явления',
+              },
+            ]);
+          } else {
+            whirlwinds = whirlwinds.map(item =>
+              item.id === targetWhirlwind.id
+                ? { ...item, domain: earthDomain }
+                : item,
+            );
+            addLogs([
+              {
+                text: `«Оковы Земли»: Приверженность Вихря изменена на ${DOMAIN_LABEL[earthDomain]}.`,
+                step: 'Эфирные Явления',
+              },
+            ]);
+          }
         }
       }
 

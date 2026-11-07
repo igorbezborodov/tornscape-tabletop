@@ -59,6 +59,9 @@ export const allegianceFor = (
   whirlwind: Whirlwind,
   domain?: DomainSlug,
 ): 'allied' | 'hostile' | 'neutral' => {
+  // Сценарные Вихри «Ловца Вихрей» всегда нейтральны. Эфирный Смерч —
+  // отдельный случай: его приверженность разыгрывается при взаимодействии.
+  if (whirlwind.special && !whirlwind.isMaelstrom) return 'neutral';
   if (!whirlwind.domain || !domain) return 'neutral';
   if (whirlwind.domain === domain) return 'allied';
   return HOSTILE_DOMAINS[domain] === whirlwind.domain ? 'hostile' : 'neutral';

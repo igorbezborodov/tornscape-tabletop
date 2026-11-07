@@ -2,6 +2,7 @@ import { generateHexsonGrid, hexKey } from '../src/lib/hex';
 import { prepareScenarioField } from '../src/lib/setup';
 import { SCENARIOS, emptyStats } from '../src/lib/scenarios';
 import { SCENARIO_LAYOUTS, SCENARIO_MARKERS } from '../src/lib/scenarioLayouts';
+import { allegianceFor } from '../src/lib/whirlwinds';
 import type { ScenarioId } from '../src/lib/scenarios';
 
 // «В Объятия Смерти»: пока Эфирная Нежить жива, оба игрока не получают
@@ -148,6 +149,15 @@ if (hunterWhirlwinds.join('/') !== '7,-7:3/10,-1:6/13,5:3') {
   throw new Error(
     `Сценарий 15: неверная расстановка Вихрей ${hunterWhirlwinds.join('/')}`,
   );
+}
+for (const whirlwind of hunterField.whirlwinds) {
+  if (!whirlwind.special || whirlwind.domain !== null) {
+    throw new Error('Сценарий 15: Вихрь должен быть особым и без приверженности');
+  }
+  const forcedDomain = { ...whirlwind, domain: 'rouna' as const };
+  if (allegianceFor(forcedDomain, 'rouna') !== 'neutral') {
+    throw new Error('Сценарий 15: Вихрь получил приверженность');
+  }
 }
 
 // Все сценарии: Вихри, Укрытия и Маркеры должны расставляться без потерь,
