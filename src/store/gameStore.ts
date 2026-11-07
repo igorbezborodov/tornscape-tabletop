@@ -23984,54 +23984,26 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
         }
 
-        // Эффекты Вихря можно получить только один раз за Активацию:
-        // если он уже сработал при старте/входе, исследование даёт Эфир,
-        // но не тянет Карты Эфирных Явлений повторно.
-        const effectsAlreadyReceived = (
-          activation.whirlwindHits ?? []
-        ).includes(whirlwind.id);
-        if (effectsAlreadyReceived) {
-          entries.push(
-            `«${unit.name}» уже получала эффекты этого Вихря в текущей Активации — Карты Эфирных Явлений не разыгрываются.`,
-          );
-        } else {
-          // Карты Эфирных Явлений разыгрываются после получения Эфира,
-          // но до удаления опустевшего Вихря (Шаг 3).
-          pendingEthereal = {
-            context: {
-              unitId: unit.id,
-              player: unit.player,
-              whirlwindId: whirlwind.id,
-              whirlwindPosition: whirlwind.position,
-              source: researchSucceeded ? 'researchSuccess' : 'researchFailure',
-              domain: interactionDomain,
-              activeUnitId: activation.unitId,
-              startPosition: activation.startPosition,
-              startOrientation: activation.startOrientation,
-              removeWhirlwindAfter: Boolean(depletedWhirlwindId),
-            },
-            allegiance: interactionAllegiance,
-          };
-        }
-        // Если эффекты Вихря уже были получены в этой Активации, окно
-        // Эфирных Явлений не открывается. Опустевший Вихрь в таком случае
-        // нужно убрать сразу, иначе он остаётся на поле с 0 Эфира.
-        const depletedNow =
-          whirlwinds.find(item => item.id === whirlwind.id)?.etherCrystals ===
-          0;
-        const keepEmptyNow = isHunterWhirlwind(state.scenario, whirlwind);
-        if (
-          researchSucceeded &&
-          depletedNow &&
-          effectsAlreadyReceived &&
-          !keepEmptyNow
-        ) {
-          whirlwinds = whirlwinds.filter(item => item.id !== whirlwind.id);
-          depletedWhirlwindId = null;
-          entries.push(
-            'Запас Эфира Вихря исчерпан — плитка Вихря убрана с поля.',
-          );
-        }
+        // Исследование — самостоятельный источник эффектов Вихря. Оно
+        // разыгрывается даже если Миниатюра уже попадала в этот же Вихрь
+        // при входе/старте/завершении Активации.
+        // Карты Эфирных Явлений разыгрываются после получения Эфира,
+        // но до удаления опустевшего Вихря (Шаг 3).
+        pendingEthereal = {
+          context: {
+            unitId: unit.id,
+            player: unit.player,
+            whirlwindId: whirlwind.id,
+            whirlwindPosition: whirlwind.position,
+            source: researchSucceeded ? 'researchSuccess' : 'researchFailure',
+            domain: interactionDomain,
+            activeUnitId: activation.unitId,
+            startPosition: activation.startPosition,
+            startOrientation: activation.startOrientation,
+            removeWhirlwindAfter: Boolean(depletedWhirlwindId),
+          },
+          allegiance: interactionAllegiance,
+        };
       } else {
         const candidates = takeItemCandidates(state, unit);
         if (candidates.length === 0) {
@@ -24113,12 +24085,6 @@ export const useGameStore = create<GameState>((set, get) => ({
                 stabilizedWhirlwindId,
               ]
             : activation.whirlwindStabilized,
-          whirlwindHits: pendingEthereal
-            ? [
-                ...(activation.whirlwindHits ?? []),
-                pendingEthereal.context.whirlwindId,
-              ]
-            : activation.whirlwindHits,
           selectedTargetId: null,
           counterOptions: [],
           pendingCounters: [],
@@ -24130,6 +24096,27 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingEthereal.context,
           pendingEthereal.allegiance,
         );
+        // Если колода пуста, окно Эфирных Явлений не открылось. Для обычного
+        // Вихря опустевшую плитку всё равно нужно убрать.
+        const afterDraw = get();
+        const depletedWhirlwind = depletedWhirlwindId
+          ? afterDraw.whirlwinds.find(item => item.id === depletedWhirlwindId)
+          : undefined;
+        if (
+          depletedWhirlwind &&
+          !afterDraw.ethereal.context &&
+          !isHunterWhirlwind(afterDraw.scenario, depletedWhirlwind)
+        ) {
+          set({
+            whirlwinds: afterDraw.whirlwinds.filter(
+              item => item.id !== depletedWhirlwind.id,
+            ),
+          });
+          log(
+            'Запас Эфира Вихря исчерпан — плитка Вихря убрана с поля.',
+            'Эфирные Явления',
+          );
+        }
       }
       if (pendingRelicChoice) {
         set({

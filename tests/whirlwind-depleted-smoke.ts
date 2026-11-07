@@ -1,7 +1,7 @@
 /**
- * Опустевший Эфирный Вихрь не должен оставаться на поле и не должен
- * запускать эффекты. В сценарии 15 стартовые Вихри остаются как цели захвата,
- * но их эффекты при 0 Эфира тоже не срабатывают.
+ * Опустевший обычный Эфирный Вихрь убирается с поля и не запускает эффекты.
+ * Сценарные Вихри 15 остаются как цели захвата и сохраняют Попадание в Вихрь
+ * даже при нулевом запасе Эфира.
  */
 import {
   createEmptySelection,
@@ -104,8 +104,8 @@ const setup = (unitPosition: typeof center, vortex = createWhirlwind(center, {
   });
 };
 
-// Опустевший Вихрь, эффекты которого уже получены: после Исследования
-// с последним Кристаллом он сразу убирается.
+// Обычный Вихрь, у которого Исследование забрало последний Эфир, убирается
+// после попытки розыгрыша эффектов — даже если колода Эфирных Явлений пуста.
 {
   const vortex = createWhirlwind(center, {
     domain: 'torgvar',
@@ -116,11 +116,6 @@ const setup = (unitPosition: typeof center, vortex = createWhirlwind(center, {
   Math.random = () => 0;
   try {
     useGameStore.getState().beginActivation(active.id);
-    useGameStore.setState(state => ({
-      activation: state.activation
-        ? { ...state.activation, whirlwindHits: [vortex.id] }
-        : null,
-    }));
     useGameStore.getState().selectAction('investigate');
     const request = useGameStore
       .getState()
@@ -137,7 +132,7 @@ const setup = (unitPosition: typeof center, vortex = createWhirlwind(center, {
   }
 }
 
-// Вихрь с 0 Эфира не должен запускать эффект при начале Активации.
+// Обычный Вихрь с 0 Эфира не должен запускать эффект при начале Активации.
 {
   const vortex = createWhirlwind(center, {
     domain: 'torgvar',
