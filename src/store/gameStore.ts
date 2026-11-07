@@ -3977,6 +3977,26 @@ const ignoresWhirlwindEffects = (
     unit.scenarioArtifact === 'stoneRouna') &&
   whirlwind.domain !== 'noktiis';
 
+/** Сценарный Вихрь «Ловца Вихрей»: остаётся на поле даже без Эфира. */
+const isHunterWhirlwind = (
+  scenario: GameState['scenario'],
+  whirlwind: { initial?: boolean; special?: boolean },
+): boolean =>
+  scenario === 'whirlwindHunter' &&
+  Boolean(whirlwind.special || whirlwind.initial);
+
+/**
+ * «Нахождение в эфире» срабатывает у обычного Вихря при наличии Эфира.
+ * В сценарии 15 сценарные Вихри остаются активными и при нулевом запасе —
+ * иначе вход в опустевший Вихрь не давал бы Попадания в Вихрь.
+ */
+const hasWhirlwindEtherPresence = (
+  state: GameState,
+  whirlwind: Whirlwind,
+): boolean =>
+  whirlwind.etherCrystals > 0 ||
+  isHunterWhirlwind(state.scenario, whirlwind);
+
 /** Хватает ли Веры выбранного Домена на оплату Действия. */
 const hasActionFaith = (
   state: GameState,
@@ -4141,8 +4161,7 @@ const createWhirlwindMovementState = (args: {
   const movable = args.whirlwinds.filter(
     whirlwind =>
       !(
-        args.scenario === 'whirlwindHunter' &&
-        whirlwind.initial &&
+        isHunterWhirlwind(args.scenario, whirlwind) &&
         whirlwind.etherCrystals <= 0
       ),
   );
@@ -9264,8 +9283,7 @@ const resolveWhirlwindStep = (
   if (whirlwind.skipNextMove) {
     blockedBy = 'skip';
   } else if (
-    state.scenario === 'whirlwindHunter' &&
-    whirlwind.initial &&
+    isHunterWhirlwind(state.scenario, whirlwind) &&
     whirlwind.etherCrystals <= 0
   ) {
     blockedBy = 'hunter';
@@ -15313,7 +15331,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       data.whirlwinds = (data.whirlwinds as Whirlwind[]).filter(
         whirlwind =>
           whirlwind.etherCrystals > 0 ||
-          (savedScenario === 'whirlwindHunter' && whirlwind.initial),
+          (savedScenario === 'whirlwindHunter' &&
+            Boolean(whirlwind.special || whirlwind.initial)),
       );
     }
     // Старые сохранения могли получить Веру за жертву только в общий счёт,
@@ -19383,7 +19402,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       ? undefined
       : get().whirlwinds.find(
           item =>
-            item.etherCrystals > 0 &&
+            hasWhirlwindEtherPresence(state, item) &&
             footprintInWhirlwind(state, working, working.position, item) &&
             !ignoresWhirlwindEffects(working, item),
         );
@@ -23774,8 +23793,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           const depleted = taken.whirlwind.etherCrystals <= 0;
           // В сценарии 15 стартовые Вихри не убираются с поля: они остаются
           // с нулевым запасом и позже считаются захваченными.
-          const keepEmpty =
-            state.scenario === 'whirlwindHunter' && Boolean(whirlwind.initial);
+          const keepEmpty = isHunterWhirlwind(state.scenario, whirlwind);
           whirlwinds = state.whirlwinds
             .map(item =>
               item.id === whirlwind.id
@@ -24001,8 +24019,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         const depletedNow =
           whirlwinds.find(item => item.id === whirlwind.id)?.etherCrystals ===
           0;
-        const keepEmptyNow =
-          state.scenario === 'whirlwindHunter' && Boolean(whirlwind.initial);
+        const keepEmptyNow = isHunterWhirlwind(state.scenario, whirlwind);
         if (
           researchSucceeded &&
           depletedNow &&
@@ -24924,7 +24941,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const hitEntries = tile.kind === 'leap'
       ? []
       : state.whirlwinds
-      .filter(whirlwind => whirlwind.etherCrystals > 0)
+      .filter(whirlwind => hasWhirlwindEtherPresence(state, whirlwind))
       .filter(whirlwind => !(activation.whirlwindHits ?? []).includes(whirlwind.id))
       .filter(whirlwind => !ignoresWhirlwindEffects(unit, whirlwind))
       .map(whirlwind => {
@@ -30100,7 +30117,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (
       targetWhirlwind &&
       (pending.kind === 'rift' || pending.kind === 'decay') &&
-      targetWhirlwind.special
+      (targetWhirlwind.special ||
+        isHunterWhirlwind(state.scenario, targetWhirlwind))
     ) {
       logs.push('Сценарный Эфирный Вихрь нельзя убрать с поля.');
     } else if (
@@ -30951,12 +30969,14 @@ export const useGameStore = create<GameState>((set, get) => ({
         const removed = get().whirlwinds.find(
           item => item.id === finishedContext.whirlwindId,
         );
-        set({
-          whirlwinds: get().whirlwinds.filter(
-            item => item.id !== finishedContext.whirlwindId,
-          ),
-        });
-        if (removed) {
+        // Сценарные Вихри «Ловца Вихрей» не убираются никакими источниками,
+        // в том числе после опустошения при Исследовании.
+        if (removed && !isHunterWhirlwind(get().scenario, removed)) {
+          set({
+            whirlwinds: get().whirlwinds.filter(
+              item => item.id !== finishedContext.whirlwindId,
+            ),
+          });
           log(
             'Запас Эфира Вихря исчерпан — плитка Вихря убрана с поля после розыгрыша Карт Эфирных Явлений.',
             'Эфирные Явления',
@@ -33383,7 +33403,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       !activeAtEnd.underground
         ? state.whirlwinds.find(
             whirlwind =>
-              whirlwind.etherCrystals > 0 &&
+              hasWhirlwindEtherPresence(state, whirlwind) &&
               footprintInWhirlwind(
                 state,
                 activeAtEnd,
@@ -34171,7 +34191,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       const opponent = otherPlayer(player);
       const opponentUnits = onFieldOf(opponent);
       return state.whirlwinds.filter(whirlwind => {
-        if (!whirlwind.initial || whirlwind.etherCrystals > 0) return false;
+        if (
+          !isHunterWhirlwind(state.scenario, whirlwind) ||
+          whirlwind.etherCrystals > 0
+        ) {
+          return false;
+        }
         const centerKey = hexKey(whirlwind.position);
         const at = (units: Unit[]) =>
           units.filter(unit =>
