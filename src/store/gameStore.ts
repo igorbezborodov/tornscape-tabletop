@@ -16813,11 +16813,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || !unit.reserve) return false;
     if (unit.linkRole === 'member') {
-      log(
-        `«${unit.name}» — связанная миниатюра: её вводит из Резерва Лидер связки.`,
-        'Резерв',
-      );
-      return false;
+      const leader = linkedGroupLeader(state.units, unit);
+      if (leader && leader.hp > 0 && !leader.dead) {
+        log(
+          `«${unit.name}» — связанная миниатюра: её вводит из Резерва Лидер связки.`,
+          'Резерв',
+        );
+        return false;
+      }
     }
     const highFlight = hasHighFlight(unit);
 
@@ -18084,12 +18087,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!unit || unit.hp <= 0) return;
     if (unit.linkRole === 'member' && !state.pendingActivationGroupId) {
       // Помощник связки может начать общую Активацию раньше Лидера.
+      // Если Лидер погиб, помощник действует самостоятельно — связка
+      // больше не может ждать его Активации.
       const leader = linkedGroupLeader(state.units, unit);
       if (
-        !leader ||
-        leader.hp <= 0 ||
-        leader.dead ||
-        (!leader.deployed && !leader.airborne)
+        leader &&
+        leader.hp > 0 &&
+        !leader.dead &&
+        !leader.deployed &&
+        !leader.airborne
       ) {
         log(
           `«${unit.name}» — связанная миниатюра: сначала должен быть выставлен Лидер связки.`,
@@ -33485,13 +33491,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     // В Фазе IV активируются и миниатюры на поле, и миниатюры в Резерве.
-    // Связанная миниатюра без живого Лидера больше не может активироваться:
-    // иначе очередь зацикливается на «введите её Лидером», которого нет.
-    const linkedMemberHasLivingLeader = (item: Unit): boolean => {
-      if (item.linkRole !== 'member' || !item.linkGroupId) return true;
-      const leader = linkedGroupLeader(units, item);
-      return Boolean(leader && leader.hp > 0 && !leader.dead);
-    };
+    // Помощник без живого Лидера остаётся в очереди: он активируется сам,
+    // а не пропускает Ход и не блокирует Фазу IV.
     const remaining = (player: PlayerId) =>
       units.filter(
         item =>
@@ -33500,8 +33501,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           (item.deployed || item.reserve) &&
           item.hp > 0 &&
           !item.dead &&
-          !item.activated &&
-          linkedMemberHasLivingLeader(item),
+          !item.activated,
       );
 
     const current = activation.owner ?? state.currentPlayer;
@@ -33516,8 +33516,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             !item.isItem &&
             item.hp > 0 &&
             !item.dead &&
-            !item.activated &&
-            linkedMemberHasLivingLeader(item),
+            !item.activated,
         )
       : [];
     const groupPending = groupRemaining.length > 0;

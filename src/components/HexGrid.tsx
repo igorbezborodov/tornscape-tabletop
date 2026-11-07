@@ -811,8 +811,15 @@ const HexGrid = () => {
               !item.dead &&
               item.hp > 0 &&
               !item.activated &&
-              item.linkRole !== 'member' &&
-              item.player === currentPlayer,
+              item.player === currentPlayer &&
+              (item.linkRole !== 'member' ||
+                !units.some(
+                  leader =>
+                    leader.linkGroupId === item.linkGroupId &&
+                    leader.linkRole === 'leader' &&
+                    leader.hp > 0 &&
+                    !leader.dead,
+                )),
           )
         : [],
     [phase, setupStage, activeUnitId, currentPlayer, units],

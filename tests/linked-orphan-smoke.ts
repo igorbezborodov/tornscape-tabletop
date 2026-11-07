@@ -1,7 +1,8 @@
 /**
- * Связанный без живого Лидера не должен удерживать Фазу IV: иначе игрок
- * получает пустой выбор Активации и партия зависает.
+ * Помощник связки без живого Лидера должен активироваться самостоятельно,
+ * а не пропускать Ход и не удерживать Фазу IV.
  */
+import { legalCommandsFor } from '../src/agent/legal';
 import { hexKey } from '../src/lib/hex';
 import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, RosterUnitInput } from '../src/types/game';
@@ -95,10 +96,36 @@ store.setState({
   selectionStack: [],
 });
 store.getState().finishActivation();
-const state = store.getState();
+let state = store.getState();
 if (state.activation) {
-  throw new Error('Фаза IV не завершилась: связанный без Лидера удержал очередь');
+  throw new Error('Активация врага не завершилась');
 }
+if (state.phase !== 'activation' || state.currentPlayer !== 'player1') {
+  throw new Error(
+    `Очередь не перешла к помощнику: ${state.currentPlayer}, ${state.phase}`,
+  );
+}
+const legal = legalCommandsFor(state, 'player1');
+if (
+  !legal.some(
+    command =>
+      command.type === 'beginActivation' && command.unitId === orphan.id,
+  )
+) {
+  throw new Error('Бот не видит Активацию помощника без живого Лидера');
+}
+
+store.getState().beginActivation(orphan.id);
+state = store.getState();
+if (state.activation?.unitId !== orphan.id) {
+  throw new Error('Помощник без живого Лидера не смог начать Активацию');
+}
+if (state.pendingActivationGroupId) {
+  throw new Error('Одинокий помощник ошибочно удерживает окно связанной группы');
+}
+
+store.getState().finishActivation();
+state = store.getState();
 if (state.phase !== 'whirlwindMovement') {
   throw new Error(`Ожидалась Фаза V, получена ${state.phase}`);
 }

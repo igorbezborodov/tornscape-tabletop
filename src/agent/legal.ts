@@ -244,22 +244,33 @@ export const commandsForPrompt = (
           canActivate(unit, prompt.player) &&
           (!groupId || groupOf(unit) === groupId) &&
           // Связанный участник может начать окно своей группы раньше
-          // Лидера, если Лидер ещё доступен для Активации.
+          // Лидера. Если Лидер погиб, помощник активируется сам; ждать
+          // можно только живого, но ещё не выставленного Лидера.
           (unit.linkRole !== 'member' ||
             (groupId
               ? groupOf(unit) === groupId
-              : state.units.some(
+              : !state.units.some(
                   leader =>
                     leader.linkRole === 'leader' &&
                     leader.linkGroupId === unit.linkGroupId &&
-                    canActivate(leader, prompt.player),
+                    leader.hp > 0 &&
+                    !leader.dead &&
+                    !leader.deployed &&
+                    !leader.airborne,
                 ))),
       );
       const fromReserve = state.units.filter(
         unit =>
           canActivateReserve(unit, prompt.player) &&
-          // В Резерв связанный участник входит только с Лидером связки.
-          unit.linkRole !== 'member' &&
+          // В Резерв связанный участник входит только с живым Лидером.
+          (unit.linkRole !== 'member' ||
+            !state.units.some(
+              leader =>
+                leader.linkRole === 'leader' &&
+                leader.linkGroupId === unit.linkGroupId &&
+                leader.hp > 0 &&
+                !leader.dead,
+            )) &&
           (!groupId || groupOf(unit) === groupId),
       );
       const commands: AgentCommand[] = [
