@@ -933,9 +933,10 @@ export type PoisonCloud = {
   createdTurn: number;
 };
 
-/** «Дымовой заряд»: жетон на Гексоне, дающий Укрытие и Плохую Видимость. */
+/** «Дымовой заряд»: облако на весь Гексон, дающее Укрытие и Плохую Видимость. */
 export type SmokeCharge = {
   id: string;
+  /** Центр Гексона, накрытого облаком. */
   position: HexCoord;
   owner: PlayerId;
   sourceUnitId?: string;

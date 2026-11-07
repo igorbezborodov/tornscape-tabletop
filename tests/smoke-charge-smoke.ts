@@ -5,7 +5,12 @@ import {
   type RosterSelection,
 } from '../src/lib/rosterRules';
 import { emptyEtherealState } from '../src/lib/etherealPhenomena';
-import { hexKey, hexsonDirectionIndex, hexsonNeighbors } from '../src/lib/hex';
+import {
+  hexesOfHexson,
+  hexKey,
+  hexsonDirectionIndex,
+  hexsonNeighbors,
+} from '../src/lib/hex';
 import { bigMiniatureDefenseBonus } from '../src/lib/visibility';
 import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, Unit } from '../src/types/game';
@@ -178,16 +183,25 @@ try {
 let state = store.getState();
 console.log('smoke pending', state.pendingSmokeCharge?.candidateHexes.length);
 if (!state.pendingSmokeCharge) {
-  throw new Error('Не открылся выбор Гекса для Дымового заряда');
+  throw new Error('Не открылся выбор Гексона для Дымового заряда');
 }
-if (
-  !state.pendingSmokeCharge.candidateHexes.some(
-    hex => hexKey(hex) === hexKey(targetCenter),
-  )
-) {
-  throw new Error('Гекс цели не попал в варианты Дымового заряда');
+const candidateKeys = state.pendingSmokeCharge.candidateHexes.map(hexKey);
+if (new Set(candidateKeys).size !== candidateKeys.length) {
+  throw new Error('В вариантах Дымового заряда повторяются Гексоны');
 }
-store.getState().resolveSmokeCharge(targetCenter);
+if (!candidateKeys.includes(hexKey(targetCenter))) {
+  throw new Error('Гексон цели не попал в варианты Дымового заряда');
+}
+const clickedHex = hexesOfHexson(targetCenter).find(
+  hex =>
+    hexKey(hex) !== hexKey(targetCenter) &&
+    state.grid.some(cell => hexKey(cell) === hexKey(hex)),
+);
+if (!clickedHex) {
+  throw new Error('Не найден Гекс внутри Гексона цели');
+}
+// Клик по любому Гексу внутри Гексона ставит облако на весь Гексон.
+store.getState().resolveSmokeCharge(clickedHex);
 state = store.getState();
 console.log('smoke charge', state.smokeCharges);
 const attackEvent = state.battleJournal.events.find(
@@ -206,7 +220,37 @@ if (state.smokeCharges.length !== 1) {
 }
 const smoke = state.smokeCharges[0]!;
 if (hexKey(smoke.position) !== hexKey(targetCenter)) {
-  throw new Error('Дымовой заряд поставлен не в выбранный Гекс');
+  throw new Error('Дымовой заряд не нормализован к центру Гексона');
+}
+
+// Повторная постановка в тот же Гексон не создаёт второй жетон: облако
+// накрывает Гексон целиком, поэтому заряд в нём один.
+const anotherHex = hexesOfHexson(targetCenter).find(
+  hex =>
+    hexKey(hex) !== hexKey(targetCenter) &&
+    hexKey(hex) !== hexKey(clickedHex),
+);
+if (!anotherHex) {
+  throw new Error('Не найден второй Гекс внутри Гексона цели');
+}
+store.setState(current => ({
+  ...current,
+  pendingSmokeCharge: {
+    player: attacker.player,
+    attackerId: attacker.id,
+    candidateHexes: [targetCenter],
+  },
+}));
+store.getState().resolveSmokeCharge(anotherHex);
+state = store.getState();
+if (state.smokeCharges.length !== 1) {
+  throw new Error('В одном Гексоне оказалось несколько дымовых зарядов');
+}
+if (
+  state.smokeCharges[0]!.id !== smoke.id ||
+  hexKey(state.smokeCharges[0]!.position) !== hexKey(targetCenter)
+) {
+  throw new Error('Повторный заряд не заменил облако в Гексоне');
 }
 
 // Дым считается Укрывающим Ландшафтом для бонуса Больших миниатюр.

@@ -564,11 +564,11 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     return makePrompt(state, {
       kind: 'smokeCharge',
       player: smokeCharge.player,
-      title: '«Дымовой заряд»: выберите Гекс в пределах дальности',
+      title: '«Дымовой заряд»: выберите Гексон в пределах дальности',
       required: true,
       options: smokeCharge.candidateHexes.map(hex => ({
         id: `${hex.q},${hex.r}`,
-        label: `Гекс ${hex.q},${hex.r}`,
+        label: `Гексон ${hex.q},${hex.r}`,
       })),
     });
   }

@@ -604,7 +604,11 @@ const positionScore = (
       ? 3
       : 0;
   const smoke = state.smokeCharges.some(
-    charge => hexDistance(charge.position, hex) <= 1,
+    charge =>
+      hexsonDistance(
+        hexsonOf(charge.position, state.hexsonCenters),
+        hexsonOf(hex, state.hexsonCenters),
+      ) <= 1,
   )
     ? 0.5
     : 0;

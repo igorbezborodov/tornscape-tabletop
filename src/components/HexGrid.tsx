@@ -784,9 +784,17 @@ const HexGrid = () => {
     () => new Set(equipmentHexOptionByHex.keys()),
     [equipmentHexOptionByHex],
   );
+  const smokeChargeCenterByHex = useMemo(() => {
+    const map = new Map<string, HexCoord>();
+    for (const candidate of pendingSmokeCharge?.candidateHexes ?? []) {
+      const center = hexsonOf(candidate, hexsonCenters);
+      for (const hex of hexesOfHexson(center)) map.set(hexKey(hex), center);
+    }
+    return map;
+  }, [hexsonCenters, pendingSmokeCharge]);
   const smokeChargeKeys = useMemo(
-    () => new Set(pendingSmokeCharge?.candidateHexes.map(hexKey) ?? []),
-    [pendingSmokeCharge],
+    () => new Set(smokeChargeCenterByHex.keys()),
+    [smokeChargeCenterByHex],
   );
 
   useEffect(() => {
@@ -1053,12 +1061,15 @@ const HexGrid = () => {
   const smokeChargeCells = useMemo(() => {
     const present = new Set(grid.map(hexKey));
     return smokeCharges.flatMap(charge => {
-      const hex = charge.position;
-      if (!present.has(hexKey(hex))) return [];
-      const { x, y } = hexToPixel(hex);
-      return [{ key: `${charge.id}:${hexKey(hex)}`, x, y }];
+      const center = hexsonOf(charge.position, hexsonCenters);
+      return hexesOfHexson(center)
+        .filter(hex => present.has(hexKey(hex)))
+        .map(hex => {
+          const { x, y } = hexToPixel(hex);
+          return { key: `${charge.id}:${hexKey(hex)}`, x, y };
+        });
     });
-  }, [grid, smokeCharges]);
+  }, [grid, hexsonCenters, smokeCharges]);
 
   const coverHexsons = useMemo(() => {
     const present = new Set(grid.map(hexKey));
@@ -1347,9 +1358,11 @@ const HexGrid = () => {
       return;
     }
 
-    // 0д. «Дымовой заряд»: клик по подсвеченному Гексу ставит жетон.
+    // 0д. «Дымовой заряд»: клик по любому Гексу подсвеченного Гексона
+    // ставит облако на весь этот Гексон.
     if (pendingSmokeCharge) {
-      if (smokeChargeKeys.has(key)) resolveSmokeCharge(hex);
+      const center = smokeChargeCenterByHex.get(key);
+      if (center) resolveSmokeCharge(center);
       return;
     }
 

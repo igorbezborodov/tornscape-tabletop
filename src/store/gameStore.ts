@@ -3418,7 +3418,7 @@ export type GameState = {
   resolveLifeConduit: (optionId: string) => void;
   /** «Проводник Смерти»: выбрать врага или отказаться. */
   resolveDeathConduit: (optionId: string) => void;
-  /** «Дымовой заряд»: подтвердить Гекс для жетона. */
+  /** «Дымовой заряд»: подтвердить Гексон для жетона. */
   resolveSmokeCharge: (hex: HexCoord) => void;
   /** «Предсказать»: оставить верхние карты или отправить их вниз. */
   resolveForetell: (optionId: 'keep' | 'god' | 'ether' | 'both') => void;
@@ -3497,10 +3497,11 @@ export type GameState = {
   pendingDeathConduit: PendingDeathConduitTrigger | null;
   /** Одновременные срабатывания Проводника Смерти ждут своей очереди. */
   pendingDeathConduitQueue: PendingDeathConduitTrigger[];
-  /** «Дымовой заряд»: выбор любого Гекса в пределах дальности атаки. */
+  /** «Дымовой заряд»: выбор Гексона в пределах дальности атаки. */
   pendingSmokeCharge: {
     player: PlayerId;
     attackerId: string;
+    /** Центры допустимых Гексонов. */
     candidateHexes: HexCoord[];
   } | null;
   /** «Предсказать»: верхние карты колод и выбор отправки вниз. */
@@ -6402,38 +6403,40 @@ const applyPoisonCloud = (
 };
 
 /**
- * «Дымовой заряд»: жетон ставится в выбранный Гекс в пределах дальности.
- * Гексон с жетоном даёт Укрытие и Плохую Видимость до начала Фазы V.
+ * «Дымовой заряд» накрывает облаком целый Гексон.
+ * Жетон всегда хранится в центре Гексона и даёт Укрытие и Плохую Видимость
+ * всему Гексону до начала Фазы V.
  */
 const placeSmokeCharge = (
   state: GameState,
   attacker: Unit,
   position: HexCoord,
 ): { smokeCharges: SmokeCharge[]; logs: string[] } => {
-  const key = hexKey(position);
+  const center = hexsonOf(position, state.hexsonCenters);
+  const key = hexKey(center);
   const previous = state.smokeCharges.find(
-    charge => hexKey(charge.position) === key,
+    charge =>
+      hexKey(hexsonOf(charge.position, state.hexsonCenters)) === key,
   );
   return {
     smokeCharges: [
       ...state.smokeCharges.filter(
-        charge => hexKey(charge.position) !== key,
+        charge =>
+          hexKey(hexsonOf(charge.position, state.hexsonCenters)) !== key,
       ),
       {
         id: previous?.id ?? `smoke-charge-${key}-${state.turn}`,
-        position,
+        position: center,
         owner: attacker.player,
         sourceUnitId: attacker.id,
         createdTurn: state.turn,
       },
     ],
-    logs: [
-      `«${attacker.name}»: «Дымовой заряд» накрыл Гекс ${key}.`,
-    ],
+    logs: [`«${attacker.name}»: «Дымовой заряд» накрыл Гексон ${key}.`],
   };
 };
 
-/** Все Гексы в пределах дальности атаки — для выбора «Дымового заряда». */
+/** Все Гексоны в пределах дальности атаки — для выбора «Дымового заряда». */
 const smokeChargeCandidates = (
   state: GameState,
   attacker: Unit,
@@ -6441,10 +6444,14 @@ const smokeChargeCandidates = (
 ): HexCoord[] => {
   const footprint = unitFootprint(attacker, state.hexsonCenters);
   const centers = [...footprint.hexsons];
-  return state.grid.filter(hex => {
-    const center = hexsonOf(hex, state.hexsonCenters);
-    return centers.some(item => hexsonDistance(item, center) <= range);
-  });
+  return [...state.hexsonCenters]
+    .map(key => {
+      const [q, r] = key.split(',').map(Number);
+      return { q, r };
+    })
+    .filter(center =>
+      centers.some(item => hexsonDistance(item, center) <= range),
+    );
 };
 
 /** Был ли в итоговом уроне Критический Успех Атаки. */
@@ -11616,7 +11623,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const pending = state.pendingSmokeCharge;
     if (!pending) return;
-    const key = hexKey(hex);
+    const center = hexsonOf(hex, state.hexsonCenters);
+    const key = hexKey(center);
     if (!pending.candidateHexes.some(item => hexKey(item) === key)) return;
     const attacker = state.units.find(
       item => item.id === pending.attackerId,
@@ -11625,7 +11633,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({ pendingSmokeCharge: null });
       return;
     }
-    const smoke = placeSmokeCharge(state, attacker, hex);
+    const smoke = placeSmokeCharge(state, attacker, center);
     set({
       smokeCharges: smoke.smokeCharges,
       pendingSmokeCharge: null,
@@ -27691,7 +27699,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
-    // «Дымовой заряд»: успешная атака позволяет выбрать любой Гекс в
+    // «Дымовой заряд»: успешная атака позволяет выбрать Гексон в
     // пределах дальности; выбор открывается после Шага 11.
     if (tile.smokeCharge && result.attackSucceeded && !result.immune) {
       const candidates = smokeChargeCandidates(state, attacker, tile.range);
@@ -27705,7 +27713,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         });
         entries.push(
           createNewLog(
-            '«Дымовой заряд»: выберите Гекс в пределах дальности атаки.',
+            '«Дымовой заряд»: выберите Гексон в пределах дальности атаки.',
             'Шаг 11',
           ),
         );
