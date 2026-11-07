@@ -47,6 +47,8 @@ export type PlayerScenarioStats = {
   whirlwindsCaptured: number;
   /** Уничтоженные (снятые) Эфирные Вихри. */
   whirlwindsRemoved: number;
+  /** Снятые Эфирные Смерчи (сценарий «Эфирный Смерч»). */
+  maelstromsRemoved?: number;
   /** Захваченные Эфирные Узлы (сценарий «Источник»). */
   etherNodesCaptured: number;
   /** Собранные артефакты (сценарий «Камни Древних»). */
@@ -86,6 +88,7 @@ export const emptyStats = (): PlayerScenarioStats => ({
   godCardsPlayed: 0,
   whirlwindsCaptured: 0,
   whirlwindsRemoved: 0,
+  maelstromsRemoved: 0,
   etherNodesCaptured: 0,
   artifacts: 0,
   prisonersInEnemyZone: 0,
@@ -451,7 +454,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+2 за большее количество потерь',
     ],
     vp: (own, opp) =>
-      own.whirlwindsRemoved * 3 +
+      (own.maelstromsRemoved ?? 0) * 3 +
       (own.crystals > opp.crystals ? 2 : 0) +
       (!opp.leaderAlive ? 3 : 0) +
       moreLossesVp(own, opp, 2),

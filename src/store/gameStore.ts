@@ -43,6 +43,7 @@ import type {
   Whirlwind,
 } from '../types/game';
 import {
+  DAMAGE_TYPE_LABEL,
   DOMAIN_LABEL,
   HOSTILE_DOMAINS,
   MINI_STATUS_LABEL,
@@ -934,10 +935,17 @@ type ScenarioRoleSelection = {
 const scenarioRoleQueue = (
   units: Unit[],
   scenario: ScenarioId,
+  lastDeployedPlayer?: PlayerId | null,
 ): ScenarioRoleSelection[] => {
   if (scenario !== 'bloodAndFlame' && scenario !== 'wildHunt') return [];
   const queue: ScenarioRoleSelection[] = [];
-  for (const player of ['player1', 'player2'] as PlayerId[]) {
+  // «Дикая Охота»: первым Цель выбирает игрок, последним завершивший
+  // расстановку. Для «Крови и Пламени» порядок не оговорён.
+  const players: PlayerId[] =
+    scenario === 'wildHunt' && lastDeployedPlayer
+      ? [lastDeployedPlayer, otherPlayer(lastDeployedPlayer)]
+      : ['player1', 'player2'];
+  for (const player of players) {
     const onField = units.filter(
       unit =>
         unit.player === player &&
@@ -3287,6 +3295,8 @@ export type GameState = {
       | 'itemPlacement'
       | 'relicPlacement'
       | 'markerPush'
+      | 'sabotageCharges'
+      | 'markerGuard'
       | 'specialAction';
     unitId: string;
     player: PlayerId;
@@ -3627,6 +3637,8 @@ export type GameState = {
   deploymentZones: DeploymentZone[];
   /** Чей сейчас выбор миниатюры на Шаге 3. */
   deployingPlayer: PlayerId | null;
+  /** Игрок, завершивший расстановку последним (для «Дикой Охоты»). */
+  lastDeployedPlayer?: PlayerId | null;
   /** Победитель подготовительного броска инициативы (выбирает Атакующего). */
   setupInitiativeWinner: PlayerId | null;
 
@@ -5957,11 +5969,14 @@ const damageUnit = (
 
   // «Камень Ноктиис»: если носитель должен умереть, один раз в ход
   // бросается Кубик Защиты; успех оставляет миниатюру с 1 Жизнью.
+  let artifactAttempted = false;
   if (
     hp <= 0 &&
     target.scenarioArtifact === 'stoneNoktiis' &&
     target.artifactTriggerTurn !== state.turn
   ) {
+    // Попытка расходуется даже при провале: «один раз в ход».
+    artifactAttempted = true;
     const roll = rollPool({ attack: 0, agility: 0, mastery: 0, defense: 1 });
     if (countAnySuccess(roll) > 0) {
       hp = 1;
@@ -5985,6 +6000,7 @@ const damageUnit = (
   const damaged: Unit = {
     ...target,
     hp,
+    ...(artifactAttempted ? { artifactTriggerTurn: state.turn } : {}),
     ...(autoinjectorRemovedMarker
       ? {
           stateMarkers: target.stateMarkers.filter(
@@ -6571,14 +6587,14 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
       const stateMarker =
         STATE_MARKER_ORDER[Math.floor(Math.random() * STATE_MARKER_ORDER.length)] ??
         'burning';
-      const damageType: Record<StateMarker, string> = {
-        burning: 'Огненный',
-        slowed: 'Холод',
-        poisoned: 'Ядовитый',
-        stunned: 'Электрический',
-        bleeding: 'Физический',
-        panic: 'Ментальный',
-        discharged: 'Электрический',
+      const damageType: Record<StateMarker, DamageType> = {
+        burning: 'fire',
+        slowed: 'cold',
+        poisoned: 'poison',
+        stunned: 'electric',
+        bleeding: 'physical',
+        panic: 'mental',
+        discharged: 'electric',
       };
       const affected = deployedUnits(units).filter(
         unit =>
@@ -6600,7 +6616,12 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
             });
           }
         }
-        applyDamage(unit.id, 2, `Саботаж (${damageType[stateMarker]} урон)`);
+        applyDamage(
+          unit.id,
+          2,
+          `Саботаж (${DAMAGE_TYPE_LABEL[damageType[stateMarker]]} урон)`,
+          damageType[stateMarker],
+        );
       }
       logs.push({
         text: `Саботаж: заряд уничтожил маркер Игрока ${marker.homeOwner === 'player1' ? '1' : '2'} в Гексоне ${markerHexson}; задето миниатюр: ${affected.length}.`,
@@ -12545,7 +12566,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         changed = true;
         if (hp <= 0) {
           markers = markers.filter(item => item.id !== marker.id);
-          if (marker.kind === 'prisoner') {
+          if (marker.kind === 'prisoner' || marker.kind === 'bound') {
             stats = {
               ...stats,
               [player]: {
@@ -13109,6 +13130,16 @@ export const useGameStore = create<GameState>((set, get) => ({
           operation.op !== 'godAttack'
         ) {
           for (const unit of deployedUnits(units)) {
+            if (
+              state.scenario === 'wildHunt' &&
+              unit.player !== player &&
+              unit.scenarioRole === 'huntTarget'
+            ) {
+              entries.push(
+                `«${unit.name}» — Цель Охоты: иммунитет к эффекту «${card.name}».`,
+              );
+              continue;
+            }
             if (operation.op === 'damage') applyDamage(unit.id, operation.amount);
           }
           if (operation.op === 'damage') {
@@ -13233,6 +13264,16 @@ export const useGameStore = create<GameState>((set, get) => ({
             if (candidate.isItem) continue;
             const current = units.find(unit => unit.id === candidate.id);
             if (!current || current.hp <= 0 || current.dead) continue;
+            if (
+              state.scenario === 'wildHunt' &&
+              current.player !== player &&
+              current.scenarioRole === 'huntTarget'
+            ) {
+              entries.push(
+                `«${current.name}» — Цель Охоты: иммунитет к «${card.name}».`,
+              );
+              continue;
+            }
             const result = resolveGodCardAttack(
               state,
               current,
@@ -15508,6 +15549,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       deploymentZones,
       attackerZone: zoneId,
       deployingPlayer: attacker,
+      lastDeployedPlayer: null,
       setupStage: 'deployment',
     });
 
@@ -15660,6 +15702,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       units,
       deployingPlayer: nextPlayer,
+        lastDeployedPlayer:
+          nextPlayer === null
+            ? unit.player
+            : state.lastDeployedPlayer ?? null,
       selectionStack: state.selectionStack.filter(
         request => request.payload?.purpose !== 'deployHex',
       ),
@@ -15872,6 +15918,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({
         units,
         deployingPlayer: nextPlayer,
+        lastDeployedPlayer:
+          nextPlayer === null
+            ? unit.player
+            : state.lastDeployedPlayer ?? null,
         selectionStack: state.selectionStack.filter(
           request => request.payload?.purpose !== 'deployHex',
         ),
@@ -15909,6 +15959,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       units,
       deployingPlayer: nextPlayer,
+        lastDeployedPlayer:
+          nextPlayer === null
+            ? unit.player
+            : state.lastDeployedPlayer ?? null,
       selectionStack: state.selectionStack.filter(
         request => request.payload?.purpose !== 'deployHex',
       ),
@@ -15988,6 +16042,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       units,
       deployingPlayer: nextPlayer,
+        lastDeployedPlayer:
+          nextPlayer === null
+            ? unit.player
+            : state.lastDeployedPlayer ?? null,
       selectionStack: state.selectionStack.filter(
         request => request.payload?.purpose !== 'deployHex',
       ),
@@ -16046,6 +16104,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       units,
       deployingPlayer: nextPlayer,
+        lastDeployedPlayer:
+          nextPlayer === null
+            ? unit.player
+            : state.lastDeployedPlayer ?? null,
       selectionStack: state.selectionStack.filter(
         request => request.payload?.purpose !== 'deployHex',
       ),
@@ -16286,7 +16348,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     const deployed2 = deployedUnits(state.units).filter(item => item.player === 'player2').length;
     const reserveCount = state.units.filter(item => item.reserve).length;
     if (!state.scenarioRolesReady) {
-      const queue = scenarioRoleQueue(state.units, state.scenario);
+      const queue = scenarioRoleQueue(
+        state.units,
+        state.scenario,
+        state.lastDeployedPlayer,
+      );
       if (queue.length > 0) {
         const [first, ...remaining] = queue;
         set({
@@ -16350,39 +16416,25 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     let scenarioMarkers = state.scenarioMarkers;
     const sabotageLogs: string[] = [];
+    const sabotageChargeQueues: Partial<Record<PlayerId, string[]>> = {};
     if (state.scenario === 'sabotage') {
-      const charges: ScenarioMarker[] = [];
       for (const player of ['player1', 'player2'] as PlayerId[]) {
-        const eligible = roles.units
-          .filter(
-            unit =>
-              unit.player === player &&
-              unit.deployed &&
-              !unit.reserve &&
-              actionsFor(unit).some(tile => tile.kind === 'takeItem'),
-          )
-          .slice(0, 2);
+        const eligible = roles.units.filter(
+          unit =>
+            unit.player === player &&
+            unit.deployed &&
+            !unit.reserve &&
+            actionsFor(unit).some(tile => tile.kind === 'takeItem'),
+        );
         if (eligible.length < 2) {
           sabotageLogs.push(
-            `${playerTitle(player)}: найдено Миниатюр с действием «Взять предмет» только ${eligible.length} из 2 — зарядов выдано столько же.`,
+            `${playerTitle(player)}: найдено Миниатюр с действием «Взять предмет» только ${eligible.length} из 2 — зарядов будет выдано столько же.`,
           );
         }
-        for (const unit of eligible) {
-          charges.push({
-            id: `charge-${player}-${unit.id}`,
-            kind: 'portable',
-            position: unit.position,
-            owner: player,
-            carrierUnitId: unit.id,
-            revealed: true,
-            isCharge: true,
-          });
-          sabotageLogs.push(
-            `${playerTitle(player)}: «${unit.name}» получает Переносимый Маркер «Эфирный Заряд».`,
-          );
+        if (eligible.length > 0) {
+          sabotageChargeQueues[player] = eligible.map(unit => unit.id);
         }
       }
-      scenarioMarkers = [...scenarioMarkers, ...charges];
     }
 
     set({
@@ -16417,7 +16469,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   lastMove: null,
     });
 
-    if (breakthroughCandidates.length > 0) {
+    const hasSabotageChargeChoice = Object.values(sabotageChargeQueues).some(
+      queue => (queue?.length ?? 0) > 0,
+    );
+    if (breakthroughCandidates.length > 0 && !hasSabotageChargeChoice) {
       set({
         pendingAbilityChoice: {
           id: 'breakthrough',
@@ -16440,6 +16495,40 @@ export const useGameStore = create<GameState>((set, get) => ({
           },
         },
       });
+    }
+
+    if (hasSabotageChargeChoice) {
+      const chargePlayer = (['player1', 'player2'] as PlayerId[]).find(
+        player => (sabotageChargeQueues[player]?.length ?? 0) > 0,
+      );
+      if (chargePlayer) {
+        const ids = sabotageChargeQueues[chargePlayer]!;
+        const first = advancedUnits.find(unit => unit.id === ids[0]);
+        if (first) {
+          set({
+            pendingAbilityChoice: {
+              id: 'sabotageCharges',
+              unitId: first.id,
+              player: chargePlayer,
+              title: 'Эфирные Заряды',
+              description:
+                'Выберите две союзные Миниатюры с действием «Взять предмет»: каждая получит Эфирный Заряд.',
+              options: ids
+                .map(id => advancedUnits.find(unit => unit.id === id))
+                .filter((unit): unit is Unit => Boolean(unit))
+                .map(unit => ({
+                  id: unit.id,
+                  label: `«${unit.name}»`,
+                  detail: playerTitle(chargePlayer),
+                })),
+              payload: {
+                queues: sabotageChargeQueues,
+                selected: [],
+              },
+            },
+          });
+        }
+      }
     }
 
     addLogs([
@@ -19386,6 +19475,187 @@ export const useGameStore = create<GameState>((set, get) => ({
         `Маркер сценария вытолкнут на ${q},${r}.`,
         'Шаг 7',
       );
+      return;
+    }
+    if (choice.id === 'sabotageCharges') {
+      const queues =
+        (choice.payload?.queues as Record<PlayerId, string[]> | undefined) ??
+        ({} as Record<PlayerId, string[]>);
+      const selected = Array.isArray(choice.payload?.selected)
+        ? (choice.payload.selected as string[])
+        : [];
+      const player = choice.player;
+      if (!choice.options.some(option => option.id === optionId)) {
+        log('Эфирные Заряды: выбранная Миниатюра больше не доступна.', 'Шаг 3');
+        return;
+      }
+      const nextSelected = [...selected, optionId];
+      const remaining = (queues[player] ?? []).filter(
+        id => !nextSelected.includes(id),
+      );
+      const nextPlayer = (['player1', 'player2'] as PlayerId[]).find(
+        item => item !== player && (queues[item]?.length ?? 0) > 0,
+      );
+      const makeChoice = (
+        choicePlayer: PlayerId,
+        ids: string[],
+        selectedIds: string[],
+      ): NonNullable<GameState['pendingAbilityChoice']> | null => {
+        const firstId = ids.find(id => !selectedIds.includes(id));
+        const firstUnit = firstId
+          ? state.units.find(unit => unit.id === firstId)
+          : undefined;
+        if (!firstUnit) return null;
+        return {
+          id: 'sabotageCharges',
+          unitId: firstUnit.id,
+          player: choicePlayer,
+          title: 'Эфирные Заряды',
+          description:
+            'Выберите две союзные Миниатюры с действием «Взять предмет»: каждая получит Эфирный Заряд.',
+          options: ids
+            .filter(id => !selectedIds.includes(id))
+            .map(id => state.units.find(unit => unit.id === id))
+            .filter((unit): unit is Unit => Boolean(unit))
+            .map(unit => ({
+              id: unit.id,
+              label: `«${unit.name}»`,
+              detail: playerTitle(choicePlayer),
+            })),
+          payload: { queues, selected: selectedIds },
+        };
+      };
+
+      if (nextSelected.length < 2 && remaining.length > 0) {
+        const next = makeChoice(player, queues[player] ?? [], nextSelected);
+        if (!next) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        set({ pendingAbilityChoice: next });
+        log(
+          `${playerTitle(player)}: выберите вторую Миниатюру для «Эфирного Заряда».`,
+          'Шаг 3',
+        );
+        return;
+      }
+
+      const charged = nextSelected
+        .map(id => state.units.find(unit => unit.id === id))
+        .filter((unit): unit is Unit => Boolean(unit));
+      const charges: ScenarioMarker[] = charged.map(unit => ({
+        id: `charge-${player}-${unit.id}`,
+        kind: 'portable',
+        position: unit.position,
+        owner: player,
+        carrierUnitId: unit.id,
+        revealed: true,
+        isCharge: true,
+      }));
+      const nextQueues = { ...queues };
+      delete nextQueues[player];
+      const nextChargePlayer = nextPlayer;
+      if (nextChargePlayer) {
+        const next = makeChoice(
+          nextChargePlayer,
+          nextQueues[nextChargePlayer] ?? [],
+          [],
+        );
+        set({
+          scenarioMarkers: [...state.scenarioMarkers, ...charges],
+          pendingAbilityChoice: next,
+        });
+      } else {
+        set({
+          scenarioMarkers: [...state.scenarioMarkers, ...charges],
+          pendingAbilityChoice: null,
+        });
+      }
+      for (const unit of charged) {
+        log(
+          `${playerTitle(player)}: «${unit.name}» получает Переносимый Маркер «Эфирный Заряд».`,
+          'Шаг 3',
+        );
+      }
+      return;
+    }
+    if (choice.id === 'markerGuard') {
+      if (!choice.options.some(option => option.id === optionId)) {
+        set({ pendingAbilityChoice: null });
+        return;
+      }
+      const markerId = String(choice.payload?.markerId ?? '');
+      const attackerId = String(choice.payload?.attackerId ?? '');
+      const attackerPlayer = choice.payload?.attackerPlayer as PlayerId;
+      const tileName = String(choice.payload?.tileName ?? 'Атака');
+      const damage = Number(choice.payload?.damage ?? 0);
+      const attackDice = Array.isArray(choice.payload?.attackDice)
+        ? (choice.payload.attackDice as DieResult[])
+        : [];
+      const defenseDice = Array.isArray(choice.payload?.defenseDice)
+        ? (choice.payload.defenseDice as DieResult[])
+        : [];
+      const attacker = state.units.find(unit => unit.id === attackerId);
+      if (optionId === 'marker') {
+        const markerTarget = state.scenarioMarkers.find(
+          marker => marker.id === markerId,
+        );
+        if (!markerTarget) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        const hp = Math.max(0, (markerTarget.hp ?? 1) - damage);
+        const killed = hp <= 0;
+        let stats = state.stats;
+        let markers = state.scenarioMarkers.map(marker =>
+          marker.id === markerId ? { ...marker, hp } : marker,
+        );
+        if (killed) {
+          if (markerTarget.homeOwner && attackerPlayer) {
+            stats = {
+              ...stats,
+              [markerTarget.homeOwner]: {
+                ...stats[markerTarget.homeOwner],
+                prisonersLost: stats[markerTarget.homeOwner].prisonersLost + 1,
+              },
+              [attackerPlayer]: {
+                ...stats[attackerPlayer],
+                prisonersKilled: stats[attackerPlayer].prisonersKilled + 1,
+              },
+            };
+          }
+          markers = markers.filter(marker => marker.id !== markerId);
+        }
+        set({ scenarioMarkers: markers, stats, pendingAbilityChoice: null });
+        log(
+          `«${attacker?.name ?? 'Атакующий'}» атакует Пленника (${tileName}): ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} урона получает маркер ${killed ? 'и уничтожает его' : `(осталось ${hp} Жизней)`}.`,
+          'Шаг 11',
+        );
+        return;
+      }
+      const bodyguard = state.units.find(unit => unit.id === optionId);
+      if (!bodyguard) {
+        set({ pendingAbilityChoice: null });
+        return;
+      }
+      const result = damageUnit(
+        { ...state, units: state.units, stats: state.stats },
+        bodyguard.id,
+        damage,
+      );
+      set({
+        units: result.units,
+        stats: result.stats,
+        pendingAbilityChoice: null,
+      });
+      addLogs([
+        {
+          text: `«${attacker?.name ?? 'Атакующий'}» атакует Пленника (${tileName}): ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} урона перенесено на «${bodyguard.name}».`,
+          step: 'Шаг 11',
+        },
+        ...result.logs.map(text => ({ text, step: 'Шаг 11' })),
+      ]);
+      if (isSideWiped(result.units)) get().finishMatch();
       return;
     }
     if (choice.id === 'itemPlacement') {
@@ -23490,6 +23760,9 @@ export const useGameStore = create<GameState>((set, get) => ({
                   [unit.player]: {
                     ...stats[unit.player],
                     whirlwindsRemoved: stats[unit.player].whirlwindsRemoved + 1,
+                    maelstromsRemoved:
+                      (stats[unit.player].maelstromsRemoved ?? 0) +
+                      (whirlwind.isMaelstrom ? 1 : 0),
                   },
                 };
               }
@@ -25562,7 +25835,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
       // «Жатва Отраакса»: союзная миниатюра в смежном с Пленником Гексе
       // может принять весь урон вместо маркера.
-      const bodyguard =
+      const bodyguards =
         markerTarget.kind === 'bound' &&
         markerTarget.homeOwner &&
         damage > 0 &&
@@ -25575,17 +25848,19 @@ export const useGameStore = create<GameState>((set, get) => ({
                     hex => hexDistance(hex, markerTarget.position) <= 1,
                   ),
               )
-              .sort((a, b) => b.hp - a.hp)[0]
-          : undefined;
-      if (bodyguard) {
-        const result = damageUnit(
-          { ...state, units: state.units, stats: state.stats },
-          bodyguard.id,
-          damage,
-        );
+              .sort((a, b) => b.hp - a.hp)
+          : [];
+      if (bodyguards.length > 0) {
         set({
-          units: result.units,
-          stats: result.stats,
+          units: state.units.map(unit =>
+            unit.id === attacker.id
+              ? {
+                  ...unit,
+                  timeMarkers: unit.timeMarkers - tile.timeCost,
+                  concentration: 0,
+                }
+              : unit,
+          ),
           activation: {
             ...activation,
             usage: {
@@ -25600,19 +25875,41 @@ export const useGameStore = create<GameState>((set, get) => ({
             counterOptions: [],
             pendingCounters: [],
           },
+          pendingAbilityChoice: {
+            id: 'markerGuard',
+            unitId: attacker.id,
+            player: markerTarget.homeOwner!,
+            title: 'Кто получает урон?',
+            description:
+              'Союзная Миниатюра в смежном Гексе может принять урон Связанного Маркера.',
+            options: [
+              { id: 'marker', label: 'Маркер принимает урон' },
+              ...bodyguards.map(unit => ({
+                id: unit.id,
+                label: `«${unit.name}» принимает урон`,
+                detail: `${unit.hp}/${unit.maxHp} Жизней`,
+              })),
+            ],
+            payload: {
+              markerId: markerTarget.id,
+              attackerId: attacker.id,
+              attackerPlayer: attacker.player,
+              tileName: tile.name,
+              damage,
+              attackDice,
+              defenseDice,
+            },
+          },
           reachable: [],
         });
         addLogs([
           {
-            text: `Шаг 2: «${attacker.name}» атакует Пленника: ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} урона перенесено на «${bodyguard.name}».`,
+            text: `Шаг 2: «${attacker.name}» атакует Пленника: ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} урона. Выберите получателя урона.`,
             step: 'Шаг 2',
           },
-          ...result.logs.map(text => ({ text, step: 'Шаг 11' })),
         ]);
-        if (isSideWiped(result.units)) get().finishMatch();
         return;
       }
-
       const hp = Math.max(0, (markerTarget.hp ?? 1) - damage);
       const killed = hp <= 0;
       let stats = state.stats;
@@ -26694,7 +26991,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           scenarioMarkersAfter = scenarioMarkersAfter.filter(
             item => item.id !== marker.id,
           );
-          if (marker.kind === 'prisoner') {
+          if (marker.kind === 'prisoner' || marker.kind === 'bound') {
             stats = {
               ...stats,
               [attacker.player]: {
@@ -26712,7 +27009,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             };
           }
           entries.push(
-            createNewLog(`Пленник уничтожен Атакой по Площади.`, 'Шаг 11'),
+            createNewLog(
+              `${label} уничтожен(а) Атакой по Площади.`,
+              'Шаг 11',
+            ),
           );
         } else {
           scenarioMarkersAfter = scenarioMarkersAfter.map(item =>
@@ -26877,7 +27177,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         if (hp <= 0) {
           markersAfter = markersAfter.filter(item => item.id !== marker.id);
-          if (marker.kind === 'prisoner') {
+          if (marker.kind === 'prisoner' || marker.kind === 'bound') {
             stats = {
               ...stats,
               [attacker.player]: {

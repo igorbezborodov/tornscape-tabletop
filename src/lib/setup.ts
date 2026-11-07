@@ -670,7 +670,8 @@ export const prepareScenarioField = (
     whirlwinds.push({
       ...whirlwind,
       initial: true,
-      ...(scenarioId === 'whirlwindHunter' || scenarioId === 'etherealMaelstrom'
+      ...(scenarioId === 'whirlwindHunter' ||
+      (scenarioId === 'etherealMaelstrom' && whirlwind.isMaelstrom)
         ? { special: true }
         : {}),
     });

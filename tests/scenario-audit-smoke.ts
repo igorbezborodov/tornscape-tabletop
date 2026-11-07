@@ -38,6 +38,18 @@ if (tieWhirlwinds !== 1) {
   );
 }
 
+// Сценарий 16: +3 даёт только снятый Эфирный Смерч, а не любой Вихрь.
+const ordinaryWhirlwind = emptyStats();
+ordinaryWhirlwind.whirlwindsRemoved = 2;
+if (SCENARIOS.etherealMaelstrom.vp(ordinaryWhirlwind, emptyStats()) !== 0) {
+  throw new Error('Сценарий 16 начислил ПО за обычные снятые Вихри');
+}
+const maelstrom = emptyStats();
+maelstrom.maelstromsRemoved = 1;
+if (SCENARIOS.etherealMaelstrom.vp(maelstrom, emptyStats()) !== 3) {
+  throw new Error('Сценарий 16 не начислил 3 ПО за снятый Эфирный Смерч');
+}
+
 // Сценарий 10: на официальной схеме семь Вихрей с запасом
 // 3/2/6/2/6/2/3 и три элемента Объёмного Ландшафта.
 const grid = generateHexsonGrid(7);
