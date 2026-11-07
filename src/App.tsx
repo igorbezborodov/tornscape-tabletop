@@ -199,6 +199,7 @@ function App() {
     attemptDisplacementEvasion,
     acceptDisplacement,
     pendingFreeAttackPlan,
+    pendingFreeAttackSequence,
     setFreeAttackDecision,
     setFreeAttackTile,
     moveFreeAttackInOrder,
@@ -1392,6 +1393,16 @@ function App() {
                   >
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
                       <b>{stage?.title ?? 'Ход боя'}</b>
+                      {pendingFreeAttackSequence && (
+                        <span style={{ fontSize: 11, color: '#ffd166' }}>
+                          Свободная Атака{' '}
+                          {pendingFreeAttackSequence.index + 1}/
+                          {pendingFreeAttackSequence.entries.length}
+                          {pendingAttack
+                            ? `: «${pendingAttack.attackerName}» → «${pendingAttack.targetName}»`
+                            : ''}
+                        </span>
+                      )}
                       {stage && (
                         <span style={{ fontSize: 11, opacity: 0.6 }}>
                           Правила: {stage.rule}

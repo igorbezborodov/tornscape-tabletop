@@ -13,6 +13,16 @@ const sword: ActionTile = {
   pool: { attack: 3, agility: 0, mastery: 0 },
 };
 const store = useGameStore;
+const completeFreeAttackStages = () => {
+  let guard = 0;
+  while (store.getState().pendingAttackStage && guard < 24) {
+    store.getState().continueAttack(true);
+    guard += 1;
+  }
+  if (store.getState().pendingAttackStage) {
+    throw new Error('Пошаговая Свободная Атака не завершилась');
+  }
+};
 const run = (
   startAdjacent: boolean,
   declineFreeAttacks = false,
@@ -74,6 +84,7 @@ const run = (
       store
         .getState()
         .resolveFreeAttackPlan(declineFreeAttacks ? 'none' : 'all');
+      if (!declineFreeAttacks) completeFreeAttackStages();
     }
   } finally {
     Math.random = originalRandom;

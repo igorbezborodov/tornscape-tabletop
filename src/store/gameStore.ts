@@ -1457,22 +1457,25 @@ const displacementDestinationsFor = (
   return destinations;
 };
 
-/** Одна Свободная Атака: freeAttacker бьёт target. */
-const resolveFreeAttack = (
+type FreeAttackOptions = {
+  suppressMasteryAgility?: boolean;
+  /** Игрок выбрал конкретное Действие для этой Свободной Атаки. */
+  tileId?: string;
+  /** Защищающийся выбрал Уклонение. */
+  evasion?: boolean;
+  /** Уже разрешённый бросок (для пошагового окна Свободной Атаки). */
+  result?: AttackResult;
+};
+
+/** Собирает контекст Свободной Атаки, не бросая кубики. */
+const freeAttackContextFor = (
   state: GameState,
   freeAttacker: Unit,
   targetUnit: Unit,
   activeUnitId: string,
-  reason: string,
   passHex?: HexCoord,
-  options: {
-    suppressMasteryAgility?: boolean;
-    /** Игрок выбрал конкретное Действие для этой Свободной Атаки. */
-    tileId?: string;
-    /** Защищающийся выбрал Уклонение. */
-    evasion?: boolean;
-  } = {},
-): CombatOutcome | null => {
+  options: FreeAttackOptions = {},
+): { tile: ActionTile; target: Unit; context: AttackContext } | null => {
   if (
     !canPerformFreeAttack(
       state,
@@ -1524,76 +1527,102 @@ const resolveFreeAttack = (
   const freeFullEvasion =
     tile.kind === 'rangedAttack' &&
     hasAbility(target, 'МОЛНИЕНОСНЫЕ РЕФЛЕКСЫ');
-  const result = resolveAttack(
-    {
-      action: tile,
-      kind: tile.kind === 'meleeAttack' ? 'melee' : 'ranged',
-      freeAttack: true,
-      evasion: Boolean(options.evasion) || freeFullEvasion,
-      fullEvasion: freeFullEvasion,
-      suppressMasteryAgility:
-        Boolean(options.suppressMasteryAgility) || freeMirage.suppress,
-      masteryPenalty: freeMirage.mastery,
-      agilityPenalty: freeMirage.agility,
-      cleave: Boolean(tile.cleave),
-      suppressAttackerFaith: faithCritSuppressed(
-        freeAttacker,
-        state.units,
-        state.hexsonCenters,
-      ),
-      suppressDefenderFaith: faithCritSuppressed(
-        target,
-        state.units,
-        state.hexsonCenters,
-      ),
-      ignoreDefenseDice: Boolean(target.noShieldDiceUntilActivation),
-      damageBonus:
-        tile.kind === 'rangedAttack'
-          ? (freeAttacker.rangedDamageBonus ?? 0)
-          : 0,
-      defenseBonus,
-      attackerEffects: freeAttacker.effects,
-      defenderEffects: target.effects,
-      defenderKeywords: target.keywords,
-      defenderWounded: target.hp < target.maxHp,
-      defenderStatuses: target.statuses,
-      attackerBonuses: {
-        concentration: blocksConcentration(target, freeAttacker)
-          ? 0
-          : freeAttacker.concentration,
-        hunger: freeAttacker.statuses.includes('hunger'),
-        nearEtherCrystals: false,
-        meleeAttackBonus: meleeAttackBonusFor(freeAttacker),
-        meleeMasteryBonus: freeAttacker.meleeMasteryBonusUntilActivation ?? 0,
-        meleeAgilityBonus: freeAttacker.meleeAgilityBonusUntilActivation ?? 0,
-        rangedAttackBonus:
-          (freeAttacker.rangedAttackBonus ?? 0) +
-          (freeAttacker.rangedAttackBonusUntilActivation ?? 0),
-        rangedMasteryBonus:
-          freeAttacker.rangedMasteryBonusUntilActivation ?? 0,
-        equipmentAgility: freeAttacker.equipmentBonuses?.attackAgility ?? 0,
-        baneOfEvil: baneOfEvilBonus(state, freeAttacker, target),
-      },
-      defender: {
-        name: target.name,
-        stateMarkers: target.stateMarkers,
-        size: target.size,
-        defensePool: scenarioDefensePool(target, defenseArc),
-        meleeAction: meleeTile,
-        maxHp: target.maxHp,
-        properties: unitProperties(target),
-        ignoreArmorRules: target.ignoreArmorRules,
-        ignoreArmorPiercing: target.ignoreArmorPiercing,
-        ignoreCrushing:
-          hasWalkingArmor(target) && (tile.damage ?? 0) === 5,
-        equipmentBonuses: target.equipmentBonuses,
-        technique: target.technique,
-        frontArc: defenseArc === 'front',
-        distanceToAttacker: unitDistance(target, freeAttacker, state.hexsonCenters),
-      },
+  const context: AttackContext = {
+    action: tile,
+    kind: tile.kind === 'meleeAttack' ? 'melee' : 'ranged',
+    freeAttack: true,
+    evasion: Boolean(options.evasion) || freeFullEvasion,
+    fullEvasion: freeFullEvasion,
+    suppressMasteryAgility:
+      Boolean(options.suppressMasteryAgility) || freeMirage.suppress,
+    masteryPenalty: freeMirage.mastery,
+    agilityPenalty: freeMirage.agility,
+    cleave: Boolean(tile.cleave),
+    suppressAttackerFaith: faithCritSuppressed(
+      freeAttacker,
+      state.units,
+      state.hexsonCenters,
+    ),
+    suppressDefenderFaith: faithCritSuppressed(
+      target,
+      state.units,
+      state.hexsonCenters,
+    ),
+    ignoreDefenseDice: Boolean(target.noShieldDiceUntilActivation),
+    damageBonus:
+      tile.kind === 'rangedAttack'
+        ? (freeAttacker.rangedDamageBonus ?? 0)
+        : 0,
+    defenseBonus,
+    attackerEffects: freeAttacker.effects,
+    defenderEffects: target.effects,
+    defenderKeywords: target.keywords,
+    defenderWounded: target.hp < target.maxHp,
+    defenderStatuses: target.statuses,
+    attackerBonuses: {
+      concentration: blocksConcentration(target, freeAttacker)
+        ? 0
+        : freeAttacker.concentration,
+      hunger: freeAttacker.statuses.includes('hunger'),
+      nearEtherCrystals: false,
+      meleeAttackBonus: meleeAttackBonusFor(freeAttacker),
+      meleeMasteryBonus: freeAttacker.meleeMasteryBonusUntilActivation ?? 0,
+      meleeAgilityBonus: freeAttacker.meleeAgilityBonusUntilActivation ?? 0,
+      rangedAttackBonus:
+        (freeAttacker.rangedAttackBonus ?? 0) +
+        (freeAttacker.rangedAttackBonusUntilActivation ?? 0),
+      rangedMasteryBonus:
+        freeAttacker.rangedMasteryBonusUntilActivation ?? 0,
+      equipmentAgility: freeAttacker.equipmentBonuses?.attackAgility ?? 0,
+      baneOfEvil: baneOfEvilBonus(state, freeAttacker, target),
     },
-    target.name,
+    defender: {
+      name: target.name,
+      stateMarkers: target.stateMarkers,
+      size: target.size,
+      defensePool: scenarioDefensePool(target, defenseArc),
+      meleeAction: meleeTile,
+      maxHp: target.maxHp,
+      properties: unitProperties(target),
+      ignoreArmorRules: target.ignoreArmorRules,
+      ignoreArmorPiercing: target.ignoreArmorPiercing,
+      ignoreCrushing:
+        hasWalkingArmor(target) && (tile.damage ?? 0) === 5,
+      equipmentBonuses: target.equipmentBonuses,
+      technique: target.technique,
+      frontArc: defenseArc === 'front',
+      distanceToAttacker: unitDistance(
+        target,
+        freeAttacker,
+        state.hexsonCenters,
+      ),
+    },
+  };
+  return { tile, target, context };
+};
+
+/** Одна Свободная Атака: freeAttacker бьёт target. */
+const resolveFreeAttack = (
+  state: GameState,
+  freeAttacker: Unit,
+  targetUnit: Unit,
+  activeUnitId: string,
+  reason: string,
+  passHex?: HexCoord,
+  options: FreeAttackOptions = {},
+): CombatOutcome | null => {
+  // Контекст тот же, что у обычной Атаки, но с правилами Свободной Атаки.
+  const built = freeAttackContextFor(
+    state,
+    freeAttacker,
+    targetUnit,
+    activeUnitId,
+    passHex,
+    options,
   );
+  if (!built) return null;
+  const { tile, target, context } = built;
+  const result = options.result ?? resolveAttack(context, target.name);
 
   let units = state.units.map(item =>
     item.id === freeAttacker.id
@@ -1802,6 +1831,233 @@ const performFreeAttacks = (
     killed: isUnitDead(units.find(item => item.id === provokingUnitId)),
   };
 };
+
+/**
+ * Возобновляет исходное движение/действие после пошаговых Свободных Атак.
+ * Все случаи передаются как «отказ», чтобы движок не разрешил их повторно.
+ */
+function resumeFreeAttackPlan(plan: PendingFreeAttackPlan): void {
+  const decisions = Object.fromEntries(
+    plan.opportunities.map(item => [item.key, false]),
+  );
+  useGameStore.setState({
+    pendingFreeAttackSequence: null,
+    pendingAttackStage: null,
+    pendingAttack: null,
+  });
+  if (plan.resume.kind === 'move') {
+    useGameStore.getState().moveActiveUnit(plan.resume.to, plan.resume.path, {
+      freeAttackDecisions: decisions,
+      freeAttackOrder: plan.order,
+      freeAttackTileChoices: plan.tileChoices,
+      freeAttackEvasion: plan.defenderEvasion,
+    });
+  } else if (plan.resume.kind === 'action') {
+    useGameStore.getState().selectAction(plan.resume.actionId, {
+      freeAttackDecisions: decisions,
+      freeAttackOrder: plan.order,
+      freeAttackTileChoices: plan.tileChoices,
+      freeAttackEvasion: plan.defenderEvasion,
+    });
+  } else if (plan.resume.kind === 'activation') {
+    useGameStore.getState().beginActivation(
+      plan.resume.unitId,
+      plan.resume.timeMarkersOverride,
+      {
+        panicFreeAttackDecisions: decisions,
+        panicFreeAttackOrder: plan.order,
+        panicFreeAttackTileChoices: plan.tileChoices,
+        panicFreeAttackEvasion: plan.defenderEvasion,
+      },
+    );
+  } else {
+    useGameStore.getState().chooseEtherealOption(plan.resume.optionId, {
+      freeAttackDecisions: decisions,
+      freeAttackOrder: plan.order,
+      freeAttackTileChoices: plan.tileChoices,
+      freeAttackEvasion: plan.defenderEvasion,
+    });
+  }
+}
+
+function abortFreeAttackSequence(targetName: string): void {
+  useGameStore.setState({
+    pendingFreeAttackSequence: null,
+    pendingAttackStage: null,
+    pendingAttack: null,
+    activation: null,
+    activeUnitId: null,
+    reachable: [],
+    pendingActionRoll: null,
+    pendingAbilityChoice: null,
+    selectionStack: useGameStore
+      .getState()
+      .selectionStack.filter(
+        request =>
+          request.payload?.purpose !== 'moveDestination' &&
+          request.payload?.purpose !== 'attackTarget',
+      ),
+  });
+  addLogs([
+    {
+      text: `Свободные Атаки прервали действие: «${targetName}» больше не может продолжать.`,
+      step: 'Свободная Атака',
+    },
+  ]);
+}
+
+/** Запускает следующую объявленную Свободную Атаку как пошаговую. */
+function startNextFreeAttackStage(): void {
+  const state = useGameStore.getState();
+  const sequence = state.pendingFreeAttackSequence;
+  if (!sequence) return;
+  let index = sequence.index;
+  while (index < sequence.entries.length) {
+    const entry = sequence.entries[index]!;
+    const attacker = state.units.find(item => item.id === entry.attackerId);
+    const target = state.units.find(item => item.id === entry.targetId);
+    const built =
+      attacker && target && target.hp > 0 && !target.dead
+        ? freeAttackContextFor(
+            state,
+            attacker,
+            target,
+            sequence.activeUnitId,
+            entry.targetPosition,
+            { tileId: entry.tileId, evasion: sequence.defenderEvasion },
+          )
+        : null;
+    if (!built || !attacker || !target) {
+      index += 1;
+      continue;
+    }
+    const staged = beginStagedAttack(built.context, built.target.name);
+    const preview = stagedAttackPreview(staged);
+    useGameStore.setState({
+      pendingFreeAttackSequence: { ...sequence, index },
+      pendingAttackStage: {
+        attackerId: attacker.id,
+        targetId: target.id,
+        phase: staged.phase,
+        attackDice: staged.attackDice,
+        defenseDice: staged.defenseDice,
+        steps: staged.steps,
+        ctx: staged.ctx,
+        staged,
+        role: 'free',
+      },
+      pendingAttack: {
+        attackerId: attacker.id,
+        targetId: target.id,
+        attackerName: attacker.name,
+        targetName: target.name,
+        result: preview,
+      },
+    });
+    addLogs([
+      {
+        text: `Свободная Атака (${entry.reason}): «${attacker.name}» атакует «${target.name}».`,
+        step: 'Свободная Атака',
+      },
+    ]);
+    return;
+  }
+  const plan = sequence.plan;
+  useGameStore.setState({ pendingFreeAttackSequence: null });
+  resumeFreeAttackPlan(plan);
+}
+
+/** Продолжает текущую пошаговую Свободную Атаку. */
+function advanceFreeAttackStage(
+  skipAgility = false,
+  agilityRerollIds?: string[],
+  abilityRerollIds?: string[],
+): void {
+  const state = useGameStore.getState();
+  const stage = state.pendingAttackStage;
+  const sequence = state.pendingFreeAttackSequence;
+  if (!stage || stage.role !== 'free' || !sequence) return;
+  const advanced = advanceStagedAttack(stage.staged, {
+    skipAgility,
+    agilityRerollIds,
+    abilityRerollIds,
+  });
+  if (!advanced.result) {
+    const preview = stagedAttackPreview(advanced.state);
+    useGameStore.setState({
+      pendingAttackStage: {
+        ...stage,
+        phase: advanced.state.phase,
+        attackDice: advanced.state.attackDice,
+        defenseDice: advanced.state.defenseDice,
+        steps: advanced.state.steps,
+        ctx: advanced.state.ctx,
+        staged: advanced.state,
+      },
+      pendingAttack: state.pendingAttack
+        ? { ...state.pendingAttack, result: preview }
+        : state.pendingAttack,
+    });
+    addLogs([
+      {
+        text: preview.summary,
+        step: `Шаг ${advanced.state.phase === 'damage' ? 9 : 2}`,
+      },
+    ]);
+    return;
+  }
+
+  const entry = sequence.entries[sequence.index];
+  const attacker = entry
+    ? state.units.find(item => item.id === entry.attackerId)
+    : undefined;
+  const target = entry
+    ? state.units.find(item => item.id === entry.targetId)
+    : undefined;
+  const outcome =
+    entry && attacker && target
+      ? resolveFreeAttack(
+          state,
+          attacker,
+          target,
+          sequence.activeUnitId,
+          entry.reason,
+          entry.targetPosition,
+          {
+            tileId: entry.tileId,
+            evasion: sequence.defenderEvasion,
+            result: advanced.result,
+          },
+        )
+      : null;
+  useGameStore.setState({
+    units: outcome?.units ?? state.units,
+    stats: outcome?.stats ?? state.stats,
+    faithMarkers: outcome?.faithMarkers ?? state.faithMarkers,
+    faithByDomain: outcome?.faithByDomain ?? state.faithByDomain,
+    pendingAttackStage: null,
+    pendingAttack: null,
+  });
+  if (outcome) addLogs(outcome.logs.map(text => ({ text, step: 'Свободная Атака' })));
+  if (isSideWiped(useGameStore.getState().units)) {
+    useGameStore.getState().finishMatch();
+    return;
+  }
+  const targetNow = target
+    ? useGameStore.getState().units.find(item => item.id === target.id)
+    : undefined;
+  if (!targetNow || targetNow.hp <= 0 || targetNow.dead) {
+    abortFreeAttackSequence(target?.name ?? 'миниатюра');
+    return;
+  }
+  useGameStore.setState({
+    pendingFreeAttackSequence: {
+      ...sequence,
+      index: sequence.index + 1,
+    },
+  });
+  startNextFreeAttackStage();
+}
 
 /**
  * Единичная Атака Ближнего Боя для Кристального Двойника. Копия не имеет
@@ -2949,6 +3205,8 @@ export type FreeAttackOpportunity = {
   attackerPlayer: PlayerId;
   targetId: string;
   targetName: string;
+  /** Позиция цели в момент провокации (для атаки при выходе с маршрута). */
+  targetPosition?: HexCoord;
   reason: string;
   /** Допустимые Действия Свободной Атаки. */
   tiles: Array<{ id: string; name: string }>;
@@ -2979,6 +3237,28 @@ export type PendingFreeAttackPlan = {
         timeMarkersOverride?: number;
       }
     | { kind: 'ethereal'; optionId: string };
+};
+
+/**
+ * Очередь полноценных Свободных Атак: каждая проходит те же Шаги 2–11,
+ * что и обычная Атака, с перебросами обеих сторон.
+ */
+export type PendingFreeAttackSequence = {
+  /** Миниатюра, которую провоцировали; для неё отмечается freeAttacksUsed. */
+  activeUnitId: string;
+  reason: string;
+  entries: Array<{
+    key: string;
+    attackerId: string;
+    targetId: string;
+    tileId?: string;
+    targetPosition?: HexCoord;
+    reason: string;
+  }>;
+  index: number;
+  defenderEvasion: boolean;
+  /** Исходный план нужен для возобновления движения/действия. */
+  plan: PendingFreeAttackPlan;
 };
 
 /** Почему Вихрь остался на месте при движении в Фазе V. */
@@ -3343,6 +3623,8 @@ export type GameState = {
   acceptDisplacement: () => void;
   /** Свободные Атаки: окно выбора перед движением/действием. */
   pendingFreeAttackPlan: PendingFreeAttackPlan | null;
+  /** Пошаговая очередь объявленных Свободных Атак. */
+  pendingFreeAttackSequence: PendingFreeAttackSequence | null;
   setFreeAttackDecision: (key: string, allow: boolean) => void;
   setFreeAttackTile: (key: string, tileId: string) => void;
   moveFreeAttackInOrder: (key: string, direction: -1 | 1) => void;
@@ -3362,8 +3644,8 @@ export type GameState = {
     steps: CombatStepLog[];
     ctx: AttackContext;
     staged: StagedAttack;
-    /** Встречная Атака проходит те же этапы, но не завершает основную. */
-    role?: 'main' | 'counter';
+    /** Встречная или Свободная Атака проходит те же этапы. */
+    role?: 'main' | 'counter' | 'free';
     counterIndex?: number;
     /** Печать Запретного Имени: выбранная жертва или null — отказаться. */
     sealSacrificeId?: string | null;
@@ -9562,6 +9844,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingAreaTargets: [],
   pendingDisplacement: null,
   pendingFreeAttackPlan: null,
+  pendingFreeAttackSequence: null,
   pendingAttackStage: null,
   pendingCounterPlan: null,
   pendingStep11: null,
@@ -9780,6 +10063,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingAreaTargets: [],
       pendingDisplacement: null,
       pendingFreeAttackPlan: null,
+      pendingFreeAttackSequence: null,
       pendingAttackStage: null,
       pendingCounterPlan: null,
       pendingStep11: null,
@@ -10065,40 +10349,46 @@ export const useGameStore = create<GameState>((set, get) => ({
               plan.opportunities.map(item => [item.key, false]),
             )
           : plan.decisions;
+    const byKey = new Map(plan.opportunities.map(item => [item.key, item]));
+    const selected = plan.order
+      .filter(key => decisions[key] !== false)
+      .flatMap(key => {
+        const opportunity = byKey.get(key);
+        if (!opportunity) return [];
+        return [
+          {
+            key,
+            attackerId: opportunity.attackerId,
+            targetId: opportunity.targetId,
+            tileId:
+              plan.tileChoices[key] ?? opportunity.tiles[0]?.id,
+            targetPosition: opportunity.targetPosition,
+            reason: opportunity.reason,
+          },
+        ];
+      });
     set({ pendingFreeAttackPlan: null });
-    if (plan.resume.kind === 'move') {
-      get().moveActiveUnit(plan.resume.to, plan.resume.path, {
-        freeAttackDecisions: decisions,
-        freeAttackOrder: plan.order,
-        freeAttackTileChoices: plan.tileChoices,
-        freeAttackEvasion: plan.defenderEvasion,
-      });
-    } else if (plan.resume.kind === 'action') {
-      get().selectAction(plan.resume.actionId, {
-        freeAttackDecisions: decisions,
-        freeAttackOrder: plan.order,
-        freeAttackTileChoices: plan.tileChoices,
-        freeAttackEvasion: plan.defenderEvasion,
-      });
-    } else if (plan.resume.kind === 'activation') {
-      get().beginActivation(
-        plan.resume.unitId,
-        plan.resume.timeMarkersOverride,
-        {
-          panicFreeAttackDecisions: decisions,
-          panicFreeAttackOrder: plan.order,
-          panicFreeAttackTileChoices: plan.tileChoices,
-          panicFreeAttackEvasion: plan.defenderEvasion,
-        },
-      );
-    } else {
-      get().chooseEtherealOption(plan.resume.optionId, {
-        freeAttackDecisions: decisions,
-        freeAttackOrder: plan.order,
-        freeAttackTileChoices: plan.tileChoices,
-        freeAttackEvasion: plan.defenderEvasion,
-      });
+    // Отказ от всех атак или пустая очередь: сразу продолжаем движение/действие.
+    if (selected.length === 0) {
+      resumeFreeAttackPlan(plan);
+      return;
     }
+    const activeUnitId = plan.opportunities[0]?.targetId;
+    if (!activeUnitId) {
+      resumeFreeAttackPlan(plan);
+      return;
+    }
+    set({
+      pendingFreeAttackSequence: {
+        activeUnitId,
+        reason: plan.opportunities[0]?.reason ?? 'Свободная Атака',
+        entries: selected,
+        index: 0,
+        defenderEvasion: plan.defenderEvasion,
+        plan,
+      },
+    });
+    startNextFreeAttackStage();
   },
 
   setCounterDefenseChoice: choice => {
@@ -15270,6 +15560,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Снимки до появления Ядовитых Облаков не содержат поле.
     if (source.poisonClouds === undefined) data.poisonClouds = [];
     if (source.smokeCharges === undefined) data.smokeCharges = [];
+    if (source.pendingFreeAttackSequence === undefined) {
+      data.pendingFreeAttackSequence = null;
+    }
     // Старые сохранения не знают про «Изгнать Зло».
     if (source.baneOfEvil === undefined) data.baneOfEvil = {};
     // Новые ресурсы и окна выбора в старых снимках.
@@ -18365,6 +18658,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               attackerPlayer: enemy.player,
               targetId: unit.id,
               targetName: unit.name,
+              targetPosition: panicPath[step]!,
               reason: `Паника: ${hexKey(panicPath[step]!)}`,
               tiles: tiles.map(item => ({
                 id: item.tile.id,
@@ -22420,6 +22714,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               attackerPlayer: enemy.player,
               targetId: unit.id,
               targetName: unit.name,
+              targetPosition: unit.position,
               reason: `заявлено «${tile.name}»`,
               tiles: tiles.map(item => ({
                 id: item.tile.id,
@@ -24541,6 +24836,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             attackerPlayer: enemy.player,
             targetId: unit.id,
             targetName: unit.name,
+            targetPosition: passHex,
             reason: `выход из ${hexKey(previousHex)}`,
             tiles: tiles.map(item => ({
               id: item.tile.id,
@@ -25209,6 +25505,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
+    }
+    if (stage.role === 'free') {
+      advanceFreeAttackStage(skipAgility, agilityRerollIds, abilityRerollIds);
+      return;
     }
     if (stage.role === 'counter') {
       advanceCounterStage(skipAgility, agilityRerollIds, abilityRerollIds);
@@ -32339,6 +32639,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                   attackerPlayer: enemy.player,
                   targetId: unit.id,
                   targetName: unit.name,
+                  targetPosition: unit.position,
                   reason:
                     payload.stage === 'portalMove'
                       ? '«Портал»'

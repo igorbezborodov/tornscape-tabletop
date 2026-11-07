@@ -4,6 +4,16 @@ import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, Unit } from '../src/types/game';
 
 const store = useGameStore;
+const completeFreeAttackStages = () => {
+  let guard = 0;
+  while (store.getState().pendingAttackStage && guard < 24) {
+    store.getState().continueAttack(true);
+    guard += 1;
+  }
+  if (store.getState().pendingAttackStage) {
+    throw new Error('Пошаговая Свободная Атака не завершилась');
+  }
+};
 const unit = (id: string, name: string) => ({
   id,
   slug: id,
@@ -162,6 +172,10 @@ const originalRandom = Math.random;
 // Два Кубика Атаки без Защиты должны гарантированно нанести урон.
 Math.random = () => 0;
 store.getState().resolveFreeAttackPlan('all');
+if (store.getState().pendingAttackStage?.role !== 'free') {
+  throw new Error('Свободная Атака не открыла пошаговое окно боя');
+}
+completeFreeAttackStages();
 Math.random = originalRandom;
 state = store.getState();
 if (!state.logs.some(entry => entry.text.includes('Удар сверху'))) {
