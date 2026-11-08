@@ -1940,9 +1940,6 @@ function abortFreeAttackSequence(targetName: string): void {
     pendingFreeAttackSequence: null,
     pendingAttackStage: null,
     pendingAttack: null,
-    activation: null,
-    activeUnitId: null,
-    reachable: [],
     pendingActionRoll: null,
     pendingAbilityChoice: null,
     selectionStack: useGameStore
@@ -1959,6 +1956,37 @@ function abortFreeAttackSequence(targetName: string): void {
       step: 'Свободная Атака',
     },
   ]);
+  const state = useGameStore.getState();
+  if (!state.activation) return;
+  // Погибшая активная миниатюра завершает свою Активацию штатным путём:
+  // иначе очередь остаётся у того же игрока, и он активирует следующую
+  // миниатюру вместо перехода хода оппоненту. При ожидающем спасении от
+  // смерти Активация завершится после его разрешения.
+  if (!hasPendingDeathSaves(state)) {
+    state.finishActivation();
+  }
+}
+
+/**
+ * После разрешения спасения погибшей активной миниатюры её Активация
+ * должна завершиться и передать очередь. Обычные атаки делают это сами;
+ * здесь закрываем случай, когда Свободная Атака уже прервала действие.
+ */
+function finishActivationAfterDeathSave(unitId: string): void {
+  const state = useGameStore.getState();
+  if (state.matchFinished) return;
+  if (state.activation?.unitId !== unitId) return;
+  if (
+    state.pendingFreeAttackSequence ||
+    state.pendingAttackStage ||
+    state.pendingAttack ||
+    state.pendingStep11 ||
+    state.pendingAbilityChoice ||
+    hasPendingDeathSaves(state)
+  ) {
+    return;
+  }
+  state.finishActivation();
 }
 
 /** Запускает следующую объявленную Свободную Атаку как пошаговую. */
@@ -29844,6 +29872,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         ].slice(0, 300),
       });
       if (isSideWiped(death.units)) get().finishMatch();
+      else finishActivationAfterDeathSave(unitId);
       return;
     }
 
@@ -29876,6 +29905,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         `«Усиленная Сыворотка» сброшена: бросок «Сыворотки Не-Жизни» для «${unit.name}» считается успешным — миниатюра остаётся с 1 Жизнью и считается активированной.`,
         'Смерть',
       );
+      finishActivationAfterDeathSave(unitId);
       return;
     }
 
@@ -29952,6 +29982,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       }» для «${unit.name}» считается успешным — миниатюра остаётся с 1 Жизнью и считается активированной.`,
       'Смерть',
     );
+    finishActivationAfterDeathSave(unitId);
   },
 
   placeReturnedUnit: hex => {
