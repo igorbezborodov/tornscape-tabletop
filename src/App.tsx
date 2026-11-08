@@ -201,6 +201,7 @@ function App() {
     pendingFreeAttackPlan,
     pendingFreeAttackSequence,
     pendingGroupAttack,
+    pendingGodAttack,
     setFreeAttackDecision,
     setFreeAttackTile,
     moveFreeAttackInOrder,
@@ -1407,6 +1408,14 @@ function App() {
                       {pendingGroupAttack && (
                         <span style={{ fontSize: 11, color: '#ffb36b' }}>
                           Групповая Атака
+                          {pendingAttack
+                            ? `: «${pendingAttack.attackerName}» → «${pendingAttack.targetName}»`
+                            : ''}
+                        </span>
+                      )}
+                      {pendingGodAttack && (
+                        <span style={{ fontSize: 11, color: '#d7a6ff' }}>
+                          Атака Карты Бога «{pendingGodAttack.cardName}»
                           {pendingAttack
                             ? `: «${pendingAttack.attackerName}» → «${pendingAttack.targetName}»`
                             : ''}

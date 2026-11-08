@@ -66,12 +66,30 @@ store.setState({
 });
 store.getState().prepareGodCard('despair');
 if (!store.getState().pendingGodCard) throw new Error('Карта не подготовлена');
+const completeGodAttack = () => {
+  let guard = 0;
+  while (store.getState().pendingAttackStage && guard < 24) {
+    store.getState().continueAttack(true);
+    guard += 1;
+  }
+  if (store.getState().pendingAttackStage) {
+    throw new Error('Пошаговая атака Карты Бога не завершилась');
+  }
+};
 const originalRandom = Math.random;
 Math.random = () => 0;
 try {
   store.getState().playGodCard(p2.id);
   store.getState().passGodPriority();
   store.getState().passGodPriority();
+  const staged = store.getState();
+  if (
+    staged.pendingAttackStage?.role !== 'god' ||
+    staged.pendingGodAttack?.cardSlug !== 'despair'
+  ) {
+    throw new Error('«Отчаяние» не открыло пошаговое окно атаки');
+  }
+  completeGodAttack();
 } finally {
   Math.random = originalRandom;
 }

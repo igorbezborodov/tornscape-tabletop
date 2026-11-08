@@ -3327,6 +3327,17 @@ export type PendingGroupAttack = {
   blankCount: number;
 };
 
+/** Атака Карты Бога, ожидающая пошагового разрешения. */
+export type PendingGodAttack = {
+  cardSlug: string;
+  cardName: string;
+  player: PlayerId;
+  targetId: string;
+  action: ActionTile;
+  /** Результат после завершения пошагового окна. */
+  result?: AttackResult;
+};
+
 /** Почему Вихрь остался на месте при движении в Фазе V. */
 export type WhirlwindBlockReason =
   | 'bounds'
@@ -3693,6 +3704,8 @@ export type GameState = {
   pendingFreeAttackSequence: PendingFreeAttackSequence | null;
   /** Вторая цель Групповой Атаки, ожидающая пошагового разрешения. */
   pendingGroupAttack: PendingGroupAttack | null;
+  /** Атака Карты Бога, ожидающая пошагового разрешения. */
+  pendingGodAttack: PendingGodAttack | null;
   setFreeAttackDecision: (key: string, allow: boolean) => void;
   setFreeAttackTile: (key: string, tileId: string) => void;
   moveFreeAttackInOrder: (key: string, direction: -1 | 1) => void;
@@ -3713,7 +3726,7 @@ export type GameState = {
     ctx: AttackContext;
     staged: StagedAttack;
     /** Встречная или Свободная Атака проходит те же этапы. */
-    role?: 'main' | 'counter' | 'free' | 'group';
+    role?: 'main' | 'counter' | 'free' | 'group' | 'god';
     counterIndex?: number;
     /** Печать Запретного Имени: выбранная жертва или null — отказаться. */
     sealSacrificeId?: string | null;
@@ -9391,6 +9404,46 @@ const godCombatWindowFor = (
   };
 };
 
+const godCardAttackContextFor = (
+  state: GameState,
+  defender: Unit,
+  action: ActionTile,
+  initialDice?: DieResult[],
+): AttackContext => ({
+  action,
+  kind: action.kind === 'rangedAttack' ? 'ranged' : 'melee',
+  godCardAttack: true,
+  suppressAttackerFaith: true,
+  ...(initialDice
+    ? {
+        attackDiceReady: true,
+        initialAttackDice: [...initialDice],
+      }
+    : {}),
+  defenderEffects: defender.effects,
+  rerollSuccessfulAttackDice: symbolOfFaithProtects(state, defender),
+  defenderKeywords: defender.keywords,
+  defenderWounded: defender.hp < defender.maxHp,
+  defenderStatuses: defender.statuses,
+  defenseBonus:
+    defender.defenseBonus +
+    statusDefenseBonus(defender) +
+    (action.damageType
+      ? typedDefenseBonus(defender, action.damageType)
+      : 0),
+  defender: {
+    name: defender.name,
+    stateMarkers: defender.stateMarkers,
+    size: defender.size,
+    defensePool: scenarioDefensePool(defender),
+    maxHp: defender.maxHp,
+    properties: unitProperties(defender),
+    ignoreArmorRules: defender.ignoreArmorRules,
+    ignoreArmorPiercing: defender.ignoreArmorPiercing,
+    equipmentBonuses: defender.equipmentBonuses,
+  },
+});
+
 /** Бросок атаки Карты Бога по конкретной цели. Карта не даёт Веру. */
 const resolveGodCardAttack = (
   state: GameState,
@@ -9399,40 +9452,7 @@ const resolveGodCardAttack = (
   initialDice?: DieResult[],
 ): AttackResult =>
   resolveAttack(
-    {
-      action,
-      kind: action.kind === 'rangedAttack' ? 'ranged' : 'melee',
-      godCardAttack: true,
-      suppressAttackerFaith: true,
-      ...(initialDice
-        ? {
-            attackDiceReady: true,
-            initialAttackDice: [...initialDice],
-          }
-        : {}),
-      defenderEffects: defender.effects,
-      rerollSuccessfulAttackDice: symbolOfFaithProtects(state, defender),
-      defenderKeywords: defender.keywords,
-      defenderWounded: defender.hp < defender.maxHp,
-      defenderStatuses: defender.statuses,
-      defenseBonus:
-        defender.defenseBonus +
-        statusDefenseBonus(defender) +
-        (action.damageType
-          ? typedDefenseBonus(defender, action.damageType)
-          : 0),
-      defender: {
-        name: defender.name,
-        stateMarkers: defender.stateMarkers,
-        size: defender.size,
-        defensePool: scenarioDefensePool(defender),
-        maxHp: defender.maxHp,
-        properties: unitProperties(defender),
-        ignoreArmorRules: defender.ignoreArmorRules,
-        ignoreArmorPiercing: defender.ignoreArmorPiercing,
-        equipmentBonuses: defender.equipmentBonuses,
-      },
-    },
+    godCardAttackContextFor(state, defender, action, initialDice),
     defender.name,
   );
 
@@ -9922,6 +9942,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingFreeAttackPlan: null,
   pendingFreeAttackSequence: null,
   pendingGroupAttack: null,
+  pendingGodAttack: null,
   pendingAttackStage: null,
   pendingCounterPlan: null,
   pendingStep11: null,
@@ -10142,6 +10163,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingFreeAttackPlan: null,
       pendingFreeAttackSequence: null,
       pendingGroupAttack: null,
+      pendingGodAttack: null,
       pendingAttackStage: null,
       pendingCounterPlan: null,
       pendingStep11: null,
@@ -13068,6 +13090,24 @@ export const useGameStore = create<GameState>((set, get) => ({
     };
 
     const simpleEffect = SIMPLE_GOD_CARD_EFFECTS[card.slug];
+    const pendingGodResult =
+      state.pendingGodAttack?.cardSlug === card.slug
+        ? state.pendingGodAttack
+        : null;
+    const singleGodAttack =
+      !pendingGodResult &&
+      simpleEffect?.length === 1 &&
+      simpleEffect[0]?.op === 'godAttack' &&
+      simpleEffect[0].target === 'target'
+        ? simpleEffect[0]
+        : null;
+    if (
+      singleGodAttack &&
+      target &&
+      startGodAttackStage(card, target, singleGodAttack, player)
+    ) {
+      return;
+    }
     if (simpleEffect) {
       for (const operation of simpleEffect) {
         if (operation.op === 'recoverGodCard') {
@@ -14187,7 +14227,13 @@ export const useGameStore = create<GameState>((set, get) => ({
             primaryTarget =
               units.find(unit => unit.id === primaryTarget!.id) ??
               primaryTarget;
-            primaryResult = rollGodAttack(primaryTarget);
+            const stagedGodResult =
+              pendingGodResult?.result &&
+              pendingGodResult.targetId === primaryTarget.id
+                ? pendingGodResult.result
+                : null;
+            primaryResult =
+              stagedGodResult ?? rollGodAttack(primaryTarget);
             entries.push(
               `Бросок атаки: ${describeDice(primaryResult.attackDice)}${
                 primaryResult.defenseDice.length > 0
@@ -15315,7 +15361,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         [player]: [...godDiscard[player], card],
       },
       pendingGodCard: null,
-
+      ...(state.pendingGodAttack
+        ? { pendingGodAttack: null, pendingAttackStage: null }
+        : {}),
       pendingGodCardPlayer: null,
       resolvingGodCardPlayer: null,
     });
@@ -15632,6 +15680,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (source.pendingGroupAttack === undefined) {
       data.pendingGroupAttack = null;
+    }
+    if (source.pendingGodAttack === undefined) {
+      data.pendingGodAttack = null;
     }
     // Старые сохранения не знают про «Изгнать Зло».
     if (source.baneOfEvil === undefined) data.baneOfEvil = {};
@@ -25584,6 +25635,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       advanceGroupAttackStage(skipAgility, agilityRerollIds, abilityRerollIds);
       return;
     }
+    if (stage.role === 'god') {
+      advanceGodAttackStage(skipAgility, agilityRerollIds, abilityRerollIds);
+      return;
+    }
     if (stage.role === 'counter') {
       advanceCounterStage(skipAgility, agilityRerollIds, abilityRerollIds);
       return;
@@ -35268,6 +35323,122 @@ const resolveGroupAttack = (
     killed: isUnitDead(secondAfter),
   };
 };
+
+/**
+ * Начинает пошаговое разрешение атаки Карты Бога. Сама карта ещё не
+ * разыграна: после Шагов 2–11 она разрешится с готовым результатом.
+ */
+function startGodAttackStage(
+  card: GodCardInput,
+  target: Unit,
+  operation: Extract<
+    NonNullable<(typeof SIMPLE_GOD_CARD_EFFECTS)[string]>[number],
+    { op: 'godAttack' }
+  >,
+  player: PlayerId,
+): boolean {
+  const state = useGameStore.getState();
+  if (state.pendingGodAttack?.result) return false;
+  const action: ActionTile = {
+    ...operation.action,
+    id: `${card.slug}-attack`,
+  };
+  const staged = beginStagedAttack(
+    godCardAttackContextFor(state, target, action),
+    target.name,
+  );
+  const preview = stagedAttackPreview(staged);
+  // Атакующего-миниатюры у Карты Бога нет: для окон перебросов берём
+  // союзную миниатюру владельца карты, чтобы кубики/эфир принадлежали ему.
+  const cardActor =
+    deployedUnits(state.units).find(unit => unit.player === player) ??
+    state.units.find(unit => unit.player === player) ??
+    target;
+  useGameStore.setState({
+    pendingGodAttack: {
+      cardSlug: card.slug,
+      cardName: card.name,
+      player,
+      targetId: target.id,
+      action,
+    },
+    pendingAttackStage: {
+      attackerId: cardActor.id,
+      targetId: target.id,
+      phase: staged.phase,
+      attackDice: staged.attackDice,
+      defenseDice: staged.defenseDice,
+      steps: staged.steps,
+      ctx: staged.ctx,
+      staged,
+      role: 'god',
+    },
+    pendingAttack: {
+      attackerId: cardActor.id,
+      targetId: target.id,
+      attackerName: card.name,
+      targetName: target.name,
+      result: preview,
+    },
+  });
+  addLogs([
+    {
+      text: `Карта Бога «${card.name}»: атака по «${target.name}».`,
+      step: 'Карты Богов',
+    },
+  ]);
+  return true;
+}
+
+/** Завершает пошаговую атаку Карты Бога и передаёт результат в розыгрыш. */
+function advanceGodAttackStage(
+  skipAgility = false,
+  agilityRerollIds?: string[],
+  abilityRerollIds?: string[],
+): void {
+  const state = useGameStore.getState();
+  const stage = state.pendingAttackStage;
+  const plan = state.pendingGodAttack;
+  if (!stage || stage.role !== 'god' || !plan) return;
+  const advanced = advanceStagedAttack(stage.staged, {
+    skipAgility,
+    agilityRerollIds,
+    abilityRerollIds,
+  });
+  if (!advanced.result) {
+    const preview = stagedAttackPreview(advanced.state);
+    useGameStore.setState({
+      pendingAttackStage: {
+        ...stage,
+        phase: advanced.state.phase,
+        attackDice: advanced.state.attackDice,
+        defenseDice: advanced.state.defenseDice,
+        steps: advanced.state.steps,
+        ctx: advanced.state.ctx,
+        staged: advanced.state,
+      },
+      pendingAttack: state.pendingAttack
+        ? { ...state.pendingAttack, result: preview }
+        : state.pendingAttack,
+    });
+    addLogs([
+      {
+        text: preview.summary,
+        step: `Шаг ${advanced.state.phase === 'damage' ? 9 : 2}`,
+      },
+    ]);
+    return;
+  }
+
+  useGameStore.setState({
+    pendingGodAttack: { ...plan, result: advanced.result },
+    pendingAttackStage: null,
+    pendingAttack: state.pendingAttack
+      ? { ...state.pendingAttack, result: advanced.result }
+      : state.pendingAttack,
+  });
+  useGameStore.getState().playGodCard(plan.targetId);
+}
 
 /** Начинает пошаговое разрешение второй цели Групповой Атаки. */
 function startGroupAttackStage(): void {

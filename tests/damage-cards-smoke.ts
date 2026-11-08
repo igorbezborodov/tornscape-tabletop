@@ -87,12 +87,24 @@ const setup = (units: Unit[], god: GodCardInput) => {
   });
 };
 
+const completeGodAttack = () => {
+  let guard = 0;
+  while (store.getState().pendingAttackStage && guard < 24) {
+    store.getState().continueAttack(true);
+    guard += 1;
+  }
+  if (store.getState().pendingAttackStage) {
+    throw new Error('Пошаговая атака Карты Бога не завершилась');
+  }
+};
+
 for (const [slug, name] of [
   ['current_of_chaos', 'Течение Хаоса'],
   ['ray_of_chaos', 'Луч Хаоса'],
 ] as const) {
   setup([unit('a', 'player1'), unit('b', 'player2')], card(slug, name));
   store.getState().playGodCard('b');
+  completeGodAttack();
   const b = store.getState().units.find(item => item.id === 'b')!;
   console.log(slug, b.stateMarkers, b.hp);
   if (b.stateMarkers.length === 0) {
@@ -112,6 +124,7 @@ try {
     card('searing_beam', 'Опаляющий Луч'),
   );
   store.getState().playGodCard('b');
+  completeGodAttack();
 } finally {
   Math.random = originalRandom;
 }

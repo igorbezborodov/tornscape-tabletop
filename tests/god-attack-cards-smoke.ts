@@ -98,12 +98,24 @@ const setup = (units: Unit[], god: GodCardInput) => {
   });
 };
 
+const completeGodAttack = () => {
+  let guard = 0;
+  while (store.getState().pendingAttackStage && guard < 24) {
+    store.getState().continueAttack(true);
+    guard += 1;
+  }
+  if (store.getState().pendingAttackStage) {
+    throw new Error('Пошаговая атака Карты Бога не завершилась');
+  }
+};
+
 const resolve = (god: GodCardInput, units: Unit[], targetId?: string) => {
   setup(units, god);
   const originalRandom = Math.random;
   Math.random = () => 0;
   try {
     store.getState().playGodCard(targetId);
+    completeGodAttack();
   } finally {
     Math.random = originalRandom;
   }

@@ -123,6 +123,13 @@ if (state.godStack.length !== 1) {
 // Оба игрока пропускают ответ; карта разрешается, окно ещё открыто.
 useGameStore.getState().passGodPriority();
 useGameStore.getState().passGodPriority();
+for (
+  let guard = 0;
+  guard < 24 && useGameStore.getState().pendingAttackStage;
+  guard += 1
+) {
+  runner.step();
+}
 state = useGameStore.getState();
 if (state.godStack.length !== 0 || !state.godReactionWindow) {
   throw new Error('Окно Карт Богов не вернулось после разрешения карты');

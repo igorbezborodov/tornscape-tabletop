@@ -129,6 +129,9 @@ if (state.pendingRampageCancel) {
 prepareState(lightning);
 store.getState().prepareGodCard('lightning');
 store.getState().playGodCard(target.id);
+for (let guard = 0; guard < 24 && store.getState().pendingAttackStage; guard += 1) {
+  store.getState().continueAttack(true);
+}
 state = store.getState();
 targetAfter = state.units.find(unit => unit.id === target.id)!;
 const keepEntry = state.pendingRampageCancel?.[0];
