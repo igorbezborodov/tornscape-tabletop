@@ -420,6 +420,61 @@ const freeHexWithinOneHexson = (
   return null;
 };
 
+/**
+ * «Телепорт»: допустимые Гексы/Гексоны в пределах 1 Гексона от исходной
+ * позиции. Для Большой миниатюры это центры Гексонов, для Пехотной — Гексы.
+ * Занятые и укрывающие клетки исключаются.
+ */
+const teleportDestinationsFor = (
+  state: GameState,
+  target: Unit,
+): HexCoord[] => {
+  const origin = hexsonOf(target.position, state.hexsonCenters);
+  const areaCenters = [origin, ...hexsonNeighbors(origin)].filter(center =>
+    state.hexsonCenters.has(hexKey(center)),
+  );
+  const others = deployedUnits(state.units).filter(
+    unit => unit.id !== target.id,
+  );
+  const otherFootprints = others.map(unit =>
+    unitFootprint(unit, state.hexsonCenters),
+  );
+  const gridKeys = new Set(state.grid.map(hexKey));
+  const destinations = new Map<string, HexCoord>();
+  const addIfFree = (anchor: HexCoord) => {
+    if (hexKey(anchor) === hexKey(target.position)) return;
+    const footprint = footprintAt(
+      target,
+      anchor,
+      state.hexsonCenters,
+      target.orientation ?? 0,
+    );
+    if (
+      footprint.hexes.some(
+        hex =>
+          !gridKeys.has(hexKey(hex)) || isCoverCell(state.terrain, hex),
+      )
+    ) {
+      return;
+    }
+    if (
+      otherFootprints.some(other => footprintsOverlap(footprint, other))
+    ) {
+      return;
+    }
+    destinations.set(hexKey(anchor), anchor);
+  };
+
+  if (target.size === 'big') {
+    for (const center of areaCenters) addIfFree(center);
+  } else {
+    for (const center of areaCenters) {
+      for (const hex of hexesOfHexson(center)) addIfFree(hex);
+    }
+  }
+  return [...destinations.values()];
+};
+
 /** Варианты выхода «Атакой с Фланга»: край поля, свободно, вдали от врагов. */
 export const flankEntryHexes = (state: GameState, unit: Unit): HexCoord[] => {
   const gridKeys = new Set(state.grid.map(hexKey));
@@ -9417,6 +9472,14 @@ const godCardPlayGuard = (
       : `«${target.name}» имеет правило «Любимец Богов» и не может быть целью Карт Богов оппонента.`;
   }
   if (
+    card.slug === 'teleport' &&
+    target &&
+    target.size !== 'infantry' &&
+    target.size !== 'big'
+  ) {
+    return '«Телепорт»: целью должна быть Союзная Пехотная или Большая Миниатюра.';
+  }
+  if (
     card.slug === 'strike_from_the_shadows' &&
     target &&
     (!target.reserve || !hasAbility(target, 'ЛЕСНАЯ ЗАСАДА'))
@@ -13581,21 +13644,10 @@ export const useGameStore = create<GameState>((set, get) => ({
               continue;
             }
             targetId = target.id;
-            const occupied = occupiedHexKeys(
-              deployedUnits(state.units),
-              state.hexsonCenters,
-            );
-            options = hexNeighbors(target.position)
-              .filter(
-                hex =>
-                  inBounds(hex) &&
-                  !occupied.has(hexKey(hex)) &&
-                  !isCoverCell(state.terrain, hex),
-              )
-              .map(hex => ({
-                id: hexKey(hex),
-                label: `${hex.q},${hex.r}`,
-              }));
+            options = teleportDestinationsFor(state, target).map(hex => ({
+              id: hexKey(hex),
+              label: `${hex.q},${hex.r}`,
+            }));
           }
           if (options.length === 0) {
             entries.push(`«${card.name}»: нет подходящих целей.`);
