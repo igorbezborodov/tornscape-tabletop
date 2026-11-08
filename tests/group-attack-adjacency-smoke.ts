@@ -123,13 +123,17 @@ const run = (
   });
   const originalRandom = Math.random;
   Math.random = () => 0.9;
+  let sawGroupStage = false;
   try {
     useGameStore.getState().confirmAttack(primary.id, { skipReactions: true });
     for (
       let guard = 0;
-      guard < 20 && useGameStore.getState().pendingAttackStage;
+      guard < 24 && useGameStore.getState().pendingAttackStage;
       guard += 1
     ) {
+      if (useGameStore.getState().pendingAttackStage?.role === 'group') {
+        sawGroupStage = true;
+      }
       useGameStore.getState().continueAttack(true);
     }
   } finally {
@@ -142,6 +146,19 @@ const run = (
     throw new Error(
       `Ожидалась групповая атака: ${expectGroup}, получено: ${grouped}`,
     );
+  }
+  if (sawGroupStage !== expectGroup) {
+    throw new Error(
+      `Пошаговое окно групповой атаки: ожидалось ${expectGroup}, получено ${sawGroupStage}`,
+    );
+  }
+  if (
+    expectGroup &&
+    !useGameStore
+      .getState()
+      .logs.some(entry => entry.text.includes('Итог групповой атаки'))
+  ) {
+    throw new Error('Пошаговая групповая атака не применила итог');
   }
 };
 

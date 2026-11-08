@@ -3316,6 +3316,17 @@ export type PendingFreeAttackSequence = {
   plan: PendingFreeAttackPlan;
 };
 
+/** Отложенная вторая цель «Атаки в Группу Миниатюр». */
+export type PendingGroupAttack = {
+  attackerId: string;
+  primaryTargetId: string;
+  targetId: string;
+  actionId: string;
+  /** Неуспешные Кубики Атаки после Шага 3, уже переброшенные. */
+  groupDice: DieResult[];
+  blankCount: number;
+};
+
 /** Почему Вихрь остался на месте при движении в Фазе V. */
 export type WhirlwindBlockReason =
   | 'bounds'
@@ -3680,6 +3691,8 @@ export type GameState = {
   pendingFreeAttackPlan: PendingFreeAttackPlan | null;
   /** Пошаговая очередь объявленных Свободных Атак. */
   pendingFreeAttackSequence: PendingFreeAttackSequence | null;
+  /** Вторая цель Групповой Атаки, ожидающая пошагового разрешения. */
+  pendingGroupAttack: PendingGroupAttack | null;
   setFreeAttackDecision: (key: string, allow: boolean) => void;
   setFreeAttackTile: (key: string, tileId: string) => void;
   moveFreeAttackInOrder: (key: string, direction: -1 | 1) => void;
@@ -3700,7 +3713,7 @@ export type GameState = {
     ctx: AttackContext;
     staged: StagedAttack;
     /** Встречная или Свободная Атака проходит те же этапы. */
-    role?: 'main' | 'counter' | 'free';
+    role?: 'main' | 'counter' | 'free' | 'group';
     counterIndex?: number;
     /** Печать Запретного Имени: выбранная жертва или null — отказаться. */
     sealSacrificeId?: string | null;
@@ -9908,6 +9921,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingDisplacement: null,
   pendingFreeAttackPlan: null,
   pendingFreeAttackSequence: null,
+  pendingGroupAttack: null,
   pendingAttackStage: null,
   pendingCounterPlan: null,
   pendingStep11: null,
@@ -10127,6 +10141,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingDisplacement: null,
       pendingFreeAttackPlan: null,
       pendingFreeAttackSequence: null,
+      pendingGroupAttack: null,
       pendingAttackStage: null,
       pendingCounterPlan: null,
       pendingStep11: null,
@@ -15614,6 +15629,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (source.smokeCharges === undefined) data.smokeCharges = [];
     if (source.pendingFreeAttackSequence === undefined) {
       data.pendingFreeAttackSequence = null;
+    }
+    if (source.pendingGroupAttack === undefined) {
+      data.pendingGroupAttack = null;
     }
     // Старые сохранения не знают про «Изгнать Зло».
     if (source.baneOfEvil === undefined) data.baneOfEvil = {};
@@ -25562,6 +25580,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       advanceFreeAttackStage(skipAgility, agilityRerollIds, abilityRerollIds);
       return;
     }
+    if (stage.role === 'group') {
+      advanceGroupAttackStage(skipAgility, agilityRerollIds, abilityRerollIds);
+      return;
+    }
     if (stage.role === 'counter') {
       advanceCounterStage(skipAgility, agilityRerollIds, abilityRerollIds);
       return;
@@ -27988,20 +28010,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push(...pushed.logs.map(text => createNewLog(text, 'Шаг 11')));
     }
 
-    // «Атака в Группу Миниатюр» для Дистанционной Атаки.
-    const group = resolveGroupAttack(
+    // «Атака в Группу Миниатюр» для Дистанционной Атаки: вторая цель
+    // разрешается отдельным пошаговым окном после основной атаки.
+    const groupPlan = groupAttackPlanFor(
       { ...state, units, stats, faithMarkers },
       units.find(item => item.id === attacker.id) ?? attacker,
       target,
       tile,
       result,
     );
-    if (group) {
-      units = group.units;
-      stats = group.stats;
-      faithMarkers = group.faithMarkers;
-      entries.push(...group.logs.map(text => createNewLog(text, 'Групповая Атака')));
-    }
 
     const nextActivation: ActivationState = {
       ...activation,
@@ -28647,11 +28664,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       pendingStep11: null,
       pendingCounterPlan: null,
+      pendingGroupAttack: groupPlan,
       activation: nextActivation,
       reachable: [],
       // Журнал хранит записи новыми сверху, а шаги атаки собраны по порядку.
       logs: [...entries.slice().reverse(), ...state.logs].slice(0, 300),
     });
+    if (groupPlan) startGroupAttackStage();
 
     const targetAfterAttack = units.find(item => item.id === target.id);
     if (isUnitDead(targetAfterAttack)) {
@@ -35004,22 +35023,19 @@ export const playerLosses = (units: Unit[], player: PlayerId): number =>
 
 export type { AttackResult, StateMarker };
 
-/**
- * «Атака в Группу Миниатюр»: после Шага 3 неуспешные Кубики Атаки бросаются
- * вновь по ближайшей к атакующему миниатюре, смежной с изначальной целью.
- * Дополнительная цель проходит все шаги Броска Защиты.
- */
-const resolveGroupAttack = (
+const groupAttackTargetFor = (
   state: GameState,
   attacker: Unit,
   primaryTarget: Unit,
   tile: ActionTile,
-  primaryResult: AttackResult,
-): CombatOutcome | null => {
-  if (tile.kind !== 'rangedAttack' || tile.area || tile.noDamageAttack) return null;
-  const blanks = groupAttackDice(primaryResult);
-  if (blanks.length === 0) return null;
-
+): Unit | null => {
+  if (
+    tile.kind !== 'rangedAttack' ||
+    tile.area ||
+    tile.noDamageAttack
+  ) {
+    return null;
+  }
   const candidates = deployedUnits(state.units).filter(
     target =>
       target.id !== primaryTarget.id &&
@@ -35036,13 +35052,20 @@ const resolveGroupAttack = (
       canSeeInState(state, attacker, target).visible,
   );
   if (candidates.length === 0) return null;
-
-  const second = candidates.sort(
+  return candidates.sort(
     (a, b) =>
       attackDistance(attacker, a, state.hexsonCenters, 'ranged') -
       attackDistance(attacker, b, state.hexsonCenters, 'ranged'),
-  )[0];
+  )[0]!;
+};
 
+const groupAttackContextFor = (
+  state: GameState,
+  attacker: Unit,
+  second: Unit,
+  tile: ActionTile,
+  groupDice: DieResult[],
+): AttackContext => {
   const defenseBonus =
     second.defenseBonus +
     statusDefenseBonus(second) +
@@ -35056,60 +35079,116 @@ const resolveGroupAttack = (
     );
   const groupDefenseArc = defenseArcFor(second, attacker, state.hexsonCenters);
   const meleeTile = second.attackTiles.find(item => item.kind === 'meleeAttack');
-  const groupDice = blanks.map(rerollDie);
-  const result = resolveAttack(
-    {
-      action: tile,
-      kind: 'ranged',
-      initialAttackDice: groupDice,
-      ignoreDefenseDice: Boolean(second.noShieldDiceUntilActivation),
-      damageBonus: attacker.rangedDamageBonus ?? 0,
-      defenseBonus,
-      attackerEffects: attacker.effects,
-      defenderEffects: second.effects,
-      defenderKeywords: second.keywords,
-      defenderWounded: second.hp < second.maxHp,
-      defenderStatuses: second.statuses,
-      attackerBonuses: {
-        concentration: blocksConcentration(second, attacker) ? 0 : attacker.concentration,
-        hunger: false,
-        nearEtherCrystals: false,
-        meleeAttackBonus: meleeAttackBonusFor(attacker),
-        meleeMasteryBonus: attacker.meleeMasteryBonusUntilActivation ?? 0,
-        meleeAgilityBonus: attacker.meleeAgilityBonusUntilActivation ?? 0,
-        rangedAttackBonus:
-          (attacker.rangedAttackBonus ?? 0) +
-          (attacker.rangedAttackBonusUntilActivation ?? 0),
-        rangedMasteryBonus:
-          attacker.rangedMasteryBonusUntilActivation ?? 0,
-        equipmentAgility: attacker.equipmentBonuses?.attackAgility ?? 0,
-        baneOfEvil: baneOfEvilBonus(state, attacker, second),
-      },
-      defender: {
-        name: second.name,
-        stateMarkers: second.stateMarkers,
-        size: second.size,
-        defensePool: scenarioDefensePool(second, groupDefenseArc),
-        meleeAction: meleeTile,
-        maxHp: second.maxHp,
-        properties: unitProperties(second),
-        ignoreArmorRules: second.ignoreArmorRules,
-        ignoreArmorPiercing: second.ignoreArmorPiercing,
-        equipmentBonuses: second.equipmentBonuses,
-        technique: second.technique,
-        frontArc: groupDefenseArc === 'front',
-        distanceToAttacker: unitDistance(second, attacker, state.hexsonCenters),
-      },
+  return {
+    action: tile,
+    kind: 'ranged',
+    initialAttackDice: groupDice,
+    ignoreDefenseDice: Boolean(second.noShieldDiceUntilActivation),
+    damageBonus: attacker.rangedDamageBonus ?? 0,
+    defenseBonus,
+    attackerEffects: attacker.effects,
+    defenderEffects: second.effects,
+    defenderKeywords: second.keywords,
+    defenderWounded: second.hp < second.maxHp,
+    defenderStatuses: second.statuses,
+    attackerBonuses: {
+      concentration: blocksConcentration(second, attacker)
+        ? 0
+        : attacker.concentration,
+      hunger: false,
+      nearEtherCrystals: false,
+      meleeAttackBonus: meleeAttackBonusFor(attacker),
+      meleeMasteryBonus: attacker.meleeMasteryBonusUntilActivation ?? 0,
+      meleeAgilityBonus: attacker.meleeAgilityBonusUntilActivation ?? 0,
+      rangedAttackBonus:
+        (attacker.rangedAttackBonus ?? 0) +
+        (attacker.rangedAttackBonusUntilActivation ?? 0),
+      rangedMasteryBonus:
+        attacker.rangedMasteryBonusUntilActivation ?? 0,
+      equipmentAgility: attacker.equipmentBonuses?.attackAgility ?? 0,
+      baneOfEvil: baneOfEvilBonus(state, attacker, second),
     },
-    second.name,
-  );
+    defender: {
+      name: second.name,
+      stateMarkers: second.stateMarkers,
+      size: second.size,
+      defensePool: scenarioDefensePool(second, groupDefenseArc),
+      meleeAction: meleeTile,
+      maxHp: second.maxHp,
+      properties: unitProperties(second),
+      ignoreArmorRules: second.ignoreArmorRules,
+      ignoreArmorPiercing: second.ignoreArmorPiercing,
+      equipmentBonuses: second.equipmentBonuses,
+      technique: second.technique,
+      frontArc: groupDefenseArc === 'front',
+      distanceToAttacker: unitDistance(second, attacker, state.hexsonCenters),
+    },
+  };
+};
+
+/** Отложенная групповая атака: цель и переброшенные Кубики после Шага 3. */
+const groupAttackPlanFor = (
+  state: GameState,
+  attacker: Unit,
+  primaryTarget: Unit,
+  tile: ActionTile,
+  primaryResult: AttackResult,
+): PendingGroupAttack | null => {
+  const blanks = groupAttackDice(primaryResult);
+  if (blanks.length === 0) return null;
+  const second = groupAttackTargetFor(state, attacker, primaryTarget, tile);
+  if (!second) return null;
+  return {
+    attackerId: attacker.id,
+    primaryTargetId: primaryTarget.id,
+    targetId: second.id,
+    actionId: tile.id,
+    groupDice: blanks.map(rerollDie),
+    blankCount: blanks.length,
+  };
+};
+
+/**
+ * «Атака в Группу Миниатюр»: после Шага 3 неуспешные Кубики Атаки бросаются
+ * вновь по ближайшей к атакующему миниатюре, смежной с изначальной целью.
+ * Дополнительная цель проходит все шаги Броска Защиты.
+ */
+const resolveGroupAttack = (
+  state: GameState,
+  attacker: Unit,
+  primaryTarget: Unit | null,
+  tile: ActionTile,
+  primaryResult: AttackResult | null,
+  options: {
+    target?: Unit;
+    groupDice?: DieResult[];
+    blankCount?: number;
+    result?: AttackResult;
+  } = {},
+): CombatOutcome | null => {
+  if (tile.kind !== 'rangedAttack' || tile.area || tile.noDamageAttack) return null;
+  const blanks = primaryResult ? groupAttackDice(primaryResult) : [];
+  const second =
+    options.target ??
+    (primaryTarget
+      ? groupAttackTargetFor(state, attacker, primaryTarget, tile)
+      : null);
+  if (!second) return null;
+  const groupDice = options.groupDice ?? blanks.map(rerollDie);
+  if (groupDice.length === 0) return null;
+  const result =
+    options.result ??
+    resolveAttack(
+      groupAttackContextFor(state, attacker, second, tile, groupDice),
+      second.name,
+    );
 
   let units = state.units;
   let stats = state.stats;
   let faithMarkers = { ...state.faithMarkers };
   let faithByDomain = { ...state.faithByDomain };
   const logs: string[] = [
-    `Групповая Дистанционная Атака: неуспешные Кубики Атаки после Шага 3 (${blanks.length}) переброшены по ближайшей миниатюре «${second.name}» (смежна с изначальной целью).`,
+    `Групповая Дистанционная Атака: неуспешные Кубики Атаки после Шага 3 (${options.blankCount ?? blanks.length}) переброшены по ближайшей миниатюре «${second.name}» (смежна с изначальной целью).`,
   ];
 
   const attackerFaith = creditFaithMarkers(
@@ -35189,6 +35268,132 @@ const resolveGroupAttack = (
     killed: isUnitDead(secondAfter),
   };
 };
+
+/** Начинает пошаговое разрешение второй цели Групповой Атаки. */
+function startGroupAttackStage(): void {
+  const state = useGameStore.getState();
+  const plan = state.pendingGroupAttack;
+  if (!plan || state.pendingAttackStage) return;
+  const attacker = state.units.find(unit => unit.id === plan.attackerId);
+  const target = state.units.find(unit => unit.id === plan.targetId);
+  const tile = attacker?.attackTiles.find(item => item.id === plan.actionId);
+  if (!attacker || !target || !tile || target.hp <= 0 || target.dead) {
+    useGameStore.setState({ pendingGroupAttack: null });
+    return;
+  }
+  const staged = beginStagedAttack(
+    groupAttackContextFor(state, attacker, target, tile, plan.groupDice),
+    target.name,
+  );
+  const preview = stagedAttackPreview(staged);
+  useGameStore.setState({
+    pendingAttackStage: {
+      attackerId: attacker.id,
+      targetId: target.id,
+      phase: staged.phase,
+      attackDice: staged.attackDice,
+      defenseDice: staged.defenseDice,
+      steps: staged.steps,
+      ctx: staged.ctx,
+      staged,
+      role: 'group',
+    },
+    pendingAttack: {
+      attackerId: attacker.id,
+      targetId: target.id,
+      attackerName: attacker.name,
+      targetName: target.name,
+      result: preview,
+    },
+  });
+  addLogs([
+    {
+      text: `Групповая Дистанционная Атака: «${attacker.name}» перебрасывает ${plan.blankCount} неуспешных Кубиков Атаки по «${target.name}».`,
+      step: 'Групповая Атака',
+    },
+  ]);
+}
+
+/** Продолжает пошаговую Групповую Атаку. */
+function advanceGroupAttackStage(
+  skipAgility = false,
+  agilityRerollIds?: string[],
+  abilityRerollIds?: string[],
+): void {
+  const state = useGameStore.getState();
+  const stage = state.pendingAttackStage;
+  const plan = state.pendingGroupAttack;
+  if (!stage || stage.role !== 'group' || !plan) return;
+  const advanced = advanceStagedAttack(stage.staged, {
+    skipAgility,
+    agilityRerollIds,
+    abilityRerollIds,
+  });
+  if (!advanced.result) {
+    const preview = stagedAttackPreview(advanced.state);
+    useGameStore.setState({
+      pendingAttackStage: {
+        ...stage,
+        phase: advanced.state.phase,
+        attackDice: advanced.state.attackDice,
+        defenseDice: advanced.state.defenseDice,
+        steps: advanced.state.steps,
+        ctx: advanced.state.ctx,
+        staged: advanced.state,
+      },
+      pendingAttack: state.pendingAttack
+        ? { ...state.pendingAttack, result: preview }
+        : state.pendingAttack,
+    });
+    addLogs([
+      {
+        text: preview.summary,
+        step: `Шаг ${advanced.state.phase === 'damage' ? 9 : 2}`,
+      },
+    ]);
+    return;
+  }
+
+  const attacker = state.units.find(unit => unit.id === plan.attackerId);
+  const target = state.units.find(unit => unit.id === plan.targetId);
+  const tile = attacker?.attackTiles.find(item => item.id === plan.actionId);
+  const primaryTarget = state.units.find(
+    unit => unit.id === plan.primaryTargetId,
+  );
+  const outcome =
+    attacker && target && tile
+      ? resolveGroupAttack(
+          state,
+          attacker,
+          primaryTarget ?? null,
+          tile,
+          null,
+          {
+            target,
+            groupDice: plan.groupDice,
+            blankCount: plan.blankCount,
+            result: advanced.result,
+          },
+        )
+      : null;
+  useGameStore.setState({
+    units: outcome?.units ?? state.units,
+    stats: outcome?.stats ?? state.stats,
+    faithMarkers: outcome?.faithMarkers ?? state.faithMarkers,
+    faithByDomain: outcome?.faithByDomain ?? state.faithByDomain,
+    pendingGroupAttack: null,
+    pendingAttackStage: null,
+    pendingAttack: state.pendingAttack
+      ? { ...state.pendingAttack, result: advanced.result }
+      : state.pendingAttack,
+  });
+  if (outcome) {
+    addLogs(outcome.logs.map(text => ({ text, step: 'Групповая Атака' })));
+  }
+  if (isSideWiped(useGameStore.getState().units)) {
+    useGameStore.getState().finishMatch();
+  }
+}
 
 type GameStoreSnapshot = ReturnType<typeof useGameStore.getState>;
 

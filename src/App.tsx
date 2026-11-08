@@ -200,6 +200,7 @@ function App() {
     acceptDisplacement,
     pendingFreeAttackPlan,
     pendingFreeAttackSequence,
+    pendingGroupAttack,
     setFreeAttackDecision,
     setFreeAttackTile,
     moveFreeAttackInOrder,
@@ -1398,6 +1399,14 @@ function App() {
                           Свободная Атака{' '}
                           {pendingFreeAttackSequence.index + 1}/
                           {pendingFreeAttackSequence.entries.length}
+                          {pendingAttack
+                            ? `: «${pendingAttack.attackerName}» → «${pendingAttack.targetName}»`
+                            : ''}
+                        </span>
+                      )}
+                      {pendingGroupAttack && (
+                        <span style={{ fontSize: 11, color: '#ffb36b' }}>
+                          Групповая Атака
                           {pendingAttack
                             ? `: «${pendingAttack.attackerName}» → «${pendingAttack.targetName}»`
                             : ''}
