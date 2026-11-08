@@ -1989,6 +1989,33 @@ function finishActivationAfterDeathSave(unitId: string): void {
   state.finishActivation();
 }
 
+/**
+ * Оглушение, наложенное Картой Бога в окне начала Активации, должно
+ * сработать в этой же Активации: Шаг 4 уже прошёл до открытия окна,
+ * поэтому теряем Маркер Времени и снимаем Маркер здесь.
+ */
+function applyActivationStartStun(): void {
+  const state = useGameStore.getState();
+  if (state.godReactionWindow?.timing !== 'activationStart') return;
+  const targetId = state.activation?.unitId;
+  if (!targetId) return;
+  const unit = state.units.find(item => item.id === targetId);
+  if (!unit || unit.hp <= 0 || unit.dead) return;
+  if (!unit.stateMarkers.includes('stunned')) return;
+  const timeMarkers = Math.max(0, unit.timeMarkers - 1);
+  useGameStore.setState({
+    units: state.units.map(item =>
+      item.id === targetId
+        ? { ...removeStateMarker(item, 'stunned'), timeMarkers }
+        : item,
+    ),
+  });
+  log(
+    `Маркер «Оглушение» снят: потерян 1 Маркер Времени (осталось ${timeMarkers}).`,
+    'Шаг 4',
+  );
+}
+
 /** Запускает следующую объявленную Свободную Атаку как пошаговую. */
 function startNextFreeAttackStage(): void {
   const state = useGameStore.getState();
@@ -15435,6 +15462,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingGodCardPlayer: null,
       resolvingGodCardPlayer: null,
     });
+    applyActivationStartStun();
     if (godHexChoice) {
       get().openSelection({
         kind: 'hex',

@@ -138,7 +138,14 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
   }
 
   const stage = state.pendingAttackStage;
-  if (stage && !state.pendingGodCard && state.godStack.length === 0) {
+  // Атака Карты Бога, начатая из окна, сама является текущим окном:
+  // её этапы нужно показывать, даже пока карта ждёт окончательного
+  // применения. Иначе защиту вынужден отыгрывать владелец карты.
+  if (
+    stage &&
+    (!state.pendingGodCard || stage.role === 'god') &&
+    state.godStack.length === 0
+  ) {
     const attacker = state.units.find(unit => unit.id === stage.attackerId);
     const target = state.units.find(unit => unit.id === stage.targetId);
     const defenderOwns =

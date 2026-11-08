@@ -163,6 +163,8 @@ if (planned.units.find(unit => unit.id === bot.id)!.hp !== 10) {
   throw new Error('Свободная Атака разрешилась до решения игрока');
 }
 
+const originalAttackRandom = Math.random;
+Math.random = () => 0;
 store.getState().resolveFreeAttackPlan('all');
 let stage = store.getState().pendingAttackStage;
 if (!stage || stage.role !== 'free' || stage.phase !== 'attackAgility') {
@@ -208,6 +210,7 @@ while (store.getState().pendingAttackStage && guard < 24) {
   store.getState().continueAttack(true);
   guard += 1;
 }
+Math.random = originalAttackRandom;
 if (store.getState().pendingAttackStage) {
   throw new Error('Пошаговая Свободная Атака не завершилась');
 }

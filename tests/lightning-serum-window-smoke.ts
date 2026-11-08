@@ -150,6 +150,61 @@ const completeGodAttack = () => {
   Math.random = () => 0;
   try {
     store.getState().playGodCard('b');
+    let stage = store.getState().pendingAttackStage;
+    if (!stage || stage.role !== 'god' || stage.phase !== 'attackAgility') {
+      throw new Error('Атака Карты Бога не началась');
+    }
+    let prompt = promptFor(store.getState());
+    if (prompt?.kind !== 'attackStage' || prompt.player !== 'player1') {
+      throw new Error(
+        `Атака Карты Бога скрыта окном карты: ${prompt?.kind}/${prompt?.player}`,
+      );
+    }
+    store.getState().continueAttack(true);
+    store.getState().continueAttack(true);
+    stage = store.getState().pendingAttackStage;
+    if (stage?.phase !== 'defenderReroll') {
+      throw new Error(`Ожидались перебросы защищающегося: ${stage?.phase}`);
+    }
+    prompt = promptFor(store.getState());
+    if (prompt?.kind !== 'attackStage' || prompt.player !== 'player2') {
+      throw new Error(
+        `Защиту должен отыгрывать бот, а окно принадлежит ${prompt?.player}`,
+      );
+    }
+    // Бот сам проходит свои этапы защиты; человеку остаётся атака.
+    const defenseRunner = new AgentRunner({
+      controllers: {
+        player1: { kind: 'human' },
+        player2: {
+          kind: 'bot',
+          profile: 'balanced',
+          difficulty: 'hard',
+          seed: 1,
+        },
+      },
+    });
+    let guard = 0;
+    while (
+      store.getState().pendingAttackStage &&
+      promptFor(store.getState())?.player === 'player2' &&
+      guard < 8
+    ) {
+      defenseRunner.step();
+      guard += 1;
+    }
+    stage = store.getState().pendingAttackStage;
+    if (stage?.phase !== 'attackerDefenseReroll') {
+      throw new Error(
+        `Бот не завершил свои этапы защиты: ${stage?.phase}`,
+      );
+    }
+    prompt = promptFor(store.getState());
+    if (prompt?.kind !== 'attackStage' || prompt.player !== 'player1') {
+      throw new Error(
+        `После защиты окно не вернулось атакующему: ${prompt?.kind}/${prompt?.player}`,
+      );
+    }
     completeGodAttack();
   } finally {
     Math.random = originalRandom;
@@ -159,8 +214,13 @@ const completeGodAttack = () => {
   if (target.hp !== 1 || target.dead) {
     throw new Error('Сыворотка не оставила цель с 1 Жизнью');
   }
-  if (!target.stateMarkers.includes('stunned')) {
-    throw new Error('«Молния» не наложила Оглушение');
+  if (target.stateMarkers.includes('stunned')) {
+    throw new Error('Оглушение не сработало и осталось на миниатюре');
+  }
+  if (target.timeMarkers !== 1) {
+    throw new Error(
+      `Оглушение не отняло Маркер Времени: осталось ${target.timeMarkers}`,
+    );
   }
   if (state.pendingGodAttack || state.pendingGodCard) {
     throw new Error('Карта Бога осталась в незавершённом состоянии');

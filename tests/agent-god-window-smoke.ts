@@ -8,6 +8,7 @@ import {
   type RosterSelection,
 } from '../src/lib/rosterRules';
 import { useGameStore } from '../src/store/gameStore';
+import { promptFor } from '../src/agent/prompts';
 import { AgentRunner } from '../src/agent/runner';
 import type { GodCardInput } from '../src/types/game';
 
@@ -128,7 +129,13 @@ for (
   guard < 24 && useGameStore.getState().pendingAttackStage;
   guard += 1
 ) {
-  runner.step();
+  const currentPrompt = promptFor(useGameStore.getState());
+  if (currentPrompt?.kind === 'attackStage' && currentPrompt.player === 'player2') {
+    runner.step();
+  } else {
+    // Защиту цели-человека в тесте проходит сам игрок.
+    useGameStore.getState().continueAttack(true);
+  }
 }
 state = useGameStore.getState();
 if (state.godStack.length !== 0 || !state.godReactionWindow) {
