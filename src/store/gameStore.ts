@@ -10638,6 +10638,27 @@ export const useGameStore = create<GameState>((set, get) => ({
             : ''),
       };
     }
+    if (card.slug === 'denial') {
+      const denialDomain =
+        normalizeDomain(card.domains?.[0]) ?? ('noktiis' as DomainSlug);
+      const payableTargets = state.godStack.filter(
+        entry =>
+          entry.card.limit !== 1 &&
+          godCardCost(entry.card) <=
+            (state.faithByDomain[player][denialDomain] ?? 0),
+      );
+      if (payableTargets.length === 0) {
+        return {
+          allowed: false,
+          reason:
+            `«Отказ»: в стеке нет карт Обычной или Необычной уникальности, ` +
+            `которые можно оплатить Верой «${DOMAIN_LABEL[denialDomain]}» ` +
+            `(есть ${
+              state.faithByDomain[player][denialDomain] ?? 0
+            }).`,
+        };
+      }
+    }
     return godCardWindow(card, state);
   },
 
@@ -13379,27 +13400,34 @@ export const useGameStore = create<GameState>((set, get) => ({
           continue;
         }
         if (operation.op === 'denyCard') {
+          const denialDomain =
+            normalizeDomain(card.domains?.[0]) ?? ('noktiis' as DomainSlug);
           const eligible = state.godStack.filter(
-            entry => entry.card.limit !== 1,
+            entry =>
+              entry.card.limit !== 1 &&
+              godCardCost(entry.card) <=
+                (state.faithByDomain[player][denialDomain] ?? 0),
           );
           if (eligible.length === 0) {
             entries.push(
-              '«Отказ»: в стеке нет карт Обычной или Необычной уникальности.',
+              '«Отказ»: в стеке нет карт Обычной или Необычной уникальности, которые можно оплатить.',
             );
           } else {
             get().openSelection({
               kind: 'card',
               title: 'Отказ: выберите карту для отмены',
               required: true,
-              options: eligible.map(entry => ({
-                id: entry.id,
-                label: `${entry.card.name} — X = ${godCardCost(entry.card)}`,
-              })),
+              options: [
+                ...eligible.map(entry => ({
+                  id: entry.id,
+                  label: `${entry.card.name} — X = ${godCardCost(entry.card)}`,
+                })),
+                { id: 'cancelDenial', label: 'Отменить «Отказ»' },
+              ],
               payload: {
                 purpose: 'denialTarget',
                 player,
-                denialDomain:
-                  normalizeDomain(card.domains?.[0]) ?? 'noktiis',
+                denialDomain,
               },
             });
             entries.push('«Отказ»: выберите карту в стеке.');
@@ -30343,10 +30371,20 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       | undefined;
     if (!request || payload?.purpose !== 'denialTarget' || !payload.player) return;
+    if (entryId === 'cancelDenial') {
+      set({ selectionStack: popSelection(state.selectionStack) });
+      log('«Отказ» отменён: подходящая карта не выбрана.', 'Карты Богов');
+      return;
+    }
     const entry = state.godStack.find(item => item.id === entryId);
-    if (!entry) return;
+    if (!entry) {
+      set({ selectionStack: popSelection(state.selectionStack) });
+      log('«Отказ»: выбранная карта уже ушла из стека.', 'Карты Богов');
+      return;
+    }
     if (entry.card.limit === 1) {
       log('«Отказ»: карту Редкой уникальности отменить нельзя.', 'Карты Богов');
+      set({ selectionStack: popSelection(state.selectionStack) });
       return;
     }
     const cost = godCardCost(entry.card);
@@ -30356,9 +30394,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       (state.faithByDomain[payload.player][denialDomain] ?? 0) < cost
     ) {
       log(
-        `«Отказ»: не хватает Веры «${DOMAIN_LABEL[denialDomain]}» для оплаты X = ${cost}.`,
+        `«Отказ»: не хватает Веры «${DOMAIN_LABEL[denialDomain]}» для оплаты X = ${cost}. «Отказ» снят.`,
         'Карты Богов',
       );
+      set({ selectionStack: popSelection(state.selectionStack) });
       return;
     }
     set({

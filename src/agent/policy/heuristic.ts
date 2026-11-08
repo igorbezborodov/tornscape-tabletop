@@ -7,6 +7,7 @@ import {
   deathConduitVictimsFor,
   fitsInDeploymentZone,
   flankEntryHexes,
+  godCardCost,
   godCardDomainCost,
   lifeConduitAlliesFor,
   lifeConduitLevel,
@@ -3021,6 +3022,23 @@ const scoreCommandBase = (
       }
       if (prompt.kind === 'selection') {
         const purpose = prompt.payload?.purpose;
+        if (purpose === 'denialTarget') {
+          if (command.optionId === 'cancelDenial') return 0.2;
+          const entry = state.godStack.find(
+            item => item.id === command.optionId,
+          );
+          if (!entry) return 0;
+          const domain =
+            (prompt.payload?.denialDomain as DomainSlug | undefined) ??
+            'noktiis';
+          const cost = godCardCost(entry.card);
+          if (cost > (state.faithByDomain[player][domain] ?? 0)) return -5;
+          return (
+            2 +
+            Math.min(3, cost * 0.25) +
+            (entry.player !== player ? 0.6 : 0)
+          );
+        }
         if (
           purpose === 'equipmentChoice' &&
           typeof prompt.payload?.unitId === 'string' &&

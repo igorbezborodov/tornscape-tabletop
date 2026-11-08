@@ -77,11 +77,9 @@ useGameStore.setState(state => ({
   godPriority: 'player1',
 }));
 
-const status = useGameStore.getState().godCardStatus('denial');
-if (!status.allowed) {
-  throw new Error(
-    `«Отказ» заблокирован при заявленной карте: ${status.reason ?? 'без причины'}`,
-  );
+const withoutFaith = useGameStore.getState().godCardStatus('denial');
+if (withoutFaith.allowed) {
+  throw new Error('«Отказ» разрешён без Веры на оплату X');
 }
 
 useGameStore.setState(state => ({
@@ -91,6 +89,12 @@ useGameStore.setState(state => ({
     player1: { ...state.faithByDomain.player1, noktiis: 2 },
   },
 }));
+const status = useGameStore.getState().godCardStatus('denial');
+if (!status.allowed) {
+  throw new Error(
+    `«Отказ» заблокирован при заявленной карте: ${status.reason ?? 'без причины'}`,
+  );
+}
 useGameStore.getState().openSelection({
   kind: 'card',
   title: 'Отказ: выберите карту для отмены',
@@ -111,6 +115,46 @@ if (after.faithByDomain.player1.noktiis !== 0) {
   throw new Error(
     `«Отказ» оплачен не Ноктиисом: ${after.faithByDomain.player1.noktiis}`,
   );
+}
+
+// Устаревшее окно с недоступной целью не должно зависать: выбор закрывается.
+useGameStore.setState(state => ({
+  ...state,
+  faithByDomain: {
+    ...state.faithByDomain,
+    player1: { ...state.faithByDomain.player1, noktiis: 0 },
+  },
+  godStack: [
+    {
+      id: 'late-ignition',
+      card: ignition,
+      player: 'player2',
+      targetId: state.units.find(item => item.player === 'player1')!.id,
+    },
+  ],
+}));
+useGameStore.getState().openSelection({
+  kind: 'card',
+  title: 'Отказ: выберите карту для отмены',
+  required: true,
+  options: [{ id: 'late-ignition', label: 'Возгорание — X = 2' }],
+  payload: {
+    purpose: 'denialTarget',
+    player: 'player1',
+    denialDomain: 'noktiis',
+  },
+});
+useGameStore.getState().chooseDenialTarget('late-ignition');
+const recovered = useGameStore.getState();
+if (
+  recovered.selectionStack.some(
+    request => request.payload?.purpose === 'denialTarget',
+  )
+) {
+  throw new Error('Недоступный «Отказ» оставил окно выбора открытым');
+}
+if (!recovered.godStack.some(entry => entry.id === 'late-ignition')) {
+  throw new Error('Недоступный «Отказ» снял карту из стека');
 }
 
 console.log('god-denial-response-smoke: ok');
