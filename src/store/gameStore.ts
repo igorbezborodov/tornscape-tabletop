@@ -24976,7 +24976,9 @@ export const useGameStore = create<GameState>((set, get) => ({
             !enemy.freeAttacksUsed.includes(unit.id),
         );
         for (const enemy of enemies) {
-          const tiles = freeAttackChoicesFor(state, enemy, unit, passHex);
+          // Свободная Атака объявляется при выходе из смежного Гекса:
+          // цель находится в Гексе, который она покидает, а не в следующем.
+          const tiles = freeAttackChoicesFor(state, enemy, unit, previousHex);
           if (tiles.length === 0) continue;
           opportunities.push({
             key: `${enemy.id}:${stepIndex}:${hexKey(passHex)}`,
@@ -24985,7 +24987,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             attackerPlayer: enemy.player,
             targetId: unit.id,
             targetName: unit.name,
-            targetPosition: passHex,
+            targetPosition: previousHex,
             reason: `выход из ${hexKey(previousHex)}`,
             tiles: tiles.map(item => ({
               id: item.tile.id,
@@ -25020,6 +25022,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     for (let stepIndex = 1; stepIndex < path.length; stepIndex++) {
+      // Без выбора из окна Свободных Атак двигать разрешено, но атаки не
+      // разыгрываются автоматически: их очередь должна пройти через
+      // pendingFreeAttackPlan и пошаговое окно.
+      if (!options?.freeAttackDecisions) break;
       // Полёт-Уровень 2 не провоцирует Свободные Атаки при перелёте.
       if (flightLevel(unit) >= 2 || tile.kind === 'leap') break;
       const passHex = path[stepIndex];
