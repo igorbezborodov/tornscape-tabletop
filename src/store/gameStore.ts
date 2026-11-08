@@ -5992,7 +5992,8 @@ const hasImprovedSerum = (unit: Unit): boolean =>
     ),
   );
 
-const canPlayUnlife = (state: GameState, unit: Unit): boolean =>
+/** В окне спасения доступны только реальные варианты спасения. */
+export const canPlayUnlife = (state: GameState, unit: Unit): boolean =>
   state.godHand[unit.player].some(card => {
     if (card.slug !== 'unlife') return false;
     const cost = reduceDomainCost(
@@ -6001,6 +6002,11 @@ const canPlayUnlife = (state: GameState, unit: Unit): boolean =>
     );
     return canPayDomainCost(unit.player, cost, state.faithByDomain);
   });
+
+export const canUseImprovedSerum = (unit: Unit): boolean =>
+  Boolean(
+    unit.pendingDeathSave?.ability === 'serum' && hasImprovedSerum(unit),
+  );
 
 /**
  * Бросок «Зомби»/«Сыворотки Не-Жизни» в момент смерти. Успех оставляет
@@ -15390,7 +15396,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
       pendingGodCard: null,
       ...(state.pendingGodAttack
-        ? { pendingGodAttack: null, pendingAttackStage: null }
+        ? {
+            pendingGodAttack: null,
+            pendingAttackStage: null,
+            // Временное окно атаки Карты Бога больше не нужно: результат
+            // уже применён, а следующее окно может быть другим.
+            pendingAttack: null,
+          }
         : {}),
       pendingGodCardPlayer: null,
       resolvingGodCardPlayer: null,
@@ -25616,7 +25628,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const stage = state.pendingAttackStage;
     if (!stage) return;
-    if (state.godReactionWindow) return;
+    // Атака Карты Бога может быть начата из открытого окна Карт Богов;
+    // её этапы должны разрешаться, иначе окно и атака блокируют друг друга.
+    if (state.godReactionWindow && stage.role !== 'god') return;
     if (
       stage.phase !== 'attackAgility' &&
       stage.phase !== 'defenseAgility'
@@ -25644,8 +25658,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     const stage = state.pendingAttackStage;
     if (!stage) return;
-    if (state.godReactionWindow) return;
-    const window = godCombatWindowFor(state, stage);
+    // Обычная атака ждёт окно Карт Богов. Атака самой Карты Бога,
+    // начатая из такого окна, должна проходить свои этапы, иначе
+    // разрешение карты и окно взаимно блокируются.
+    if (state.godReactionWindow && stage.role !== 'god') return;
+    const window =
+      stage.role === 'god' ? null : godCombatWindowFor(state, stage);
     if (window) {
       if (state.godReactionSkipKey === window.key) {
         set({ godReactionSkipKey: null });

@@ -1,4 +1,6 @@
 import {
+  canPlayUnlife,
+  canUseImprovedSerum,
   godCardNeedsTarget,
   lifeConduitAlliesFor,
   lifeConduitTransferableAmount,
@@ -762,14 +764,21 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
 
   const deathSave = state.units.find(unit => unit.pendingDeathSave && !unit.dead);
   if (deathSave) {
+    // Не предлагаем недоступные варианты: иначе бот выбирает «Не-Жизнь»
+    // без карты или «Сыворотку» без жетона, окно не закрывается и партия
+    // зависает на повторяющемся вводе.
     return makePrompt(state, {
       kind: 'deathSave',
       player: deathSave.player,
       title: `«${deathSave.name}»: спасение от смерти`,
       required: true,
       options: [
-        { id: 'unlife', label: 'Разыграть «Не-Жизнь»' },
-        { id: 'serum', label: 'Сбросить «Усиленную Сыворотку»' },
+        ...(canPlayUnlife(state, deathSave)
+          ? [{ id: 'unlife', label: 'Разыграть «Не-Жизнь»' }]
+          : []),
+        ...(canUseImprovedSerum(deathSave)
+          ? [{ id: 'serum', label: 'Сбросить «Усиленную Сыворотку»' }]
+          : []),
         { id: 'death', label: 'Принять смерть' },
       ],
       payload: {
