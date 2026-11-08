@@ -628,17 +628,14 @@ const HexGrid = () => {
     pendingGodHexKey && whirlwindOptionByHex.has(pendingGodHexKey),
   );
 
-  const etherealHexRequest = useMemo(
-    () =>
-      [...selectionStack]
-        .reverse()
-        .find(
-          request =>
-            request.payload?.purpose === 'ethereal' &&
-            request.kind === 'hex',
-        ),
-    [selectionStack],
-  );
+  const etherealHexRequest = useMemo(() => {
+    // Подсвечиваем только реально активный выбор: если окно перекрыто
+    // другим обязательным окном, клики по полю всё равно заблокированы.
+    const request = selectionStack[selectionStack.length - 1];
+    return request?.payload?.purpose === 'ethereal' && request.kind === 'hex'
+      ? request
+      : undefined;
+  }, [selectionStack]);
   const etherealHexOptionByHex = useMemo(() => {
     const map = new Map<string, string>();
     const sourceId =

@@ -108,6 +108,69 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
 
+  const selectionPrompt = (
+    selection: NonNullable<ReturnType<typeof currentSelection>>,
+  ): AgentPrompt => {
+    const payload = selection.payload ?? {};
+    const payloadPlayer =
+      payload.player === 'player1' || payload.player === 'player2'
+        ? payload.player
+        : null;
+    const unitId =
+      typeof payload.unitId === 'string' ? payload.unitId : null;
+    const unit = unitId
+      ? state.units.find(item => item.id === unitId)
+      : undefined;
+    const player =
+      payloadPlayer ?? unit?.player ?? state.currentPlayer;
+    if (payload.purpose === 'attackTarget' && selection.selectedId) {
+      return makePrompt(state, {
+        kind: 'attackConfirm',
+        player,
+        title: 'Подтвердите выбранную цель атаки',
+        required: true,
+        options: [{ id: 'confirm', label: 'Подтвердить атаку' }],
+        payload: {
+          targetId: selection.selectedId,
+          actionId: state.activation?.selectedActionId,
+          selectionId: selection.id,
+        },
+        suffix: selection.id,
+      });
+    }
+    return makePrompt(state, {
+      kind: 'selection',
+      player,
+      title: selection.title,
+      required: selection.required ?? true,
+      selectedIds: selection.selectedId ? [selection.selectedId] : [],
+      options: selection.options.map(option => ({
+        id: option.id,
+        label: option.label,
+        detail: option.detail,
+        disabled: option.disabled,
+      })),
+      payload: {
+        ...payload,
+        selectionId: selection.id,
+        selectionKind: selection.kind,
+      },
+      suffix: selection.id,
+    });
+  };
+
+  // Обязательное размещение копии Кристального Двойника не должно
+  // прятаться за необязательным окном Карт Богов: иначе Гексы подсвечены,
+  // но клик по ним заблокирован чужим окном.
+  const copySpawnSelection = currentSelection(state.selectionStack);
+  if (
+    copySpawnSelection &&
+    (copySpawnSelection.payload?.stage === 'etherealCopySpawn' ||
+      copySpawnSelection.payload?.purpose === 'etherealCopySpawn')
+  ) {
+    return selectionPrompt(copySpawnSelection);
+  }
+
   if (
     state.godReactionWindow &&
     !state.pendingGodCard &&
@@ -823,52 +886,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
 
   const selection = currentSelection(state.selectionStack);
   if (selection) {
-    const payload = selection.payload ?? {};
-    const payloadPlayer =
-      payload.player === 'player1' || payload.player === 'player2'
-        ? payload.player
-        : null;
-    const unitId =
-      typeof payload.unitId === 'string' ? payload.unitId : null;
-    const unit = unitId
-      ? state.units.find(item => item.id === unitId)
-      : undefined;
-    const player =
-      payloadPlayer ?? unit?.player ?? state.currentPlayer;
-    if (payload.purpose === 'attackTarget' && selection.selectedId) {
-      return makePrompt(state, {
-        kind: 'attackConfirm',
-        player,
-        title: 'Подтвердите выбранную цель атаки',
-        required: true,
-        options: [{ id: 'confirm', label: 'Подтвердить атаку' }],
-        payload: {
-          targetId: selection.selectedId,
-          actionId: state.activation?.selectedActionId,
-          selectionId: selection.id,
-        },
-        suffix: selection.id,
-      });
-    }
-    return makePrompt(state, {
-      kind: 'selection',
-      player,
-      title: selection.title,
-      required: selection.required ?? true,
-      selectedIds: selection.selectedId ? [selection.selectedId] : [],
-      options: selection.options.map(option => ({
-        id: option.id,
-        label: option.label,
-        detail: option.detail,
-        disabled: option.disabled,
-      })),
-      payload: {
-        ...payload,
-        selectionId: selection.id,
-        selectionKind: selection.kind,
-      },
-      suffix: selection.id,
-    });
+    return selectionPrompt(selection);
   }
 
   if (state.ethereal.context && !state.ethereal.copyActivation) {

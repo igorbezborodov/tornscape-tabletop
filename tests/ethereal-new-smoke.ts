@@ -7,6 +7,7 @@ import {
   type EtherealSide,
 } from '../src/lib/etherealPhenomena';
 import { useGameStore } from '../src/store/gameStore';
+import { promptFor } from '../src/agent/prompts';
 import type { GodCardInput } from '../src/types/game';
 
 const store = useGameStore;
@@ -260,6 +261,37 @@ store.getState().finishActivation();
 state = store.getState();
 if (state.ethereal.context || state.ethereal.copyActivation) {
   throw new Error('Кристальный Двойник: эффект не завершился без исходной Активации');
+}
+
+// Кристальный Двойник: обязательный выбор места не должен блокироваться
+// открытым окном Карт Богов другого игрока — иначе Гексы подсвечены, но
+// клик по ним не проходит.
+setup('crystal_doppelganger', 'positive');
+store.setState({
+  godReactionWindow: {
+    player: 'player2',
+    timing: 'activationStart',
+    title: 'Начало Активации: окно бота',
+    key: 'test:copy-spawn-window',
+  },
+  godPriority: 'player2',
+});
+store.getState().resolveNextEthereal();
+const blockedSpawn = store.getState().selectionStack.find(
+  request => request.payload?.stage === 'etherealCopySpawn',
+);
+if (!blockedSpawn?.options[0]) {
+  throw new Error('Кристальный Двойник: не открылся выбор места');
+}
+const spawnPrompt = promptFor(store.getState());
+if (spawnPrompt?.kind !== 'selection' || spawnPrompt.player !== 'player1') {
+  throw new Error(
+    `Выбор копии перекрыт чужим окном: ${spawnPrompt?.kind}/${spawnPrompt?.player}`,
+  );
+}
+store.getState().chooseEtherealOption(blockedSpawn.options[0].id);
+if (!store.getState().ethereal.copyActivation) {
+  throw new Error('Кристальный Двойник: копию не удалось разместить');
 }
 
 // Кристальный Двойник: игрок выбирает место появления, копия получает
