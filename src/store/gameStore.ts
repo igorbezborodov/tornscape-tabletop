@@ -11223,11 +11223,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       const stage = state.pendingAttackStage;
       const pendingRoll = state.pendingActionRoll;
       const explicit = options.fateDieIds !== undefined;
+      if (!explicit) {
+        log(
+          '«Карты Судьбы»: выберите Кубики Атаки для переброса в окне броска.',
+          'Снаряжение',
+        );
+        return;
+      }
       const fateDiceFor = (
         dice: Array<{ id: string; type: string }>,
       ): Set<string> => {
         const attackDice = dice.filter(die => die.type === 'attack');
-        if (!explicit) return new Set(attackDice.map(die => die.id));
         return new Set(
           attackDice
             .filter(die => options.fateDieIds!.includes(die.id))
@@ -11235,6 +11241,16 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
       };
       if (stage && stage.attackerId === unit.id) {
+        if (
+          stage.phase !== 'attackAgility' &&
+          stage.phase !== 'attackerReroll'
+        ) {
+          log(
+            '«Карты Судьбы»: момент переброса Кубиков Атаки уже прошёл.',
+            'Снаряжение',
+          );
+          return;
+        }
         const selected = fateDiceFor(stage.attackDice);
         if (selected.size === 0) {
           log('«Карты Судьбы»: выберите хотя бы один Кубик Атаки.', 'Снаряжение');

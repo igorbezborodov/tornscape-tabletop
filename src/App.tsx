@@ -278,6 +278,16 @@ function App() {
     });
   };
 
+  // «Карты Судьбы» в окне атаки: владелец сам отмечает Кубики Атаки.
+  const [fateSelection, setFateSelection] = useState<{
+    stage: typeof pendingAttackStage;
+    ids: string[];
+  }>({ stage: rerollStage, ids: [] });
+  const selectedFateIds =
+    fateSelection.stage === rerollStage ? fateSelection.ids : [];
+  const setSelectedFateIds = (ids: string[]) =>
+    setFateSelection({ stage: rerollStage, ids });
+
   // Итоговый лог отправляется на сервер только при завершении партии.
   useEffect(() => {
     if (!battleJournal.finishedAt) return;
@@ -765,21 +775,27 @@ function App() {
                           style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}
                         >
                           <span style={{ flex: 1 }}>{item.name}</span>
-                          <button
-                            type="button"
-                            onClick={() => discardEquipment(active.id, item.slug)}
-                            style={{
-                              padding: '3px 8px',
-                              borderRadius: 4,
-                              border: '1px solid #8a6a3a',
-                              background: '#3a2e1e',
-                              color: '#f0d9a0',
-                              cursor: 'pointer',
-                              fontSize: 11,
-                            }}
-                          >
-                            Сбросить
-                          </button>
+                          {item.slug === 'fate_cards' ? (
+                            <span style={{ opacity: 0.6, fontSize: 10 }}>
+                              выбор кубиков в окне броска
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => discardEquipment(active.id, item.slug)}
+                              style={{
+                                padding: '3px 8px',
+                                borderRadius: 4,
+                                border: '1px solid #8a6a3a',
+                                background: '#3a2e1e',
+                                color: '#f0d9a0',
+                                cursor: 'pointer',
+                                fontSize: 11,
+                              }}
+                            >
+                              Сбросить
+                            </button>
+                          )}
                         </div>
                       ))}
                   </div>
@@ -1290,6 +1306,25 @@ function App() {
                   },
                 };
                 const stage = stageInfo[pendingAttackStage.phase];
+                const fateOwner = units.find(
+                  unit => unit.id === pendingAttackStage.attackerId,
+                );
+                const fateCard = fateOwner?.equipment?.find(
+                  item => item.slug === 'fate_cards' && !item.discarded,
+                );
+                const fateAttackDice = pendingAttackStage.attackDice.filter(
+                  die => die.type === 'attack',
+                );
+                const fatePhase =
+                  pendingAttackStage.phase === 'attackAgility' ||
+                  pendingAttackStage.phase === 'attackerReroll';
+                const canUseFate = Boolean(
+                  fatePhase &&
+                    fateOwner &&
+                    fateCard &&
+                    fateAttackDice.length > 0 &&
+                    controllers[fateOwner.player]?.kind === 'human',
+                );
                 const sealCandidates =
                   pendingAttackStage.phase === 'comparison'
                     ? sealSacrificeCandidatesFor(
@@ -1443,6 +1478,83 @@ function App() {
                           Защита: {describeDice(pendingAttackStage.defenseDice)}
                         </div>
                       )}
+                    {canUseFate && fateOwner && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
+                          padding: 8,
+                          borderRadius: 6,
+                          background: '#1a2634',
+                          fontSize: 12,
+                        }}
+                      >
+                        <div style={{ opacity: 0.85 }}>
+                          «Карты Судьбы»: отметьте Кубики Атаки для переброса.
+                        </div>
+                        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                          {fateAttackDice.map(die => {
+                            const selected = selectedFateIds.includes(die.id);
+                            const meta = DIE_META[die.type];
+                            return (
+                              <button
+                                key={die.id}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedFateIds(
+                                    selected
+                                      ? selectedFateIds.filter(id => id !== die.id)
+                                      : [...selectedFateIds, die.id],
+                                  )
+                                }
+                                style={{
+                                  padding: '5px 7px',
+                                  borderRadius: 6,
+                                  border: selected
+                                    ? '2px solid #c9a227'
+                                    : '1px solid #55708a',
+                                  background: selected ? '#5a4a1f' : '#33506d',
+                                  color: '#fff',
+                                  cursor: 'pointer',
+                                  fontSize: 12,
+                                }}
+                              >
+                                {selected ? '✓ ' : ''}
+                                {meta.glyph} {FACE_LABEL[die.face]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={selectedFateIds.length === 0}
+                          onClick={() => {
+                            const ids = selectedFateIds;
+                            setSelectedFateIds([]);
+                            discardEquipment(fateOwner.id, 'fate_cards', {
+                              fateDieIds: ids,
+                            });
+                          }}
+                          style={{
+                            padding: '7px 9px',
+                            borderRadius: 6,
+                            border: 'none',
+                            background: '#8a6a3a',
+                            color: '#fff',
+                            cursor:
+                              selectedFateIds.length === 0
+                                ? 'not-allowed'
+                                : 'pointer',
+                            opacity: selectedFateIds.length === 0 ? 0.5 : 1,
+                            fontSize: 13,
+                          }}
+                        >
+                          Сбросить «Карты Судьбы» и перебросить выбранные (
+                          {selectedFateIds.length})
+                        </button>
+                      </div>
+                    )}
                     {agilityPhase && (
                       <div style={{ fontSize: 12, opacity: 0.9 }}>
                         {agilityBudget > 0

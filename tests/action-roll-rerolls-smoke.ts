@@ -105,6 +105,29 @@ try {
     throw new Error('Кристалл не отмечен использованным');
   }
 
+  // «Карты Судьбы» без выбранных кубиков не должны перебрасывать весь пул.
+  setupRoll([
+    die('fate-unselected', 'attack', 'blank'),
+  ]);
+  useGameStore
+    .getState()
+    .discardEquipment(hero.id, 'fate_cards', { allowBot: true });
+  state = useGameStore.getState();
+  if (
+    state.pendingActionRoll?.dice.find(
+      item => item.id === 'fate-unselected',
+    )?.face !== 'blank'
+  ) {
+    throw new Error('«Карты Судьбы» перебросили кубик без выбора владельца');
+  }
+  if (
+    state.units
+      .find(entry => entry.id === hero.id)
+      ?.equipment?.find(item => item.slug === 'fate_cards')?.discarded
+  ) {
+    throw new Error('«Карты Судьбы» сброшены без выбора кубиков');
+  }
+
   // «Карты Судьбы» перебрасывают выбранные Кубики Атаки и сбрасываются.
   setupRoll([
     die('fate-chosen', 'attack', 'blank'),
