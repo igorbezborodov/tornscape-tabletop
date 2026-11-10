@@ -3538,6 +3538,12 @@ type ActivationState = {
     timeCost: number;
     concentrationGain: number;
   };
+  /** Вера до оплаты особого Действия — для отмены повторным кликом. */
+  specialCostSnapshot?: {
+    actionId: string;
+    faithByDomain: Record<PlayerId, Record<DomainSlug, number>>;
+    faithMarkers: Record<PlayerId, number>;
+  };
   /** «Безумие»: обязательная атака по выбранной цели. */
   forcedAction?: {
     kind: 'meleeAttack';
@@ -21948,11 +21954,30 @@ export const useGameStore = create<GameState>((set, get) => ({
     const rollMatches =
       state.pendingActionRoll?.unitId === activation.unitId &&
       state.pendingActionRoll.actionId === activation.selectedActionId;
+    const choiceActionId = state.pendingAbilityChoice?.payload?.actionId;
+    const cancelSpecialChoice =
+      typeof choiceActionId === 'string' &&
+      choiceActionId === activation.selectedActionId;
+    const costSnapshot = activation.specialCostSnapshot;
+    const costAlreadyUsed = activation.usage.actionIds.includes(
+      activation.selectedActionId,
+    );
+    const refund =
+      costSnapshot &&
+      costSnapshot.actionId === activation.selectedActionId &&
+      !costAlreadyUsed
+        ? {
+            faithByDomain: costSnapshot.faithByDomain,
+            faithMarkers: costSnapshot.faithMarkers,
+          }
+        : {};
     set({
+      ...refund,
       activation: {
         ...activation,
         selectedActionId: null,
         lastInstantAction: undefined,
+        specialCostSnapshot: undefined,
         reachable: [],
         targetIds: [],
         selectedTargetId: null,
@@ -21963,6 +21988,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         overload: false,
       },
       reachable: [],
+      pendingAbilityChoice: cancelSpecialChoice
+        ? null
+        : state.pendingAbilityChoice,
       pendingActionRoll: rollMatches ? null : state.pendingActionRoll,
       selectionStack: state.selectionStack.filter(
         request =>
@@ -21979,6 +22007,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Результат прошлой атаки не должен перекрывать новое Действие.
     if (state.pendingAttack && !state.pendingAttackStage && !state.pendingStep11) {
       set({ pendingAttack: null });
+    }
+    // Новое Действие вместо ещё не подтверждённого особого: сначала
+    // закрываем его выбор, чтобы не оставить чужое окно и оплату.
+    const pendingChoiceActionId = state.pendingAbilityChoice?.payload?.actionId;
+    if (
+      typeof pendingChoiceActionId === 'string' &&
+      pendingChoiceActionId !== actionId &&
+      state.activation?.selectedActionId === pendingChoiceActionId
+    ) {
+      get().cancelActionSelection();
+      get().selectAction(actionId, options);
+      return;
     }
     if (state.pendingStep11) {
       log('Сначала завершите окно Шага 11.', 'Шаг 11');
@@ -22177,13 +22217,31 @@ export const useGameStore = create<GameState>((set, get) => ({
           return false;
         }
         if (payment.faithByDomain && payment.faithMarkers) {
+          const current = get();
           set({
             faithByDomain: payment.faithByDomain,
             faithMarkers: payment.faithMarkers,
+            activation: current.activation
+              ? {
+                  ...current.activation,
+                  specialCostSnapshot: {
+                    actionId: tile.id,
+                    faithByDomain: current.faithByDomain,
+                    faithMarkers: current.faithMarkers,
+                  },
+                }
+              : current.activation,
           });
         }
         return true;
       };
+      // Особое Действие выбирается так же, как обычное: повторный клик
+      // по плитке отменяет выбор и ещё не подтверждённую цель.
+      set({
+        activation: state.activation
+          ? { ...state.activation, selectedActionId: tile.id }
+          : state.activation,
+      });
       if (
         targets.length > 0 &&
         ['heal', 'damage', 'swap', 'reactivate', 'moveAlly', 'cleanse', 'sacrifice', 'platform'].includes(

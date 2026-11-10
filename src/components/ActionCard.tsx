@@ -6,6 +6,7 @@ import {
   type Unit,
 } from '../types/game';
 import { isAttackAction } from '../lib/actions';
+import { specialActionRangeUsesHexsons } from '../lib/specialActions';
 import {
   ACTION_KIND_ICON,
   DAMAGE_TYPE_STYLE,
@@ -49,7 +50,12 @@ const ActionCard = ({
   const damageStyle = DAMAGE_TYPE_STYLE[tile.damageType ?? 'physical'];
   const tags = actionTags(tile);
   const poolText = formatDicePoolDetailed(tile.pool);
-  const rangeText = formatRangeDistance(tile.range, tile.kind, unit?.size);
+  const rangeText = formatRangeDistance(
+    tile.range,
+    tile.kind,
+    unit?.size,
+    specialActionRangeUsesHexsons(tile),
+  );
   return (
     <button
       type="button"

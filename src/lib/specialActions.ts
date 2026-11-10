@@ -81,6 +81,13 @@ const baneRange = (tile: ActionTile): number => {
   return Number(match?.[1] ?? 3);
 };
 
+/** Карточная дистанция «ПРИКАЗ» и подобных команд — в Гексонах, не в Гексах. */
+export const specialActionRangeUsesHexsons = (
+  tile: Pick<ActionTile, 'name'>,
+): boolean =>
+  /^ПРИКАЗ!?$/i.test(tile.name.trim()) ||
+  /ЖЕСТОКИЙ ПРИКАЗ|МАСТЕР КОНТРОЛЯ/i.test(tile.name);
+
 /** Дистанция особого Действия с учётом пропущенного поля range в данных. */
 export const specialActionRange = (tile: ActionTile): number => {
   if (tile.range > 0) return tile.range;
@@ -207,11 +214,16 @@ export const specialActionTargets = (
     const variableCost = /Стоимость Веры:\s*X/i.test(text);
     const domain = unit.faithDomains?.[0] ?? unit.domain ?? 'torgvar';
     const availableFaith = state.faithByDomain[unit.player][domain] ?? 0;
+    const range = specialActionRange(tile);
+    const origin = unitFootprint(unit, state.hexsonCenters);
     return allies.filter(ally => {
       if (ally.id === unit.id) return false;
       if (
-        tile.range > 0 &&
-        unitDistance(unit, ally, state.hexsonCenters) > tile.range
+        range > 0 &&
+        minHexsonDistanceBetween(
+          origin,
+          unitFootprint(ally, state.hexsonCenters),
+        ) > range
       ) {
         return false;
       }
@@ -221,7 +233,7 @@ export const specialActionTargets = (
   }
   if (category === 'reactivate') {
     const incubus = /ЖЕСТОКИЙ ПРИКАЗ/i.test(tile.name);
-    const hexsonRange = /МАСТЕР КОНТРОЛЯ/i.test(tile.name);
+    const hexsonRange = specialActionRangeUsesHexsons(tile);
     const range = specialActionRange(tile);
     const origin = unitFootprint(unit, state.hexsonCenters);
     return allies.filter(ally => {

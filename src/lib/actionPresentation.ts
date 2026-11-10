@@ -91,10 +91,13 @@ export const formatRangeDistance = (
   range: number | null | undefined,
   kind: ActionKind | string,
   size?: MiniSize | null,
+  hexsonRange = false,
 ): string | null => {
   if (range === null || range === undefined || range <= 0) return null;
   const hexsons =
-    kind === 'rangedAttack' || Boolean(size && isHexsonMover(size as MiniSize));
+    hexsonRange ||
+    kind === 'rangedAttack' ||
+    Boolean(size && isHexsonMover(size as MiniSize));
   const forms = hexsons
     ? ['гексон', 'гексона', 'гексонов']
     : ['гекс', 'гекса', 'гексов'];

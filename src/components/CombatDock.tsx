@@ -14,6 +14,7 @@ import {
   formatRangeDistance,
 } from '../lib/actionPresentation';
 import type { AttackForecast } from '../store/gameStore';
+import { specialActionRangeUsesHexsons } from '../lib/specialActions';
 
 type CombatDockProps = {
   tile: ActionTile;
@@ -56,7 +57,12 @@ const CombatDock = ({
 }: CombatDockProps) => {
   const damageStyle = DAMAGE_TYPE_STYLE[tile.damageType ?? 'physical'];
   const tags = actionTags(tile);
-  const rangeText = formatRangeDistance(tile.range, tile.kind, attacker?.size);
+  const rangeText = formatRangeDistance(
+    tile.range,
+    tile.kind,
+    attacker?.size,
+    specialActionRangeUsesHexsons(tile),
+  );
   const shownAttack = forecast
     ? forecast.attack
     : tile.pool ?? { attack: 0, mastery: 0, agility: 0 };

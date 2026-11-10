@@ -13,6 +13,7 @@ import DicePool from './DicePool';
 import { deriveCombatStats, type RosterUnitOption } from '../lib/rosterRules';
 import { DAMAGE_TYPE_LABEL, MINI_SIZE_LABEL, type DamageType, type MiniSize } from '../types/game';
 import { formatDicePoolDetailed, formatRangeDistance } from '../lib/actionPresentation';
+import { specialActionRangeUsesHexsons } from '../lib/specialActions';
 
 type UnitCardModalProps = {
   unit: RosterUnitOption;
@@ -419,6 +420,7 @@ const UnitCardModal = ({
                             action.range,
                             action.kind,
                             size,
+                            specialActionRangeUsesHexsons(action),
                           );
                           return range ? `Дистанция ${range}` : null;
                         })(),
