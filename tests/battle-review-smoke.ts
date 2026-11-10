@@ -67,6 +67,16 @@ const journal = {
       type: 'agent_decision',
       data: { promptKind: 'actionSelect' },
     },
+    {
+      id: 'e5',
+      timestamp: startedAt + 50_000,
+      turn: 2,
+      phase: 'endOfTurn',
+      type: 'vp',
+      player: 'player1',
+      amount: 3,
+      data: { kind: 'during_game', label: 'Доминация: контроль маркеров' },
+    },
   ],
   score: { player1: 7, player2: 2, winner: 'player1' },
 } as unknown as BattleJournal;
@@ -86,9 +96,27 @@ if (review.decisionCount !== 1 || review.godCardsPlayed !== 1) {
 if (!review.summary.some(line => line.includes('Победитель'))) {
   throw new Error('В разборе нет итога партии');
 }
+if (
+  !review.vpAwards.some(
+    award =>
+      award.kind === 'during_game' &&
+      award.player === 'player1' &&
+      award.amount === 3,
+  )
+) {
+  throw new Error('Разбор не показал начисление ПО по ходу');
+}
+if (!review.vpAwards.some(award => award.kind === 'final')) {
+  throw new Error('Разбор не показал итоговый подсчёт ПО');
+}
 const markdown = battleReviewToMarkdown(review);
-if (!markdown.includes('Лидер 1') || !markdown.includes('Ключевые моменты')) {
-  throw new Error('Markdown-отчёт не содержит таблицу/моменты');
+if (
+  !markdown.includes('Лидер 1') ||
+  !markdown.includes('Ключевые моменты') ||
+  !markdown.includes('Победные очки') ||
+  !markdown.includes('Доминация: контроль маркеров')
+) {
+  throw new Error('Markdown-отчёт не содержит таблицу/моменты/ПО');
 }
 const json = JSON.parse(battleReviewToJson(review));
 if (json.score.winner !== 'player1') {

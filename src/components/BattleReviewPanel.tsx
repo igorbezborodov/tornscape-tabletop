@@ -133,6 +133,66 @@ const BattleReviewPanel = ({ journal, onClose }: BattleReviewPanelProps) => {
           </div>
 
           <div>
+            <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>Победные очки</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+              {review.vpAwards.length === 0 && (
+                <div style={{ opacity: 0.6 }}>Нет данных о начислении ПО.</div>
+              )}
+              {review.vpAwards.map((award, index) => (
+                <div
+                  key={`${award.player}-${award.turn}-${index}`}
+                  style={{ padding: 8, borderRadius: 6, background: '#1a2634' }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 8,
+                      justifyContent: 'space-between',
+                      alignItems: 'baseline',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <b>
+                      {award.player === 'player2' ? 'Игрок 2' : 'Игрок 1'}
+                      {award.kind === 'final' ? ' · итог' : ''}
+                    </b>
+                    <span style={{ opacity: 0.65, fontSize: 12 }}>
+                      Ход {award.turn} · {award.phase}
+                    </span>
+                    <b style={{ color: '#f0d9a0' }}>
+                      {award.amount > 0 ? `+${award.amount}` : award.amount} ПО
+                    </b>
+                  </div>
+                  <div style={{ opacity: 0.85, marginTop: 2 }}>{award.label}</div>
+                  {award.parts.length > 0 && (
+                    <div style={{ marginTop: 5, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      {award.parts.map((part, partIndex) => (
+                        <div
+                          key={`${part.label}-${partIndex}`}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            fontSize: 12,
+                          }}
+                        >
+                          <span style={{ opacity: 0.85 }}>
+                            · {part.label}
+                            {part.alreadyAwarded ? ' (учтено по ходам)' : ''}
+                          </span>
+                          <span style={{ color: part.points < 0 ? '#f0a0a0' : '#dbeafe' }}>
+                            {part.points > 0 ? `+${part.points}` : part.points}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
             <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>Миниатюры</h3>
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>

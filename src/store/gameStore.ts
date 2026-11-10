@@ -249,6 +249,7 @@ import {
   type PlayerScenarioStats,
   type ScenarioId,
 } from '../lib/scenarios';
+import { scenarioVpBreakdown } from '../lib/vpBreakdown';
 import {
   appendBattleJournalEntries,
   appendBattleJournalEvents,
@@ -6915,6 +6916,8 @@ type EndTurnScenarioResult = {
   stats: Record<PlayerId, PlayerScenarioStats>;
   scenarioMarkers: ScenarioMarker[];
   logs: Array<{ text: string; step?: string }>;
+  /** ПО, начисленные прямо в конце хода (Доминация). */
+  vpAwards: Array<{ player: PlayerId; amount: number; label: string }>;
 };
 
 /** Засчитывает убийство Эфирной Нежити по правилам сценария 11. */
@@ -6957,6 +6960,7 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
   let stats = state.stats;
   let markers = state.scenarioMarkers;
   const logs: Array<{ text: string; step?: string }> = [];
+  const vpAwards: Array<{ player: PlayerId; amount: number; label: string }> = [];
 
   const applyDamage = (
     unitId: string,
@@ -7006,6 +7010,18 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
         text: `Доминация, конец хода ${state.turn}: Игрок 1 +${player1Points} ПО, Игрок 2 +${player2Points} ПО.`,
         step: 'Фаза VI',
       });
+      for (const [player, amount] of [
+        ['player1', player1Points],
+        ['player2', player2Points],
+      ] as const) {
+        if (amount > 0) {
+          vpAwards.push({
+            player,
+            amount,
+            label: `Доминация: контроль маркеров в конце хода ${state.turn}`,
+          });
+        }
+      }
     }
   }
 
@@ -7242,7 +7258,7 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
     }
   }
 
-  return { units, stats, scenarioMarkers: markers, logs };
+  return { units, stats, scenarioMarkers: markers, logs, vpAwards };
 };
 
 /** Применяет Маркеры и Статусы, полученные из эффектов атаки. */
@@ -17968,6 +17984,15 @@ export const useGameStore = create<GameState>((set, get) => ({
 
         const scenarioResult = applyEndTurnScenarioRules(state);
         addLogs(scenarioResult.logs);
+        for (const award of scenarioResult.vpAwards) {
+          recordJournalEvent({
+            type: 'vp',
+            player: award.player,
+            amount: award.amount,
+            step: 'Фаза VI',
+            data: { kind: 'during_game', label: award.label },
+          });
+        }
 
         let unitsNext = scenarioResult.units;
         let statsNext = scenarioResult.stats;
@@ -34984,12 +35009,41 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
     });
 
+    // Итоговый разбор ПО: части сценария и бонусы. Очки Доминации,
+    // начисленные по ходам, помечаются как уже выданные.
+    for (const player of ['player1', 'player2'] as PlayerId[]) {
+      const other: PlayerId = player === 'player1' ? 'player2' : 'player1';
+      const parts = scenarioVpBreakdown(
+        state.scenario,
+        stats[player],
+        stats[other],
+      );
+      if (chroniclerBonus[player] > 0) {
+        parts.push({ label: '«Летописец»: выживший Алдвин', points: 1 });
+      }
+      if (trophyBonus[player] > 0) {
+        parts.push({ label: '«Боевой трофей»: убийство', points: 1 });
+      }
+      recordJournalEvent({
+        type: 'vp',
+        player,
+        amount: finalScore[player],
+        step: 'Подсчёт VP',
+        data: {
+          kind: 'final',
+          parts,
+          rawTotal: parts.reduce((total, part) => total + part.points, 0),
+          finalTotal: finalScore[player],
+          cap: MAX_VP,
+        },
+      });
+    }
+
     addLogs([
       {
         text: `Партия завершена. Победные Очки: Игрок 1 — ${Math.min(MAX_VP, clampVp(finalScore.player1))}, Игрок 2 — ${Math.min(MAX_VP, clampVp(finalScore.player2))}.`,
         step: 'Подсчёт VP',
-      },
-      ...(['player1', 'player2'] as PlayerId[])
+      },      ...(['player1', 'player2'] as PlayerId[])
         .filter(player => chroniclerBonus[player] > 0)
         .map(player => ({
           text: `«Летописец»: ${playerTitle(player)} получает +1 Победное Очко за выжившую миниатюру Алдвина.`,
