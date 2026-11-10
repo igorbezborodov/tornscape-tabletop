@@ -146,8 +146,10 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
 
   ancientStones: {
     zones: 'topBottom',
+    // По официальной схеме верхнее правое Укрытие стоит на Гексоне 17,-1;
+    // прежняя точка 0.77/0.25 привязывалась к 14,0.
     covers: [
-      { x: 0.77, y: 0.25 },
+      { x: 0.835, y: 0.178 },
       { x: 0.3, y: 0.38 },
       { x: 0.5, y: 0.75 },
     ],
@@ -301,7 +303,8 @@ export const SCENARIO_MARKERS: Partial<Record<ScenarioId, ScenarioMarkerPoint[]>
     { x: 0.088, y: 0.502, kind: 'portable', owner: null },
     { x: 0.361, y: 0.502, kind: 'portable', owner: null },
     { x: 0.637, y: 0.498, kind: 'portable', owner: null },
-    { x: 0.91, y: 0.496, kind: 'portable', owner: null },
+    // Четвёртый маркер стоит в правом краю среднего ряда (13,5), а не в 12,3.
+    { x: 0.994, y: 0.508, kind: 'portable', owner: null },
   ],
   exodus: [
     { x: 0.373, y: 0.504, kind: 'prisoner', owner: null },

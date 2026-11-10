@@ -1,4 +1,9 @@
-import type { StateMarker, Unit, UnitAbilityInfo } from '../types/game';
+import type {
+  ScenarioArtifactId,
+  StateMarker,
+  Unit,
+  UnitAbilityInfo,
+} from '../types/game';
 import type { EffectDefinition } from '../types/effects';
 import { unitProperties } from './effects';
 import { unitDistance, unitsAdjacent } from './footprint';
@@ -11,6 +16,14 @@ const normalize = (value: string): string =>
     .replace(/[—–-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+/** Несёт ли миниатюра артефакт сценария (с учётом «Вместительного»). */
+export const hasScenarioArtifact = (
+  unit: Unit,
+  artifact: ScenarioArtifactId,
+): boolean =>
+  unit.scenarioArtifact === artifact ||
+  (unit.scenarioArtifacts ?? []).includes(artifact);
 
 /** Есть ли у Миниатюры именованная способность карты. */
 export const hasAbility = (unit: Unit, name: string): boolean => {
@@ -497,7 +510,7 @@ export const flightLevel = (unit: Unit): number => {
   if ((unit.flightLevel ?? 0) >= 1 || parsed >= 1) return 1;
   if (
     unit.scenarioArtifact === 'skyWings' ||
-    unit.scenarioArtifact === 'stoneRouna'
+    hasScenarioArtifact(unit, 'stoneRouna')
   ) {
     return 2;
   }
@@ -509,7 +522,7 @@ export const regenerationLevel = (unit: Unit): number => {
   const parsed = unitProperties(unit).regenerationLevel ?? 0;
   if (parsed >= 2) return 2;
   if (parsed >= 1) return 1;
-  if (unit.scenarioArtifact === 'stoneRouna') return 1;
+  if (hasScenarioArtifact(unit, 'stoneRouna')) return 1;
   return 0;
 };
 

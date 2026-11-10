@@ -169,6 +169,7 @@ import {
   hasLightStep,
   hasOculars,
   hasPrayerWallProtection,
+  hasScenarioArtifact,
   hasSmallTargetDefense,
   hasThreat,
   hasToughStance,
@@ -679,7 +680,7 @@ const typedDefenseBonus = (unit: Unit, damageType: DamageType | undefined): numb
   return (
     (unit.defenseBonusVsType?.[type] ?? 0) +
     (unit.equipmentBonuses?.defenseVsType?.[type] ?? 0) +
-    (type === 'physical' && unit.scenarioArtifact === 'stoneTorgvar' ? 1 : 0)
+    (type === 'physical' && hasScenarioArtifact(unit, 'stoneTorgvar') ? 1 : 0)
   );
 };
 
@@ -4392,7 +4393,7 @@ const ignoresWhirlwindEffects = (
 ): boolean =>
   !whirlwind.special &&
   (hasAbility(unit, 'ЧУТЬЁ ЭФИРА') ||
-    unit.scenarioArtifact === 'stoneRouna') &&
+    hasScenarioArtifact(unit, 'stoneRouna')) &&
   whirlwind.domain !== 'noktiis';
 
 /** Сценарный Вихрь «Ловца Вихрей»: остаётся на поле даже без Эфира. */
@@ -6416,7 +6417,7 @@ const damageUnit = (
   let artifactAttempted = false;
   if (
     hp <= 0 &&
-    target.scenarioArtifact === 'stoneNoktiis' &&
+    hasScenarioArtifact(target, 'stoneNoktiis') &&
     target.artifactTriggerTurn !== state.turn
   ) {
     // Попытка расходуется даже при провале: «один раз в ход».
@@ -7252,7 +7253,7 @@ const applyCombatEffectConditions = (
   for (const marker of markers) {
     const target = current.find(unit => unit.id === targetId);
     if (!target || target.hp <= 0 || target.dead) break;
-    if (marker === 'bleeding' && target.scenarioArtifact === 'stoneTorgvar') {
+    if (marker === 'bleeding' && hasScenarioArtifact(target, 'stoneTorgvar')) {
       logs.push(`«${target.name}» не получает Маркер «Кровотечение» (Камень Торгвара).`);
       continue;
     }
@@ -12653,18 +12654,24 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    const carriedArtifact = scenarioMarkers.find(
-      marker =>
-        marker.kind === 'portable' &&
-        marker.carrierUnitId === unit.id &&
-        marker.artifactId,
-    )?.artifactId;
+    const carriedArtifacts = scenarioMarkers
+      .filter(
+        marker =>
+          marker.kind === 'portable' &&
+          marker.carrierUnitId === unit.id &&
+          marker.artifactId,
+      )
+      .map(marker => marker.artifactId!);
+    const carriedArtifact = carriedArtifacts[0];
     units = units.map(entry =>
       entry.id === unit.id
         ? {
             ...entry,
             timeMarkers: entry.timeMarkers - tile.timeCost,
             scenarioArtifact: carriedArtifact ?? entry.scenarioArtifact,
+            ...(carriedArtifacts.length > 0
+              ? { scenarioArtifacts: carriedArtifacts }
+              : {}),
           }
         : entry,
     );
@@ -19185,7 +19192,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       (timeMarkersOverride ??
         (reservePenalty
           ? Math.max(0, ACTIVATION_TIME_MARKERS - 1)
-          : working.scenarioArtifact === 'stoneOtraaks'
+          : hasScenarioArtifact(working, 'stoneOtraaks')
             ? 3
             : ACTIVATION_TIME_MARKERS)) +
       (hasHadirLabas(working) ? 1 : 0);
@@ -24565,17 +24572,23 @@ export const useGameStore = create<GameState>((set, get) => ({
         investigateWhirlwindId: null,
         units: state.units.map(item => {
           if (item.id !== unit.id) return item;
-          const carriedArtifact = scenarioMarkers.find(
-            marker =>
-              marker.kind === 'portable' &&
-              marker.carrierUnitId === unit.id &&
-              marker.artifactId,
-          )?.artifactId;
+          const carriedArtifacts = scenarioMarkers
+            .filter(
+              marker =>
+                marker.kind === 'portable' &&
+                marker.carrierUnitId === unit.id &&
+                marker.artifactId,
+            )
+            .map(marker => marker.artifactId!);
+          const carriedArtifact = carriedArtifacts[0];
           return {
             ...item,
             timeMarkers: item.timeMarkers - tile.timeCost,
             concentration: 0,
             scenarioArtifact: carriedArtifact ?? item.scenarioArtifact,
+            ...(carriedArtifacts.length > 0
+              ? { scenarioArtifacts: carriedArtifacts }
+              : {}),
             aetherCompassUsed:
               item.aetherCompassUsed ||
               (item.id === unit.id && aetherCompassUsed),
@@ -34908,6 +34921,7 @@ export const activeActions = (state: GameState): ActionTile[] => {
   const usage = state.activation?.usage;
   const special = (unit.specialAttackTiles ?? []).filter(
     tile =>
+      !hasScenarioArtifact(unit, 'stoneOtraaks') &&
       tile.requiresRunAction && Boolean(usage?.actionIds.includes('run')),
   );
   // Действия предметов пересчитываются по текущему полю: использованный
@@ -35149,8 +35163,11 @@ export const attackForecastForTarget = (
   if (target.scenarioArtifact === 'livingMetalShield') {
     defenseNotes.push('Щит Живого Металла: +1🛡 +1🌀');
   }
-  if (target.scenarioArtifact === 'stoneTorgvar') {
-    defenseNotes.push('Камень Торгвара: +1🛡');
+  if (hasScenarioArtifact(target, 'stoneTorgvar')) {
+    const physical = (tile.damageType ?? 'physical') === 'physical';
+    defenseNotes.push(
+      physical ? 'Камень Торгвара: +1🛡' : 'Камень Торгвара: только против физического урона',
+    );
   }
   if (target.scenarioArtifact === 'blackStone') {
     defenseNotes.push('Чёрный Камень: Защита 0');

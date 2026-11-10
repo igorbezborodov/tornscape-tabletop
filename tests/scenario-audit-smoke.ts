@@ -160,6 +160,41 @@ for (const whirlwind of hunterField.whirlwinds) {
   }
 }
 
+// Сценарий 8: верхнее правое Укрытие по схеме стоит на Гексоне 17,-1
+// (прежняя точка 0.77/0.25 привязывалась к 14,0), а четвёртый маркер —
+// в правом краю среднего ряда (13,5), а не в 12,3.
+const stonesField = prepareScenarioField('ancientStones', grid.hexes, centers);
+const stoneCoverCells = [
+  '17,-1',
+  '18,-1',
+  '18,-2',
+  '17,-2',
+  '16,-1',
+  '16,0',
+  '17,0',
+];
+if (!stoneCoverCells.every(key => stonesField.terrain.has(key))) {
+  throw new Error('Сценарий 8: верхнее правое Укрытие не на 17,-1');
+}
+if (stonesField.terrain.has('14,0')) {
+  throw new Error('Сценарий 8: Укрытие осталось на старой точке 14,0');
+}
+const stoneMarkers = stonesField.markers.map(marker => hexKey(marker.position));
+if (stoneMarkers.join('/') !== '7,-7/9,-3/11,1/13,5') {
+  throw new Error(
+    `Сценарий 8: неверная расстановка маркеров ${stoneMarkers.join('/')}`,
+  );
+}
+const stoneArtifacts = stonesField.markers.map(marker => marker.artifactId);
+if (
+  stoneArtifacts.join('/') !==
+  'stoneTorgvar/stoneOtraaks/stoneRouna/stoneNoktiis'
+) {
+  throw new Error(
+    `Сценарий 8: неверные артефакты ${stoneArtifacts.join('/')}`,
+  );
+}
+
 // Все сценарии: Вихри, Укрытия и Маркеры должны расставляться без потерь,
 // дублей и наложений на Укрывающий Ландшафт.
 for (const [scenarioId, layout] of Object.entries(SCENARIO_LAYOUTS) as [

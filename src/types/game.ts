@@ -459,6 +459,8 @@ export type Unit = {
   scenarioRole?: 'lieutenant' | 'sergeant' | 'huntTarget';
   /** Артефакт сценария, который несёт миниатюра (пока действует его свойство). */
   scenarioArtifact?: ScenarioArtifactId;
+  /** Все артефакты сценария у носителя: «Вместительный» может нести два. */
+  scenarioArtifacts?: ScenarioArtifactId[];
   /** Ход, в котором сработал «Камень Ноктиис» (не более раза в ход). */
   artifactTriggerTurn?: number;
   /** Стоимость в очках — нужна для подсчёта потерь и сценариев. */

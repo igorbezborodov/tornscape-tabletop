@@ -39,6 +39,7 @@ import {
   hasDefenseMask,
   hasDustShield,
   hasMachineImmunity,
+  hasScenarioArtifact,
   hasWalkingArmor,
   isPanicImmune,
 } from './abilities';
@@ -89,6 +90,15 @@ export const addStateMarker = (
       unit,
       applied: false,
       reason: `Огромная миниатюра «${unit.name}» не получает Маркеры Состояний.`,
+    };
+  }
+  // «Камень Торгвара»: защита от физического урона включает иммунитет
+  // к «Кровотечению» из любых источников.
+  if (marker === 'bleeding' && hasScenarioArtifact(unit, 'stoneTorgvar')) {
+    return {
+      unit,
+      applied: false,
+      reason: `«${unit.name}» не получает Маркер «Кровотечение» (Камень Торгвара).`,
     };
   }
 

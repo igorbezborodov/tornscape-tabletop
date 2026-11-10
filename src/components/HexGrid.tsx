@@ -39,6 +39,21 @@ const BORDER_COLOR = '#88bbee';
 /** Поле повёрнуто на -40°, иконки и подписи возвращаем в вертикаль. */
 const ICON_COUNTER_ROTATION = 40;
 
+/** Камни Древних: на поле — своя картинка на весь Гекс, у носителя — её уменьшенная копия. */
+const STONE_ARTIFACT_IMAGE: Record<string, string> = {
+  stoneTorgvar: '/scenario/stone-torgvar.png',
+  stoneOtraaks: '/scenario/stone-otraaks.png',
+  stoneRouna: '/scenario/stone-rouna.png',
+  stoneNoktiis: '/scenario/stone-noktiis.png',
+};
+
+const STONE_ARTIFACT_NAME: Record<string, string> = {
+  stoneTorgvar: 'Камень Торгвара',
+  stoneOtraaks: 'Камень Отраакса',
+  stoneRouna: 'Камень Роуны',
+  stoneNoktiis: 'Камень Ноктиис',
+};
+
 const MIN_ZOOM = 0.7;
 const MAX_ZOOM = 8;
 const INITIAL_ZOOM = 2;
@@ -2026,6 +2041,19 @@ const HexGrid = () => {
                 marker.carrierUnitId &&
                 marker.carrierUnitId === unit?.id,
             );
+            const carriedMarkerImage = markerOnUnit
+              ? (STONE_ARTIFACT_IMAGE[markerOnUnit.artifactId ?? ''] ??
+                (markerOnUnit.relicDomain === 'torgvar'
+                  ? '/scenario/torgvar-marker.png'
+                  : null))
+              : null;
+            const carriedStoneImage = markerOnUnit
+              ? STONE_ARTIFACT_IMAGE[markerOnUnit.artifactId ?? '']
+              : undefined;
+            const carriedMarkerTitle = markerOnUnit?.artifactId
+              ? (STONE_ARTIFACT_NAME[markerOnUnit.artifactId] ??
+                markerOnUnit.artifactId)
+              : 'Маркер Торгвара';
 
             const isUnitAnchor = Boolean(unit && hexKey(unit.position) === key);
             // Хвост Линдвурма — Большая Миниатюра: его токен занимает
@@ -2151,50 +2179,64 @@ const HexGrid = () => {
                       }
                       const hidden = markerHere.revealed === false;
                       const torgvar = !hidden && markerHere.relicDomain === 'torgvar';
+                      const artifactImage = !hidden
+                        ? STONE_ARTIFACT_IMAGE[markerHere.artifactId ?? '']
+                        : undefined;
+                      const pictured = Boolean(artifactImage) || torgvar;
+                      const picturedClip = Boolean(artifactImage) || torgvar;
                       const badge = hidden
                         ? null
                         : markerHere.isCharge
                           ? '💣'
-                          : markerHere.artifactId
-                            ? '◆'
-                            : markerHere.kind === 'common'
-                              ? null
-                              : SCENARIO_MARKER_ICON[markerHere.kind];
+                          : artifactImage
+                            ? null
+                            : markerHere.artifactId
+                              ? '◆'
+                              : markerHere.kind === 'common'
+                                ? null
+                                : SCENARIO_MARKER_ICON[markerHere.kind];
                       const badgeX = x + HEX_SIZE * 0.58;
                       const badgeY = y - HEX_SIZE * 0.58;
-                      const torgvarClipId = `marker-torgvar-${markerHere.id}`;
+                      const markerClipId = `marker-picture-${markerHere.id}`;
+                      const pictureSpan = artifactImage
+                        ? HEX_SIZE * 2.4
+                        : HEX_SIZE * 2.16;
+                      const markerTitle = hidden
+                        ? 'Закрытый маркер'
+                        : artifactImage
+                          ? (STONE_ARTIFACT_NAME[markerHere.artifactId ?? ''] ?? 'Маркер сценария')
+                          : SCENARIO_MARKER_LABEL[markerHere.kind];
                       return (
                         <g>
-                          <title>
-                            {`${hidden ? 'Закрытый маркер' : SCENARIO_MARKER_LABEL[markerHere.kind]}${ownerSuffix}`}
-                          </title>
-                          {torgvar && (
+                          <title>{`${markerTitle}${ownerSuffix}`}</title>
+                          {picturedClip && (
                             <defs>
-                              <clipPath id={torgvarClipId}>
+                              <clipPath id={markerClipId}>
                                 <path d={hexPath(x, y, HEX_SIZE * 0.98)} />
                               </clipPath>
                             </defs>
                           )}
                           <image
                             href={
-                              torgvar
+                              artifactImage ??
+                              (torgvar
                                 ? '/scenario/torgvar-marker.png'
-                                : '/scenario/marker.png'
+                                : '/scenario/marker.png')
                             }
-                            x={x - HEX_SIZE * 1.08}
-                            y={y - HEX_SIZE * 1.08}
-                            width={HEX_SIZE * 2.16}
-                            height={HEX_SIZE * 2.16}
+                            x={x - pictureSpan / 2}
+                            y={y - pictureSpan / 2}
+                            width={pictureSpan}
+                            height={pictureSpan}
                             preserveAspectRatio={
                               torgvar ? 'xMidYMid slice' : 'xMidYMid meet'
                             }
                             clipPath={
-                              torgvar ? `url(#${torgvarClipId})` : undefined
+                              picturedClip ? `url(#${markerClipId})` : undefined
                             }
                           />
                           {/* Сторона маркера — цветной кант по краю Гекса.
-                              У закрытого и Торгвар-маркера оставляем чистую картинку. */}
-                          {!hidden && !torgvar && (
+                              У закрытого и картинного маркера оставляем чистую картинку. */}
+                          {!hidden && !pictured && (
                             <path
                               d={hexPath(x, y, HEX_SIZE * 0.9)}
                               fill="none"
@@ -2445,33 +2487,43 @@ const HexGrid = () => {
                         </g>
                       )}
                       {markerOnUnit && (
-                        markerOnUnit.relicDomain === 'torgvar' ? (() => {
+                        carriedMarkerImage ? (() => {
                           const markerSize = HEX_SIZE * 0.82;
                           const markerX = centerX - iconRadius * 0.78;
                           const markerY = centerY - iconRadius * 0.78;
-                          const clipId = `carried-torgvar-${unit.id}-${key}`;
+                          const clipId = `carried-artifact-${unit.id}-${key}`;
                           return (
                             <g>
-                              <title>Маркер Торгвара у носителя</title>
-                              <defs>
-                                <clipPath id={clipId}>
-                                  <path
-                                    d={hexPath(
-                                      markerX,
-                                      markerY,
-                                      markerSize * 0.48,
-                                    )}
-                                  />
-                                </clipPath>
-                              </defs>
+                              <title>{`${carriedMarkerTitle} у носителя`}</title>
+                              {!carriedStoneImage && (
+                                <defs>
+                                  <clipPath id={clipId}>
+                                    <path
+                                      d={hexPath(
+                                        markerX,
+                                        markerY,
+                                        markerSize * 0.48,
+                                      )}
+                                    />
+                                  </clipPath>
+                                </defs>
+                              )}
                               <image
-                                href="/scenario/torgvar-marker.png"
+                                href={carriedMarkerImage}
                                 x={markerX - markerSize / 2}
                                 y={markerY - markerSize / 2}
                                 width={markerSize}
                                 height={markerSize}
-                                preserveAspectRatio="xMidYMid slice"
-                                clipPath={`url(#${clipId})`}
+                                preserveAspectRatio={
+                                  carriedStoneImage
+                                    ? 'xMidYMid meet'
+                                    : 'xMidYMid slice'
+                                }
+                                clipPath={
+                                  carriedStoneImage
+                                    ? undefined
+                                    : `url(#${clipId})`
+                                }
                               />
                             </g>
                           );

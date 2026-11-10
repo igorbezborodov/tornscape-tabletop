@@ -21,6 +21,7 @@
  */
 
 import type { ActionKind, ActionTile, TerrainData, Unit } from '../types/game';
+import { hasScenarioArtifact } from './abilities';
 import { effectiveMovement, effectiveRunMovement } from './stateMarkers';
 
 /** Действия, которые нельзя повторять даже разными плитками одного вида. */
@@ -236,7 +237,7 @@ export const actionsFor = (unit: Unit, terrain?: TerrainData): ActionTile[] => {
       ? withEquipment.filter(tile => tile.kind !== 'run')
       : withEquipment;
   // «Камень Отраакса»: только Шаг, Бег, Атака Ближнего Боя и Концентрация.
-  if (unit.scenarioArtifact === 'stoneOtraaks') {
+  if (hasScenarioArtifact(unit, 'stoneOtraaks')) {
     const allowed = new Set<ActionKind>(['step', 'run', 'meleeAttack', 'concentrate']);
     return withArtifactRestrictions.filter(tile => allowed.has(tile.kind));
   }
