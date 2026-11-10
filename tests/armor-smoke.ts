@@ -1,6 +1,7 @@
 import {
   advanceStagedAttack,
   beginStagedAttack,
+  previewDefensePool,
   resolveAttack,
   stagedAttackPreview,
   type AttackContext,
@@ -56,6 +57,46 @@ if (defenseCount(context(action({ armorPiercing: 2 }))) !== 1) {
 }
 if (defenseCount(context(action({ armorPiercing: 1 }))) !== 2) {
   throw new Error('Бронебойность 1 должна оставить 2 Кубика Защиты');
+}
+// Минимум 1 белый куб: Бронебойность не может убрать последний Кубик Защиты.
+if (
+  defenseCount(
+    context(action({ armorPiercing: 1 }), {
+      defensePool: { defense: 1, agility: 0 },
+    }),
+  ) !== 1
+) {
+  throw new Error('Бронебойность 1 не должна убирать последний Кубик Защиты');
+}
+if (
+  defenseCount(
+    context(action({ armorPiercing: 2 }), {
+      defensePool: { defense: 2, agility: 0 },
+    }),
+  ) !== 1
+) {
+  throw new Error('Бронебойность 2 не должна убирать последний Кубик Защиты');
+}
+
+// «Опутан» повышает Бронебойность до Ур.2 и убирает Кубики Ловкости.
+// Предпросмотр должен совпадать с фактическим броском Защиты.
+const entangledCtx = context(
+  action({ armorPiercing: 1 }),
+  { defensePool: { defense: 2, agility: 2 } },
+  { defenderStatuses: ['entangled'] },
+);
+const entangledPreview = previewDefensePool(entangledCtx);
+const entangledResult = resolveAttack(entangledCtx, 'Цель');
+if (
+  entangledPreview.defense !== 1 ||
+  entangledPreview.agility !== 0 ||
+  entangledResult.defenseDice.filter(die => die.type === 'defense').length !==
+    1 ||
+  entangledResult.defenseDice.filter(die => die.type === 'agility').length !== 0
+) {
+  throw new Error(
+    `Предпросмотр «Опутанного» не совпал с броском: ${JSON.stringify(entangledPreview)} / ${JSON.stringify(entangledResult.defenseDice)}`,
+  );
 }
 if (
   defenseCount(

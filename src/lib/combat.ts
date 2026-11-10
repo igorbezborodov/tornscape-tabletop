@@ -396,6 +396,18 @@ const mustEvadeFor = (
   action.damage >= ctx.defender.maxHp;
 
 /**
+ * Бронебойность снижает Защиту, но не ниже 1 Кубика Защиты, если он был.
+ * Правило Ур.1; для Ур.2 сохраняем тот же минимум по требованию игры.
+ */
+const armorPiercingDefense = (
+  defense: number,
+  armorPiercing: number,
+): number => {
+  if (armorPiercing <= 0 || defense <= 0) return defense;
+  return Math.max(1, defense - armorPiercing);
+};
+
+/**
  * Полное разрешение атаки по 11 шагам правил.
  */
 export const resolveAttack = (ctx: AttackContext, targetName: string): AttackResult => {
@@ -722,15 +734,9 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     const baseShieldDefense = deniedDefense
       ? 0
       : shield.defense + defenseBonus;
-    let shieldDefense = baseShieldDefense;
-    if (!deniedDefense) {
-      if (armorPiercing === 1 && shieldDefense > 0) {
-        shieldDefense = Math.max(1, shieldDefense - 1);
-      }
-      if (armorPiercing === 2) {
-        shieldDefense = Math.max(0, shieldDefense - 2);
-      }
-    }
+    const shieldDefense = deniedDefense
+      ? 0
+      : armorPiercingDefense(baseShieldDefense, armorPiercing);
     const appliedPiercing = baseShieldDefense - shieldDefense;
     defenseDice = evasion
       ? rollDefensePool({ defense: 0, agility: shieldAgility })
@@ -740,7 +746,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       step: 6,
       title: 'Бросок Защиты',
       detail: evasion
-        ? `Уклонение: Ловкость ${shieldAgility} → ${describeDice(defenseDice)}`
+        ? `${mustEvade ? 'Сокрушительный Урон: Защита недоступна — только Уклонение. ' : ''}Уклонение: Ловкость ${shieldAgility} → ${describeDice(defenseDice)}`
         : `Щит: Защита ${shieldDefense} · Ловкость ${shieldAgility} → ${describeDice(defenseDice)}` +
           (appliedPiercing > 0
             ? ` (Бронебойность −${appliedPiercing} Защиты)`
@@ -1278,6 +1284,7 @@ export const previewDefensePool = (
   const defenderTechnique = Boolean(
     ctx.defender?.technique || ctx.defender?.properties?.technique,
   );
+  const entangled = Boolean(ctx.defenderStatuses?.includes('entangled'));
   const defenseBonus =
     (ctx.defenseBonus ?? 0) +
     setup.defenseFromProperties +
@@ -1285,24 +1292,23 @@ export const previewDefensePool = (
     (ctx.godCardAttack || GOD_CARD_ATTACK_IDS.has(action.id)
       ? (ctx.defender?.equipmentBonuses?.defenseVsGodCards ?? 0)
       : 0);
-  const shieldAgility = shield.agility + setup.defenseEffectPools.agility;
+  const shieldAgility = entangled
+    ? 0
+    : shield.agility + setup.defenseEffectPools.agility;
   const ignoresArmorPiercing = Boolean(
     ctx.defender?.ignoreArmorRules || ctx.defender?.ignoreArmorPiercing,
   );
+  const baseArmorPiercing = action.armorPiercing ?? 0;
   const armorPiercing = ignoresArmorPiercing
     ? 0
-    : (action.armorPiercing ?? 0);
+    : entangled
+      ? Math.max(baseArmorPiercing, baseArmorPiercing >= 1 ? 2 : 1)
+      : baseArmorPiercing;
   const deniedDefense = Boolean(ctx.ignoreDefenseDice && !defenderTechnique);
   const baseDefense = deniedDefense ? 0 : shield.defense + defenseBonus;
-  let defense = baseDefense;
-  if (!deniedDefense) {
-    if (armorPiercing === 1 && defense > 0) {
-      defense = Math.max(1, defense - 1);
-    }
-    if (armorPiercing === 2) {
-      defense = Math.max(0, defense - 2);
-    }
-  }
+  const defense = deniedDefense
+    ? 0
+    : armorPiercingDefense(baseDefense, armorPiercing);
   const evasion = Boolean(ctx.evasion) || mustEvade;
   return {
     defense: evasion ? 0 : defense,
@@ -1693,16 +1699,15 @@ export const advanceStagedAttack = (
         const baseShieldDefense = deniedDefense
           ? 0
           : shield.defense + defenseBonus;
-        let shieldDefense = baseShieldDefense;
-        if (!deniedDefense) {
-          if (armorPiercing === 1 && shieldDefense > 0) {
-            shieldDefense = Math.max(1, shieldDefense - 1);
-          }
-          if (armorPiercing === 2) {
-            shieldDefense = Math.max(0, shieldDefense - 2);
-          }
-        }
+        const shieldDefense = deniedDefense
+          ? 0
+          : armorPiercingDefense(baseShieldDefense, armorPiercing);
         const appliedPiercing = baseShieldDefense - shieldDefense;
+        const forcedEvasion = mustEvadeFor(
+          next.ctx.action,
+          next.ctx,
+          setup.immune,
+        );
         next.defenseDice = next.ctx.evasion
           ? rollDefensePool({ defense: 0, agility: shieldAgility })
           : rollDefensePool({ defense: shieldDefense, agility: shieldAgility });
@@ -1710,7 +1715,7 @@ export const advanceStagedAttack = (
           step: 6,
           title: 'Бросок Защиты',
           detail: next.ctx.evasion
-            ? `Уклонение: Ловкость ${shieldAgility} → ${describeDice(next.defenseDice)}`
+            ? `${forcedEvasion ? 'Сокрушительный Урон: Защита недоступна — только Уклонение. ' : ''}Уклонение: Ловкость ${shieldAgility} → ${describeDice(next.defenseDice)}`
             : `Щит: Защита ${shieldDefense} · Ловкость ${shieldAgility} → ${describeDice(next.defenseDice)}` +
               (appliedPiercing > 0
                 ? ` (Бронебойность −${appliedPiercing} Защиты)`
