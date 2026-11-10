@@ -26097,7 +26097,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     const side = stage.phase === 'attackerReroll' ? 'attack' : 'defense';
-    const rerollTypes = side === 'attack' ? ['attack', 'mastery'] : ['defense'];
+    const rerollTypes =
+      side === 'attack'
+        ? ['attack', 'mastery', 'agility']
+        : ['defense', 'agility'];
     const dice = side === 'attack' ? stage.staged.attackDice : stage.staged.defenseDice;
     const selected = dieIds?.filter(id =>
       dice.some(die => die.id === id && rerollTypes.includes(die.type)),

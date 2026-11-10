@@ -168,6 +168,62 @@ try {
     throw new Error('Кристалл затронул невыбранный красный кубик');
   }
 
+  // Кристалл Эфира может перебросить и зелёный Кубик Ловкости —
+  // как в броске атакующего, так и в броске защищающегося.
+  const crystalAgility = spendCrystalReroll(
+    {
+      ...advanced.state,
+      phase: 'attackerReroll',
+      attackDice: [
+        die('crystal-agility', 'agility', 'blank'),
+        die('crystal-agility-red', 'attack', 'blank'),
+      ],
+      attackCrystalUsed: false,
+    },
+    'attack',
+    ['crystal-agility'],
+  );
+  if (
+    crystalAgility.attackDice.find(item => item.id === 'crystal-agility')!
+      .face !== 'success'
+  ) {
+    throw new Error('Кристалл не перебросил выбранный зелёный кубик атакующего');
+  }
+  if (
+    crystalAgility.attackDice.find(
+      item => item.id === 'crystal-agility-red',
+    )!.face !== 'blank'
+  ) {
+    throw new Error('Кристалл затронул невыбранный красный кубик рядом с зелёным');
+  }
+  const crystalDefenseAgility = spendCrystalReroll(
+    {
+      ...advanced.state,
+      phase: 'defenderDefenseReroll',
+      defenseDice: [
+        die('crystal-defense-agility', 'agility', 'blank'),
+        die('crystal-defense-white', 'defense', 'blank'),
+      ],
+      defenseCrystalUsed: false,
+    },
+    'defense',
+    ['crystal-defense-agility'],
+  );
+  if (
+    crystalDefenseAgility.defenseDice.find(
+      item => item.id === 'crystal-defense-agility',
+    )!.face !== 'success'
+  ) {
+    throw new Error('Кристалл не перебросил зелёный кубик защищающегося');
+  }
+  if (
+    crystalDefenseAgility.defenseDice.find(
+      item => item.id === 'crystal-defense-white',
+    )!.face !== 'blank'
+  ) {
+    throw new Error('Кристалл затронул невыбранный белый кубик рядом с зелёным');
+  }
+
   // Переброс за способность на Шаге 4: выбран только второй кубик.
   const ability = advanceStagedAttack(
     {

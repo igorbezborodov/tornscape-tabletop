@@ -772,11 +772,15 @@ const commandsForAttackStage = (
     stage.phase === 'attackerReroll'
       ? stage.attackDice.filter(
           die =>
-            (die.type === 'attack' || die.type === 'mastery') &&
+            (die.type === 'attack' ||
+              die.type === 'mastery' ||
+              die.type === 'agility') &&
             die.face === 'blank',
         )
       : (stage.defenseDice ?? []).filter(
-          die => die.type === 'defense' && die.face === 'blank',
+          die =>
+            (die.type === 'defense' || die.type === 'agility') &&
+            die.face === 'blank',
         );
   if (rerollPhase && !rerollUsed && crystals > 0 && candidates.length > 0) {
     // Бот сам выбирает, какие кубики перебросить и сколько Кристаллов

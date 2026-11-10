@@ -1326,8 +1326,8 @@ function App() {
                     : pendingAttackStage.defenseDice ?? [];
                 const crystalTypes =
                   pendingAttackStage.phase === 'attackerReroll'
-                    ? ['attack', 'mastery']
-                    : ['defense'];
+                    ? ['attack', 'mastery', 'agility']
+                    : ['defense', 'agility'];
                 const crystalUsed =
                   pendingAttackStage.phase === 'attackerReroll'
                     ? pendingAttackStage.staged.attackCrystalUsed

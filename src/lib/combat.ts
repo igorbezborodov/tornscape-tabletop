@@ -1480,7 +1480,11 @@ export const spendCrystalReroll = (
   };
 
   if (side === 'attack' && state.phase === 'attackerReroll' && !state.attackCrystalUsed) {
-    const rerolled = rerollSelected(state.attackDice, ['attack', 'mastery']);
+    const rerolled = rerollSelected(state.attackDice, [
+      'attack',
+      'mastery',
+      'agility',
+    ]);
     if (rerolled.count === 0) return state;
     return {
       ...state,
@@ -1501,7 +1505,10 @@ export const spendCrystalReroll = (
     state.phase === 'defenderDefenseReroll' &&
     !state.defenseCrystalUsed
   ) {
-    const rerolled = rerollSelected(state.defenseDice, ['defense']);
+    const rerolled = rerollSelected(state.defenseDice, [
+      'defense',
+      'agility',
+    ]);
     if (rerolled.count === 0) return state;
     return {
       ...state,
@@ -1512,7 +1519,7 @@ export const spendCrystalReroll = (
         {
           step: 8,
           title: 'Кристалл Эфира',
-          detail: `Переброшено Кубиков Защиты: ${rerolled.count} за ${rerolled.count} Кристалл(ов) Эфира. Дальнейшие перебросы этого броска запрещены.`,
+          detail: `Переброшено кубиков Защиты/Ловкости: ${rerolled.count} за ${rerolled.count} Кристалл(ов) Эфира. Дальнейшие перебросы этого броска запрещены.`,
         },
       ],
     };
