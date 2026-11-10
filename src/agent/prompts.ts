@@ -863,8 +863,8 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
   if (
     reactionPending &&
     reactionTargetId &&
-    !state.pendingAttack &&
-    !state.pendingAttackStage
+    !state.pendingAttackStage &&
+    !state.pendingStep11
   ) {
     const reactionTarget = state.units.find(
       unit => unit.id === reactionTargetId,

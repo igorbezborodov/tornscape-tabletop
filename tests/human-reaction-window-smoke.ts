@@ -76,4 +76,26 @@ if (
   throw new Error('Защитник не получил возможность продолжить атаку');
 }
 
+// Результат предыдущей атаки не должен подавлять окно Реакции: именно
+// из-за этого бот зацикливался на «подтвердить атаку» и партия зависала.
+store.setState({
+  pendingAttack: {
+    attackerId: attacker.id,
+    targetId: defender.id,
+    attackerName: attacker.name,
+    targetName: defender.name,
+    result: {} as never,
+  },
+});
+const stalePrompt = promptFor(store.getState());
+if (stalePrompt?.payload?.purpose !== 'humanReaction') {
+  throw new Error('Старый результат атаки скрыл окно Реакции защитника');
+}
+
+// «Продолжить без Встречной Атаки» должно снимать ожидание Реакции.
+store.getState().confirmAttack(defender.id, { skipReactions: true });
+if (store.getState().activation?.humanReactionPending) {
+  throw new Error('Окно Реакции осталось висеть после продолжения атаки');
+}
+
 console.log('OK: при атаке бота окно Реакций принадлежит защитнику-человеку');

@@ -21976,6 +21976,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   selectAction: (actionId, options) => {
     const state = get();
     if (state.pendingFreeAttackPlan) return;
+    // Результат прошлой атаки не должен перекрывать новое Действие.
+    if (state.pendingAttack && !state.pendingAttackStage && !state.pendingStep11) {
+      set({ pendingAttack: null });
+    }
     if (state.pendingStep11) {
       log('Сначала завершите окно Шага 11.', 'Шаг 11');
       return;
@@ -26245,13 +26249,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите окно спасения от смерти.', 'Смерть');
       return;
     }
-    const activation = state.activation;
+    let activation = state.activation;
     if (!activation || !activation.selectedActionId) {
       log('Сначала заявите Действие Атаки.', 'Шаг 5');
       return;
     }
+    const activationUnitId = activation.unitId;
+    const activationActionId = activation.selectedActionId;
 
-    const attacker = state.units.find(item => item.id === activation.unitId);
+    const attacker = state.units.find(item => item.id === activationUnitId);
     const markerTarget = state.scenarioMarkers.find(marker => marker.id === targetId);
     let target = state.units.find(item => item.id === targetId);
     let preAttackUnits: Unit[] | null = null;
@@ -26277,8 +26283,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
+    // «Продолжить без Встречной Атаки»: окно Реакции больше не держим.
+    // Иначе оно остаётся висеть и перекрывает следующие окна атаки.
+    if (options.skipReactions && activation.humanReactionPending) {
+      activation = {
+        ...activation,
+        humanReactionPending: undefined,
+      };
+      set({ activation });
+    }
+
     const attackerTerrain = terrainAt(state.terrain, attacker.position);
-    const baseTile = actionById(attacker, activation.selectedActionId, attackerTerrain);
+    const baseTile = actionById(attacker, activationActionId, attackerTerrain);
     if (!baseTile) return;
     let tile = scenarioActionTile(attacker, baseTile);
     if (
