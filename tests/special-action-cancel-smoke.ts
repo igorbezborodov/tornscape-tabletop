@@ -178,4 +178,47 @@ if (state.faithByDomain.player1.torgvar !== 3) {
   throw new Error('Отмена «Исцеления» не вернула Веру');
 }
 
+// Старое сохранение: выбор уже открыт, но selectedActionId ещё не записан.
+useGameStore.setState({
+  activation: {
+    ...useGameStore.getState().activation!,
+    selectedActionId: null,
+  },
+  pendingAbilityChoice: {
+    id: 'specialAction',
+    unitId: actor.id,
+    player: 'player1',
+    title: 'ПРИКАЗ',
+    description: 'Старый выбор',
+    options: [{ id: ally.id, label: 'Союзник' }],
+    payload: { actionId: orderTile.id, category: 'order' },
+  },
+});
+useGameStore.getState().cancelActionSelection();
+state = useGameStore.getState();
+if (state.activation?.selectedActionId || state.pendingAbilityChoice) {
+  throw new Error('Старый выбор особого Действия не отменился');
+}
+
+// Загрузка старого сейва должна сама пометить плитку выбранной.
+useGameStore.getState().hydrateGame({
+  ...useGameStore.getState(),
+  activation: {
+    ...useGameStore.getState().activation!,
+    selectedActionId: null,
+  },
+  pendingAbilityChoice: {
+    id: 'specialAction',
+    unitId: actor.id,
+    player: 'player1',
+    title: 'ПРИКАЗ',
+    description: 'Старый выбор',
+    options: [{ id: ally.id, label: 'Союзник' }],
+    payload: { actionId: orderTile.id, category: 'order' },
+  },
+} as never);
+if (useGameStore.getState().activation?.selectedActionId !== orderTile.id) {
+  throw new Error('Загрузка сейва не восстановила выбранное «ПРИКАЗ»');
+}
+
 console.log('OK: повторный клик отменяет особое Действие и возвращает оплату');

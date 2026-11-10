@@ -825,7 +825,9 @@ function App() {
                       </div>
                       {groupTiles.map(tile => {
                         const isSelected =
-                          activation?.selectedActionId === tile.id;
+                          activation?.selectedActionId === tile.id ||
+                          state.pendingAbilityChoice?.payload?.actionId ===
+                            tile.id;
                         const faithAffordable =
                           !tile.faithCost ||
                           (faithByDomain[currentPlayer]?.[tile.faithCost.domain] ??

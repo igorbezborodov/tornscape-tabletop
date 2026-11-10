@@ -15890,6 +15890,27 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
       data.faithByDomain = byDomain;
     }
+    // Старые сохранения открывали выбор особого Действия, не помечая плитку
+    // выбранной. Восстанавливаем selectedActionId, чтобы повторный клик мог
+    // отменить «ПРИКАЗ» и аналогичные умения.
+    const pendingChoice = data.pendingAbilityChoice as
+      | { payload?: { actionId?: unknown } }
+      | null
+      | undefined;
+    const hydratedActivation = data.activation as
+      | { selectedActionId?: unknown }
+      | null
+      | undefined;
+    if (
+      pendingChoice?.payload?.actionId &&
+      hydratedActivation &&
+      !hydratedActivation.selectedActionId
+    ) {
+      data.activation = {
+        ...hydratedActivation,
+        selectedActionId: pendingChoice.payload.actionId,
+      };
+    }
     // Снимок может быть сделан до первого Действия: откат Активации
     // привязан к модульным переменным и после перезагрузки не восстанавливается.
     activationStartSnapshot = null;
@@ -21899,7 +21920,13 @@ export const useGameStore = create<GameState>((set, get) => ({
   cancelActionSelection: () => {
     const state = get();
     const activation = state.activation;
-    if (!activation || !activation.selectedActionId) return;
+    const pendingChoiceActionId = state.pendingAbilityChoice?.payload?.actionId;
+    const selectedActionId =
+      activation?.selectedActionId ??
+      (typeof pendingChoiceActionId === 'string'
+        ? pendingChoiceActionId
+        : null);
+    if (!activation || !selectedActionId) return;
     if (
       state.pendingAttackStage ||
       state.pendingStep11 ||
@@ -21912,7 +21939,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const lastUsed = activation.usage.actionIds[activation.usage.actionIds.length - 1];
     if (
       lastInstant &&
-      lastInstant.actionId === activation.selectedActionId &&
+      lastInstant.actionId === selectedActionId &&
       lastUsed === lastInstant.actionId
     ) {
       const unit = state.units.find(item => item.id === activation.unitId);
@@ -21954,17 +21981,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     const rollMatches =
       state.pendingActionRoll?.unitId === activation.unitId &&
       state.pendingActionRoll.actionId === activation.selectedActionId;
-    const choiceActionId = state.pendingAbilityChoice?.payload?.actionId;
     const cancelSpecialChoice =
-      typeof choiceActionId === 'string' &&
-      choiceActionId === activation.selectedActionId;
+      typeof pendingChoiceActionId === 'string' &&
+      pendingChoiceActionId === selectedActionId;
     const costSnapshot = activation.specialCostSnapshot;
     const costAlreadyUsed = activation.usage.actionIds.includes(
-      activation.selectedActionId,
+      selectedActionId,
     );
     const refund =
       costSnapshot &&
-      costSnapshot.actionId === activation.selectedActionId &&
+      costSnapshot.actionId === selectedActionId &&
       !costAlreadyUsed
         ? {
             faithByDomain: costSnapshot.faithByDomain,
