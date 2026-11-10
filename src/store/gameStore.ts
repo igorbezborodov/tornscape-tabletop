@@ -34211,7 +34211,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         item =>
           item.player === player &&
           !item.isItem &&
-          (item.deployed || item.reserve) &&
+          (item.deployed || item.reserve || item.airborne) &&
           item.hp > 0 &&
           !item.dead &&
           !item.activated,
@@ -34225,7 +34225,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             item.player === current &&
             activationGroupIdOf(item) === state.pendingActivationGroupId &&
             item.id !== activation.unitId &&
-            item.deployed &&
+            (item.deployed || item.airborne) &&
             !item.isItem &&
             item.hp > 0 &&
             !item.dead &&

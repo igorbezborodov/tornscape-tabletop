@@ -1096,7 +1096,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
             .filter(
               unit =>
                 unit.player === state.currentPlayer &&
-                unit.deployed &&
+                (unit.deployed || unit.airborne) &&
                 !unit.reserve &&
                 !unit.dead &&
                 unit.hp > 0 &&
