@@ -70,6 +70,7 @@ import {
   type StrategicPlan,
 } from '../strategy';
 import type {
+  DamageType,
   DieResult,
   DomainSlug,
   HexCoord,
@@ -2477,12 +2478,49 @@ const hasBrugmarKeyword = (unit: Unit): boolean =>
 const hasZurbagKeyword = (unit: Unit): boolean =>
   hasKeyword(unit, 'ЗУРБАГ');
 
+/** Виды урона, от которых защищает Карта Бога. */
+const armorGodCardDamageTypes = (
+  slug: string,
+): DamageType[] | null => {
+  if (slug === 'will_of_light') {
+    return ['fire', 'cold', 'electric', 'poison'];
+  }
+  if (slug === 'strengthen_the_armor') return ['physical'];
+  return null;
+};
+
+/**
+ * «Воля Света» и «Укрепить Доспех» полезны только против своего вида
+ * урона. Иначе карта тратит Веру и не добавляет ни одного Кубика Защиты.
+ */
+const armorGodCardPlayScore = (
+  state: GameState,
+  slug: string,
+): number => {
+  const types = armorGodCardDamageTypes(slug);
+  if (!types) return 2;
+  const stage = state.pendingAttackStage;
+  if (!stage) return -2;
+  const damageType = stage.ctx.action.damageType ?? 'physical';
+  if (!types.includes(damageType)) return -10;
+  const target = state.units.find(unit => unit.id === stage.targetId);
+  if (!target || target.hp <= 0 || target.dead) return -2;
+  const attackSuccesses = stage.attackDice.filter(
+    die => die.face === 'success' || die.face === 'critical',
+  ).length;
+  if (attackSuccesses === 0) return 0.5;
+  return 4 + Math.min(3, attackSuccesses * 0.8);
+};
+
 /** Насколько брумгарская Карта Бога полезна именно сейчас. */
 const brugmarCardPlayScore = (
   state: GameState,
   player: PlayerId,
   slug: string,
 ): number => {
+  if (slug === 'will_of_light' || slug === 'strengthen_the_armor') {
+    return armorGodCardPlayScore(state, slug);
+  }
   if (slug === 'lightning') return lightningCardPlayScore(state, player);
   const allies = aliveAlliesOf(state, player);
   const brugmars = allies.filter(hasBrugmarKeyword);
@@ -2643,6 +2681,14 @@ const scoreGodCardTarget = (
       : null;
   if (slug === 'lightning') {
     return lightningTargetScore(state, prompt.player, target);
+  }
+  if (slug === 'will_of_light' || slug === 'strengthen_the_armor') {
+    const stage = state.pendingAttackStage;
+    if (!stage) return 0;
+    if (target.id !== stage.targetId) return -5;
+    const types = armorGodCardDamageTypes(slug) ?? [];
+    const damageType = stage.ctx.action.damageType ?? 'physical';
+    return types.includes(damageType) ? 6 : -5;
   }
   const missing = Math.max(0, target.maxHp - target.hp);
   if (slug === 'vargat_gift' || slug === 'hungry_twin') {
