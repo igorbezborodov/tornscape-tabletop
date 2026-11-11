@@ -23,6 +23,7 @@ import { actionById } from '../../lib/actions';
 import { itemRoleFit } from '../../lib/itemUtility';
 import { specialActionTargets } from '../../lib/specialActions';
 import { resolveAttack } from '../../lib/combat';
+import { inBounds, isCoverCell } from '../../lib/boardHelpers';
 import {
   hexDistance,
   hexKey,
@@ -1290,10 +1291,43 @@ const airdropLandingHexes = (
   );
   return state.grid.filter(hex => {
     if (occupied.has(hexKey(hex))) return false;
+    const footprint = footprintAt(unit, hex, state.hexsonCenters);
+    if (!footprint.hexes.every(inBounds)) return false;
+    if (footprint.hexes.some(cell => isCoverCell(state.terrain, cell))) {
+      return false;
+    }
     const center = hexsonOf(hex, state.hexsonCenters);
     return hexsonDistance(originCenter, center) <= 2;
   });
 };
+
+/** Гексон приземления находится в собственной Зоне Расстановки. */
+const inOwnDeploymentZone = (
+  state: GameState,
+  player: PlayerId,
+  hex: HexCoord,
+): boolean => {
+  const zone = state.deploymentZones.find(item => item.player === player);
+  if (!zone) return false;
+  const center = hexsonOf(hex, state.hexsonCenters);
+  return zone.hexsons.some(
+    zoneCenter => hexKey(zoneCenter) === hexKey(center),
+  );
+};
+
+/**
+ * «Удар с небес» не должен превращаться в перестановку внутри своей Зоны
+ * Расстановки. Штраф заставляет бота выбирать площадку вне зоны, если она
+ * есть, и не взлетать ради приземления на том же месте.
+ */
+const airdropLandingScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  hex: HexCoord,
+): number =>
+  positionScore(state, player, unit, hex) -
+  (inOwnDeploymentZone(state, player, hex) ? 8 : 0);
 
 const bestAirdropLandingScore = (
   state: GameState,
@@ -1303,7 +1337,9 @@ const bestAirdropLandingScore = (
   const landings = airdropLandingHexes(state, unit);
   if (landings.length === 0) return Number.NEGATIVE_INFINITY;
   return Math.max(
-    ...landings.map(hex => positionScore(state, player, unit, hex)),
+    ...landings.map(hex =>
+      airdropLandingScore(state, player, unit, hex),
+    ),
   );
 };
 
@@ -1331,6 +1367,10 @@ const scoreFlightAction = (
   tile: NonNullable<ReturnType<typeof actionById>>,
 ): number => {
   if (unit.airborne) return -4;
+  // Взлёт из своей Зоны Расстановки почти всегда заканчивается
+  // приземлением рядом с ней в следующую Активацию. Сначала нужно
+  // выйти вперёд, иначе «Удар с небес» — пустая трата Активации.
+  if (inOwnDeploymentZone(state, player, unit.position)) return -1.5;
   const airdrop = airdropTileFor(unit);
   if (!airdrop) return -2;
   const best = bestAirdropLandingScore(state, player, unit);
@@ -2124,18 +2164,16 @@ const scoreSpecialChoice = (
     if (!unit || !Number.isFinite(q) || !Number.isFinite(r)) return 1;
     return 2 + positionScore(state, player, unit, { q: q!, r: r! });
   }
-  if (stage === 'moveAllyDestination' || category === 'airdrop') {
+  if (stage === 'moveAllyDestination') {
     const [q, r] = optionId.split(',').map(Number);
-    if (
-      unit &&
-      Number.isFinite(q) &&
-      Number.isFinite(r) &&
-      /^moveAlly/.test(stage)
-    ) {
-      const ally = unitById(state, String(payload.allyId ?? ''));
-      return ally ? positionScore(state, player, ally, { q: q!, r: r! }) : 0;
-    }
-    return unit ? positionScore(state, player, unit, { q: q!, r: r! }) : 0;
+    if (!unit || !Number.isFinite(q) || !Number.isFinite(r)) return 0;
+    const ally = unitById(state, String(payload.allyId ?? ''));
+    return ally ? positionScore(state, player, ally, { q: q!, r: r! }) : 0;
+  }
+  if (category === 'airdrop') {
+    const [q, r] = optionId.split(',').map(Number);
+    if (!unit || !Number.isFinite(q) || !Number.isFinite(r)) return 0;
+    return airdropLandingScore(state, player, unit, { q: q!, r: r! });
   }
   if (category === 'panicHex') {
     return state.units.filter(
