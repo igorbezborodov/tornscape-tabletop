@@ -864,8 +864,7 @@ const withinHighFlightRange = (
 export const reservePlacementAnchors = (
   state: GameState,
   unit: Unit,
-): HexCoord[] => {
-  const zone = state.deploymentZones.find(item => item.player === unit.player);
+): HexCoord[] => {  const zone = state.deploymentZones.find(item => item.player === unit.player);
   if (!zone) return [];
   const highFlight = hasHighFlight(unit);
   const hexsonMover = isHexsonMover(unit.size);
@@ -911,6 +910,19 @@ export const reservePlacementAnchors = (
     }
     return true;
   });
+};
+
+/** Посадка «Удар с небес» не может занять Укрытие даже частично. */
+const airdropLandingAllowed = (
+  state: GameState,
+  unit: Unit,
+  hex: HexCoord,
+): boolean => {
+  const footprint = footprintAt(unit, hex, state.hexsonCenters);
+  return (
+    footprint.hexes.every(inBounds) &&
+    !footprint.hexes.some(cell => isCoverCell(state.terrain, cell))
+  );
 };
 
 /** После третьего Хода невыставленные «Высокие Полёты» уходят в потери. */
@@ -21018,6 +21030,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           set({ pendingAbilityChoice: null });
           return;
         }
+        if (!airdropLandingAllowed(state, unit, { q, r })) {
+          set({ pendingAbilityChoice: null });
+          log(
+            `«${tile.name}»: Гекс приземления занят Укрытием или выходит за поле.`,
+            'Шаг 6',
+          );
+          return;
+        }
         let units = state.units.map(item =>
           item.id === unit.id
             ? {
@@ -22502,6 +22522,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         const options = state.grid.filter(hex => {
           if (occupied.has(hexKey(hex))) return false;
+          if (!airdropLandingAllowed(state, unit, hex)) return false;
           const center = hexsonOf(hex, state.hexsonCenters);
           return hexsonDistance(originCenter, center) <= 2;
         });
