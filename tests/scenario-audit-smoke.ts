@@ -1,4 +1,4 @@
-import { generateHexsonGrid, hexKey } from '../src/lib/hex';
+import { generateHexsonGrid, hexesOfHexson, hexKey } from '../src/lib/hex';
 import { prepareScenarioField } from '../src/lib/setup';
 import { SCENARIOS, emptyStats } from '../src/lib/scenarios';
 import { SCENARIO_LAYOUTS, SCENARIO_MARKERS } from '../src/lib/scenarioLayouts';
@@ -67,6 +67,39 @@ if (field.whirlwinds.length !== 7) {
 const ethers = field.whirlwinds.map(whirlwind => whirlwind.etherCrystals);
 if (ethers.join('/') !== '3/2/6/2/6/2/3') {
   throw new Error(`Сценарий 10: неверный запас Эфира ${ethers.join('/')}`);
+}
+const expectedGodsWhirlwinds =
+  '11,-6:3/7,-7:2/8,-5:6/10,-1:2/11,1:6/13,5:2/9,4:3';
+const godsWhirlwinds = field.whirlwinds.map(
+  whirlwind =>
+    `${whirlwind.position.q},${whirlwind.position.r}:${whirlwind.etherCrystals}`,
+);
+if (godsWhirlwinds.join('/') !== expectedGodsWhirlwinds) {
+  throw new Error(
+    `Сценарий 10: неверная расстановка Вихрей ${godsWhirlwinds.join('/')}`,
+  );
+}
+const godsCoverCenters = new Set(
+  [...field.terrain.entries()]
+    .filter(([, terrain]) => terrain.type === 'ruins')
+    .map(([key]) => {
+      const [q, r] = key.split(',').map(Number);
+      const center = centers.find(candidate =>
+        hexesOfHexson(candidate).some(
+          hex => hex.q === q && hex.r === r,
+        ),
+      );
+      return center ? `${center.q},${center.r}` : '';
+    }),
+);
+if (
+  !godsCoverCenters.has('12,-11') ||
+  !godsCoverCenters.has('15,2') ||
+  !godsCoverCenters.has('3,-1')
+) {
+  throw new Error(
+    `Сценарий 10: неверные Укрытия ${[...godsCoverCenters].join('/')}`,
+  );
 }
 
 // Сценарий 2: шесть Вихрей стоят в среднем ряду по схеме

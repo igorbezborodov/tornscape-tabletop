@@ -177,17 +177,20 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
   godsHearUs: {
     zones: 'topBottom',
     covers: [
-      { x: 0.125, y: 0.235 },
+      // Верхнее левое Укрытие по схеме стоит на один Гексон левее.
+      { x: 0.009, y: 0.163 },
       { x: 0.835, y: 0.36 },
       { x: 0.238, y: 0.77 },
     ],
     whirlwinds: [
       { x: 0.313, y: 0.375, ether: 3, orientation: 3 },
-      { x: 0.125, y: 0.502, ether: 2, orientation: 2 },
-      { x: 0.245, y: 0.5, ether: 6, orientation: 1 },
+      // Левую пару Вихрей сдвигаем на Гексон влево, а крайний правый —
+      // на Гексон вправо: по схеме между ними остаются разрывы.
+      { x: 0.004, y: 0.491, ether: 2, orientation: 2 },
+      { x: 0.17, y: 0.494, ether: 6, orientation: 1 },
       { x: 0.503, y: 0.498, ether: 2, orientation: 3 },
       { x: 0.63, y: 0.5, ether: 6, orientation: 1 },
-      { x: 0.886, y: 0.502, ether: 2, orientation: 3 },
+      { x: 0.996, y: 0.509, ether: 2, orientation: 3 },
       { x: 0.699, y: 0.623, ether: 3, orientation: 0 },
     ],
   },
