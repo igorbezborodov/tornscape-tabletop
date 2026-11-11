@@ -244,9 +244,9 @@ export const canSee = (
   const attackerHidden = blindedByOwnCover(
     attacker,
     target,
-    terrainCovers,
+    covers,
     hexsonCenters,
-    terrainCoverHexKeys,
+    coverHexKeys,
   );
   const inBlind = targetHidden || attackerHidden;
   return {
