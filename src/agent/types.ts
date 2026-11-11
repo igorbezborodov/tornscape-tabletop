@@ -159,6 +159,7 @@ export type AgentCommand =
       amount: number;
     }
   | { type: 'beginActivation'; unitId: string }
+  | { type: 'rotateUnit'; unitId: string; orientation?: number }
   | { type: 'activateFromReserve'; unitId: string; hex: HexCoord }
   | { type: 'skipReserveDeployment'; unitId: string }
   | { type: 'deployUnit'; unitId: string; hex: HexCoord; orientation?: number }

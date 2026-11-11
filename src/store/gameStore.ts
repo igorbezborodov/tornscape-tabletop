@@ -4104,8 +4104,8 @@ export type GameState = {
   chooseDeploymentZone: (zone: DeploymentZoneId) => void;
   /** Шаг 3: выставить миниатюру в свой гекс зоны. */
   deployUnit: (unitId: string, hex: HexCoord, orientation?: number) => boolean;
-  /** Повернуть линию Крупной Пехоты/Огромной при расстановке. */
-  rotateUnit: (unitId: string) => void;
+  /** Повернуть линию Крупной Пехоты/Огромной; можно задать точную ориентацию. */
+  rotateUnit: (unitId: string, orientation?: number) => void;
   /** Шаг 3: отправить миниатюру в Резерв. */
   deployToReserve: (unitId: string) => void;
   /** «Атака с Фланга»: оставить миниатюру вне поля до конца Хода. */
@@ -16453,7 +16453,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     return true;
   },
 
-  rotateUnit: unitId => {
+  rotateUnit: (unitId, requestedOrientation) => {
     const state = get();
     const unit = state.units.find(item => item.id === unitId);
     if (!unit) return;
@@ -16518,8 +16518,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
     const orientation = unit.defenseArcs
-      ? nextTechniqueOrientation(unit)
-      : (unit.orientation + 1) % orientations;
+      ? requestedOrientation !== undefined
+        ? ((requestedOrientation % 6) + 6) % 6
+        : nextTechniqueOrientation(unit)
+      : requestedOrientation !== undefined
+        ? ((requestedOrientation % orientations) + orientations) % orientations
+        : (unit.orientation + 1) % orientations;
     const rotated: Unit = { ...unit, orientation };
     if (!unit.deployed && state.setupStage === 'deployment') {
       set({

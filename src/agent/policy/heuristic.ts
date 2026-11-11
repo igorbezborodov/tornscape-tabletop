@@ -23,13 +23,27 @@ import { actionById } from '../../lib/actions';
 import { itemRoleFit } from '../../lib/itemUtility';
 import { specialActionTargets } from '../../lib/specialActions';
 import { resolveAttack } from '../../lib/combat';
-import { hexDistance, hexKey, hexsonDistance, hexsonOf } from '../../lib/hex';
+import {
+  hexDistance,
+  hexKey,
+  hexsonDistance,
+  hexsonOf,
+  hexsonStepDistance,
+} from '../../lib/hex';
 import {
   attackDistance,
+  footprintAt,
+  footprintsOverlap,
   unitDistance,
   unitFootprint,
   unitsAdjacent,
 } from '../../lib/footprint';
+import { effectiveMovement } from '../../lib/stateMarkers';
+import {
+  footprintHazardContacts,
+  footprintInWhirlwind,
+  movementProfile,
+} from '../../lib/movementRules';
 import { hasAbility, hasKeyword } from '../../lib/abilities';
 import {
   equipmentActionScore,
@@ -550,6 +564,7 @@ const positionScore = (
   hex: HexCoord,
 ): number => {
   const moved = { ...unit, position: hex };
+  const footprint = footprintAt(moved, hex, state.hexsonCenters);
   const enemyDistance = isRangedUnit(unit)
     ? (() => {
         const enemies = enemiesOf(state, player);
@@ -566,7 +581,16 @@ const positionScore = (
             )
           : 0;
       })()
-    : nearestEnemyDistance(state, player, hex);
+    : (() => {
+        const enemies = enemiesOf(state, player);
+        return enemies.length > 0
+          ? Math.min(
+              ...enemies.map(enemy =>
+                unitDistance(moved, enemy, state.hexsonCenters),
+              ),
+            )
+          : 0;
+      })();
   const ranged = isRangedUnit(unit);
   const desired = ranged
     ? Math.max(2, Math.min(3, maxRangedRangeFor(unit) - 1))
@@ -584,16 +608,19 @@ const positionScore = (
       'ranged',
     ) <= maxRangedRangeFor(unit) &&
     canSeeInState(state, moved, focus!).visible;
-  const onWhirlwind = state.whirlwinds.some(
-    whirlwind => hexKey(whirlwind.position) === hexKey(hex),
-  );
-  const nearWhirlwind = state.whirlwinds.some(
-    whirlwind => hexDistance(whirlwind.position, hex) === 1,
+  // Для Крупной Пехоты и Огромных важен весь след: даже если якорь
+  // стоит рядом с Вихрем, один из занимаемых Гексов/Гексонов может
+  // оказаться внутри него. Стоять вплотную к Вихрю при безопасном
+  // следе разрешено и не штрафуется.
+  const onWhirlwind = state.whirlwinds.some(whirlwind =>
+    footprint.hexsons.some(
+      center => hexKey(center) === hexKey(whirlwind.position),
+    ),
   );
   // Вход в Вихрь запускает негативный эффект домена: бот не должен
   // заходить в него без отдельной цели (например, «Исследовать»),
-  // поэтому центр штрафуется значительно сильнее соседних Гексов.
-  const vortex = onWhirlwind ? -30 : nearWhirlwind ? -2 : 0;
+  // поэтому попадание следа в Вихрь штрафуется очень сильно.
+  const vortex = onWhirlwind ? -30 : 0;
   const investigateSpot =
     equipmentInvestigateScore(unit) > 0 &&
     !onWhirlwind &&
@@ -620,11 +647,18 @@ const positionScore = (
   const safety = -threat * (
     unit.hp <= unit.maxHp / 2 ? 1.35 : focusShot ? 0.55 : 0.85
   );
+  // Опасный ландшафт под не-якорной частью следа: для Крупной Пехоты
+  // достаточно двух Гексов, Огромной — целого Гексона, поэтому одного
+  // terrainScore по якорю недостаточно.
+  const extraHazards = footprintHazardContacts(state, unit, hex).filter(
+    contact => hexKey(contact.hex) !== hexKey(hex),
+  ).length;
   return (
     approach +
     objective +
     terrainScore(state, hex) +
     vortex +
+    extraHazards * -5 +
     smoke +
     investigateSpot +
     safety +
@@ -636,20 +670,151 @@ const positionScore = (
   );
 };
 
-/** Штраф за проход через Вихрь, даже если цель маршрута безопасна. */
+/** Штраф за проход через Вихрь или Опасный Ландшафт под следом. */
 const pathRiskScore = (
   state: GameState,
+  unit: Unit,
   path: HexCoord[] | undefined,
 ): number => {
   if (!path || path.length <= 2) return 0;
-  const crossings = path
-    .slice(1, -1)
-    .filter(hex =>
-      state.whirlwinds.some(
-        whirlwind => hexKey(whirlwind.position) === hexKey(hex),
-      ),
-    ).length;
-  return crossings * -30;
+  const middle = path.slice(1, -1);
+  const vortexCrossings = middle.filter(anchor =>
+    state.whirlwinds.some(whirlwind =>
+      footprintInWhirlwind(state, unit, anchor, whirlwind),
+    ),
+  ).length;
+  const hazardContacts = middle.flatMap(anchor =>
+    footprintHazardContacts(state, unit, anchor),
+  ).length;
+  return vortexCrossings * -30 + hazardContacts * -5;
+};
+
+/** Сколько дистанции движения осталось с учётом уже потраченного поворота. */
+const availableMovement = (
+  state: GameState,
+  unit: Unit,
+  reserveForRotation: number,
+): number => {
+  const usage = state.activation?.usage;
+  const rotationCost = usage?.rotationCost ?? 0;
+  if (usage?.movementRange !== undefined) {
+    return Math.max(
+      0,
+      usage.movementRange -
+        (usage.movementDistance ?? 0) -
+        rotationCost -
+        reserveForRotation,
+    );
+  }
+  return Math.max(
+    0,
+    effectiveMovement(unit, state.terrain.get(hexKey(unit.position))) -
+      rotationCost -
+      reserveForRotation,
+  );
+};
+
+/**
+ * Лучшая позиция, которую миниатюра может занять в этой Активации при
+ * заданной ориентации. Для Крупной Пехоты/Огромной ориентация меняет
+ * след, поэтому поворот оценивается вместе с доступными ходами, а не
+ * только по текущему Гексу.
+ */
+const orientationScoreCache = new WeakMap<GameState, Map<string, number>>();
+
+const bestOrientedPositionScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  orientation: number,
+  reserveForRotation: number,
+): number => {
+  const range = availableMovement(state, unit, reserveForRotation);
+  const cacheKey = `${unit.id}:${unit.position.q},${unit.position.r}:${orientation}:${range}`;
+  const cached = orientationScoreCache.get(state)?.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const rotated: Unit = { ...unit, orientation };
+  const profile = movementProfile(state, rotated);
+  const distanceBetween =
+    profile.step === 'hexson' ? hexsonStepDistance : hexDistance;
+  let best = positionScore(state, player, rotated, rotated.position);
+  for (const hex of state.grid) {
+    if (
+      profile.step === 'hexson' &&
+      !state.hexsonCenters.has(hexKey(hex))
+    ) {
+      continue;
+    }
+    const distance = distanceBetween(rotated.position, hex);
+    if (distance <= 0 || distance > range || !profile.canStop(hex)) continue;
+    const footprint = footprintAt(rotated, hex, state.hexsonCenters);
+    if (
+      state.units.some(
+        item =>
+          item.id !== rotated.id &&
+          item.deployed &&
+          !item.dead &&
+          item.hp > 0 &&
+          footprintsOverlap(
+            footprint,
+            unitFootprint(item, state.hexsonCenters),
+          ),
+      )
+    ) {
+      continue;
+    }
+    const score = positionScore(state, player, rotated, hex);
+    if (score > best) best = score;
+  }
+
+  let cache = orientationScoreCache.get(state);
+  if (!cache) {
+    cache = new Map();
+    orientationScoreCache.set(state, cache);
+  }
+  cache.set(cacheKey, best);
+  return best;
+};
+
+/**
+ * Поворот выгоден, только если он открывает заметно лучшую позицию с
+ * учётом стоимости поворота. Иначе бот завершает Активацию, а не крутится
+ * на месте.
+ */
+const scoreRotation = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  orientation: number,
+): number => {
+  if (orientation === (unit.orientation ?? 0)) return -0.5;
+  if (unit.size !== 'largeInfantry' && unit.size !== 'huge') return -0.5;
+  const rotationCost = unit.defenseArcs ? 0 : 1;
+  if (
+    unit.deployed &&
+    state.setupStage !== 'deployment' &&
+    !unit.defenseArcs &&
+    availableMovement(state, unit, 0) < 1
+  ) {
+    return -0.5;
+  }
+  const current = bestOrientedPositionScore(
+    state,
+    player,
+    unit,
+    unit.orientation ?? 0,
+    0,
+  );
+  const rotated = bestOrientedPositionScore(
+    state,
+    player,
+    unit,
+    orientation,
+    rotationCost,
+  );
+  const gain = rotated - current;
+  return gain > 0.6 ? Math.min(8, gain * 0.8) : -0.4;
 };
 
 const attackScore = (
@@ -1625,9 +1790,21 @@ const scoreDeployment = (
   player: PlayerId,
   unitId: string,
   hex: HexCoord,
+  orientation?: number,
 ): number => {
   const unit = unitById(state, unitId);
   if (!unit) return 0;
+  const placed =
+    orientation !== undefined ? { ...unit, orientation } : unit;
+  const footprint = footprintAt(placed, hex, state.hexsonCenters);
+  const onWhirlwind = state.whirlwinds.some(whirlwind =>
+    footprint.hexsons.some(
+      center => hexKey(center) === hexKey(whirlwind.position),
+    ),
+  );
+  const extraHazards = footprintHazardContacts(state, placed, hex).filter(
+    contact => hexKey(contact.hex) !== hexKey(hex),
+  ).length;
   const enemyZone = state.deploymentZones.find(zone => zone.player !== player);
   const enemyAnchor = enemyZone && enemyZone.hexsons.length > 0
     ? enemyZone.hexsons.reduce(
@@ -1700,6 +1877,8 @@ const scoreDeployment = (
     -enemyDistance * distanceWeight +
     objective +
     terrainScore(state, hex) +
+    (onWhirlwind ? -30 : 0) +
+    extraHazards * -5 +
     cohesion +
     whirlwindPlan -
     threatAt(state, player, unit, hex) * 1.1 +
@@ -1729,7 +1908,7 @@ const bestNormalDeploymentScore = (
       }
       best = Math.max(
         best,
-        scoreDeployment(state, player, unit.id, hex),
+        scoreDeployment(state, player, unit.id, hex, orientation),
       );
     }
   }
@@ -2957,7 +3136,13 @@ const scoreCommandBase = (
         : -1000;
     }
     case 'deployUnit':
-      return scoreDeployment(state, player, command.unitId, command.hex);
+      return scoreDeployment(
+        state,
+        player,
+        command.unitId,
+        command.hex,
+        command.orientation,
+      );
     case 'discardEquipment':
       return 0;
     case 'deployToReserve': {
@@ -2994,8 +3179,14 @@ const scoreCommandBase = (
         : undefined;
       return unit
         ? positionScore(state, player, unit, command.to) +
-            pathRiskScore(state, command.path)
+            pathRiskScore(state, unit, command.path)
         : 0;
+    }
+    case 'rotateUnit': {
+      const unit = unitById(state, command.unitId);
+      return unit && command.orientation !== undefined
+        ? scoreRotation(state, player, unit, command.orientation)
+        : -0.5;
     }
     case 'selectAttackTarget':
       return activation

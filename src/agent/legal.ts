@@ -21,10 +21,13 @@ import {
   footprintsOverlap,
   isHexsonMover,
   minHexDistanceBetween,
+  orientationCount,
   unitFootprint,
   unitsAdjacent,
+  unitsOverlap,
 } from '../lib/footprint';
-import { isCoverCell } from '../lib/boardHelpers';
+import { inBounds, isCoverCell } from '../lib/boardHelpers';
+import { effectiveMovement } from '../lib/stateMarkers';
 import { actionById, checkActionLegality } from '../lib/actions';
 import { actionRollAgilityBudget } from '../lib/actionRolls';
 import { hasAbility, hasPrayerWallProtection, isProtectedByDefenderOfWeak, targetMaxRange } from '../lib/abilities';
@@ -60,6 +63,72 @@ const canActivate = (
 
 const isHighFlight = (unit: GameState['units'][number]): boolean =>
   hasAbility(unit, 'ВЫСОКИЙ ПОЛЕТ');
+
+/** Сколько дистанции движения осталось на поворот. */
+const availableRotationMovement = (
+  state: GameState,
+  unit: GameState['units'][number],
+): number => {
+  const usage = state.activation?.usage;
+  const rotationCost = usage?.rotationCost ?? 0;
+  if (usage?.movementRange !== undefined) {
+    return Math.max(
+      0,
+      usage.movementRange -
+        (usage.movementDistance ?? 0) -
+        rotationCost,
+    );
+  }
+  return Math.max(
+    0,
+    effectiveMovement(unit, state.terrain.get(hexKey(unit.position))) -
+      rotationCost,
+  );
+};
+
+/** Поворот возможен, только если новый след помещается на поле и не занят. */
+const rotationAllowed = (
+  state: GameState,
+  unit: GameState['units'][number],
+  orientation: number,
+): boolean => {
+  if (
+    !unit.deployed ||
+    state.phase !== 'activation' ||
+    state.activation?.unitId !== unit.id
+  ) {
+    return false;
+  }
+  const rotated = { ...unit, orientation };
+  const footprint = footprintAt(
+    rotated,
+    unit.position,
+    state.hexsonCenters,
+  );
+  if (!footprint.hexes.every(inBounds)) return false;
+  if (
+    unit.size !== 'huge' &&
+    footprint.hexes.some(hex => isCoverCell(state.terrain, hex))
+  ) {
+    return false;
+  }
+  if (
+    state.units.some(
+      item =>
+        item.id !== unit.id &&
+        item.deployed &&
+        !item.dead &&
+        item.hp > 0 &&
+        unitsOverlap(item, rotated, state.hexsonCenters),
+    )
+  ) {
+    return false;
+  }
+  return (
+    unit.defenseArcs !== undefined ||
+    availableRotationMovement(state, unit) >= 1
+  );
+};
 
 const faithEnough = (
   state: GameState,
@@ -336,6 +405,24 @@ export const commandsForPrompt = (
               checkActionLegality(unit, tile, usage).allowed,
           )
           .map(tile => ({ type: 'selectAction' as const, actionId: tile.id })),
+        ...(
+          unit.size === 'largeInfantry' || unit.size === 'huge'
+            ? Array.from(
+                { length: orientationCount(unit.size) },
+                (_, orientation) => orientation,
+              )
+                .filter(
+                  orientation =>
+                    orientation !== (unit.orientation ?? 0) &&
+                    rotationAllowed(state, unit, orientation),
+                )
+                .map(orientation => ({
+                  type: 'rotateUnit' as const,
+                  unitId: unit.id,
+                  orientation,
+                }))
+            : []
+        ),
         { type: 'finishActivation' },
       ];
     }
@@ -876,6 +963,9 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
       return true;
     case 'beginActivation':
       store.beginActivation(command.unitId);
+      return true;
+    case 'rotateUnit':
+      store.rotateUnit(command.unitId, command.orientation);
       return true;
     case 'activateFromReserve':
       return store.activateFromReserve(command.unitId, command.hex);
