@@ -91,4 +91,53 @@ if (godSelection) {
   throw new Error('Загрузка оставила выбор цели Карты Бога за ботом');
 }
 
-console.log('OK: цель Карты Бога сохраняется за человеком и снимается у бота');
+
+// Потерянный приоритет ответа на уже разыгранную карту восстанавливается,
+// и «Контрудар» без текущей атаки не предлагается к розыгрышу.
+const counterattack: GodCardInput = {
+  slug: 'counterattack',
+  name: 'Контрудар',
+  faithCost: 2,
+  domains: ['creation'],
+  tags: [],
+  conditionText: 'После совершения бросков кубиков Защиты.',
+  effectText: 'Успехи Защиты считаются критическими для ответного урона.',
+};
+const stackSnapshot = {
+  ...base,
+  setupStage: 'complete',
+  phase: 'activation',
+  currentPlayer: 'player2',
+  activeUnitId: red.id,
+  pendingGodCard: null,
+  pendingGodCardPlayer: null,
+  resolvingGodCardPlayer: null,
+  godPriority: null,
+  godPasses: 0,
+  godStack: [
+    { id: 'stack-disease', card: disease, player: 'player1', targetId: red.id },
+  ],
+  godHand: { player1: [], player2: [counterattack] },
+  faithByDomain: {
+    ...base.faithByDomain,
+    player2: { torgvar: 0, otraaks: 0, rouna: 0, noktiis: 0, creation: 5 },
+  },
+  selectionStack: [],
+};
+useAgentConfigStore.setState(current => ({
+  ...current,
+  controllers: { player1: { kind: 'human' }, player2: { kind: 'bot' } },
+}));
+useGameStore.getState().hydrateGame(stackSnapshot as never);
+after = useGameStore.getState();
+if (after.godPriority !== 'player2') {
+  throw new Error(
+    `Не восстановлен приоритет ответа на карту: ${after.godPriority}`,
+  );
+}
+const counterattackStatus = after.godCardStatus('counterattack');
+if (counterattackStatus.allowed) {
+  throw new Error('«Контрудар» доступен без текущей атаки');
+}
+
+console.log('OK: цель Карты Бога сохраняется, приоритет восстанавливается, Контрудар без атаки закрыт');

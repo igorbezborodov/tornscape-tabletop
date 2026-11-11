@@ -9404,10 +9404,29 @@ const godCardWindow = (
       : { allowed: false, reason: 'Только после применения урона Шага 11.' };
   }
   if (/перед совершением броска/.test(text)) {
+    if (/защиты/.test(text)) {
+      return state.pendingAttackStage
+        ? { allowed: true, reason: null }
+        : {
+            allowed: false,
+            reason: 'Только во время атаки, перед Броском Защиты.',
+          };
+    }
     return state.activation &&
       (!state.activation.selectedActionId || state.activation.targetConfirmed)
       ? { allowed: true, reason: null }
       : { allowed: false, reason: 'Только до заявления Действия или после подтверждения цели.' };
+  }
+  if (/после совершения броск/.test(text)) {
+    const phase = state.pendingAttackStage?.phase;
+    return state.pendingAttackStage &&
+      phase !== 'attackAgility' &&
+      phase !== 'attackerReroll'
+      ? { allowed: true, reason: null }
+      : {
+          allowed: false,
+          reason: 'Только после Броска Защиты в текущей атаке.',
+        };
   }
   if (/после броска|перед бросом защиты|после броска защиты|перед получением урона|после получения урона/.test(text)) {
     return state.pendingAttack
@@ -16139,6 +16158,28 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(
         'Окно атаки Кристального Двойника снято: копия больше не на поле.',
         'Загрузка',
+      );
+    }
+
+    // Старый снимок мог потерять приоритет ответа, оставив карту в стеке.
+    // Без приоритета бот пытается разыграть карту, получает отказ и
+    // зацикливается; восстанавливаем очередь ответа на верхнюю карту.
+    const hydratedGodStack = get();
+    if (
+      hydratedGodStack.godStack.length > 0 &&
+      !hydratedGodStack.godPriority &&
+      !hydratedGodStack.pendingGodCard &&
+      !hydratedGodStack.resolvingGodCardPlayer
+    ) {
+      const topCard =
+        hydratedGodStack.godStack[hydratedGodStack.godStack.length - 1]!;
+      set({
+        godPriority: otherPlayer(topCard.player),
+        godPasses: 0,
+      });
+      log(
+        `Загрузка: восстановлен приоритет ответа на «${topCard.card.name}».`,
+        'Карты Богов',
       );
     }
 
