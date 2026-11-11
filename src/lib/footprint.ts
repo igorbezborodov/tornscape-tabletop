@@ -270,12 +270,16 @@ export const attackDistance = (
   return unitDistance(attacker, target, hexsonCenters);
 };
 
-/** Смежные Миниатюры: их следы соприкасаются (дистанция 1). */
+/** Смежные Миниатюры: их следы соприкасаются в Гексах (дистанция 1). */
 export const unitsAdjacent = (
   a: Unit,
   b: Unit,
   hexsonCenters: Set<string>,
-): boolean => unitDistance(a, b, hexsonCenters) <= 1;
+): boolean =>
+  minHexDistanceBetween(
+    unitFootprint(a, hexsonCenters),
+    unitFootprint(b, hexsonCenters),
+  ) <= 1;
 
 /** Все Гексы, занятые Миниатюрами (для поиска пересечений). */
 export const occupiedHexKeys = (
