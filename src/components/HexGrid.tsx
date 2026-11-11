@@ -1797,6 +1797,11 @@ const HexGrid = () => {
     return { left, top, width };
   })();
 
+  const movementHighlightActive =
+    reachableSet.size > 0 ||
+    movePathOptionKeys.size > 0 ||
+    moveRouteKeys.size > 0;
+
   return (
     <div
       style={{
@@ -1907,6 +1912,38 @@ const HexGrid = () => {
               />
             );
           })}
+
+          {/* При выборе движения заливка Гексов перекрывает Опасный Ландшафт.
+              Возвращаем его текстуру поверх подсветки, но оставляем цвет
+              маршрута видимым. */}
+          {movementHighlightActive && (
+            <g pointerEvents="none">
+              {hazardHexsons.map(hazard => (
+                <image
+                  key={`hazard-overlay-${hazard.id}`}
+                  href={hazard.image}
+                  x={hazard.x - HEXSON_IMAGE_WIDTH / 2}
+                  y={hazard.y - HEXSON_IMAGE_HEIGHT / 2}
+                  width={HEXSON_IMAGE_WIDTH}
+                  height={HEXSON_IMAGE_HEIGHT}
+                  preserveAspectRatio="none"
+                  clipPath={`url(#clip-${hazard.id})`}
+                  opacity={0.62}
+                />
+              ))}
+              {hazardHexsons.map(hazard => (
+                <path
+                  key={`hazard-outline-${hazard.id}`}
+                  d={hazard.path}
+                  fill="none"
+                  stroke="#d06a4a"
+                  strokeWidth={GRID_STROKE * 1.6}
+                  strokeLinejoin="round"
+                  opacity={0.6}
+                />
+              ))}
+            </g>
+          )}
 
           {/* Фоновые PNG-текстуры Объёмного Ландшафта и Эфирных Вихрей. */}
           <g pointerEvents="none">
