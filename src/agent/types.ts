@@ -160,6 +160,7 @@ export type AgentCommand =
     }
   | { type: 'beginActivation'; unitId: string }
   | { type: 'activateFromReserve'; unitId: string; hex: HexCoord }
+  | { type: 'skipReserveDeployment'; unitId: string }
   | { type: 'deployUnit'; unitId: string; hex: HexCoord; orientation?: number }
   | { type: 'deployToReserve'; unitId: string }
   | { type: 'deployToFlank'; unitId: string }

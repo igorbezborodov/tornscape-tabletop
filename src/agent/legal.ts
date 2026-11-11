@@ -6,6 +6,7 @@ import {
   fitsInDeploymentZone,
   investigateReaches,
   pendingLinkedDeploymentIds,
+  reservePlacementAnchors,
   sealSacrificeCandidatesFor,
   secondaryTargetCandidates,
   specialActionAvailable,
@@ -56,6 +57,9 @@ const canActivate = (
   unit.hp > 0 &&
   !unit.isItem &&
   !unit.activated;
+
+const isHighFlight = (unit: GameState['units'][number]): boolean =>
+  hasAbility(unit, 'ВЫСОКИЙ ПОЛЕТ');
 
 const faithEnough = (
   state: GameState,
@@ -278,19 +282,36 @@ export const commandsForPrompt = (
           type: 'beginActivation' as const,
           unitId: unit.id,
         })),
-        ...fromReserve.flatMap(unit =>
-          deploymentPlacements(state, unit)
-            .filter(
-              placement =>
-                placement.orientation === (unit.orientation ?? 0),
-            )
+        ...fromReserve.flatMap(unit => {
+          const anchors = isHighFlight(unit)
+            ? reservePlacementAnchors(state, unit)
+            : deploymentPlacements(state, unit)
+                .filter(
+                  placement =>
+                    placement.orientation === (unit.orientation ?? 0),
+                )
+                .map(placement => placement.hex);
+          const seen = new Set<string>();
+          return anchors
+            .filter(hex => {
+              const key = hexKey(hex);
+              if (seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            })
             .slice(0, 40)
-            .map(placement => ({
+            .map(hex => ({
               type: 'activateFromReserve' as const,
               unitId: unit.id,
-              hex: placement.hex,
-            })),
-        ),
+              hex,
+            }));
+        }),
+        ...fromReserve
+          .filter(isHighFlight)
+          .map(unit => ({
+            type: 'skipReserveDeployment' as const,
+            unitId: unit.id,
+          })),
       ];
       return commands.length > 0
         ? commands
@@ -625,6 +646,11 @@ const commandsForDeployment = (
     ) {
       commands.push({ type: 'deployToAmbush', unitId: unit.id });
     }
+    // «Высокий Полёт»: можно сознательно оставить миниатюру в Резерве
+    // и выбрать удобный момент/площадку в Ходах 1–3.
+    if (isHighFlight(unit) && unit.linkRole !== 'member') {
+      commands.push({ type: 'deployToReserve', unitId: unit.id });
+    }
   }
 
   if (commands.length === 0) {
@@ -853,6 +879,8 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
       return true;
     case 'activateFromReserve':
       return store.activateFromReserve(command.unitId, command.hex);
+    case 'skipReserveDeployment':
+      return store.skipReserveDeployment(command.unitId);
     case 'deployUnit':
       return store.deployUnit(
         command.unitId,

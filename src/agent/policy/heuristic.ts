@@ -12,6 +12,7 @@ import {
   lifeConduitAlliesFor,
   lifeConduitLevel,
   reflectorTargetAllowed,
+  reservePlacementAnchors,
   specialActionAvailable,
   specialActionCategory,
   takeItemCandidates,
@@ -1770,6 +1771,63 @@ const scoreSpecialDeployment = (
   return normal + 1.2 + advantage * 0.7;
 };
 
+const isHighFlightUnit = (unit: Unit): boolean =>
+  hasAbility(unit, 'ВЫСОКИЙ ПОЛЕТ');
+
+/**
+ * «Высокий Полёт»: сравнить обычную расстановку с лучшей площадкой,
+ * доступной при позднем выставлении в пределах 3 Гексонов от Зоны.
+ * Резерв стоит одного Маркера Времени и не должен применяться к Лидеру.
+ */
+const highFlightReserveScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+): number => {
+  const normal = bestNormalDeploymentScore(state, player, unit);
+  const anchors = reservePlacementAnchors(state, unit);
+  if (anchors.length === 0) return normal - 2;
+  const bestLanding = Math.max(
+    ...anchors.map(hex => scoreDeployment(state, player, unit.id, hex)),
+  );
+  const fragile = unit.maxHp <= 3 ? 1 : 0;
+  const ranged = hasRangedAttack(unit) ? 0.6 : 0;
+  const leaderPenalty = unit.isLeader ? -3 : 0;
+  const advantage =
+    bestLanding - normal - 0.7 + fragile + ranged + leaderPenalty;
+  if (advantage <= 0.3) return normal - 1.2;
+  return normal + 1 + Math.min(3, advantage) * 0.4;
+};
+
+/** Активация из Резерва: для «Высокого Полёта» учитываем площадку приземления. */
+const scoreReserveActivation = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+  hex: HexCoord,
+  priors?: AgentPriors,
+): number => {
+  const base = scoreActivation(state, player, unit, priors) - 0.5;
+  return isHighFlightUnit(unit)
+    ? base + positionScore(state, player, unit, hex) * 0.25
+    : base;
+};
+
+/** Остаться в небе на этот Ход; после третьего Хода это уже потеря. */
+const highFlightSkipScore = (
+  state: GameState,
+  player: PlayerId,
+  unit: Unit,
+): number => {
+  if (state.turn >= 3) return -1000;
+  const anchors = reservePlacementAnchors(state, unit);
+  if (anchors.length === 0) return -0.5;
+  const bestLanding = Math.max(
+    ...anchors.map(hex => scoreDeployment(state, player, unit.id, hex)),
+  );
+  return scoreActivation(state, player, unit) - 0.5 + bestLanding * 0.25 - 1.6;
+};
+
 const optionScore = (optionId: string): number => {
   if (/^(confirm|resolve|unlife|serum)$/i.test(optionId)) return 2;
   if (/^(cancel|skip|decline|death|pass)$/i.test(optionId)) return 0;
@@ -2888,14 +2946,26 @@ const scoreCommandBase = (
     }
     case 'activateFromReserve': {
       const unit = unitById(state, command.unitId);
-      return unit ? scoreActivation(state, player, unit, priors) - 0.5 : 0;
+      return unit
+        ? scoreReserveActivation(state, player, unit, command.hex, priors)
+        : 0;
+    }
+    case 'skipReserveDeployment': {
+      const unit = unitById(state, command.unitId);
+      return unit && isHighFlightUnit(unit)
+        ? highFlightSkipScore(state, player, unit)
+        : -1000;
     }
     case 'deployUnit':
       return scoreDeployment(state, player, command.unitId, command.hex);
     case 'discardEquipment':
       return 0;
-    case 'deployToReserve':
-      return -2;
+    case 'deployToReserve': {
+      const unit = unitById(state, command.unitId);
+      return unit && isHighFlightUnit(unit)
+        ? highFlightReserveScore(state, player, unit)
+        : -2;
+    }
     case 'deployToFlank': {
       const unit = unitById(state, command.unitId);
       return unit
