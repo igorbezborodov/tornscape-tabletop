@@ -1301,33 +1301,25 @@ const airdropLandingHexes = (
   });
 };
 
-/** Гексон приземления находится в собственной Зоне Расстановки. */
-const inOwnDeploymentZone = (
-  state: GameState,
-  player: PlayerId,
-  hex: HexCoord,
-): boolean => {
-  const zone = state.deploymentZones.find(item => item.player === player);
-  if (!zone) return false;
-  const center = hexsonOf(hex, state.hexsonCenters);
-  return zone.hexsons.some(
-    zoneCenter => hexKey(zoneCenter) === hexKey(center),
-  );
-};
-
 /**
- * «Удар с небес» не должен превращаться в перестановку внутри своей Зоны
- * Расстановки. Штраф заставляет бота выбирать площадку вне зоны, если она
- * есть, и не взлетать ради приземления на том же месте.
+ * «Удар с небес» должен реально пролетать вперёд, а не приземляться
+ * в точке взлёта или на соседнем Гексоне. Дистанция от точки взлёта —
+ * часть ценности площадки, наравне с позицией и укрытием.
  */
 const airdropLandingScore = (
   state: GameState,
   player: PlayerId,
   unit: Unit,
   hex: HexCoord,
-): number =>
-  positionScore(state, player, unit, hex) -
-  (inOwnDeploymentZone(state, player, hex) ? 8 : 0);
+): number => {
+  const origin = unit.airborneOrigin ?? unit.position;
+  const originCenter = hexsonOf(origin, state.hexsonCenters);
+  const center = hexsonOf(hex, state.hexsonCenters);
+  return (
+    positionScore(state, player, unit, hex) +
+    hexsonDistance(originCenter, center) * 3
+  );
+};
 
 const bestAirdropLandingScore = (
   state: GameState,
@@ -1367,10 +1359,6 @@ const scoreFlightAction = (
   tile: NonNullable<ReturnType<typeof actionById>>,
 ): number => {
   if (unit.airborne) return -4;
-  // Взлёт из своей Зоны Расстановки почти всегда заканчивается
-  // приземлением рядом с ней в следующую Активацию. Сначала нужно
-  // выйти вперёд, иначе «Удар с небес» — пустая трата Активации.
-  if (inOwnDeploymentZone(state, player, unit.position)) return -1.5;
   const airdrop = airdropTileFor(unit);
   if (!airdrop) return -2;
   const best = bestAirdropLandingScore(state, player, unit);

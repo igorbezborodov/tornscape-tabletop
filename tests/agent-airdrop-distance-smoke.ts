@@ -1,11 +1,11 @@
 /**
- * «Удар с небес» не должен выбирать площадку в своей Зоне Расстановки,
- * если рядом есть площадка вне неё.
+ * «Удар с небес» должен использовать дальность: бот выбирает площадку
+ * на расстоянии 2 Гексонов от точки взлёта, а не рядом с ней.
  */
 import { useGameStore } from '../src/store/gameStore';
 import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
 import { observationFor } from '../src/agent/observation';
-import { hexKey, hexsonNeighbors } from '../src/lib/hex';
+import { hexKey, hexsonDistance, hexsonNeighbors } from '../src/lib/hex';
 import type { AgentPrompt } from '../src/agent/types';
 import type { HexCoord, RosterUnitInput } from '../src/types/game';
 
@@ -45,6 +45,15 @@ const inside = neighbours[0]!;
 const outside =
   neighbours.find(center => hexKey(center) !== hexKey(inside))!;
 if (!outside) throw new Error('Не найдены соседние Гексоны для приземления');
+const farthest = centers
+  .filter(center => hexsonDistance(origin, center) > 1.5)
+  .sort(
+    (a, b) =>
+      hexsonDistance(origin, b) - hexsonDistance(origin, a),
+  )[0];
+if (!farthest) {
+  throw new Error('Не найдена площадка на дистанции 2 Гексона');
+}
 
 const zones = [
   {
@@ -104,8 +113,9 @@ const prompt: AgentPrompt = {
   title: 'Удар с небес',
   required: true,
   options: [
-    { id: hexKey(inside), label: 'В зоне' },
-    { id: hexKey(outside), label: 'Вне зоны' },
+    { id: hexKey(inside), label: 'Рядом' },
+    { id: hexKey(outside), label: 'Соседний' },
+    { id: hexKey(farthest), label: 'Впереди' },
   ],
   payload: {
     unitId: unit.id,
@@ -115,6 +125,7 @@ const prompt: AgentPrompt = {
 const airdropCommands = [
   { type: 'promptOption' as const, optionId: hexKey(inside) },
   { type: 'promptOption' as const, optionId: hexKey(outside) },
+  { type: 'promptOption' as const, optionId: hexKey(farthest) },
 ];
 const decision = createHeuristicPolicy(1, undefined, 'hard', 'balanced')({
   state,
@@ -124,11 +135,11 @@ const decision = createHeuristicPolicy(1, undefined, 'hard', 'balanced')({
 });
 if (
   decision?.command.type !== 'promptOption' ||
-  decision.command.optionId !== hexKey(outside)
+  decision.command.optionId !== hexKey(farthest)
 ) {
   throw new Error(
-    `Бот выбрал приземление ${JSON.stringify(decision?.command)} вместо площадки вне Зоны`,
+    `Бот выбрал приземление ${JSON.stringify(decision?.command)} вместо дальней площадки`,
   );
 }
 
-console.log('OK: «Удар с небес» предпочитает площадку вне Зоны Расстановки');
+console.log('OK: ««Удар с небес» использует дальность 2 Гексона');
