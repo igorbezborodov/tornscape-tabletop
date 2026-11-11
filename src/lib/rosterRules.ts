@@ -1282,12 +1282,16 @@ export const faithDomainsOf = (faith: string[] | undefined): DomainSlug[] =>
 
 /** Арки Защиты распознанных машин. */
 const DEFENSE_ARCS: Record<string, DefenseArcs> = {
-  thunder_guardian_sword: { front: 3, left: 3, right: 3, rear: 2 },
+  thunder_guardian_sword: { front: 3, left: 3, right: 2, rear: 2 },
   thunder_guardian_fist: { front: 3, left: 2, right: 2, rear: 2 },
   altar_coloss: { front: 2, left: 2, right: 2, rear: 1 },
   void_walker_hammer: { front: 3, left: 2, right: 2, rear: 1 },
   void_walker_flamethrower: { front: 3, left: 2, right: 2, rear: 1 },
 };
+
+/** Арки Защиты по слагу карты (для тестов и панелей карточки). */
+export const defenseArcsFor = (slug: string): DefenseArcs | undefined =>
+  DEFENSE_ARCS[slug];
 
 const TECHNIQUE_UNITS = new Set([
   'thunder_guardian_sword',
@@ -1704,7 +1708,7 @@ export const expandUnitsForBattle = (
         .map(item => item.action)
         .filter((item): item is ActionTile => Boolean(item));
       const modifiers = equipmentModifiers(equipment);
-      const defenseArcs = DEFENSE_ARCS[unit.slug];
+      const defenseArcs = defenseArcsFor(unit.slug);
       const hasSecondCard =
         Boolean(unit.secondCard) &&
         (unit.abilities ?? []).some(ability =>

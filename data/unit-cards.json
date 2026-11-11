@@ -6548,7 +6548,7 @@
       "name": "Громовой Защитник с мечом и щитом",
       "health": 14,
       "defenseDice": 3,
-      "agilityDice": 2,
+      "agilityDice": null,
       "moveStep": 1,
       "moveRun": 2,
       "size": "big",
@@ -6653,7 +6653,7 @@
         "Воин"
       ],
       "notes": [
-        "Profile shield prints four dice: white 3 (top/front arc), white 3 (side arc), white 2 (rear arc) and green 2 (agility); defenseDice recorded as 3 (front arc), per-arc values listed here.",
+        "Profile shield prints white 3 (top/front arc), white 3 (left side arc), white 2 (right side arc), white 2 (rear arc); there is no green agility die. defenseDice recorded as 3 (front arc), per-arc values listed here.",
         "Health 14 is printed on a metal gear badge instead of a red drop; still recorded as health.",
         "Faith emblem is a gold tree on an olive shield, read as gold = creation.",
         "Front «УДАР МЕЧОМ» carries an unnamed white-arrow-in-red-circle icon; left in notes, not converted to a named property.",
@@ -6668,7 +6668,7 @@
       "name": "Громовой Защитник",
       "health": 14,
       "defenseDice": 3,
-      "agilityDice": 2,
+      "agilityDice": null,
       "moveStep": 1,
       "moveRun": 2,
       "size": "big",
@@ -6754,7 +6754,7 @@
       ],
       "notes": [
         "Card prints only «Громовой Защитник» (no weapon subtitle, unlike the sword variant).",
-        "Profile shield prints white 3 (top/front arc), white 2 (side arc), white 2 (rear arc) and green 2 (agility); defenseDice recorded as 3 (front arc), per-arc values listed here.",
+        "Profile shield prints white 3 (top/front arc), white 2 (left side arc), white 2 (right side arc), white 2 (rear arc); there is no green agility die. defenseDice recorded as 3 (front arc), per-arc values listed here.",
         "Health 14 is printed on a metal gear badge instead of a red drop.",
         "Faith emblem is a gold tree on an olive shield, read as creation.",
         "«УДАР КУЛАКАМИ» properties read «Наступление Ур.2» and the lightning-in-circle icon, converted to «Быстрая Атака».",

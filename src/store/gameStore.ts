@@ -15879,6 +15879,21 @@ export const useGameStore = create<GameState>((set, get) => ({
           : unit,
       );
     }
+    // Старые снимки Громовых Защитников получили два зелёных кубика из
+    // ошибочной разметки карты. На карте только белая Защита по аркам.
+    if (Array.isArray(data.units)) {
+      data.units = (data.units as Unit[]).map(unit => {
+        if (!/^Громовой Защитник/i.test(unit.name)) return unit;
+        const sword = /с мечом/i.test(unit.name);
+        return {
+          ...unit,
+          defensePool: { ...unit.defensePool, agility: 0 },
+          defenseArcs: sword
+            ? { front: 3, left: 3, right: 2, rear: 2 }
+            : { front: 3, left: 2, right: 2, rear: 2 },
+        };
+      });
+    }
     // В старых снимках опустевший Вихрь мог остаться на поле после
     // исследования. Вне сценария 15 такие Вихри при загрузке убираются.
     if (Array.isArray(data.whirlwinds)) {
