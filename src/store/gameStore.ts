@@ -34018,42 +34018,51 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const activation = state.activation;
     if (!activation) return;
+    const activationUnit = state.units.find(
+      item => item.id === activation.unitId,
+    );
+    const activationUnitAlive = Boolean(
+      activationUnit && activationUnit.hp > 0 && !activationUnit.dead,
+    );
 
     // Окно Карт Богов для противника перед завершением Активации:
-    // «В конце Активации Вражеской Миниатюры».
-    const endKey = `end:${state.turn}:${activation.unitId}:${activation.usage.actionIds.length}`;
-    if (state.godReactionSkipKey === endKey) {
-      set({ godReactionSkipKey: null });
-    } else {
-      const endReactor = otherPlayer(activation.owner ?? state.currentPlayer);
-      const endCards = godCardsForWindow(
-        state,
-        endReactor,
-        'activationEnd',
-      );
-      if (endCards.length > 0 && !state.godReactionWindow) {
-        const activeUnit = state.units.find(
-          item => item.id === activation.unitId,
+    // «В конце Активации Вражеской Миниатюры». Уже погибшая активная
+    // миниатюра не должна открывать это окно: иначе «Пропустить»
+    // переоткрывает его и Активация не может завершиться.
+    if (activationUnitAlive) {
+      const endKey = `end:${state.turn}:${activation.unitId}:${activation.usage.actionIds.length}`;
+      if (state.godReactionSkipKey === endKey) {
+        set({ godReactionSkipKey: null });
+      } else {
+        const endReactor = otherPlayer(
+          activation.owner ?? state.currentPlayer,
         );
-        set({
-          godReactionWindow: {
-            player: endReactor,
-            timing: 'activationEnd',
-            title: `Конец Активации «${activeUnit?.name ?? 'миниатюры'}»: можно разыграть Карту Бога`,
-            key: endKey,
-          },
-          godPriority: endReactor,
-        });
-        log(
-          `Окно Карт Богов: ${playerTitle(endReactor)} может разыграть карту в конце Активации.`,
-          'Карты Богов',
+        const endCards = godCardsForWindow(
+          state,
+          endReactor,
+          'activationEnd',
         );
-        return;
+        if (endCards.length > 0 && !state.godReactionWindow) {
+          set({
+            godReactionWindow: {
+              player: endReactor,
+              timing: 'activationEnd',
+              title: `Конец Активации «${activationUnit?.name ?? 'миниатюры'}»: можно разыграть Карту Бога`,
+              key: endKey,
+            },
+            godPriority: endReactor,
+          });
+          log(
+            `Окно Карт Богов: ${playerTitle(endReactor)} может разыграть карту в конце Активации.`,
+            'Карты Богов',
+          );
+          return;
+        }
       }
     }
 
-    const unit = state.units.find(item => item.id === activation.unitId);
-    if (unit?.airborne) {
+    const unit = activationUnit;
+    if (unit && unit.hp > 0 && !unit.dead && unit.airborne) {
       const usedFlight = activation.usage.actionIds.some(actionId =>
         /ВЗЛЕТЕТЬ\s+В\s+НЕБО/i.test(
           actionById(unit, actionId, terrainAt(state.terrain, unit.position))?.name ??
