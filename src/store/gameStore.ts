@@ -62,6 +62,7 @@ import {
   hexsonDistance,
   hexsonNeighbors,
   hexsonOf,
+  hexsonStepDistance,
 } from '../lib/hex';
 import {
   fitsInZone,
@@ -6781,6 +6782,51 @@ const tailSweep = (
 };
 
 /**
+ * Гексон для маркера Ядовитого Облака.
+ *
+ * Для Пехотной/Большой миниатюры это Гексон её якоря. Крупная Пехота и
+ * Огромная занимают несколько Гексонов: облако можно положить в любой из
+ * них, поэтому выбираем ближайшую к атакующему часть следа вне Вихря —
+ * иначе газ оказывается в скрытой от стрелка части миниатюры.
+ */
+export const poisonCloudCenterFor = (
+  state: Pick<GameState, 'hexsonCenters' | 'whirlwinds'>,
+  attacker: Unit,
+  target: Unit,
+): HexCoord => {
+  const anchor = hexsonOf(target.position, state.hexsonCenters);
+  if (target.size !== 'largeInfantry' && target.size !== 'huge') {
+    return anchor;
+  }
+  const parts = unitFootprint(target, state.hexsonCenters).hexsons;
+  if (parts.length <= 1) return anchor;
+  const anchorKey = hexKey(anchor);
+  const outsideWhirlwind = (centers: HexCoord[]) =>
+    centers.filter(
+      center =>
+        !state.whirlwinds.some(
+          whirlwind => hexKey(whirlwind.position) === hexKey(center),
+        ),
+    );
+  const nonAnchor = parts.filter(center => hexKey(center) !== anchorKey);
+  const candidates =
+    outsideWhirlwind(nonAnchor).length > 0
+      ? outsideWhirlwind(nonAnchor)
+      : outsideWhirlwind(parts).length > 0
+        ? outsideWhirlwind(parts)
+        : nonAnchor.length > 0
+          ? nonAnchor
+          : parts;
+  const attackerCenter = hexsonOf(attacker.position, state.hexsonCenters);
+  return candidates.reduce((best, center) =>
+    hexsonStepDistance(attackerCenter, center) <
+    hexsonStepDistance(attackerCenter, best)
+      ? center
+      : best,
+  );
+};
+
+/**
  * «Ядовитое облако»: размещает маркер в Гексоне цели и сразу применяет
  * эффект ко всем миниатюрам в этом Гексоне.
  */
@@ -6797,7 +6843,7 @@ const applyPoisonCloud = (
   poisonClouds: PoisonCloud[];
   logs: string[];
 } => {
-  const center = hexsonOf(target.position, state.hexsonCenters);
+  const center = poisonCloudCenterFor(state, attacker, target);
   const centerKey = hexKey(center);
   const previous = state.poisonClouds.find(
     cloud => hexKey(cloud.position) === centerKey,
