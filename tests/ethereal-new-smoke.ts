@@ -331,6 +331,26 @@ if (state.activeUnitId !== actor.id) {
   throw new Error('После копии не восстановилась Активация исходной миниатюры');
 }
 
+// Блуждающий Огонь: положительный эффект не обязан двигать Исследователя.
+setup('wandering_fire', 'positive');
+const wanderingBefore = store.getState().units.find(unit => unit.id === actor.id)!;
+state = resolveWith(options => {
+  if (!options.some(option => option.id === 'stay')) {
+    throw new Error('Блуждающий Огонь: нет варианта остаться на месте');
+  }
+  return 'stay';
+});
+const wanderingAfter = state.units.find(unit => unit.id === actor.id)!;
+if (
+  wanderingAfter.position.q !== wanderingBefore.position.q ||
+  wanderingAfter.position.r !== wanderingBefore.position.r
+) {
+  throw new Error('Блуждающий Огонь: выбор «остаться» сдвинул Исследователя');
+}
+if (state.ethereal.context || state.ethereal.draws.length > 0) {
+  throw new Error('Блуждающий Огонь: выбор «остаться» не завершил эффект');
+}
+
 Math.random = originalRandom;
 
 const unique = new Set(ETHEREAL_DECK);

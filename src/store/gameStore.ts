@@ -32101,7 +32101,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       payload: Record<string, unknown> = {},
       allowStay = false,
     ): void => {
-      if (hexes.length === 0) {
+      if (hexes.length === 0 && !allowStay) {
         logs.push('Подходящих Гексов нет — эффект не применяется.');
         finish();
         return;
@@ -32225,9 +32225,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           ).filter(hex => hexKey(hex) !== hexKey(unit.position));
           openHexChoice(
             'move',
-            `${card.name}: выберите окончание движения`,
+            `${card.name}: выберите окончание движения или оставьте на месте`,
             anchors,
             { provokeFreeAttacks: true },
+            true,
           );
           break;
         }
