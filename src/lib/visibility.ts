@@ -179,16 +179,18 @@ const blindedByOwnCover = (
   return observerCovers.some(coverKey => {
     const [q, r] = coverKey.split(',').map(Number);
     const cover = { q, r };
-    // Крупная Пехота занимает два Гексона. Если оба Гексона смежны с
-    // Укрытием, две Линии Гексонов ограничивают общий сектор: берём
-    // пересечение зон от обоих источников. Если один Гексон не смежен,
-    // его линия не может быть построена — используем доступную зону.
-    const zones = observerFootprint.hexsons.map(center =>
-      blindZone(center, cover),
+    // Крупная Пехота занимает несколько Гексонов. Гексон, который сам
+    // совпадает с Укрытием, не участвует в построении Линий Гексонов:
+    // Миниатюра стоит в Укрытии, а не за ним. Остальные смежные Гексоны
+    // дают две Линии; если они обе построены, Слепая Зона — их пересечение.
+    // Если смежный Гексон только один, используем его зону.
+    const lineCenters = observerFootprint.hexsons.filter(
+      center => hexKey(center) !== coverKey,
     );
+    const zones = lineCenters.map(center => blindZone(center, cover));
     const usable = zones.filter(zone => zone.size > 0);
     if (usable.length === 0) return false;
-    const bothAdjacent = observerFootprint.hexsons.every(
+    const bothAdjacent = lineCenters.every(
       center => hexsonDirectionIndex(center, cover) >= 0,
     );
     const targetKey = hexKey(otherCenter);
