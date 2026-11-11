@@ -15898,14 +15898,40 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (source.pendingAreaTargets === undefined) {
       data.pendingAreaTargets = [];
     }
-    // Выбор цели Карты Бога пересоздаётся после загрузки: в старых снимках
-    // он мог остаться за ботом и блокировать партию.
+    // Выбор цели Карты Бога пересоздаётся после загрузки, если он остался
+    // за ботом. За человеком сохраняем выбранную цель, иначе после
+    // перезагрузки теряется selectedId и кнопка «Применить» блокируется.
     if (Array.isArray(data.selectionStack)) {
-      data.selectionStack = (
-        data.selectionStack as Array<{
-          payload?: Record<string, unknown>;
-        }>
-      ).filter(request => request.payload?.source !== 'godCard');
+      const pendingCard = data.pendingGodCard as
+        | GodCardInput
+        | null
+        | undefined;
+      const pendingOwner = (data.pendingGodCardPlayer ??
+        data.resolvingGodCardPlayer ??
+        data.godPriority ??
+        data.currentPlayer) as PlayerId | undefined;
+      const ownerIsHuman = Boolean(
+        pendingOwner &&
+          useAgentConfigStore.getState().controllers[pendingOwner]?.kind ===
+            'human',
+      );
+      const stack = data.selectionStack as Array<{
+        payload?: Record<string, unknown>;
+      }>;
+      const godSelections = stack.filter(
+        request =>
+          request.payload?.source === 'godCard' &&
+          Boolean(pendingCard) &&
+          ownerIsHuman &&
+          request.payload?.cardSlug === pendingCard?.slug &&
+          request.payload?.player === pendingOwner,
+      );
+      data.selectionStack = [
+        ...stack.filter(request => request.payload?.source !== 'godCard'),
+        ...(godSelections.length > 0
+          ? [godSelections[godSelections.length - 1]!]
+          : []),
+      ];
     }
     if (source.pendingLifeConduitQueue === undefined) {
       data.pendingLifeConduitQueue = [];

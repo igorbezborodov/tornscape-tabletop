@@ -191,7 +191,8 @@ const inferAgentControllers = (state: SerializedState): PlayerId[] => {
 
 export const restoreGameSave = (saved: SavedGame): boolean => {
   try {
-    useGameStore.getState().hydrateGame(saved.state);
+    // Контроллеры нужны уже при hydrateGame: от них зависит, сохранять ли
+    // выбранную цель Карты Бога за человеком или отдать её боту.
     if (saved.agent) {
       useAgentConfigStore.setState({
         controllers: saved.agent.controllers,
@@ -216,6 +217,7 @@ export const restoreGameSave = (saved: SavedGame): boolean => {
         useAgentConfigStore.setState({ controllers });
       }
     }
+    useGameStore.getState().hydrateGame(saved.state);
     return true;
   } catch (error) {
     console.warn('Не удалось восстановить сохранённую партию:', error);
