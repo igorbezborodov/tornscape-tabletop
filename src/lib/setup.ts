@@ -269,9 +269,9 @@ export const SCENARIO_SCHEMES: Record<ScenarioId, ScenarioScheme> = {
   source: {
     zoneShare: 0.22,
     coverKind: 'ruins',
-    coverCount: 3,
+    coverCount: 2,
     hazard: { kind: 'swamp', count: 4 },
-    whirlwinds: { count: 3, ether: 3 },
+    whirlwinds: { count: 6, ether: 3 },
     markers: [
       {
         kind: 'common',

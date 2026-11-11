@@ -160,6 +160,50 @@ for (const whirlwind of hunterField.whirlwinds) {
   }
 }
 
+// Сценарий 12: верхняя пара Вихрей — 17,-8 и 18,-6; верхние маркеры —
+// 14,-7 и 16,-3; Укрытия — 14,-9 и 7,7. Вихри не стоят на Узлах.
+const sourceField = prepareScenarioField('source', grid.hexes, centers);
+const sourceWhirlwinds = sourceField.whirlwinds.map(
+  whirlwind => `${whirlwind.position.q},${whirlwind.position.r}:${whirlwind.etherCrystals}`,
+);
+if (sourceWhirlwinds.join('/') !== '17,-8:2/18,-6:3/9,-3:3/10,-1:2/5,3:3/3,6:2') {
+  throw new Error(
+    `Сценарий 12: неверная расстановка Вихрей ${sourceWhirlwinds.join('/')}`,
+  );
+}
+for (const coverCenter of ['14,-9', '7,7']) {
+  if (!sourceField.terrain.has(coverCenter)) {
+    throw new Error(`Сценарий 12: Укрытие ${coverCenter} не на месте`);
+  }
+}
+const sourceMarkers = sourceField.markers.map(marker => hexKey(marker.position));
+if (sourceMarkers.join('/') !== '14,-7/16,-3/4,1/6,5') {
+  throw new Error(
+    `Сценарий 12: неверная расстановка Узлов ${sourceMarkers.join('/')}`,
+  );
+}
+if (
+  sourceField.whirlwinds.some(whirlwind =>
+    sourceField.markers.some(
+      marker => hexKey(marker.position) === hexKey(whirlwind.position),
+    ),
+  )
+) {
+  throw new Error('Сценарий 12: Вихрь стоит на Эфирном Узле');
+}
+const sourceNodeScore = emptyStats();
+sourceNodeScore.etherNodesCaptured = 2;
+sourceNodeScore.lossesPoints = 40;
+sourceNodeScore.crystals = 4;
+const sourceOppScore = emptyStats();
+sourceOppScore.etherNodesCaptured = 1;
+sourceOppScore.lossesPoints = 20;
+if (SCENARIOS.source.vp(sourceNodeScore, sourceOppScore) !== 9) {
+  throw new Error(
+    `Сценарий 12: ожидалось 9 ПО, получено ${SCENARIOS.source.vp(sourceNodeScore, sourceOppScore)}`,
+  );
+}
+
 // Сценарий 8: верхнее правое Укрытие по схеме стоит на Гексоне 17,-1
 // (прежняя точка 0.77/0.25 привязывалась к 14,0), а четвёртый маркер —
 // в правом краю среднего ряда (13,5), а не в 12,3.

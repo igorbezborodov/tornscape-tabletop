@@ -209,15 +209,16 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
 
   source: {
     zones: 'leftRight',
+    // По схеме со стрелками: верхнее Укрытие уходит в 14,-9,
+    // нижнее — в 7,7.
     covers: [
-      { x: 0.26, y: 0.245 },
-      { x: 0.77, y: 0.73 },
+      { x: 0.174, y: 0.166 },
+      { x: 0.826, y: 0.834 },
     ],
     whirlwinds: [
-      { x: 0.438, y: 0.132, ether: 2, orientation: 2 },
-      // Верхняя пара Вихрей должна оставаться в верхнем ряду: точка
-      // привязана к соседнему Гексону, иначе Вихрь уходит за край поля.
-      { x: 0.67, y: 0.175, ether: 3, orientation: 1 },
+      // Верхняя пара Вихрей стоит в верхнем ряду: 17,-8 и 18,-6.
+      { x: 0.424, y: 0.006, ether: 2, orientation: 2 },
+      { x: 0.589, y: 0.009, ether: 3, orientation: 1 },
       { x: 0.377, y: 0.506, ether: 3, orientation: 4 },
       { x: 0.501, y: 0.506, ether: 2, orientation: 0 },
       { x: 0.501, y: 0.755, ether: 3, orientation: 0 },
@@ -313,8 +314,8 @@ export const SCENARIO_MARKERS: Partial<Record<ScenarioId, ScenarioMarkerPoint[]>
   ],
   embraceOfDeath: [{ x: 0.492, y: 0.505, kind: 'undead', owner: null }],
   source: [
-    { x: 0.376, y: 0.257, kind: 'common', owner: null },
-    { x: 0.626, y: 0.257, kind: 'common', owner: null },
+    { x: 0.339, y: 0.169, kind: 'common', owner: null },
+    { x: 0.670, y: 0.175, kind: 'common', owner: null },
     { x: 0.373, y: 0.757, kind: 'common', owner: null },
     { x: 0.628, y: 0.755, kind: 'common', owner: null },
   ],
