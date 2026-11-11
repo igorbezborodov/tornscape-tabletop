@@ -71,4 +71,25 @@ if (largeResult.visible || !largeResult.hidden) {
   );
 }
 
+// Айрис стоит в самом Вихре: это не цель «за Укрытием», её можно выбрать.
+const insideCoverAttacker = unit('Фельдфебель', { q: 13, r: -6 });
+const insideCoverTarget: Unit = {
+  ...unit('Айрис', { q: 11, r: -6 }),
+  size: 'largeInfantry',
+  orientation: 0,
+};
+const insideCover = { q: 11, r: -6 };
+const insideResult = canSee(
+  insideCoverAttacker,
+  insideCoverTarget,
+  new Map(),
+  hexsonCenters,
+  new Set([hexKey(insideCover)]),
+);
+if (!insideResult.visible) {
+  throw new Error(
+    `Цель в самом Вихре ошибочно скрыта: ${JSON.stringify(insideResult)}`,
+  );
+}
+
 console.log('OK: Слепая Зона стрелка у Вихря скрывает цель');
