@@ -16115,6 +16115,79 @@ export const useGameStore = create<GameState>((set, get) => ({
         'Загрузка',
       );
     }
+
+    // Снимок мог быть сделан до исправления видимости. Если выбранная
+    // цель атаки больше не видна или вышла из дальности, нельзя оставлять
+    // подтверждение атаки и окно Реакций с нелегальной целью.
+    const hydratedActionActivation = get().activation;
+    const hydratedActionId = hydratedActionActivation?.selectedActionId;
+    const hydratedTargetId = hydratedActionActivation?.selectedTargetId;
+    if (hydratedActionId && hydratedTargetId) {
+      const hydratedState = get();
+      const attacker = hydratedState.units.find(
+        unit => unit.id === hydratedActionActivation.unitId,
+      );
+      const target = hydratedState.units.find(
+        unit => unit.id === hydratedTargetId,
+      );
+      const tile = attacker
+        ? actionById(
+            attacker,
+            hydratedActionId,
+            terrainAt(hydratedState.terrain, attacker.position),
+          )
+        : undefined;
+      const attackKind =
+        tile?.kind === 'rangedAttack'
+          ? 'ranged'
+          : tile?.kind === 'meleeAttack'
+            ? 'melee'
+            : null;
+      if (attacker && target && tile && attackKind) {
+        const visible = canSeeInState(
+          hydratedState,
+          attacker,
+          target,
+        ).visible;
+        const inRange =
+          attackDistance(
+            attacker,
+            target,
+            hydratedState.hexsonCenters,
+            attackKind,
+          ) <= targetMaxRange(target, tile.range, attackKind);
+        if (
+          target.hp <= 0 ||
+          target.dead ||
+          !target.deployed ||
+          target.reserve ||
+          !visible ||
+          !inRange
+        ) {
+          set({
+            activation: {
+              ...hydratedActionActivation,
+              selectedActionId: null,
+              targetIds: [],
+              selectedTargetId: null,
+              targetConfirmed: false,
+              humanReactionPending: undefined,
+              counterOptions: [],
+              pendingCounters: [],
+            },
+            selectionStack: hydratedState.selectionStack.filter(
+              request => request.payload?.purpose !== 'attackTarget',
+            ),
+            pendingAttackStage: null,
+            pendingStep11: null,
+          });
+          log(
+            `Загрузка: цель «${target.name}» больше не видна или вне дальности — выберите Действие заново.`,
+            'Загрузка',
+          );
+        }
+      }
+    }
   },
 
   setScenario: scenario => {
