@@ -4016,6 +4016,8 @@ export type GameState = {
     unitId: string;
     unitName: string;
     domains: DomainSlug[];
+    /** Плитка «Исследовать», к которой нужно вернуться после выбора домена. */
+    investigateActionId?: string;
     /** Выбор домена прерывает Попадание в Вихрь и продолжает его после ответа. */
     resume?: {
       context: EtherealContext;
@@ -13026,7 +13028,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
-    get().selectAction('investigate');
+    get().selectAction(pending.investigateActionId ?? 'investigate');
   },
 
   playGodCard: targetId => {
@@ -24568,6 +24570,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               unitId: unit.id,
               unitName: unit.name,
               domains: [...unit.faithDomains],
+              investigateActionId: tile.id,
             },
           });
           log(
