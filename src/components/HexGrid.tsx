@@ -182,6 +182,7 @@ const HexGrid = () => {
     placeFlankUnit,
     deployToAmbush,
     placeAmbushUnit,
+    finishDeployment,
     rotateUnit,
     activateFromReserve,
     skipReserveDeployment,
@@ -3338,7 +3339,26 @@ const HexGrid = () => {
             Выберите миниатюру и кликните гекс своей зоны. Очередь: по одной Миниатюре.
           </div>
           {pendingDeploy.length === 0 ? (
-            <div style={{ opacity: 0.7 }}>Очередь пуста.</div>
+            <>
+              <div style={{ opacity: 0.7 }}>Очередь пуста.</div>
+              <button
+                type="button"
+                onClick={() => finishDeployment()}
+                style={{
+                  marginTop: 8,
+                  width: '100%',
+                  padding: '6px 8px',
+                  borderRadius: 6,
+                  border: '1px solid #55708a',
+                  background: '#33506d',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  fontSize: 12,
+                }}
+              >
+                Передать расстановку
+              </button>
+            </>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {pendingDeploy.map(item => (

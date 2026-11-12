@@ -3211,6 +3211,8 @@ const nextDeployingPlayer = (units: Unit[], after: PlayerId): PlayerId | null =>
     units.filter(
       item =>
         item.player === player &&
+        !item.isItem &&
+        item.compositeRole !== 'tail' &&
         !item.deployed &&
         !item.reserve &&
         !item.flankReady &&
