@@ -4512,7 +4512,9 @@ export const specialActionAvailable = (
       return false;
     }
   }
-  if (category === 'flight') return !unit.airborne;
+  if (category === 'flight') {
+    return !unit.airborne && unit.stateMarkers.length === 0;
+  }
   if (category === 'airdrop') return Boolean(unit.airborne);
   if (category === 'telekinesis') {
     return state.scenarioMarkers.some(marker => {
@@ -22493,6 +22495,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (tile.kind === 'special') {
       const category = specialActionCategory(tile);
+      if (category === 'flight' && unit.stateMarkers.length > 0) {
+        log(
+          '«Взлететь в Небо» нельзя заявлять с Маркерами Состояний.',
+          'Шаг 5',
+        );
+        return;
+      }
       const targets = category ? specialActionTargets(state, unit, tile) : [];
       const payCost = (): boolean => {
         const payment = specialCostPaymentFor(state, unit, tile);
@@ -22665,8 +22674,33 @@ export const useGameStore = create<GameState>((set, get) => ({
                 deployed: false,
                 reserve: false,
               }
-            : item,
+            : item.isItem && item.boundToUnitId === unit.id
+              ? { ...item, boundToUnitId: null }
+              : item,
         );
+        // Маркеры и походное снаряжение не улетают с миниатюрой: они
+        // остаются на игровом поле в своих Гексах.
+        const scenarioMarkers = state.scenarioMarkers.map(marker =>
+          marker.carrierUnitId !== unit.id
+            ? marker
+            : {
+                ...marker,
+                carrierUnitId: null,
+                owner:
+                  marker.kind === 'bound'
+                    ? marker.homeOwner ?? null
+                    : null,
+                ...(marker.kind === 'portable'
+                  ? { position: unit.position }
+                  : {}),
+              },
+        );
+        const releasedMarkers = state.scenarioMarkers.filter(
+          marker => marker.carrierUnitId === unit.id,
+        ).length;
+        const releasedItems = state.units.filter(
+          item => item.isItem && item.boundToUnitId === unit.id,
+        ).length;
         const actor = units.find(item => item.id === unit.id) ?? unit;
         set({
           units: units.map(item =>
@@ -22677,6 +22711,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 }
               : item,
           ),
+          scenarioMarkers,
           activation: state.activation
             ? {
                 ...state.activation,
@@ -22694,7 +22729,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           reachable: [],
         });
         log(
-          `«${tile.name}»: «${unit.name}» уходит с поля; в следующую Активацию первым действием будет «Удар с Небес».`,
+          `«${tile.name}»: «${unit.name}» уходит с поля; в следующую Активацию первым действием будет «Удар с Небес».` +
+            (releasedMarkers > 0 || releasedItems > 0
+              ? ' Маркеры и походное снаряжение остаются на поле.'
+              : ''),
           'Шаг 6',
         );
         return;

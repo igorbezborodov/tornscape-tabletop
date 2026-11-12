@@ -284,6 +284,16 @@ export const checkActionLegality = (
 ): ActionLegality => {
   if (unit.hp <= 0) return { allowed: false, reason: 'Миниатюра уничтожена.' };
 
+  if (
+    /ВЗЛЕТЕТЬ\s+В\s+НЕБО/i.test(tile.name) &&
+    unit.stateMarkers.length > 0
+  ) {
+    return {
+      allowed: false,
+      reason: '«Взлететь в Небо» нельзя заявлять с Маркерами Состояний.',
+    };
+  }
+
   if (unit.airborne && !/УДАР\s+С\s+НЕБЕС/i.test(tile.name)) {
     return {
       allowed: false,
