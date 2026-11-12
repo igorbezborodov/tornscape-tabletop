@@ -216,6 +216,74 @@ export const scenarioVpBreakdown = (
       add(parts, 'Лидер противника уничтожен', !opp.leaderAlive ? 3 : 0);
       add(parts, 'Больше потерь', moreLossesVp(own, opp, 2));
       break;
+    case 'etherPossession':
+      add(parts, 'Потеряна Первая Цель противника', own.firstTargetKills);
+      add(parts, 'Потеряна Вторая Цель противника', own.secondTargetKills * 2);
+      add(
+        parts,
+        'Убита Эфирная Нежить из Второй Цели',
+        own.possessionUndeadKills * 2,
+      );
+      add(
+        parts,
+        'Снято больше Эфирных Вихрей',
+        own.whirlwindsRemoved === opp.whirlwindsRemoved
+          ? 1
+          : own.whirlwindsRemoved > opp.whirlwindsRemoved
+            ? 2
+            : 0,
+      );
+      add(
+        parts,
+        'Больше Маркеров Эфира',
+        own.crystals > opp.crystals ? 1 : 0,
+      );
+      add(parts, 'Кристаллы Эфира', crystalsVp(own.crystals, 2, 2));
+      break;
+    case 'breakthrough':
+      add(parts, 'Прорыв в Зону Расстановки противника', own.breakthroughLevel);
+      add(parts, 'Больше потерь', moreLossesVp(own, opp, 1));
+      add(parts, 'Кристаллы Эфира', crystalsVp(own.crystals, 3, 3));
+      break;
+    case 'etherWells':
+      add(
+        parts,
+        'Кристаллы Эфира, сданные в Колодцы',
+        own.wellCrystalsDeposited === opp.wellCrystalsDeposited
+          ? 2
+          : own.wellCrystalsDeposited > opp.wellCrystalsDeposited
+            ? 4
+            : 0,
+      );
+      add(
+        parts,
+        'Снято больше Эфирных Вихрей',
+        own.whirlwindsRemoved === opp.whirlwindsRemoved
+          ? 1
+          : own.whirlwindsRemoved > opp.whirlwindsRemoved
+            ? 2
+            : 0,
+      );
+      add(parts, 'Свой Лидер выжил', own.leaderAlive ? 2 : 0);
+      add(
+        parts,
+        'Больше Маркеров Веры',
+        own.faithMarkers > opp.faithMarkers ? 2 : 0,
+      );
+      break;
+    case 'portals':
+      add(parts, 'Потерянные Маркеры противника', own.portalMarkersLost * 4);
+      add(
+        parts,
+        'Больше союзников на Порталах',
+        own.portalOccupants === opp.portalOccupants
+          ? 1
+          : own.portalOccupants > opp.portalOccupants
+            ? 2
+            : 0,
+      );
+      add(parts, 'Кристаллы Эфира', crystalsVp(own.crystals, 3, 2));
+      break;
   }
   return parts;
 };

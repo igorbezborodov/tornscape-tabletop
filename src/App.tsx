@@ -39,6 +39,7 @@ import UnitBattleCard from './components/UnitBattleCard';
 import BattleReviewPanel from './components/BattleReviewPanel';
 import ActionCard from './components/ActionCard';
 import ActionRollPanel from './components/ActionRollPanel';
+import PortalPanel from './components/PortalPanel';
 import AreaTargetPanel from './components/AreaTargetPanel';
 import PlayerResourcesBadge, {
   type BoardSide,
@@ -653,6 +654,23 @@ function App() {
         <div>
           Маркеры Времени: {'◆'.repeat(unit.timeMarkers) || '—'} ({unit.timeMarkers}/3)
         </div>
+        {unit.carriedCrystals && unit.carriedCrystals > 0 ? (
+          <div>Кристаллы Эфира при себе: {unit.carriedCrystals}</div>
+        ) : null}
+        {unit.scenarioRole ? (
+          <div>
+            Роль сценария:{' '}
+            {unit.scenarioRole === 'lieutenant'
+              ? 'Лейтенант'
+              : unit.scenarioRole === 'sergeant'
+                ? 'Сержант'
+                : unit.scenarioRole === 'huntTarget'
+                  ? 'Цель Охоты'
+                  : unit.scenarioRole === 'firstTarget'
+                    ? 'Первая Цель'
+                    : 'Вторая Цель'}
+          </div>
+        ) : null}
         {unit.stateMarkers.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'center' }}>
             <span>Маркеры Состояний:</span>
@@ -2741,6 +2759,7 @@ function App() {
           )}
 
           <ActionRollPanel />
+          <PortalPanel />
 
           {pendingStep11 && (
             <div

@@ -317,6 +317,36 @@ for (const [scenarioId, layout] of Object.entries(SCENARIO_LAYOUTS) as [
   }
 }
 
+// Новые сценарии 17–20: проверяем базовые формулы ПО.
+const possession = emptyStats();
+possession.firstTargetKills = 1;
+possession.secondTargetKills = 1;
+possession.possessionUndeadKills = 1;
+if (SCENARIOS.etherPossession.vp(possession, emptyStats()) < 5) {
+  throw new Error('Сценарий 17: не начислены ПО за Первую/Вторую Цель и Нежить');
+}
+const breakthrough = emptyStats();
+breakthrough.breakthroughLevel = 3;
+if (SCENARIOS.breakthrough.vp(breakthrough, emptyStats()) < 3) {
+  throw new Error('Сценарий 18: не начислены ПО за прорыв');
+}
+const wells = emptyStats();
+wells.wellCrystalsDeposited = 1;
+wells.leaderAlive = true;
+wells.faithMarkers = 1;
+if (SCENARIOS.etherWells.vp(wells, emptyStats()) < 4) {
+  throw new Error('Сценарий 19: не начислены ПО за Колодцы');
+}
+const portalScore = emptyStats();
+portalScore.portalMarkersLost = 1;
+portalScore.portalOccupants = 1;
+if (SCENARIOS.portals.vp(portalScore, emptyStats()) < 4) {
+  throw new Error('Сценарий 20: не начислены ПО за Порталы');
+}
+if (Object.keys(SCENARIOS).length !== 20) {
+  throw new Error(`Ожидалось 20 сценариев, найдено ${Object.keys(SCENARIOS).length}`);
+}
+
 console.log(
-  'OK: все 16 сценариев — Вихри, Укрытия и Маркеры; сценарии 2, 10 и 11 — схема и ПО',
+  'OK: все 20 сценариев — Вихри, Укрытия и Маркеры; сценарии 2, 10, 11 и 17–20 — схема и ПО',
 );

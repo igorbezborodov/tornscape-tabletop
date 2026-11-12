@@ -819,7 +819,14 @@ export const lifeConduitTransferableAmount = (
         Math.min(pending.amountMax, source.maxHp - source.hp),
       );
 
+let deferLifeConduitsForGodCard = false;
+let deferredLifeConduitTriggers: PendingLifeConduitTrigger[] = [];
+
 const enqueueLifeConduit = (trigger: PendingLifeConduitTrigger): void => {
+  if (deferLifeConduitsForGodCard) {
+    deferredLifeConduitTriggers.push(trigger);
+    return;
+  }
   const state = useGameStore.getState();
   if (state.pendingLifeConduit) {
     useGameStore.setState({
@@ -1029,7 +1036,9 @@ const scenarioRoleQueue = (
         !unit.scenarioRole,
     );
     if (scenario === 'bloodAndFlame') {
-      const lieutenant = onField.filter(unit => unit.points >= 20);
+      const lieutenant = onField.filter(
+        unit => unit.points >= 20 && unit.size !== 'huge',
+      );
       if (lieutenant.length > 0) {
         queue.push({
           player,
@@ -1042,7 +1051,9 @@ const scenarioRoleQueue = (
           })),
         });
       }
-      const sergeant = onField.filter(unit => unit.points >= 10);
+      const sergeant = onField.filter(
+        unit => unit.points >= 10 && unit.size !== 'huge',
+      );
       if (sergeant.length > 0) {
         queue.push({
           player,
@@ -1260,13 +1271,18 @@ const assignScenarioRoles = (
           !unit.dead &&
           !unit.isLeader,
       );
-      const lieutenant = onField.filter(unit => unit.points >= 20);
+      const lieutenant = onField.filter(
+        unit => unit.points >= 20 && unit.size !== 'huge',
+      );
       assign(player, 'lieutenant', lieutenant, 'Лейтенант');
       const lieutenantId = next.find(
         unit => unit.player === player && unit.scenarioRole === 'lieutenant',
       )?.id;
       const sergeant = onField.filter(
-        unit => unit.points >= 10 && unit.id !== lieutenantId,
+        unit =>
+          unit.points >= 10 &&
+          unit.size !== 'huge' &&
+          unit.id !== lieutenantId,
       );
       assign(player, 'sergeant', sergeant, 'Сержант');
     }
@@ -3880,6 +3896,8 @@ export type GameState = {
   selectTakeItemTarget: (optionId: string) => void;
   /** «Взять предмет»: подтвердить выбор. */
   resolveTakeItem: () => void;
+  /** «Порталы»: пройти через пару Порталов Торгвара за 1 Маркер Веры. */
+  activateTorgvarPortal: () => boolean;
   /** «Взять предмет»: отказаться без траты Маркера Времени. */
   cancelTakeItem: () => void;
   /** «Разгул»: отменить Маркер Состояния и потерять статус или оставить его. */
@@ -5574,6 +5592,103 @@ const resolveHazardAttack = (
   };
 };
 
+/** Уровень способности «Наступление»; 0 — способности нет. */
+const advanceLevel = (unit: Unit): number => {
+  const text = [
+    ...(unit.abilities ?? []).map(ability => ability.name),
+    ...(unit.keywords ?? []),
+  ].find(name => /НАСТУПЛЕНИЕ/i.test(name));
+  if (!text) return 0;
+  const match = /НАСТУПЛЕНИЕ[^0-9]*(\d)/i.exec(text);
+  return Math.min(2, Math.max(1, Number(match?.[1] ?? 1)));
+};
+
+/**
+ * «Наступление»: после ближней атаки Миниатюра может занять Гекс/Гексон
+ * цели, вытолкнув её и не получая от неё Свободных Атак.
+ */
+const applyAdvanceAfterAttack = (
+  state: GameState,
+  units: Unit[],
+  attackerId: string,
+  targetId: string,
+  isMeleeAttack: boolean,
+): { units: Unit[]; logs: string[] } => {
+  if (!isMeleeAttack) return { units, logs: [] };
+  const attacker = units.find(unit => unit.id === attackerId);
+  const target = units.find(unit => unit.id === targetId);
+  if (
+    !attacker ||
+    attacker.hp <= 0 ||
+    attacker.dead ||
+    !target ||
+    target.reserve ||
+    target.underground
+  ) {
+    return { units, logs: [] };
+  }
+  const level = advanceLevel(attacker);
+  if (level <= 0) return { units, logs: [] };
+  const eligible =
+    level >= 2
+      ? target.size === 'infantry' || target.size === 'largeInfantry'
+      : target.size === 'infantry';
+  if (!eligible) return { units, logs: [] };
+
+  const destination = isHexsonMover(attacker.size)
+    ? hexsonOf(target.position, state.hexsonCenters)
+    : { ...target.position };
+  if (
+    hexKey(destination) === hexKey(attacker.position)
+  ) {
+    return { units, logs: [] };
+  }
+  const footprint = footprintAt(
+    attacker,
+    destination,
+    state.hexsonCenters,
+    attacker.orientation ?? 0,
+  );
+  if (
+    !footprint.hexes.every(inBounds) ||
+    (attacker.size !== 'huge' &&
+      footprint.hexes.some(hex => isCoverCell(state.terrain, hex)))
+  ) {
+    return {
+      units,
+      logs: [
+        `«Наступление»: «${attacker.name}» не может занять Гекс «${target.name}» — след не помещается.`,
+      ],
+    };
+  }
+  const pushed = pushOverlappingUnits(
+    state,
+    units,
+    attacker,
+    destination,
+  );
+  if (!pushed.ok) {
+    return {
+      units,
+      logs: [
+        `«Наступление»: «${attacker.name}» не может продвинуться — «${target.name}» некуда вытолкнуть.`,
+      ],
+    };
+  }
+  const moved = pushed.units.map(unit =>
+    unit.id === attacker.id ? { ...unit, position: destination } : unit,
+  );
+  return {
+    units: moved,
+    logs: [
+      `«Наступление»: «${attacker.name}» занимает ${
+        isHexsonMover(attacker.size) ? 'Гексон' : 'Гекс'
+      } «${target.name}» (${hexKey(destination)}).`,
+      ...pushed.logs,
+    ],
+  };
+};
+
 /** Стоимость потерь погибшей миниатюры и её влияние на сценарий. */
 const onUnitDeath = (
   state: GameState,
@@ -5746,6 +5861,29 @@ const onUnitDeath = (
     }
   }
 
+  const possessionFirst =
+    state.scenario === 'etherPossession' &&
+    unit.scenarioRole === 'firstTarget';
+  const possessionSecond =
+    state.scenario === 'etherPossession' &&
+    unit.scenarioRole === 'secondTarget';
+  const secondTargetCandidate =
+    possessionFirst && !state.stats[unit.player].secondTargetAssigned
+      ? deployedUnits(state.units)
+          .filter(
+            ally =>
+              ally.player === unit.player &&
+              ally.id !== unit.id &&
+              ally.size !== 'huge',
+          )
+          .sort(
+            (a, b) =>
+              unitDistance(unit, a, state.hexsonCenters) -
+                unitDistance(unit, b, state.hexsonCenters) ||
+              a.id.localeCompare(b.id),
+          )[0]
+      : undefined;
+
   const stats: Record<PlayerId, PlayerScenarioStats> = {
     ...state.stats,
     [opponent]: {
@@ -5760,15 +5898,68 @@ const onUnitDeath = (
       targetKills:
         state.stats[opponent].targetKills +
         (unit.scenarioRole === 'huntTarget' ? 1 : 0),
+      firstTargetKills:
+        state.stats[opponent].firstTargetKills +
+        (possessionFirst ? 1 : 0),
+      secondTargetKills:
+        state.stats[opponent].secondTargetKills +
+        (possessionSecond ? 1 : 0) +
+        // Если Вторую Цель выбрать не из кого, она считается потерянной.
+        (possessionFirst && !secondTargetCandidate ? 1 : 0),
     },
     [unit.player]: {
       ...state.stats[unit.player],
       leaderAlive: unit.isLeader ? false : state.stats[unit.player].leaderAlive,
+      secondTargetAssigned:
+        state.stats[unit.player].secondTargetAssigned ||
+        (possessionFirst ? true : false),
     },
   };
 
   let units = state.units;
   let currentStats = stats;
+  if (possessionFirst) {
+    if (secondTargetCandidate) {
+      units = units.map(ally =>
+        ally.id === secondTargetCandidate.id
+          ? { ...ally, scenarioRole: 'secondTarget' }
+          : ally,
+      );
+      logs.push(
+        `«Эфирная Одержимость»: после гибели Первой Цели «${unit.name}» Второй Целью становится «${secondTargetCandidate.name}».`,
+      );
+    } else {
+      logs.push(
+        `«Эфирная Одержимость»: у «${unit.name}» не осталось союзников для Второй Цели — обе цели считаются потерянными.`,
+      );
+    }
+  }
+  if (possessionSecond) {
+    const undeadMarker: ScenarioMarker = {
+      id: `possession-undead-${unit.id}`,
+      kind: 'undead',
+      position: unit.position,
+      owner: null,
+      homeOwner: null,
+      carrierUnitId: null,
+      revealed: true,
+      defense: 2,
+      hp: 20,
+      maxHp: 20,
+      damageBy: { player1: 0, player2: 0 },
+      transformedFrom: unit.player,
+    };
+    useGameStore.setState(current => ({
+      scenarioMarkers: current.scenarioMarkers.some(
+        marker => marker.id === undeadMarker.id,
+      )
+        ? current.scenarioMarkers
+        : [...current.scenarioMarkers, undeadMarker],
+    }));
+    logs.push(
+      `«Эфирная Одержимость»: Вторая Цель «${unit.name}» превращается в Эфирную Нежить, враждебную обоим игрокам.`,
+    );
+  }
 
   // «Смертельный Финал»: погибшая миниатюра атакует всех в пределах
   // 1 Гекса профилем из своей карточки — 3 Яда, 2 Кубика Атаки.
@@ -7007,19 +7198,37 @@ type EndTurnScenarioResult = {
 const creditUndeadKill = (
   stats: GameState['stats'],
   damageBy: Partial<Record<PlayerId, number>> | undefined,
+  scenario?: ScenarioId,
+  transformedFrom?: PlayerId,
 ): GameState['stats'] => {
   const player1Damage = damageBy?.player1 ?? 0;
   const player2Damage = damageBy?.player2 ?? 0;
   if (player1Damage === player2Damage) {
+    const possessionWinner =
+      scenario === 'etherPossession' && transformedFrom
+        ? otherPlayer(transformedFrom)
+        : null;
     return {
       ...stats,
       player1: {
         ...stats.player1,
         etherUndeadKills: stats.player1.etherUndeadKills + 1,
+        ...(possessionWinner === 'player1'
+          ? {
+              possessionUndeadKills:
+                stats.player1.possessionUndeadKills + 1,
+            }
+          : {}),
       },
       player2: {
         ...stats.player2,
         etherUndeadKills: stats.player2.etherUndeadKills + 1,
+        ...(possessionWinner === 'player2'
+          ? {
+              possessionUndeadKills:
+                stats.player2.possessionUndeadKills + 1,
+            }
+          : {}),
       },
     };
   }
@@ -7030,6 +7239,14 @@ const creditUndeadKill = (
     [winner]: {
       ...stats[winner],
       etherUndeadKills: stats[winner].etherUndeadKills + 1,
+      ...(scenario === 'etherPossession' &&
+      transformedFrom &&
+      winner !== transformedFrom
+        ? {
+            possessionUndeadKills:
+              stats[winner].possessionUndeadKills + 1,
+          }
+        : {}),
     },
   };
 };
@@ -7186,6 +7403,43 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
     }
   }
 
+  if (state.scenario === 'portals') {
+    for (const marker of [...markers]) {
+      if (marker.isPortal || marker.kind !== 'common' || !marker.homeOwner) {
+        continue;
+      }
+      const markerHexson = hexKey(
+        hexsonOf(marker.position, state.hexsonCenters),
+      );
+      const charges = markers.filter(
+        item =>
+          item.isCharge &&
+          hexKey(hexsonOf(item.position, state.hexsonCenters)) === markerHexson,
+      );
+      if (charges.length === 0) continue;
+      const beneficiary = otherPlayer(marker.homeOwner);
+      stats = {
+        ...stats,
+        [beneficiary]: {
+          ...stats[beneficiary],
+          portalMarkersLost: stats[beneficiary].portalMarkersLost + 1,
+        },
+      };
+      markers = markers.filter(
+        item =>
+          item.id !== marker.id &&
+          !(
+            item.isCharge &&
+            hexKey(hexsonOf(item.position, state.hexsonCenters)) === markerHexson
+          ),
+      );
+      logs.push({
+        text: `Порталы: Эфирный Заряд уничтожил Маркер Игрока ${marker.homeOwner === 'player1' ? '1' : '2'}; оппонент получает ПО.`,
+        step: 'Фаза VI',
+      });
+    }
+  }
+
   if (state.scenario === 'embraceOfDeath' && state.turn >= 2) {
     const radius = deathFogRadiusForTurn(state.turn);
     let affected = 0;
@@ -7232,7 +7486,12 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
           : markers.filter(marker => marker.id !== undeadMarker.id);
       if (hp <= 0) {
         // Убийство засчитывается по накопленному игроками урону.
-        stats = creditUndeadKill(stats, undeadMarker.damageBy);
+        stats = creditUndeadKill(
+          stats,
+          undeadMarker.damageBy,
+          state.scenario,
+          undeadMarker.transformedFrom,
+        );
       }
       affected += 1;
       logs.push({
@@ -7249,93 +7508,100 @@ const applyEndTurnScenarioRules = (state: GameState): EndTurnScenarioResult => {
     });
   }
 
-  if (state.scenario === 'embraceOfDeath') {
-    const undead = markers.find(marker => marker.kind === 'undead' && (marker.hp ?? 0) > 0);
-    const targets = deployedUnits(units);
-    if (undead && targets.length > 0) {
-      const footprints = new Map(
-        targets.map(target => [
-          target.id,
-          unitFootprint(target, state.hexsonCenters),
-        ]),
-      );
-      const distanceToTarget = (point: HexCoord, target: Unit): number =>
-        Math.min(
-          ...(footprints.get(target.id)?.hexes ?? [target.position]).map(hex =>
-            hexDistance(point, hex),
+  if (
+    state.scenario === 'embraceOfDeath' ||
+    state.scenario === 'etherPossession'
+  ) {
+    const undeadMarkers = markers.filter(
+      marker => marker.kind === 'undead' && (marker.hp ?? 0) > 0,
+    );
+    for (const undead of undeadMarkers) {
+      const targets = deployedUnits(units);
+      if (targets.length > 0) {
+        const footprints = new Map(
+          targets.map(target => [
+            target.id,
+            unitFootprint(target, state.hexsonCenters),
+          ]),
+        );
+        const distanceToTarget = (point: HexCoord, target: Unit): number =>
+          Math.min(
+            ...(footprints.get(target.id)?.hexes ?? [target.position]).map(hex =>
+              hexDistance(point, hex),
+            ),
+          );
+        const distances = targets.map(target => ({
+          target,
+          distance: distanceToTarget(undead.position, target),
+        }));
+        const nearestDistance = Math.min(...distances.map(entry => entry.distance));
+        const nearestCandidates = distances.filter(
+          entry => entry.distance === nearestDistance,
+        );
+        // При равной дистанции выбор случаен — как бросок Инициативы.
+        const nearest =
+          nearestCandidates[
+            Math.floor(Math.random() * nearestCandidates.length)
+          ]!.target;
+        const occupied = new Set(
+          [...footprints.values()].flatMap(footprint =>
+            footprint.hexes.map(hexKey),
           ),
         );
-      const distances = targets.map(target => ({
-        target,
-        distance: distanceToTarget(undead.position, target),
-      }));
-      const nearestDistance = Math.min(...distances.map(entry => entry.distance));
-      const nearestCandidates = distances.filter(
-        entry => entry.distance === nearestDistance,
-      );
-      // При равной дистанции выбор случаен — как бросок Инициативы.
-      const nearest =
-        nearestCandidates[
-          Math.floor(Math.random() * nearestCandidates.length)
-        ]!.target;
-      const occupied = new Set(
-        [...footprints.values()].flatMap(footprint =>
-          footprint.hexes.map(hexKey),
-        ),
-      );
-      let position = undead.position;
-      // «Бег 7»: в конце хода Нежить преследует ближайшую Миниатюру.
-      for (let stepIndex = 0; stepIndex < 7; stepIndex++) {
-        const options = hexNeighbors(position)
-          .filter(inBounds)
-          .filter(hex => !occupied.has(hexKey(hex)));
-        if (options.length === 0) break;
-        const currentDistance = distanceToTarget(position, nearest);
-        const bestDistance = Math.min(
-          ...options.map(option => distanceToTarget(option, nearest)),
+        let position = undead.position;
+        // «Бег 7»: в конце хода Нежить преследует ближайшую Миниатюру.
+        for (let stepIndex = 0; stepIndex < 7; stepIndex++) {
+          const options = hexNeighbors(position)
+            .filter(inBounds)
+            .filter(hex => !occupied.has(hexKey(hex)));
+          if (options.length === 0) break;
+          const currentDistance = distanceToTarget(position, nearest);
+          const bestDistance = Math.min(
+            ...options.map(option => distanceToTarget(option, nearest)),
+          );
+          if (bestDistance >= currentDistance) break;
+          const best = options.filter(
+            option => distanceToTarget(option, nearest) === bestDistance,
+          );
+          position = best[Math.floor(Math.random() * best.length)]!;
+        }
+        markers = markers.map(marker =>
+          marker.id === undead.id ? { ...marker, position } : marker,
         );
-        if (bestDistance >= currentDistance) break;
-        const best = options.filter(
-          option => distanceToTarget(option, nearest) === bestDistance,
-        );
-        position = best[Math.floor(Math.random() * best.length)]!;
-      }
-      markers = markers.map(marker =>
-        marker.id === undead.id ? { ...marker, position } : marker,
-      );
-      if (hexKey(position) !== hexKey(undead.position)) {
-        logs.push({
-          text: `Эфирная Нежить перемещается к «${nearest.name}»: ${hexKey(undead.position)} → ${hexKey(position)}.`,
-          step: 'Фаза VI',
-        });
-      }
-      const targetFootprint = footprints.get(nearest.id);
-      if (
-        targetFootprint?.hexes.some(
-          hex => hexDistance(hex, position) <= 1,
-        )
-      ) {
-        const attackDice = rollPool({ attack: 3, agility: 2, mastery: 1 });
-        const nearestDefense = scenarioDefensePool(nearest);
-        const defenseDice = rollPool({
-          attack: 0,
-          agility: nearestDefense.agility,
-          mastery: 0,
-          defense: nearestDefense.defense,
-        });
-        const attackSuccesses = attackDice.filter(
-          die => (die.type === 'attack' || die.type === 'mastery') && die.face !== 'blank',
-        ).length;
-        const defenseSuccesses = defenseDice.filter(
-          die => (die.type === 'defense' || die.type === 'agility') && die.face !== 'blank',
-        ).length;
-        const damage = Math.max(0, attackSuccesses - defenseSuccesses) * 2;
-        logs.push({
-          text: `Эфирная Нежить атакует «${nearest.name}» (Удар Когтями): 3 Кубика Атаки, 1 Мастерства, 2 Ловкости → ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} ядовитого урона.`,
-          step: 'Фаза VI',
-        });
-        if (damage > 0) {
-          applyDamage(nearest.id, damage, 'Удар Когтями', 'poison');
+        if (hexKey(position) !== hexKey(undead.position)) {
+          logs.push({
+            text: `Эфирная Нежить перемещается к «${nearest.name}»: ${hexKey(undead.position)} → ${hexKey(position)}.`,
+            step: 'Фаза VI',
+          });
+        }
+        const targetFootprint = footprints.get(nearest.id);
+        if (
+          targetFootprint?.hexes.some(
+            hex => hexDistance(hex, position) <= 1,
+          )
+        ) {
+          const attackDice = rollPool({ attack: 3, agility: 2, mastery: 1 });
+          const nearestDefense = scenarioDefensePool(nearest);
+          const defenseDice = rollPool({
+            attack: 0,
+            agility: nearestDefense.agility,
+            mastery: 0,
+            defense: nearestDefense.defense,
+          });
+          const attackSuccesses = attackDice.filter(
+            die => (die.type === 'attack' || die.type === 'mastery') && die.face !== 'blank',
+          ).length;
+          const defenseSuccesses = defenseDice.filter(
+            die => (die.type === 'defense' || die.type === 'agility') && die.face !== 'blank',
+          ).length;
+          const damage = Math.max(0, attackSuccesses - defenseSuccesses) * 2;
+          logs.push({
+            text: `Эфирная Нежить атакует «${nearest.name}» (Удар Когтями): 3 Кубика Атаки, 1 Мастерства, 2 Ловкости → ${describeDice(attackDice)}; защита → ${describeDice(defenseDice)}; ${damage} ядовитого урона.`,
+            step: 'Фаза VI',
+          });
+          if (damage > 0) {
+            applyDamage(nearest.id, damage, 'Удар Когтями', 'poison');
+          }
         }
       }
     }
@@ -8640,6 +8906,14 @@ const markerCarrierBusy = (marker: ScenarioMarker, unitId: string): boolean =>
 export const markerCarryLimit = (unit: Unit): number =>
   hasAbility(unit, 'ВМЕСТИТЕЛЬНЫЙ') ? 2 : 1;
 
+/** «Эфирные колодцы»: сколько Кристаллов Эфира вмещает миниатюра. */
+const crystalCarryLimit = (unit: Unit): number =>
+  unit.size === 'infantry'
+    ? 1
+    : unit.size === 'largeInfantry'
+      ? 2
+      : 3;
+
 /** Можно ли взять маркер действием «Взять предмет». */
 const canCarryMarker = (marker: ScenarioMarker, unit: Unit, markers: ScenarioMarker[]): boolean => {
   if (marker.carrierUnitId) return false;
@@ -8658,7 +8932,7 @@ const canCarryMarker = (marker: ScenarioMarker, unit: Unit, markers: ScenarioMar
 export type TakeItemCandidate = {
   id: string;
   targetId: string;
-  kind: 'marker' | 'item';
+  kind: 'marker' | 'item' | 'well' | 'allyCrystals';
   hex: HexCoord;
   label: string;
 };
@@ -8772,6 +9046,51 @@ export const takeItemCandidates = (
       label: `Предмет: «${item.name}»`,
     });
   }
+  if (state.scenario === 'etherWells') {
+    const carried = unit.carriedCrystals ?? 0;
+    for (const marker of state.scenarioMarkers) {
+      if (
+        !marker.isWell ||
+        !pickupKeys.has(hexKey(marker.position)) ||
+        carried <= 0
+      ) {
+        continue;
+      }
+      candidates.push({
+        id: `well:${marker.id}`,
+        targetId: marker.id,
+        kind: 'well',
+        hex: { ...marker.position },
+        label: `Эфирный Колодец · сдать ${Math.min(
+          carried,
+          state.crystals[unit.player],
+        )} Кристалл(ов)`,
+      });
+    }
+    if (carried < crystalCarryLimit(unit)) {
+      for (const ally of state.units) {
+        if (
+          ally.id === unit.id ||
+          ally.player !== unit.player ||
+          ally.isItem ||
+          ally.hp <= 0 ||
+          ally.dead ||
+          !ally.deployed ||
+          (ally.carriedCrystals ?? 0) <= 0 ||
+          !pickupKeys.has(hexKey(ally.position))
+        ) {
+          continue;
+        }
+        candidates.push({
+          id: `crystals:${ally.id}`,
+          targetId: ally.id,
+          kind: 'allyCrystals',
+          hex: { ...ally.position },
+          label: `«${ally.name}» · ${ally.carriedCrystals} Кристалл(ов) Эфира`,
+        });
+      }
+    }
+  }
   return candidates;
 };
 
@@ -8798,7 +9117,13 @@ const isAttackableMarker = (
       hexDistance(hex, marker.position),
     ),
   );
-  return distance <= tile.range;
+  // «В Объятия Смерти»: Эфирная Нежить имеет «Покров Теней» — дистанционная
+  // атака может выбрать её только с 1 Гексона или ближе.
+  const range =
+    marker.kind === 'undead' && state.scenario === 'embraceOfDeath'
+      ? Math.min(tile.range, 1)
+      : tile.range;
+  return distance <= range;
 };
 
 const markerBlockedKeys = (
@@ -9839,15 +10164,17 @@ const resolveWhirlwindStep = (
     q: whirlwind.position.q + HEXSON_DIRS[directionIndex].q,
     r: whirlwind.position.r + HEXSON_DIRS[directionIndex].r,
   };
-  const forbidden = new Set(
-    state.scenario === 'source' ||
-      state.scenario === 'domination' ||
-      state.scenario === 'sabotage'
-      ? state.scenarioMarkers
-          .filter(marker => marker.kind === 'common')
-          .map(marker => hexKey(hexsonOf(marker.position, state.hexsonCenters)))
-      : [],
-  );
+    const forbidden = new Set(
+      state.scenario === 'source' ||
+        state.scenario === 'domination' ||
+        state.scenario === 'sabotage' ||
+        state.scenario === 'etherWells' ||
+        state.scenario === 'portals'
+        ? state.scenarioMarkers
+            .filter(marker => marker.kind === 'common')
+            .map(marker => hexKey(hexsonOf(marker.position, state.hexsonCenters)))
+        : [],
+    );
 
   let blockedBy: WhirlwindBlockReason | null = null;
   let to = whirlwind.position;
@@ -12621,10 +12948,84 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     let scenarioMarkers = state.scenarioMarkers;
     let units = state.units;
+    let stats = state.stats;
+    let crystals = state.crystals;
     const entries: string[] = [];
     let success = false;
 
-    if (candidate.kind === 'marker') {
+    if (candidate.kind === 'well') {
+      const marker = scenarioMarkers.find(
+        item => item.id === candidate.targetId,
+      );
+      const carried = unit.carriedCrystals ?? 0;
+      const amount = Math.min(
+        carried,
+        crystals[unit.player] ?? 0,
+        crystalCarryLimit(unit),
+      );
+      if (!marker?.isWell || amount <= 0) {
+        set({ pendingTakeItem: null });
+        log('«Взять предмет»: в Колодец нечего сдать.', 'Шаг 6');
+        return;
+      }
+      crystals = {
+        ...crystals,
+        [unit.player]: Math.max(0, (crystals[unit.player] ?? 0) - amount),
+      };
+      units = units.map(entry =>
+        entry.id === unit.id
+          ? {
+              ...entry,
+              carriedCrystals: Math.max(0, carried - amount),
+            }
+          : entry,
+      );
+      scenarioMarkers = scenarioMarkers.map(entry =>
+        entry.id === marker.id
+          ? { ...entry, wellCrystals: (entry.wellCrystals ?? 0) + amount }
+          : entry,
+      );
+      stats = {
+        ...stats,
+        [unit.player]: {
+          ...stats[unit.player],
+          wellCrystalsDeposited: stats[unit.player].wellCrystalsDeposited + amount,
+        },
+      };
+      entries.push(
+        `«Эфирные колодцы»: «${unit.name}» сдаёт ${amount} Кристалл(ов) Эфира в Колодец (${hexKey(marker.position)}).`,
+      );
+      success = true;
+    } else if (candidate.kind === 'allyCrystals') {
+      const ally = units.find(entry => entry.id === candidate.targetId);
+      const space =
+        crystalCarryLimit(unit) - (unit.carriedCrystals ?? 0);
+      const amount = Math.min(ally?.carriedCrystals ?? 0, space);
+      if (!ally || amount <= 0) {
+        set({ pendingTakeItem: null });
+        log('«Взять предмет»: у союзника нет Кристаллов для передачи.', 'Шаг 6');
+        return;
+      }
+      units = units.map(entry => {
+        if (entry.id === unit.id) {
+          return {
+            ...entry,
+            carriedCrystals: (entry.carriedCrystals ?? 0) + amount,
+          };
+        }
+        if (entry.id === ally.id) {
+          return {
+            ...entry,
+            carriedCrystals: (entry.carriedCrystals ?? 0) - amount,
+          };
+        }
+        return entry;
+      });
+      entries.push(
+        `«Эфирные колодцы»: «${unit.name}» принимает ${amount} Кристалл(ов) Эфира у «${ally.name}».`,
+      );
+      success = true;
+    } else if (candidate.kind === 'marker') {
       const marker = scenarioMarkers.find(
         item => item.id === candidate.targetId,
       );
@@ -12819,6 +13220,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         state.terrain,
       ),
       units,
+      stats,
+      crystals,
       activation: {
         ...activation,
         usage: {
@@ -12838,6 +13241,132 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
     addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
     if (isSideWiped(units)) get().finishMatch();
+  },
+
+  activateTorgvarPortal: () => {
+    const state = get();
+    if (state.scenario !== 'portals') return false;
+    const activation = state.activation;
+    const unit = activation
+      ? state.units.find(item => item.id === activation.unitId)
+      : undefined;
+    if (!activation || !unit || unit.hp <= 0 || unit.dead) return false;
+    if (unit.size === 'huge') {
+      log('Огромные Миниатюры игнорируют Порталы.', 'Шаг 6');
+      return false;
+    }
+    const tile = activation.selectedActionId
+      ? actionById(
+          unit,
+          activation.selectedActionId,
+          terrainAt(state.terrain, unit.position),
+        )
+      : undefined;
+    if (
+      !tile ||
+      !['step', 'run', 'rush', 'leap', 'raidMove'].includes(tile.kind)
+    ) {
+      log('Сначала выберите Действие движения, затем Портал.', 'Шаг 6');
+      return false;
+    }
+    const footprint = unitFootprint(unit, state.hexsonCenters);
+    const portal = state.scenarioMarkers.find(
+      marker =>
+        marker.isPortal &&
+        footprint.hexes.some(hex => hexKey(hex) === hexKey(marker.position)),
+    );
+    const pair = portal
+      ? state.scenarioMarkers.find(
+          marker =>
+            marker.isPortal &&
+            marker.id !== portal.id &&
+            marker.portalPairId === portal.portalPairId,
+        )
+      : undefined;
+    if (!portal || !pair) {
+      log('Миниатюра не находится на Порталe Торгвара.', 'Шаг 6');
+      return false;
+    }
+    const domain = (
+      Object.keys(state.faithByDomain[unit.player]) as DomainSlug[]
+    ).find(domainKey => state.faithByDomain[unit.player][domainKey] > 0);
+    if (!domain) {
+      log('Для прохода через Портал нужен 1 Маркер Веры.', 'Шаг 6');
+      return false;
+    }
+    const destination = isHexsonMover(unit.size)
+      ? hexsonOf(pair.position, state.hexsonCenters)
+      : pair.position;
+    const arrival = footprintAt(
+      unit,
+      destination,
+      state.hexsonCenters,
+      unit.orientation ?? 0,
+    );
+    if (
+      !arrival.hexes.every(inBounds) ||
+      arrival.hexes.some(hex => isCoverCell(state.terrain, hex))
+    ) {
+      log('Выход из Портала занят или не помещается.', 'Шаг 6');
+      return false;
+    }
+    const blocked = deployedUnits(state.units).some(
+      other =>
+        other.id !== unit.id &&
+        footprintsOverlap(
+          arrival,
+          unitFootprint(other, state.hexsonCenters),
+        ),
+    );
+    if (blocked) {
+      log('Выход из Портала занят другой Миниатюрой.', 'Шаг 6');
+      return false;
+    }
+    const faithByDomain = {
+      ...state.faithByDomain,
+      [unit.player]: {
+        ...state.faithByDomain[unit.player],
+        [domain]: state.faithByDomain[unit.player][domain] - 1,
+      },
+    };
+    const faithMarkers = {
+      ...state.faithMarkers,
+      [unit.player]: Math.max(0, state.faithMarkers[unit.player] - 1),
+    };
+    const units = state.units.map(item =>
+      item.id === unit.id ? { ...item, position: destination } : item,
+    );
+    set({
+      units,
+      faithByDomain,
+      faithMarkers,
+      scenarioMarkers: syncScenarioMarkers(
+        state.scenarioMarkers,
+        units,
+        state.hexsonCenters,
+        state.terrain,
+      ),
+      activation: {
+        ...activation,
+        usage: {
+          ...activation.usage,
+          actionIds: [...activation.usage.actionIds, tile.id],
+          timeSpent: activation.usage.timeSpent + tile.timeCost,
+        },
+        selectedActionId: null,
+        reachable: [],
+        targetIds: [],
+        selectedTargetId: null,
+        counterOptions: [],
+        pendingCounters: [],
+      },
+      reachable: [],
+    });
+    log(
+      `«Порталы»: «${unit.name}» проходит через Портал Торгвара за 1 Маркер Веры (${DOMAIN_LABEL[domain]}) и появляется в ${hexKey(destination)}.`,
+      'Шаг 6',
+    );
+    return true;
   },
 
   resolveWhirlwindHit: (context, domain, options = {}) => {
@@ -13234,6 +13763,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       | null = null;
     const entries = ['«' + card.name + '» разыграна за ' + cost + ' Веры.'];
+    // «Проводник Жизни»: эффекты Карты Бога разрешаются полностью, и только
+    // затем открываются передачи Жизней, вызванные этой Картой.
+    deferLifeConduitsForGodCard = true;
+    deferredLifeConduitTriggers = [];
     const applyDamage = (id: string, amount: number) => {
       const result = damageUnit({ ...state, units, stats }, id, amount);
       units = result.units;
@@ -15666,6 +16199,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         current.finishActivation();
       }
     }
+    deferLifeConduitsForGodCard = false;
+    const deferredConduits = deferredLifeConduitTriggers;
+    deferredLifeConduitTriggers = [];
+    for (const trigger of deferredConduits) {
+      enqueueLifeConduit(trigger);
+    }
     addLogs(entries.map(text => ({ text, step: 'Карты Богов' })));
     recordJournalEvent({
       type: 'god_card',
@@ -16080,6 +16619,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       data.activation = {
         ...hydratedActivation,
         selectedActionId: pendingChoice.payload.actionId,
+      };
+    }
+    // Новые поля статистики сценариев должны появиться и в старых снимках.
+    if (data.stats && typeof data.stats === 'object') {
+      const savedStats = data.stats as Partial<
+        Record<PlayerId, PlayerScenarioStats>
+      >;
+      data.stats = {
+        player1: { ...emptyStats(), ...(savedStats.player1 ?? {}) },
+        player2: { ...emptyStats(), ...(savedStats.player2 ?? {}) },
       };
     }
     // Снимок может быть сделан до первого Действия: откат Активации
@@ -16571,6 +17120,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
     if (
+      state.scenario === 'etherWells' &&
+      footprint.hexes.some(hex =>
+        state.scenarioMarkers.some(
+          marker => marker.isWell && hexKey(marker.position) === hexKey(hex),
+        ),
+      )
+    ) {
+      log('Миниатюра не может занимать Гекс с Эфирным Колодцем.', 'Шаг 3');
+      return false;
+    }
+    if (
       !zone ||
       !fitsInDeploymentZone(
         state,
@@ -17055,6 +17615,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('«Атака с Фланга»: выход выполняется в Фазе VI.', 'Фаза VI');
       return;
     }
+    if (state.scenario === 'breakthrough' && state.turn > 4) {
+      log(
+        '«Прорыв»: «Атака с Фланга» может выйти на поле только до 4-го Хода включительно.',
+        'Фаза VI',
+      );
+      return;
+    }
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || !unit.flankReady || unit.deployed || unit.dead) return;
     const options = flankEntryHexes(state, unit);
@@ -17120,6 +17687,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     const state = get();
     if (state.phase !== 'endOfTurn') {
       log('«Засада»: выход выполняется в Фазе VI.', 'Фаза VI');
+      return;
+    }
+    if (state.scenario === 'breakthrough' && state.turn > 4) {
+      log(
+        '«Прорыв»: «Засада» может выйти на поле только до 4-го Хода включительно.',
+        'Фаза VI',
+      );
       return;
     }
     const unit = state.units.find(item => item.id === unitId);
@@ -17348,7 +17922,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     let scenarioMarkers = state.scenarioMarkers;
     const sabotageLogs: string[] = [];
     const sabotageChargeQueues: Partial<Record<PlayerId, string[]>> = {};
-    if (state.scenario === 'sabotage') {
+    if (state.scenario === 'sabotage' || state.scenario === 'portals') {
       for (const player of ['player1', 'player2'] as PlayerId[]) {
         const eligible = roles.units.filter(
           unit =>
@@ -17698,6 +18272,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (!footprint.hexes.every(inBounds)) {
       log('След Миниатюры выходит за пределы поля.', 'Шаг 3');
+      return false;
+    }
+    if (
+      state.scenario === 'etherWells' &&
+      footprint.hexes.some(hex =>
+        state.scenarioMarkers.some(
+          marker => marker.isWell && hexKey(marker.position) === hexKey(hex),
+        ),
+      )
+    ) {
+      log('Миниатюра не может занимать Гекс с Эфирным Колодцем.', 'Резерв');
       return false;
     }
     const placementAllowed = highFlight
@@ -20040,10 +20625,24 @@ export const useGameStore = create<GameState>((set, get) => ({
     const manipulatorAbility = (working.abilities ?? []).find(candidate =>
       candidate.name.toUpperCase().includes('ОПТИЧЕСКИЙ МАНИПУЛЯТОР'),
     );
+    const manipulatorLevel = Number(
+      manipulatorAbility?.name.match(
+        /УР\.?(\d+)|УРОВЕНЬ\s*(\d+)/i,
+      )?.[1] ??
+        manipulatorAbility?.name.match(
+          /УР\.?(\d+)|УРОВЕНЬ\s*(\d+)/i,
+        )?.[2] ??
+        1,
+    );
+    const manipulatorRange = manipulatorLevel >= 2 ? 3 : 2;
     const opticalController = unitsForActivation.find(
       item =>
         item.id !== working.id &&
         item.player === working.player &&
+        item.hp > 0 &&
+        !item.dead &&
+        unitDistance(working, item, state.hexsonCenters) <=
+          manipulatorRange &&
         (item.abilities ?? []).some(candidate =>
           candidate.name.toUpperCase().includes('ОПТИЧЕСКИЙ КОНТРОЛЕР'),
         ),
@@ -20074,15 +20673,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             },
           ],
           payload: {
-            level: Number(
-              manipulatorAbility.name.match(
-                /УР\.?(\d+)|УРОВЕНЬ\s*(\d+)/i,
-              )?.[1] ??
-                manipulatorAbility.name.match(
-                  /УР\.?(\d+)|УРОВЕНЬ\s*(\d+)/i,
-                )?.[2] ??
-                1,
-            ),
+            level: manipulatorLevel,
             groupId: working.temporaryActivationGroupId,
           },
         },
@@ -24549,6 +25140,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       let faithByDomain = state.faithByDomain;
       const entries: string[] = [];
       let aetherCompassUsed = false;
+      let carriedCrystalsGained = 0;
       let pendingEthereal:
         | {
             context: EtherealContext;
@@ -24769,6 +25361,19 @@ export const useGameStore = create<GameState>((set, get) => ({
             entries.push(
               `«${unit.name}» исследует Вихрь: бросок ${describeDice(dice)} → успехов ${attackSuccesses}${doubled > 0 ? ` (Мастерство удваивает ${doubled})` : ''}; забрано ${taken.taken} Кристалл(ов) Эфира.`,
             );
+            if (state.scenario === 'etherWells') {
+              const capacity =
+                crystalCarryLimit(unit) - (unit.carriedCrystals ?? 0);
+              carriedCrystalsGained = Math.max(
+                0,
+                Math.min(capacity, taken.taken),
+              );
+              if (carriedCrystalsGained > 0) {
+                entries.push(
+                  `«Эфирные колодцы»: «${unit.name}» берёт с собой ${carriedCrystalsGained} Кристалл(ов) Эфира (вмещает ${crystalCarryLimit(unit)}).`,
+                );
+              }
+            }
           } else {
             entries.push(
               `«${unit.name}» исследует Вихрь, но свободного Эфира не осталось.`,
@@ -25014,6 +25619,12 @@ export const useGameStore = create<GameState>((set, get) => ({
             ...item,
             timeMarkers: item.timeMarkers - tile.timeCost,
             concentration: 0,
+            ...(item.id === unit.id && carriedCrystalsGained > 0
+              ? {
+                  carriedCrystals:
+                    (item.carriedCrystals ?? 0) + carriedCrystalsGained,
+                }
+              : {}),
             scenarioArtifact: carriedArtifact ?? item.scenarioArtifact,
             ...(carriedArtifacts.length > 0
               ? { scenarioArtifacts: carriedArtifacts }
@@ -27190,11 +27801,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       if (killed) {
         if (markerTarget.kind === 'undead') {
-          stats = creditUndeadKill(stats, {
-            ...(markerTarget.damageBy ?? {}),
-            [attacker.player]:
-              (markerTarget.damageBy?.[attacker.player] ?? 0) + damage,
-          });
+          stats = creditUndeadKill(
+            stats,
+            {
+              ...(markerTarget.damageBy ?? {}),
+              [attacker.player]:
+                (markerTarget.damageBy?.[attacker.player] ?? 0) + damage,
+            },
+            state.scenario,
+            markerTarget.transformedFrom,
+          );
         } else if (markerTarget.homeOwner) {
           stats = {
             ...stats,
@@ -28799,6 +29415,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       faithMarkers = pushed.faithMarkers;
       entries.push(...pushed.logs.map(text => createNewLog(text, 'Шаг 11')));
     }
+
+    // «Наступление»: после ближней атаки можно занять место цели.
+    const advance = applyAdvanceAfterAttack(
+      state,
+      units,
+      attacker.id,
+      target.id,
+      isMeleeAttack,
+    );
+    units = advance.units;
+    entries.push(
+      ...advance.logs.map(text => createNewLog(text, 'Шаг 11')),
+    );
 
     // «Атака в Группу Миниатюр» для Дистанционной Атаки: вторая цель
     // разрешается отдельным пошаговым окном после основной атаки.
@@ -31838,6 +32467,38 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разрешите текущие Карты Эфирных Явлений.', 'Эфирные Явления');
       return;
     }
+    let units = state.units;
+    let stats = state.stats;
+    const interactingUnit = state.units.find(
+      unit => unit.id === context.unitId,
+    );
+    // «Эфирная Одержимость»: первое взаимодействие не-Огромной миниатюры
+    // с Вихрем назначает её Первой Целью этого игрока.
+    if (
+      state.scenario === 'etherPossession' &&
+      interactingUnit &&
+      interactingUnit.size !== 'huge' &&
+      !state.stats[context.player].firstTargetAssigned
+    ) {
+      units = state.units.map(unit =>
+        unit.id === interactingUnit.id
+          ? { ...unit, scenarioRole: 'firstTarget' }
+          : unit,
+      );
+      stats = {
+        ...state.stats,
+        [context.player]: {
+          ...state.stats[context.player],
+          firstTargetAssigned: true,
+        },
+      };
+      addLogs([
+        {
+          text: `«Эфирная Одержимость»: «${interactingUnit.name}» становится Первой Целью ${playerTitle(context.player)}.`,
+          step: 'Эфирные Явления',
+        },
+      ]);
+    }
     const sides = etherealTable(allegiance, context.source);
     const deck = [...state.ethereal.deck];
     const unreturned = [...state.ethereal.unreturned];
@@ -31856,11 +32517,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       unreturned.push(card);
     }
     if (draws.length === 0) {
+      set({ units, stats });
       log('Колода Эфирных Явлений пуста — эффекты не разыграны.', 'Эфирные Явления');
       return;
     }
     const orderedDraws = orderEtherealDraws(draws);
     set({
+      units,
+      stats,
       ethereal: {
         ...state.ethereal,
         deck,
@@ -35423,8 +36087,54 @@ export const useGameStore = create<GameState>((set, get) => ({
             distance <= 0 ? 3 : distance <= 1 ? 2 : distance <= 2 ? 1 : 0;
           return level > best ? level : best;
         }, 0);
+      // «Кровь и Пламя»: если подходящей Миниатюры на роль нет, цель
+      // считается потерянной и приносит ПО оппоненту.
+      const missingLieutenant =
+        state.scenario === 'bloodAndFlame' &&
+        !state.units.some(
+          unit =>
+            unit.player === opponent && unit.scenarioRole === 'lieutenant',
+        )
+          ? 1
+          : 0;
+      const missingSergeant =
+        state.scenario === 'bloodAndFlame' &&
+        !state.units.some(
+          unit =>
+            unit.player === opponent && unit.scenarioRole === 'sergeant',
+        )
+          ? 1
+          : 0;
+      const enemyZoneCells = enemyZone
+        ? enemyZone.hexsons.flatMap(center => hexesOfHexson(center))
+        : [];
+      let breakthroughLevel: 0 | 1 | 2 | 3 = 0;
+      if (state.scenario === 'breakthrough' && enemyZoneCells.length > 0) {
+        for (const unit of onField) {
+          for (const hex of unitFootprint(unit, state.hexsonCenters).hexes) {
+            const distance = Math.min(
+              ...enemyZoneCells.map(cell => hexDistance(hex, cell)),
+            );
+            const level: 0 | 1 | 2 | 3 =
+              distance === 0 ? 3 : distance === 1 ? 2 : distance === 2 ? 1 : 0;
+            if (level > breakthroughLevel) breakthroughLevel = level;
+          }
+        }
+      }
+      const portalMarkers = markers.filter(marker => marker.isPortal);
+      const portalOccupants = onField.filter(unit =>
+        unitFootprint(unit, state.hexsonCenters).hexes.some(hex =>
+          portalMarkers.some(
+            marker => hexKey(marker.position) === hexKey(hex),
+          ),
+        ),
+      ).length;
       return {
         ...state.stats[player],
+        lieutenantKills:
+          state.stats[player].lieutenantKills + missingLieutenant,
+        sergeantKills:
+          state.stats[player].sergeantKills + missingSergeant,
         ...markerStats(player),
         // ПО за Кристаллы Эфира считаются по тем Маркерам, что есть
         // у игрока на конец сценария, а не по собранным за всю игру:
@@ -35446,6 +36156,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         // Сравниваем текущие Маркеры Веры и Эфира на конец сценария.
         faithEtherMarkers:
           state.faithMarkers[player] + state.crystals[player],
+        faithMarkers: state.faithMarkers[player],
+        breakthroughLevel,
+        portalOccupants,
         etherNodesCaptured: ownMarkers.filter(marker => marker.kind === 'common').length,
         artifacts: ownMarkers.filter(
           marker =>

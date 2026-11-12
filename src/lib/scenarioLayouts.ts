@@ -16,6 +16,9 @@ export type ScenarioWhirlwindPoint = ScenarioLayoutPoint & {
 export type ScenarioMarkerPoint = ScenarioLayoutPoint & {
   kind: ScenarioMarkerKind;
   owner?: PlayerId | null;
+  isWell?: boolean;
+  isPortal?: boolean;
+  portalPairId?: string;
 };
 
 /**
@@ -281,6 +284,61 @@ export const SCENARIO_LAYOUTS: Record<ScenarioId, ScenarioLayout> = {
     ],
     whirlwinds: [{ x: 0.5, y: 0.495, ether: 20, orientation: 1 }],
   },
+
+  etherPossession: {
+    zones: 'topBottom',
+    covers: [
+      { x: 0.19, y: 0.37 },
+      { x: 0.81, y: 0.37 },
+      { x: 0.5, y: 0.72 },
+    ],
+    whirlwinds: [
+      { x: 0.34, y: 0.3, ether: 3, orientation: 2 },
+      { x: 0.66, y: 0.3, ether: 3, orientation: 4 },
+      { x: 0.5, y: 0.62, ether: 3, orientation: 0 },
+    ],
+  },
+
+  breakthrough: {
+    zones: 'topBottom',
+    covers: [
+      { x: 0.25, y: 0.25 },
+      { x: 0.75, y: 0.25 },
+      { x: 0.5, y: 0.75 },
+    ],
+    whirlwinds: [
+      { x: 0.18, y: 0.5, ether: 3, orientation: 0 },
+      { x: 0.82, y: 0.5, ether: 3, orientation: 3 },
+      { x: 0.5, y: 0.5, ether: 3, orientation: 1 },
+    ],
+  },
+
+  etherWells: {
+    zones: 'leftRight',
+    covers: [
+      { x: 0.35, y: 0.25 },
+      { x: 0.65, y: 0.75 },
+    ],
+    whirlwinds: [
+      { x: 0.2, y: 0.25, ether: 3, orientation: 0 },
+      { x: 0.8, y: 0.25, ether: 3, orientation: 3 },
+      { x: 0.5, y: 0.5, ether: 3, orientation: 1 },
+    ],
+  },
+
+  portals: {
+    zones: 'topBottom',
+    covers: [
+      { x: 0.2, y: 0.35 },
+      { x: 0.8, y: 0.65 },
+      { x: 0.5, y: 0.2 },
+    ],
+    whirlwinds: [
+      { x: 0.32, y: 0.72, ether: 3, orientation: 2 },
+      { x: 0.68, y: 0.28, ether: 3, orientation: 5 },
+      { x: 0.5, y: 0.5, ether: 3, orientation: 1 },
+    ],
+  },
 };
 
 /**
@@ -332,5 +390,29 @@ export const SCENARIO_MARKERS: Partial<Record<ScenarioId, ScenarioMarkerPoint[]>
     { x: 0.764, y: 0.26, kind: 'common', owner: 'player1' },
     { x: 0.233, y: 0.743, kind: 'common', owner: 'player2' },
     { x: 0.701, y: 0.622, kind: 'common', owner: 'player2' },
+  ],
+  etherWells: [
+    { x: 0.25, y: 0.5, kind: 'common', owner: null, isWell: true },
+    { x: 0.75, y: 0.5, kind: 'common', owner: null, isWell: true },
+  ],
+  portals: [
+    { x: 0.2, y: 0.72, kind: 'common', owner: 'player1' },
+    { x: 0.8, y: 0.28, kind: 'common', owner: 'player2' },
+    {
+      x: 0.38,
+      y: 0.5,
+      kind: 'common',
+      owner: null,
+      isPortal: true,
+      portalPairId: 'torgvar',
+    },
+    {
+      x: 0.62,
+      y: 0.5,
+      kind: 'common',
+      owner: null,
+      isPortal: true,
+      portalPairId: 'torgvar',
+    },
   ],
 };

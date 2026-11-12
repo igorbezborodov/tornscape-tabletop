@@ -30,9 +30,11 @@ import { effectiveMovement } from './stateMarkers';
 import { isInWhirlwind } from './whirlwinds';
 import { deployedUnits } from './unitFactory';
 import { inBounds, isCoverCell, terrainAt } from './boardHelpers';
+import type { ScenarioId } from './scenarios';
 
 /** Поля состояния, нужные правилам движения, толчка и паники. */
 export type MovementState = {
+  scenario?: ScenarioId;
   hexsonCenters: Set<string>;
   units: Unit[];
   terrain: Map<string, TerrainData>;
@@ -68,11 +70,19 @@ export const movementProfile = (
 
   const coverAt = (footprint: ReturnType<typeof footprintAtAnchor>) =>
     footprint.hexes.some(hex => isCoverCell(state.terrain, hex));
+  const wellAt = (footprint: ReturnType<typeof footprintAtAnchor>) =>
+    state.scenario === 'etherWells' &&
+    footprint.hexes.some(hex =>
+      state.scenarioMarkers.some(
+        marker => marker.isWell && hexKey(marker.position) === hexKey(hex),
+      ),
+    );
 
   const canPass = (anchor: HexCoord): boolean => {
     const footprint = footprintAtAnchor(anchor);
     if (!footprint.hexes.every(inBounds)) return false;
     if (ignoreBlocking) return true;
+    if (wellAt(footprint)) return false;
     // Полёт-Уровень 2: перелёт через ландшафт и любые миниатюры.
     if (flightLevel(unit) >= 2) return true;
     if (coverAt(footprint) && unit.size !== 'huge' && flightLevel(unit) === 0) return false;
@@ -99,6 +109,7 @@ export const movementProfile = (
   const canStop = (anchor: HexCoord): boolean => {
     const footprint = footprintAtAnchor(anchor);
     if (!footprint.hexes.every(inBounds)) return false;
+    if (wellAt(footprint)) return false;
     // Полёт позволяет пролетать над ландшафтом, но не заканчивать на нём
     // движение. Огромная миниатюра может завершить движение на Объёмном
     // Ландшафте, разрушив его.

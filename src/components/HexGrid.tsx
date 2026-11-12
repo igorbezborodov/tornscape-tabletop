@@ -2279,13 +2279,17 @@ const HexGrid = () => {
                         ? null
                         : markerHere.isCharge
                           ? '💣'
-                          : artifactImage
-                            ? null
-                            : markerHere.artifactId
-                              ? '◆'
-                              : markerHere.kind === 'common'
+                          : markerHere.isPortal
+                            ? '🌀'
+                            : markerHere.isWell
+                              ? '⛲'
+                              : artifactImage
                                 ? null
-                                : SCENARIO_MARKER_ICON[markerHere.kind];
+                                : markerHere.artifactId
+                                  ? '◆'
+                                  : markerHere.kind === 'common'
+                                    ? null
+                                    : SCENARIO_MARKER_ICON[markerHere.kind];
                       const badgeX = x + HEX_SIZE * 0.58;
                       const badgeY = y - HEX_SIZE * 0.58;
                       const markerClipId = `marker-picture-${markerHere.id}`;
@@ -2294,9 +2298,13 @@ const HexGrid = () => {
                         : HEX_SIZE * 2.16;
                       const markerTitle = hidden
                         ? 'Закрытый маркер'
-                        : artifactImage
-                          ? (STONE_ARTIFACT_NAME[markerHere.artifactId ?? ''] ?? 'Маркер сценария')
-                          : SCENARIO_MARKER_LABEL[markerHere.kind];
+                        : markerHere.isPortal
+                          ? 'Портал Торгвара'
+                          : markerHere.isWell
+                            ? 'Эфирный Колодец'
+                            : artifactImage
+                              ? (STONE_ARTIFACT_NAME[markerHere.artifactId ?? ''] ?? 'Маркер сценария')
+                              : SCENARIO_MARKER_LABEL[markerHere.kind];
                       return (
                         <g>
                           <title>{`${markerTitle}${ownerSuffix}`}</title>
@@ -2667,7 +2675,11 @@ const HexGrid = () => {
                               ? 'Л'
                               : unit.scenarioRole === 'sergeant'
                                 ? 'С'
-                                : 'Ц'}
+                                : unit.scenarioRole === 'firstTarget'
+                                  ? '1'
+                                  : unit.scenarioRole === 'secondTarget'
+                                    ? '2'
+                                    : 'Ц'}
                           </text>
                         </g>
                       )}

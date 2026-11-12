@@ -1,7 +1,7 @@
 /**
  * Сценарии и Победные Очки.
  *
- * Глава «Сценарии» задаёт 16 сценариев. Общие правила для всех:
+ * Глава «Сценарии» задаёт 20 сценариев. Общие правила для всех:
  *  - максимум 10 Победных Очков (VP) у игрока;
  *  - Победные Очки не могут быть ниже 0;
  *  - «больше потерь» считается по сумме очков уничтоженных миниатюр;
@@ -64,6 +64,26 @@ export type PlayerScenarioStats = {
   etherUndeadKills: number;
   /** Уничтоженные Цели Охоты (сценарий «Дикая Охота»). */
   targetKills: number;
+  /** Уничтоженные Первые Цели противника («Эфирная Одержимость»). */
+  firstTargetKills: number;
+  /** Уничтоженные Вторые Цели противника («Эфирная Одержимость»). */
+  secondTargetKills: number;
+  /** Первая Цель уже назначена в этом сценарии. */
+  firstTargetAssigned: boolean;
+  /** Вторая Цель уже назначена в этом сценарии. */
+  secondTargetAssigned: boolean;
+  /** Уничтоженная Эфирная Нежить, возникшая из Второй Цели. */
+  possessionUndeadKills: number;
+  /** Лучший достигнутый уровень прорыва в зону противника (сценарий 18). */
+  breakthroughLevel: 0 | 1 | 2 | 3;
+  /** Кристаллы, сданные в Эфирные Колодцы. */
+  wellCrystalsDeposited: number;
+  /** Потерянные Маркеры противника («Порталы»). */
+  portalMarkersLost: number;
+  /** Союзники, занимающие Гексы с Порталами. */
+  portalOccupants: number;
+  /** Текущие Маркеры Веры без Кристаллов Эфира. */
+  faithMarkers: number;
   /** У игрока была назначена Цель Охоты (иначе условие выживания не даёт ПО). */
   huntTargetAssigned: boolean;
   /** Уничтоженные маркеры противника (сценарий «Саботаж»). */
@@ -97,6 +117,16 @@ export const emptyStats = (): PlayerScenarioStats => ({
   sergeantKills: 0,
   etherUndeadKills: 0,
   targetKills: 0,
+  firstTargetKills: 0,
+  secondTargetKills: 0,
+  firstTargetAssigned: false,
+  secondTargetAssigned: false,
+  possessionUndeadKills: 0,
+  breakthroughLevel: 0,
+  wellCrystalsDeposited: 0,
+  portalMarkersLost: 0,
+  portalOccupants: 0,
+  faithMarkers: 0,
   huntTargetAssigned: false,
   enemyMarkersDestroyed: 0,
   dominationPoints: 0,
@@ -119,7 +149,11 @@ export type ScenarioId =
   | 'domination'
   | 'sabotage'
   | 'whirlwindHunter'
-  | 'etherealMaelstrom';
+  | 'etherealMaelstrom'
+  | 'etherPossession'
+  | 'breakthrough'
+  | 'etherWells'
+  | 'portals';
 
 export type Scenario = {
   id: ScenarioId;
@@ -458,6 +492,108 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       (own.crystals > opp.crystals ? 2 : 0) +
       (!opp.leaderAlive ? 3 : 0) +
       moreLossesVp(own, opp, 2),
+  },
+
+  etherPossession: {
+    id: 'etherPossession',
+    number: 17,
+    name: 'Эфирная Одержимость',
+    summary: 'Первая и Вторая Цели; павшая Вторая Цель становится Эфирной Нежитью.',
+    conditions: [
+      '+1 если противник потерял свою Первую Цель',
+      '+2 если противник потерял свою Вторую Цель',
+      '+2 за убийство Эфирной Нежити, возникшей из Второй Цели',
+      '+2 за большее число снятых Эфирных Вихрей (при равенстве — по 1)',
+      '+1 за большее количество Маркеров Эфира',
+      '+1 за каждые 2 Кристалла Эфира (максимум 2)',
+    ],
+    vp: (own, opp) => {
+      const whirlwinds =
+        own.whirlwindsRemoved === opp.whirlwindsRemoved
+          ? 1
+          : own.whirlwindsRemoved > opp.whirlwindsRemoved
+            ? 2
+            : 0;
+      return (
+        own.firstTargetKills +
+        own.secondTargetKills * 2 +
+        own.possessionUndeadKills * 2 +
+        whirlwinds +
+        (own.crystals > opp.crystals ? 1 : 0) +
+        crystalsVp(own.crystals, 2, 2)
+      );
+    },
+  },
+
+  breakthrough: {
+    id: 'breakthrough',
+    number: 18,
+    name: 'Прорыв',
+    summary: 'Прорыв в Зону Расстановки противника до окончания четвёртого Хода.',
+    conditions: [
+      '+3 если союзник находится в Зоне Расстановки противника',
+      '+2 если союзник в Гексоне, смежном с этой Зоной',
+      '+1 если союзник в Гексоне на расстоянии 1 от этой Зоны',
+      '+1 если противник потерял больше миниатюр по стоимости',
+      '+1 за каждые 3 Кристалла Эфира (максимум 3)',
+    ],
+    vp: (own, opp) =>
+      own.breakthroughLevel +
+      moreLossesVp(own, opp, 1) +
+      crystalsVp(own.crystals, 3, 3),
+  },
+
+  etherWells: {
+    id: 'etherWells',
+    number: 19,
+    name: 'Эфирные колодцы',
+    summary: 'Перенос Кристаллов Эфира и сдача их в Эфирные Колодцы.',
+    conditions: [
+      '+4 если сдано больше Кристаллов Эфира (при равенстве — по 2)',
+      '+2 если снято больше Эфирных Вихрей (при равенстве — по 1)',
+      '+2 если ваш Лидер выжил',
+      '+2 если у вас больше Маркеров Веры',
+    ],
+    vp: (own, opp) => {
+      const wells =
+        own.wellCrystalsDeposited === opp.wellCrystalsDeposited
+          ? 2
+          : own.wellCrystalsDeposited > opp.wellCrystalsDeposited
+            ? 4
+            : 0;
+      const whirlwinds =
+        own.whirlwindsRemoved === opp.whirlwindsRemoved
+          ? 1
+          : own.whirlwindsRemoved > opp.whirlwindsRemoved
+            ? 2
+            : 0;
+      return (
+        wells +
+        whirlwinds +
+        (own.leaderAlive ? 2 : 0) +
+        (own.faithMarkers > opp.faithMarkers ? 2 : 0)
+      );
+    },
+  },
+
+  portals: {
+    id: 'portals',
+    number: 20,
+    name: 'Порталы',
+    summary: 'Порталы Торгвара, Эфирные Заряды и контроль над маркерами.',
+    conditions: [
+      '+4 за каждый потерянный Маркер Сценария противника',
+      '+2 если на Порталах больше союзников (при равенстве — по 1)',
+      '+2 за каждые 3 Кристалла Эфира (максимум 2)',
+    ],
+    vp: (own, opp) =>
+      own.portalMarkersLost * 4 +
+      (own.portalOccupants === opp.portalOccupants
+        ? 1
+        : own.portalOccupants > opp.portalOccupants
+          ? 2
+          : 0) +
+      crystalsVp(own.crystals, 3, 2),
   },
 };
 

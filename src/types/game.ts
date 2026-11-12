@@ -455,8 +455,15 @@ export type Unit = {
   ambushReady?: boolean;
   /** «Лесная Засада» дополнительно разрешает выход у Великого Аэнта. */
   forestAmbush?: boolean;
-  /** Роль в сценарии: Лейтенант/Сержант («Кровь и Пламя») или Цель Охоты. */
-  scenarioRole?: 'lieutenant' | 'sergeant' | 'huntTarget';
+  /** Роль в сценарии: Лейтенант/Сержант, Цель Охоты или Цель Одержимости. */
+  scenarioRole?:
+    | 'lieutenant'
+    | 'sergeant'
+    | 'huntTarget'
+    | 'firstTarget'
+    | 'secondTarget';
+  /** Сценарий «Эфирные колодцы»: Кристаллы Эфира, которые несёт миниатюра. */
+  carriedCrystals?: number;
   /** Артефакт сценария, который несёт миниатюра (пока действует его свойство). */
   scenarioArtifact?: ScenarioArtifactId;
   /** Все артефакты сценария у носителя: «Вместительный» может нести два. */
@@ -914,12 +921,22 @@ export type ScenarioMarker = {
   revealed?: boolean;
   /** Эфирный Заряд «Саботажа»: маркер переносится и взрывается в конце хода. */
   isCharge?: boolean;
+  /** «Эфирный Колодец»: в Гекс нельзя вставать, в него сдают Кристаллы. */
+  isWell?: boolean;
+  /** «Порталы»: маркер Торгвара, образующий пару с другим Порталом. */
+  isPortal?: boolean;
+  /** Общий ключ пары Порталов. */
+  portalPairId?: string;
+  /** Сколько Кристаллов Эфира сдано в Колодец. */
+  wellCrystals?: number;
   /** Защита и Жизни маркеров-пленников и Эфирной Нежити. */
   defense?: number;
   hp?: number;
   maxHp?: number;
   /** Накопленный урон по Эфирной Нежити (для распределения ПО). */
   damageBy?: Partial<Record<PlayerId, number>>;
+  /** Игрок, из Второй Цели которого возникла эта Эфирная Нежить. */
+  transformedFrom?: PlayerId;
 };
 
 /**
