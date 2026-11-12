@@ -211,6 +211,13 @@ if (!tailAfterBurrow.deployed) throw new Error('Хвост не появился
 if (hexKey(tailAfterBurrow.position) !== hexKey(headOldPosition)) {
   throw new Error('Хвост появился не в Гексоне Головы');
 }
+if (!state.pendingActivationGroupId?.startsWith('composite:')) {
+  throw new Error('После ухода Головы Хвост остался вне общей Активации');
+}
+store.getState().beginActivation(tail.id);
+if (store.getState().activation?.unitId !== tail.id) {
+  throw new Error('Хвост нельзя активировать сразу после появления');
+}
 
 // Выход на поверхность: окно «Взмаха» и удаление Хвоста.
 store.setState(current => ({

@@ -34496,11 +34496,22 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const current = activation.owner ?? state.currentPlayer;
     const opponent = otherPlayer(current);
-    const groupRemaining = state.pendingActivationGroupId
+    const completedGroupUnit =
+      units.find(item => item.id === activation.unitId) ??
+      state.units.find(item => item.id === activation.unitId);
+    // У Составной миниатюры вторая часть может появиться уже во время
+    // Активации (Хвост после «Уйти под землю»). Поэтому группу берём не
+    // только из заранее сохранённого pendingActivationGroupId.
+    const completedGroupId =
+      state.pendingActivationGroupId ??
+      (completedGroupUnit?.compositeGroupId
+        ? activationGroupIdOf(completedGroupUnit)
+        : null);
+    const groupRemaining = completedGroupId
       ? units.filter(
           item =>
             item.player === current &&
-            activationGroupIdOf(item) === state.pendingActivationGroupId &&
+            activationGroupIdOf(item) === completedGroupId &&
             item.id !== activation.unitId &&
             (item.deployed || item.airborne) &&
             !item.isItem &&
@@ -34510,9 +34521,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         )
       : [];
     const groupPending = groupRemaining.length > 0;
-    const groupLabel = activationGroupLabel(
-      state.units.find(item => item.id === activation.unitId),
-    );
+    const groupLabel = activationGroupLabel(completedGroupUnit);
     if (
       !groupPending &&
       (state.pendingActivationGroupId?.startsWith('officer:') ||
@@ -34553,7 +34562,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       units,
       stats,
       firstFinishedPlayer,
-      pendingActivationGroupId: groupPending ? state.pendingActivationGroupId : null,
+      pendingActivationGroupId: groupPending ? completedGroupId : null,
       scenarioMarkers: syncScenarioMarkers(
         state.scenarioMarkers,
         units,
