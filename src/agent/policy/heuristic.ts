@@ -35,6 +35,8 @@ import {
   attackDistance,
   footprintAt,
   footprintsOverlap,
+  footprintTouchesHexes,
+  regionAttackHexesForOrientation,
   unitDistance,
   unitFootprint,
   unitsAdjacent,
@@ -2237,6 +2239,43 @@ const combatUnitValue = (state: GameState, unit: Unit): number => {
   );
 };
 
+/** Выгода ориентации региона: урон врагам минус урон своим. */
+const regionOrientationScore = (
+  state: GameState,
+  orientation: number,
+): number => {
+  const activation = state.activation;
+  if (!activation?.selectedTargetId) return 0;
+  const attacker = unitById(state, activation.unitId);
+  const primary = unitById(state, activation.selectedTargetId);
+  if (!attacker || !primary) return 0;
+  const hexes = regionAttackHexesForOrientation(primary, orientation);
+  let value = 0;
+  for (const unit of state.units) {
+    if (
+      unit.id === attacker.id ||
+      unit.id === primary.id ||
+      unit.dead ||
+      unit.hp <= 0 ||
+      !unit.deployed ||
+      unit.reserve
+    ) {
+      continue;
+    }
+    if (
+      !footprintTouchesHexes(
+        unitFootprint(unit, state.hexsonCenters),
+        hexes,
+      )
+    ) {
+      continue;
+    }
+    const weight = unit.player === attacker.player ? -1.2 : 1;
+    value += weight * combatUnitValue(state, unit);
+  }
+  return value;
+};
+
 /** Насколько действие за Веру стоит отменять одноразовой Печатью. */
 const faithActionCancelImpact = (state: GameState): number => {
   const pending = state.pendingFaithAction;
@@ -3269,6 +3308,17 @@ const scoreCommandBase = (
             priors,
           )
         : 0;
+    case 'rotateRegionAttack':
+      return regionOrientationScore(state, command.orientation);
+    case 'confirmRegionAttack': {
+      const orientation = state.activation?.regionOrientation;
+      return (
+        1 +
+        (orientation !== undefined
+          ? regionOrientationScore(state, orientation)
+          : 0)
+      );
+    }
     case 'confirmAttack':
       return scoreConfirmAttack(state, command);
     case 'finishActivation':

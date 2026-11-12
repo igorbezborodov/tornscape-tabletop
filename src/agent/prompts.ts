@@ -15,6 +15,7 @@ import {
 } from '../types/game';
 import { currentSelection } from '../lib/selection';
 import { actionById } from '../lib/actions';
+import { regionAttackOrientation } from '../lib/footprint';
 import { hexKey } from '../lib/hex';
 import type { AgentOption, AgentPrompt } from './types';
 
@@ -48,6 +49,60 @@ const domainOptions = (domains: DomainSlug[]): AgentOption[] =>
     id: domain,
     label: DOMAIN_LABEL[domain],
   }));
+
+/** Окно выбора ориентации региона после выбора первичной цели. */
+const regionAttackPrompt = (
+  state: GameState,
+  player: PlayerId,
+  targetId: string,
+): AgentPrompt | null => {
+  const activation = state.activation;
+  if (
+    !activation ||
+    activation.selectedTargetId !== targetId ||
+    activation.targetConfirmed ||
+    activation.regionConfirmed ||
+    !activation.selectedActionId
+  ) {
+    return null;
+  }
+  const active = state.units.find(unit => unit.id === activation.unitId);
+  const target = state.units.find(unit => unit.id === targetId);
+  if (!active || !target) return null;
+  const tile = actionById(
+    active,
+    activation.selectedActionId,
+    state.terrain.get(hexKey(active.position)),
+  );
+  if (tile?.area !== 'region') return null;
+  const orientation =
+    activation.regionOrientation ??
+    regionAttackOrientation(target, active);
+  return makePrompt(state, {
+    kind: 'regionAttack',
+    player,
+    title: 'Атака по Региону: поверните и подтвердите зону',
+    required: true,
+    options: [
+      ...Array.from({ length: 6 }, (_, index) => ({
+        id: `orientation:${index}`,
+        label: `Ориентация ${index + 1}`,
+        detail:
+          index === orientation
+            ? 'Текущее положение региона'
+            : 'Повернуть регион в это положение',
+      })),
+      { id: 'confirm', label: 'Подтвердить регион' },
+    ],
+    payload: {
+      targetId,
+      actionId: activation.selectedActionId,
+      unitId: activation.unitId,
+      orientation,
+    },
+    suffix: `${targetId}:${orientation}`,
+  });
+};
 
 /**
  * Определяет, какой ввод сейчас ждёт движок и кому он принадлежит.
@@ -124,6 +179,12 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     const player =
       payloadPlayer ?? unit?.player ?? state.currentPlayer;
     if (payload.purpose === 'attackTarget' && selection.selectedId) {
+      const regionPrompt = regionAttackPrompt(
+        state,
+        player,
+        selection.selectedId,
+      );
+      if (regionPrompt) return regionPrompt;
       return makePrompt(state, {
         kind: 'attackConfirm',
         player,
@@ -1116,6 +1177,12 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
       activeUnit?.player ??
       state.currentPlayer;
     if (state.activation.selectedTargetId && !state.activation.targetConfirmed) {
+      const regionPrompt = regionAttackPrompt(
+        state,
+        owner,
+        state.activation.selectedTargetId,
+      );
+      if (regionPrompt) return regionPrompt;
       return makePrompt(state, {
         kind: 'attackConfirm',
         player: owner,

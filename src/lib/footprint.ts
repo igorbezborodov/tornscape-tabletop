@@ -175,30 +175,54 @@ export const minHexDistanceBetween = (a: Footprint, b: Footprint): number => {
 /**
  * Зона «Атаки по Региону»: Гекс первичной цели и два соседних Гекса,
  * образующих с ним треугольник из трёх попарно смежных Гексов
- * (схема в правилах). Из шести таких треугольников выбирается тот,
- * что дальше всего от атакующего, — зона уходит за цель.
+ * (схема в правилах). Атакующий выбирает одну из шести ориентаций;
+ * по умолчанию берётся треугольник, уходящий дальше всего от атакующего.
  */
-export const regionAttackHexes = (
+export const regionAttackHexesForOrientation = (
   primary: Unit,
-  reference?: Unit | null,
+  orientation: number,
 ): HexCoord[] => {
   const anchor = primary.position;
   const neighbors = hexNeighbors(anchor);
+  const raw = Number.isFinite(orientation) ? Math.round(orientation) : 0;
+  const index = ((raw % 6) + 6) % 6;
+  return [
+    anchor,
+    neighbors[index]!,
+    neighbors[(index + 1) % 6]!,
+  ];
+};
+
+/** Индекс треугольника региона, уходящего дальше всего от атакующего. */
+export const regionAttackOrientation = (
+  primary: Unit,
+  reference?: Unit | null,
+): number => {
+  const anchor = primary.position;
+  const neighbors = hexNeighbors(anchor);
   const target = reference?.position ?? anchor;
-  let best: HexCoord[] = [anchor, neighbors[0]!, neighbors[1]!];
+  let bestIndex = 0;
   let bestScore = -1;
   for (let index = 0; index < neighbors.length; index += 1) {
-    const first = neighbors[index]!;
-    const second = neighbors[(index + 1) % neighbors.length]!;
     const score =
-      hexDistance(first, target) + hexDistance(second, target);
+      hexDistance(neighbors[index]!, target) +
+      hexDistance(neighbors[(index + 1) % neighbors.length]!, target);
     if (score > bestScore) {
       bestScore = score;
-      best = [anchor, first, second];
+      bestIndex = index;
     }
   }
-  return best;
+  return bestIndex;
 };
+
+export const regionAttackHexes = (
+  primary: Unit,
+  reference?: Unit | null,
+): HexCoord[] =>
+  regionAttackHexesForOrientation(
+    primary,
+    regionAttackOrientation(primary, reference),
+  );
 
 /** Пересекается ли след Миниатюры с заданным набором Гексов. */
 export const footprintTouchesHexes = (

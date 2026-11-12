@@ -1,11 +1,17 @@
 /**
  * «Атака по Региону»: зона — три попарно смежных Гекса (Гекс первичной
- * цели и два соседних), а не всё в радиусе двух Гексонов.
+ * цели и два соседних), а не всё в радиусе двух Гексонов. После выбора
+ * цели атакующий вращает регион, подтверждает его, и только затем может
+ * подтвердить атаку; бот получает для этого отдельное окно.
  */
 import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
 import { hexDistance, hexKey, hexNeighbors } from '../src/lib/hex';
-import { regionAttackHexes } from '../src/lib/footprint';
+import { regionAttackHexesForOrientation, regionAttackOrientation } from '../src/lib/footprint';
 import { secondaryTargetCandidates, useGameStore } from '../src/store/gameStore';
+import { promptFor } from '../src/agent/prompts';
+import { applyAgentCommand, legalCommandsFor } from '../src/agent/legal';
+import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
+import { observationFor } from '../src/agent/observation';
 import type { ActionTile, HexCoord, Unit } from '../src/types/game';
 
 const store = useGameStore;
@@ -75,42 +81,74 @@ const bare = (unit: Unit, position: HexCoord): Unit => ({
 });
 
 const attacker = bare(attackerBase, center);
-const region = regionAttackHexes({ ...attacker, position: targetHex }, attacker);
-if (region.length !== 3) {
-  throw new Error(`Зона региона должна состоять из 3 Гексов, получено ${region.length}`);
-}
-if (!region.some(hex => same(hex, targetHex))) {
-  throw new Error('Зона региона не включает Гекс первичной цели');
-}
-for (const hex of region) {
-  const adjacent = hexNeighbors(targetHex).some(neighbor => same(neighbor, hex));
-  if (!same(hex, targetHex) && !adjacent) {
-    throw new Error(`Гекс ${hexKey(hex)} не смежен с целью`);
+const target = bare(targetBase, targetHex);
+const autoOrientation = regionAttackOrientation(target, attacker);
+const autoRegion = regionAttackHexesForOrientation(
+  target,
+  autoOrientation,
+);
+for (let orientation = 0; orientation < 6; orientation += 1) {
+  const region = regionAttackHexesForOrientation(target, orientation);
+  if (region.length !== 3) {
+    throw new Error(
+      `Зона региона должна состоять из 3 Гексов, получено ${region.length}`,
+    );
   }
-}
-for (let first = 0; first < region.length; first += 1) {
-  for (let second = first + 1; second < region.length; second += 1) {
-    if (hexDistance(region[first]!, region[second]!) !== 1) {
-      throw new Error('Три Гекса региона должны быть попарно смежны');
+  if (!region.some(hex => same(hex, targetHex))) {
+    throw new Error('Зона региона не включает Гекс первичной цели');
+  }
+  for (const hex of region) {
+    const adjacent = hexNeighbors(targetHex).some(neighbor =>
+      same(neighbor, hex),
+    );
+    if (!same(hex, targetHex) && !adjacent) {
+      throw new Error(`Гекс ${hexKey(hex)} не смежен с целью`);
+    }
+  }
+  for (let first = 0; first < region.length; first += 1) {
+    for (let second = first + 1; second < region.length; second += 1) {
+      if (hexDistance(region[first]!, region[second]!) !== 1) {
+        throw new Error('Три Гекса региона должны быть попарно смежны');
+      }
     }
   }
 }
 
-const regionKeys = new Set(region.map(hexKey));
-const secondaryHex = region.find(hex => free(hex))!;
-if (!secondaryHex) {
-  throw new Error('На поле нет свободного Гекса зоны для вторичной цели');
+// Берём соседний с целью Гекс, который не входит в регион по умолчанию:
+// после поворота вторичная цель должна попасть в зону, а до него — нет.
+const autoRegionKeys = new Set(autoRegion.map(hexKey));
+let secondaryHex: HexCoord | null = null;
+let chosenOrientation: number | null = null;
+for (const hex of hexNeighbors(targetHex)) {
+  if (!free(hex) || autoRegionKeys.has(hexKey(hex))) continue;
+  for (let orientation = 0; orientation < 6; orientation += 1) {
+    if (orientation === autoOrientation) continue;
+    if (
+      regionAttackHexesForOrientation(target, orientation).some(candidate =>
+        same(candidate, hex),
+      )
+    ) {
+      secondaryHex = hex;
+      chosenOrientation = orientation;
+      break;
+    }
+  }
+  if (secondaryHex !== null) break;
 }
+if (secondaryHex === null || chosenOrientation === null) {
+  throw new Error('Не найден соседний Гекс вне региона по умолчанию');
+}
+const chosenRegion = regionAttackHexesForOrientation(
+  target,
+  chosenOrientation,
+);
 const farHex = base.grid.find(hex => {
   if (!free(hex)) return false;
-  if (regionKeys.has(hexKey(hex))) return false;
-  return (
-    hexDistance(hex, targetHex) <= 2 &&
-    hexDistance(hex, center) <= 3
-  );
-})!;
+  if (hexDistance(hex, targetHex) !== 2) return false;
+  return !chosenRegion.some(candidate => same(candidate, hex));
+});
 if (!farHex) {
-  throw new Error('На поле нет цели рядом с зоной, но вне её');
+  throw new Error('На поле нет цели за пределами региона');
 }
 
 const regionTile: ActionTile = {
@@ -124,7 +162,6 @@ const regionTile: ActionTile = {
   area: 'region',
 };
 
-const target = bare(targetBase, targetHex);
 const secondary = bare(secondaryBase, secondaryHex);
 const far = bare(farBase, farHex);
 attacker.attackTiles = [regionTile];
@@ -148,8 +185,8 @@ store.setState({
     controller: 'player1',
     usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
     selectedActionId: regionTile.id,
-    selectedTargetId: target.id,
-    targetConfirmed: true,
+    selectedTargetId: null,
+    targetConfirmed: false,
     reachable: [],
     targetIds: [target.id],
     hazardsTriggered: [],
@@ -162,19 +199,117 @@ store.setState({
   matchFinished: false,
 });
 
-// Предпросмотр и бот используют тот же расчёт зоны.
+// После выбора цели регион подсвечивается в ориентации по умолчанию.
+store.getState().selectAttackTarget(target.id);
+let selectedState = store.getState();
+if (selectedState.activation?.regionOrientation !== autoOrientation) {
+  throw new Error('Регион не получил ориентацию по умолчанию');
+}
+if (selectedState.activation?.regionConfirmed !== false) {
+  throw new Error('Регион не должен быть подтверждён автоматически');
+}
+const regionPrompt = promptFor(selectedState);
+if (regionPrompt?.kind !== 'regionAttack') {
+  throw new Error(
+    `Бот не получил окно региона, получено «${regionPrompt?.kind ?? 'нет'}»`,
+  );
+}
+const regionCommands = legalCommandsFor(selectedState, 'player1');
+if (!regionCommands.some(command => command.type === 'rotateRegionAttack')) {
+  throw new Error('Боту недоступен поворот региона');
+}
+if (!regionCommands.some(command => command.type === 'confirmRegionAttack')) {
+  throw new Error('Боту недоступно подтверждение региона');
+}
+const heuristic = createHeuristicPolicy(7);
+const botDecision = heuristic({
+  state: selectedState,
+  observation: observationFor(selectedState, 'player1'),
+  prompt: regionPrompt,
+  commands: regionCommands,
+});
+if (botDecision?.command.type !== 'rotateRegionAttack') {
+  throw new Error(
+    `Бот не повернул регион: ${JSON.stringify(botDecision?.command)}`,
+  );
+}
+const botRegion = regionAttackHexesForOrientation(
+  target,
+  botDecision.command.orientation,
+);
+if (!botRegion.some(hex => same(hex, secondaryHex!))) {
+  throw new Error(
+    `Бот выбрал ориентацию без вторичной цели: ${botDecision.command.orientation}`,
+  );
+}
+
+const defaultCandidates = secondaryTargetCandidates(
+  selectedState,
+  attacker,
+  target,
+  regionTile,
+).area;
+const defaultCandidateIds = defaultCandidates.map(unit => unit.id);
+if (defaultCandidateIds.includes(secondary.id)) {
+  throw new Error('Цель вне региона по умолчанию попала в него до поворота');
+}
+
+// Атаку нельзя подтвердить, пока не выбран регион.
+store.getState().confirmAttack(target.id);
+selectedState = store.getState();
+if (selectedState.activation?.targetConfirmed) {
+  throw new Error('Цель подтвердилась до выбора региона');
+}
+if (selectedState.pendingAttackStage || selectedState.pendingAttack) {
+  throw new Error('Атака началась до подтверждения региона');
+}
+if (
+  !selectedState.logs.some(entry =>
+    entry.text.includes('Сначала выберите и подтвердите регион'),
+  )
+) {
+  throw new Error('Нет предупреждения о необходимости подтвердить регион');
+}
+
+store.getState().rotateRegionAttack(1);
+selectedState = store.getState();
+if (
+  selectedState.activation?.regionOrientation !==
+  (autoOrientation + 1) % 6
+) {
+  throw new Error('Кнопка поворота не изменила ориентацию региона');
+}
+applyAgentCommand({
+  type: 'rotateRegionAttack',
+  orientation: chosenOrientation,
+});
+selectedState = store.getState();
+if (selectedState.activation?.regionOrientation !== chosenOrientation) {
+  throw new Error('Точная ориентация региона не установилась');
+}
+
+// Предпросмотр и бот используют выбранную ориентацию.
 const candidates = secondaryTargetCandidates(
-  store.getState(),
+  selectedState,
   attacker,
   target,
   regionTile,
 ).area;
 const candidateIds = candidates.map(unit => unit.id);
 if (!candidateIds.includes(secondary.id)) {
-  throw new Error('Вторичная цель в зоне региона не попала в кандидаты');
+  throw new Error('Вторичная цель в выбранном регионе не попала в кандидаты');
 }
 if (candidateIds.includes(far.id)) {
-  throw new Error('Цель за пределами трёх Гексов попала в зону региона');
+  throw new Error('Цель за пределами региона попала в зону');
+}
+
+store.getState().confirmRegionAttack();
+selectedState = store.getState();
+if (!selectedState.activation?.regionConfirmed) {
+  throw new Error('Регион не подтвердился');
+}
+if (promptFor(selectedState)?.kind !== 'attackConfirm') {
+  throw new Error('После подтверждения региона бот не перешёл к атаке');
 }
 
 Math.random = () => 0;

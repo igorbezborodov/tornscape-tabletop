@@ -21,11 +21,18 @@ type CombatDockProps = {
   attacker?: Unit;
   target: Unit;
   targetConfirmed: boolean;
+  regionSelection?: {
+    orientation: number;
+    confirmed: boolean;
+    secondaryCount: number;
+  };
   forecast: AttackForecast | null;
   defenseChoice: 'defend' | 'evasion';
   defenderIsBot: boolean;
   secondaryCount: number;
   onDefenseChoice: (choice: 'defend' | 'evasion') => void;
+  onRotateRegion: (delta: number) => void;
+  onConfirmRegion: () => void;
   onConfirm: () => void;
   onOpenLog: () => void;
 };
@@ -47,11 +54,14 @@ const CombatDock = ({
   attacker,
   target,
   targetConfirmed,
+  regionSelection,
   forecast,
   defenseChoice,
   defenderIsBot,
   secondaryCount,
   onDefenseChoice,
+  onRotateRegion,
+  onConfirmRegion,
   onConfirm,
   onOpenLog,
 }: CombatDockProps) => {
@@ -153,6 +163,89 @@ const CombatDock = ({
           </span>
         ))}
       </div>
+
+      {regionSelection && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+            padding: '7px 9px',
+            borderRadius: 6,
+            border: regionSelection.confirmed
+              ? '1px solid #4f7a5a'
+              : '1px dashed #a98bd0',
+            background: regionSelection.confirmed
+              ? '#243b2f'
+              : '#312a45',
+          }}
+        >
+          <div style={{ lineHeight: 1.45 }}>
+            <b>Атака по Региону.</b>{' '}
+            {regionSelection.confirmed
+              ? 'Регион подтверждён.'
+              : 'Поверните треугольник из трёх Гексов и подтвердите его.'}
+            <div style={{ fontSize: 11, opacity: 0.82 }}>
+              Ориентация {regionSelection.orientation + 1}/6 · целей в зоне:{' '}
+              {regionSelection.secondaryCount}
+            </div>
+          </div>
+          {!regionSelection.confirmed && (
+            <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => onRotateRegion(-1)}
+                title="Повернуть регион в обратную сторону"
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: '1px solid #7a6a9a',
+                  background: '#40355a',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  fontSize: 15,
+                }}
+              >
+                ⟲
+              </button>
+              <button
+                type="button"
+                onClick={() => onRotateRegion(1)}
+                title="Повернуть регион"
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: '1px solid #7a6a9a',
+                  background: '#40355a',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  fontSize: 15,
+                }}
+              >
+                ⟳
+              </button>
+              <button
+                type="button"
+                onClick={onConfirmRegion}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: '1px solid #c9a227',
+                  background: '#5a4a1f',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  fontSize: 12,
+                  fontWeight: 'bold',
+                }}
+              >
+                Подтвердить регион
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <div
         style={{
@@ -298,18 +391,32 @@ const CombatDock = ({
           <button
             type="button"
             onClick={onConfirm}
+            disabled={Boolean(regionSelection && !regionSelection.confirmed)}
             style={{
               padding: '7px 13px',
               borderRadius: 6,
               border: 'none',
-              background: '#c9a227',
-              color: '#101820',
+              background:
+                regionSelection && !regionSelection.confirmed
+                  ? '#6a6250'
+                  : '#c9a227',
+              color:
+                regionSelection && !regionSelection.confirmed
+                  ? '#b9b1a0'
+                  : '#101820',
               fontWeight: 'bold',
-              cursor: 'pointer',
+              cursor:
+                regionSelection && !regionSelection.confirmed
+                  ? 'not-allowed'
+                  : 'pointer',
               fontSize: 13,
             }}
           >
-            {targetConfirmed ? 'Разрешить атаку' : 'Подтвердить цель'}
+            {regionSelection && !regionSelection.confirmed
+              ? 'Сначала подтвердите регион'
+              : targetConfirmed
+                ? 'Разрешить атаку'
+                : 'Подтвердить цель'}
           </button>
         </div>
       </div>

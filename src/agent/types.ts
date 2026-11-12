@@ -60,6 +60,7 @@ export type AgentPromptKind =
   | 'actionSelect'
   | 'movement'
   | 'attackTarget'
+  | 'regionAttack'
   | 'attackConfirm'
   | 'attackStage'
   | 'reaction'
@@ -172,6 +173,8 @@ export type AgentCommand =
   | { type: 'selectAction'; actionId: string }
   | { type: 'move'; to: HexCoord; path?: HexCoord[] }
   | { type: 'selectAttackTarget'; targetId: string }
+  | { type: 'rotateRegionAttack'; orientation: number }
+  | { type: 'confirmRegionAttack' }
   | {
       type: 'confirmAttack';
       targetId: string;

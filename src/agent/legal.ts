@@ -453,6 +453,21 @@ export const commandsForPrompt = (
       if (allAllies) commands.push({ type: 'finishActivation' });
       return commands;
     }
+    case 'regionAttack': {
+      const current =
+        typeof prompt.payload?.orientation === 'number'
+          ? prompt.payload.orientation
+          : state.activation?.regionOrientation;
+      return [
+        ...Array.from({ length: 6 }, (_, orientation) => orientation)
+          .filter(orientation => orientation !== current)
+          .map(orientation => ({
+            type: 'rotateRegionAttack' as const,
+            orientation,
+          })),
+        { type: 'confirmRegionAttack' as const },
+      ];
+    }
     case 'attackConfirm': {
       const targetId =
         typeof prompt.payload?.targetId === 'string'
@@ -1018,6 +1033,12 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
     case 'selectAttackTarget':
       store.selectAttackTarget(command.targetId);
       return true;
+    case 'rotateRegionAttack':
+      store.setRegionAttackOrientation(command.orientation);
+      return true;
+    case 'confirmRegionAttack':
+      store.confirmRegionAttack();
+      return true;
     case 'confirmAttack':
       store.confirmAttack(command.targetId, {
         evasion: command.evasion,
@@ -1087,6 +1108,18 @@ const applyPromptOption = (optionId: string): boolean => {
       return false;
     case 'attackStage':
       return applyAttackStageOption(state, optionId);
+    case 'regionAttack':
+      if (optionId === 'confirm') {
+        state.confirmRegionAttack();
+        return true;
+      }
+      if (optionId.startsWith('orientation:')) {
+        const orientation = Number(optionId.slice('orientation:'.length));
+        if (!Number.isFinite(orientation)) return false;
+        state.setRegionAttackOrientation(orientation);
+        return true;
+      }
+      return false;
     case 'step11':
       state.finishStep11();
       return true;

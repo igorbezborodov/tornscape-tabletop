@@ -82,6 +82,8 @@ import {
   orientationCount,
   reachableAnchors,
   regionAttackHexes,
+  regionAttackHexesForOrientation,
+  regionAttackOrientation,
   unitDistance,
   unitFootprint,
   unitsAdjacent,
@@ -3534,6 +3536,10 @@ type ActivationState = {
   multiTargetIds?: string[];
   /** Цель подтверждена; теперь можно заявлять Реакции и разрешать атаку. */
   targetConfirmed?: boolean;
+  /** Ориентация региона Атаки по Региону, выбранная атакующим. */
+  regionOrientation?: number;
+  /** Атакующий выбрал и подтвердил регион. */
+  regionConfirmed?: boolean;
   /** Окно Реакций защитника-человека, пока атакующий — бот. */
   humanReactionPending?: PlayerId;
   /** Кто может заявить Встречную Атаку по активной миниатюре. */
@@ -4192,6 +4198,12 @@ export type GameState = {
     },
   ) => boolean;
   selectAttackTarget: (targetId: string) => void;
+  /** Повернуть регион Атаки по Региону на указанное число шагов. */
+  rotateRegionAttack: (delta?: number) => void;
+  /** Задать точную ориентацию региона Атаки по Региону. */
+  setRegionAttackOrientation: (orientation: number) => void;
+  /** Подтвердить выбранный регион; после этого цель можно подтверждать. */
+  confirmRegionAttack: () => void;
   /** «Мультиатака»: выбрать/снять дополнительную цель до подтверждения. */
   toggleMultiTarget: (targetId: string) => void;
   /** Подтвердить текущий этап; skipAgility — отказаться от Шага 3/7. */
@@ -8001,7 +8013,14 @@ export const secondaryTargetCandidates = (
     const primaryHexson = hexKey(
       hexsonOf(primaryTarget.position, state.hexsonCenters),
     );
-    const regionHexes = regionAttackHexes(primaryTarget, attacker);
+    const chosenOrientation =
+      state.activation?.selectedTargetId === primaryTarget.id
+        ? state.activation.regionOrientation
+        : undefined;
+    const regionHexes =
+      chosenOrientation !== undefined
+        ? regionAttackHexesForOrientation(primaryTarget, chosenOrientation)
+        : regionAttackHexes(primaryTarget, attacker);
     // Атака по Площади/Региону/Полю задевает и союзников атакующего.
     area = otherUnits.filter(candidate => {
       if (tile.area === 'field') return true;
@@ -26578,6 +26597,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             .multi.slice(0, Math.max(0, tile.multi - 1))
             .map(unit => unit.id)
         : undefined;
+    const regionOrientation =
+      attacker && target && tile?.area === 'region'
+        ? regionAttackOrientation(target, attacker)
+        : undefined;
     const attackSelection = [...state.selectionStack]
       .reverse()
       .find(request => request.payload?.purpose === 'attackTarget');
@@ -26587,6 +26610,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         selectedTargetId: targetId,
         multiTargetIds: defaultMultiTargets,
         targetConfirmed: false,
+        regionOrientation,
+        regionConfirmed:
+          regionOrientation === undefined ? undefined : false,
         counterOptions: [],
         pendingCounters: [],
         humanReactionPending: undefined,
@@ -26598,7 +26624,144 @@ export const useGameStore = create<GameState>((set, get) => ({
         ? selectOption(state.selectionStack, targetId)
         : state.selectionStack,
     });
-    log('Цель выбрана. Подтвердите атаку или выберите другую цель.', 'Шаг 6');
+    log(
+      regionOrientation !== undefined
+        ? 'Цель выбрана. Поверните регион атаки и подтвердите его.'
+        : 'Цель выбрана. Подтвердите атаку или выберите другую цель.',
+      'Шаг 6',
+    );
+  },
+
+  rotateRegionAttack: (delta = 1) => {
+    const state = get();
+    const activation = state.activation;
+    if (
+      !activation ||
+      !activation.selectedTargetId ||
+      activation.regionConfirmed ||
+      activation.targetConfirmed
+    ) {
+      return;
+    }
+    const attacker = state.units.find(
+      unit => unit.id === activation.unitId,
+    );
+    const target = state.units.find(
+      unit => unit.id === activation.selectedTargetId,
+    );
+    const tile =
+      attacker && activation.selectedActionId
+        ? actionById(
+            attacker,
+            activation.selectedActionId,
+            state.terrain.get(hexKey(attacker.position)),
+          )
+        : undefined;
+    if (!attacker || !target || tile?.area !== 'region') return;
+    const step = Number.isFinite(delta) ? Math.round(delta) : 1;
+    const saved = activation.regionOrientation;
+    const current =
+      saved !== undefined && Number.isFinite(saved)
+        ? Math.round(saved)
+        : regionAttackOrientation(target, attacker);
+    const orientation = ((current + step) % 6 + 6) % 6;
+    set({
+      activation: {
+        ...activation,
+        regionOrientation: orientation,
+        regionConfirmed: false,
+      },
+    });
+    log(
+      `Регион атаки повёрнут: ориентация ${orientation + 1}/6.`,
+      'Шаг 6',
+    );
+  },
+
+  setRegionAttackOrientation: orientation => {
+    const state = get();
+    const activation = state.activation;
+    if (
+      !activation ||
+      !activation.selectedTargetId ||
+      activation.regionConfirmed ||
+      activation.targetConfirmed
+    ) {
+      return;
+    }
+    const attacker = state.units.find(
+      unit => unit.id === activation.unitId,
+    );
+    const target = state.units.find(
+      unit => unit.id === activation.selectedTargetId,
+    );
+    const tile =
+      attacker && activation.selectedActionId
+        ? actionById(
+            attacker,
+            activation.selectedActionId,
+            state.terrain.get(hexKey(attacker.position)),
+          )
+        : undefined;
+    if (!attacker || !target || tile?.area !== 'region') return;
+    const normalized =
+      Number.isFinite(orientation)
+        ? ((Math.round(orientation) % 6) + 6) % 6
+        : 0;
+    if (activation.regionOrientation === normalized) return;
+    set({
+      activation: {
+        ...activation,
+        regionOrientation: normalized,
+        regionConfirmed: false,
+      },
+    });
+    log(
+      `Регион атаки повёрнут: ориентация ${normalized + 1}/6.`,
+      'Шаг 6',
+    );
+  },
+
+  confirmRegionAttack: () => {
+    const state = get();
+    const activation = state.activation;
+    if (
+      !activation ||
+      !activation.selectedTargetId ||
+      activation.regionConfirmed ||
+      activation.targetConfirmed
+    ) {
+      return;
+    }
+    const attacker = state.units.find(
+      unit => unit.id === activation.unitId,
+    );
+    const target = state.units.find(
+      unit => unit.id === activation.selectedTargetId,
+    );
+    const tile =
+      attacker && activation.selectedActionId
+        ? actionById(
+            attacker,
+            activation.selectedActionId,
+            state.terrain.get(hexKey(attacker.position)),
+          )
+        : undefined;
+    if (!attacker || !target || tile?.area !== 'region') return;
+    const orientation =
+      activation.regionOrientation ??
+      regionAttackOrientation(target, attacker);
+    set({
+      activation: {
+        ...activation,
+        regionOrientation: orientation,
+        regionConfirmed: true,
+      },
+    });
+    log(
+      'Регион атаки подтверждён. Теперь подтвердите цель и разрешите атаку.',
+      'Шаг 6',
+    );
   },
 
   toggleMultiTarget: targetId => {
@@ -26842,6 +27005,19 @@ export const useGameStore = create<GameState>((set, get) => ({
     const legality = checkActionLegality(attacker, tile, activation.usage);
     if (!legality.allowed) {
       log(legality.reason ?? 'Атака недоступна.', 'Шаг 5');
+      return;
+    }
+
+    if (
+      tile.area === 'region' &&
+      target &&
+      activation.targetConfirmed !== true &&
+      activation.regionConfirmed !== true
+    ) {
+      log(
+        'Сначала выберите и подтвердите регион атаки.',
+        'Шаг 6',
+      );
       return;
     }
 
@@ -27934,7 +28110,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       const plannedArea = options.secondaryAreaTargets
         ? new Set(options.secondaryAreaTargets)
         : null;
-      const regionHexes = regionAttackHexes(target, attacker);
+      const regionHexes =
+        activation.selectedTargetId === target.id &&
+        activation.regionOrientation !== undefined
+          ? regionAttackHexesForOrientation(
+              target,
+              activation.regionOrientation,
+            )
+          : regionAttackHexes(target, attacker);
       const areaTargets = deployedUnits(units).filter(candidate => {
         if (
           candidate.id === target.id ||

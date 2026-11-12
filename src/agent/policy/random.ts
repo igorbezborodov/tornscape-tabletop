@@ -53,6 +53,10 @@ const describeCommand = (command: AgentCommand): string => {
       return `перемещение в ${command.to.q},${command.to.r}`;
     case 'selectAttackTarget':
       return `цель «${command.targetId}»`;
+    case 'rotateRegionAttack':
+      return `поворот региона ${command.orientation + 1}/6`;
+    case 'confirmRegionAttack':
+      return 'подтверждение региона атаки';
     case 'confirmAttack':
       return `подтверждение атаки по «${command.targetId}»`;
     case 'finishActivation':

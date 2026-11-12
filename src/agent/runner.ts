@@ -1151,6 +1151,11 @@ const fallbackCommand = (prompt: AgentPrompt): AgentCommand | null => {
       const unitId = Array.isArray(ids) && typeof ids[0] === 'string' ? ids[0] : null;
       return unitId ? { type: 'deployToReserve', unitId } : { type: 'finishDeployment' };
     }
+    case 'attackTarget':
+    case 'attackConfirm':
+      return null;
+    case 'regionAttack':
+      return { type: 'confirmRegionAttack' };
     case 'freeAttackPlan':
     case 'selection':
     case 'abilityChoice':

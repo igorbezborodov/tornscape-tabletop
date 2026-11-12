@@ -47,6 +47,7 @@ import CombatDock from './components/CombatDock';
 import { MiniStatusIcon, StateMarkerIcon } from './components/StatusIcon';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, secondaryTargetCandidates, sealSacrificeCandidatesFor, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
+import { regionAttackOrientation } from './lib/footprint';
 import { hungerReminder } from './lib/stateMarkers';
 import { ACTION_GROUP_LABEL, actionGroupFor, formatDicePoolDetailed } from './lib/actionPresentation';
 import { scenarioById, scoreMatch } from './lib/scenarios';
@@ -234,6 +235,8 @@ function App() {
     cancelActionSelection,
     toggleOverload,
     confirmAttack,
+    rotateRegionAttack,
+    confirmRegionAttack,
     toggleMultiTarget,
     continueAttack,
     rerollStagedAgility,
@@ -344,6 +347,21 @@ function App() {
           selectedAttackTile,
         )
       : { area: [], chain: [], multi: [] };
+  const regionSelection =
+    selectedAttackTile?.area === 'region' &&
+    active &&
+    selectedTarget &&
+    activation
+      ? {
+          orientation:
+            activation.regionOrientation ??
+            regionAttackOrientation(selectedTarget, active),
+          confirmed:
+            activation.regionConfirmed === true ||
+            activation.targetConfirmed === true,
+          secondaryCount: secondaryCandidates.area.length,
+        }
+      : undefined;
   const multiLimit = Math.max(
     0,
     (selectedAttackTile?.multi ?? 1) - 1,
@@ -1146,11 +1164,14 @@ function App() {
               attacker={active}
               target={selectedTarget}
               targetConfirmed={targetConfirmed}
+              regionSelection={regionSelection}
               forecast={attackForecast}
               defenseChoice={state.defenseChoice}
               defenderIsBot={targetDefenderIsBot}
               secondaryCount={secondaryTargets.length}
               onDefenseChoice={choice => state.setDefenseChoice(choice)}
+              onRotateRegion={delta => rotateRegionAttack(delta)}
+              onConfirmRegion={confirmRegionAttack}
               onConfirm={resolveCurrentAttack}
               onOpenLog={() => {
                 setLogOpen(open => !open);

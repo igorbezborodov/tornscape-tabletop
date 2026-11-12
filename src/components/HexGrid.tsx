@@ -9,8 +9,11 @@ import {
   isHexsonMover,
   minHexDistanceBetween,
   orientationCount,
+  regionAttackHexesForOrientation,
+  regionAttackOrientation,
   unitFootprint,
 } from '../lib/footprint';
+import { actionById } from '../lib/actions';
 import { zoneHexKeys } from '../lib/setup';
 import { deathFogHexKeysFor, deathFogRadiusForTurn } from '../lib/deathFog';
 import { hexChoiceKey } from '../lib/hexChoice';
@@ -1312,6 +1315,37 @@ const HexGrid = () => {
   );
   const isAttackPending = targetSet.size > 0;
 
+  // Регион Атаки по Региону: треугольник из трёх Гексов с центром в
+  // выбранной цели. Подсвечиваем его, пока атака не разрешена.
+  const regionAttackKeys = useMemo(() => {
+    const selectedTargetId = activation?.selectedTargetId;
+    if (!selectedTargetId || !activation?.selectedActionId) {
+      return new Set<string>();
+    }
+    const attacker = units.find(unit => unit.id === activation.unitId);
+    const primary = units.find(unit => unit.id === selectedTargetId);
+    if (!attacker || !primary) return new Set<string>();
+    const tile = actionById(
+      attacker,
+      activation.selectedActionId,
+      terrain.get(hexKey(attacker.position)),
+    );
+    if (tile?.area !== 'region') return new Set<string>();
+    const orientation =
+      activation.regionOrientation ??
+      regionAttackOrientation(primary, attacker);
+    return new Set(
+      regionAttackHexesForOrientation(primary, orientation).map(hexKey),
+    );
+  }, [
+    activation?.selectedTargetId,
+    activation?.selectedActionId,
+    activation?.regionOrientation,
+    activation?.unitId,
+    units,
+    terrain,
+  ]);
+
   const controllers = useAgentConfigStore(state => state.controllers);
   const agentPrompt = promptFor(gameState);
   const humanCanAct =
@@ -1610,6 +1644,7 @@ const HexGrid = () => {
     if (equipmentHexKeys.has(key)) fill = '#6a4f8a';
     if (smokeChargeKeys.has(key)) fill = '#5a6a78';
     if (abilityHexKeys.has(key)) fill = '#4a6fa8';
+    if (regionAttackKeys.has(key)) fill = '#5a3f6a';
     if (isTarget) fill = '#7a2a2a';
     // «Смещение»: все Гексы, куда цель может уйти.
     if (displacementOptionKeys.has(key)) fill = '#8a6a2f';
