@@ -196,6 +196,7 @@ function App() {
     activeUnitId,
     activation,
     pendingAttack,
+    pendingAreaTargets,
     pendingDisplacement,
     attemptDisplacementEvasion,
     acceptDisplacement,
@@ -994,6 +995,10 @@ function App() {
     pendingAttack ||
       (pendingTargetId && selectedTarget && selectedAttackTile),
   );
+  // Вторичные цели разрешаются по одной в том же месте, где шло окно
+  // основной атаки: применили урон — открылось окно следующей цели.
+  const areaTargetWindowOpen =
+    pendingAreaTargets.length > 0 && !pendingAttackStage;
   const compactChipStyle: React.CSSProperties = {
     width: 'auto',
     flex: '0 0 auto',
@@ -1158,7 +1163,7 @@ function App() {
               )}
             </div>
           )}
-          {!pendingAttack && pendingTargetId && selectedTarget && selectedAttackTile && (
+          {!pendingAttack && !areaTargetWindowOpen && pendingTargetId && selectedTarget && selectedAttackTile && (
             <CombatDock
               tile={selectedAttackTile}
               attacker={active}
@@ -1179,8 +1184,26 @@ function App() {
               }}
             />
           )}
+          {areaTargetWindowOpen && (
+            <div
+              style={{
+                flexShrink: 0,
+                maxHeight: '44vh',
+                overflowY: 'auto',
+                marginTop: 8,
+              }}
+            >
+              <AreaTargetPanel
+                key={`${pendingAreaTargets[0]?.targetId ?? 'none'}:${pendingAreaTargets.length}`}
+                onOpenLog={() => {
+                  setLogOpen(open => !open);
+                  setLegendOpen(false);
+                }}
+              />
+            </div>
+          )}
           {/* Результат атаки: 11 шагов */}
-          {pendingAttack && (
+          {pendingAttack && !areaTargetWindowOpen && (
             <div
               style={{
                 ...panelStyle,
@@ -2718,7 +2741,6 @@ function App() {
           )}
 
           <ActionRollPanel />
-          <AreaTargetPanel />
 
           {pendingStep11 && (
             <div

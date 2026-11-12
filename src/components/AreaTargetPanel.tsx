@@ -15,7 +15,7 @@ const dieButtonStyle = (selected: boolean) =>
     fontSize: 12,
   }) as const;
 
-const AreaTargetPanel = () => {
+const AreaTargetPanel = ({ onOpenLog }: { onOpenLog?: () => void }) => {
   const {
     pendingAreaTargets,
     pendingStep11,
@@ -59,21 +59,55 @@ const AreaTargetPanel = () => {
   return (
     <div
       style={{
-        background: '#202832',
-        border: '1px solid #b06a3a',
+        background: '#2a3a4d',
+        border: '1px solid #c9a227',
         borderRadius: 8,
-        padding: 14,
-        fontSize: 13,
+        padding: 16,
+        fontSize: 14,
         display: 'flex',
         flexDirection: 'column',
-        gap: 9,
+        gap: 10,
       }}
     >
-      <h3 style={{ margin: 0, fontSize: 17 }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
+        <div style={{ fontSize: 12, opacity: 0.75 }}>
+          Шаг 11 · Вторичная цель · осталось:{' '}
+          {pendingAreaTargets.length}
+        </div>
+        {onOpenLog && (
+          <button
+            type="button"
+            onClick={onOpenLog}
+            title="Открыть журнал партии"
+            style={{
+              padding: '3px 8px',
+              borderRadius: 6,
+              border: '1px solid #55708a',
+              background: '#2a3a4d',
+              color: '#fff',
+              cursor: 'pointer',
+              fontSize: 11,
+            }}
+          >
+            📜 Журнал
+          </button>
+        )}
+      </div>
+      <h3 style={{ margin: 0, fontSize: 19 }}>
         {pending.areaLabel}: «{pending.targetName}»
       </h3>
       <div style={{ opacity: 0.85 }}>
-        {pending.tileName} · Кубики Атаки:{' '}
+        {pending.attackerName} · {pending.tileName}
+      </div>
+      <div style={{ opacity: 0.85 }}>
+        Кубики Атаки:{' '}
         <b>
           {pending.attackDice
             .map(die => `${DIE_META[die.type].glyph} ${FACE_LABEL[die.face]}`)
@@ -200,6 +234,12 @@ const AreaTargetPanel = () => {
         </div>
       )}
 
+      <div style={{ fontSize: 11, opacity: 0.72 }}>
+        {pendingAreaTargets.length > 1
+          ? 'Окно закроется после применения урона — затем откроется следующая вторичная цель.'
+          : 'Это последняя вторичная цель. После применения урона окно закроется.'}
+      </div>
+
       <button
         type="button"
         disabled={Boolean(pendingStep11)}
@@ -214,7 +254,9 @@ const AreaTargetPanel = () => {
           fontSize: 14,
         }}
       >
-        Применить урон
+        {pendingAreaTargets.length > 1
+          ? 'Применить урон и перейти к следующей цели'
+          : 'Применить урон и закрыть окно'}
       </button>
     </div>
   );

@@ -215,5 +215,11 @@ if (allyAfter.hp >= 20) {
 if (!state.logs.some(entry => entry.text.includes('вторично') || entry.text.includes('Атака по Площади'))) {
   throw new Error('Нет записи об Атаке по Площади');
 }
+if (state.pendingAreaTargets.length > 0) {
+  throw new Error('Очередь вторичных целей не закрылась');
+}
+if (state.pendingAttack) {
+  throw new Error('Окно основной атаки не закрылось после вторичных целей');
+}
 
 console.log('OK area attack');

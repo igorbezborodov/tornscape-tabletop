@@ -26498,6 +26498,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       faithMarkers,
       faithByDomain,
       pendingAreaTargets: state.pendingAreaTargets.slice(1),
+      // После последней вторичной цели окно основной атаки закрывается:
+      // следующее окно откроется уже для нового Действия.
+      pendingAttack:
+        state.pendingAreaTargets.length === 1 && !state.pendingAttackStage
+          ? null
+          : state.pendingAttack,
     });
     addLogs(entries.map(text => ({ text, step: 'Шаг 11' })));
     if (isSideWiped(units)) {
