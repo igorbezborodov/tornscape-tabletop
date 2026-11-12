@@ -7,7 +7,7 @@
  * - вход из Резерва Хвост не создаёт.
  */
 import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
-import { hexKey, hexsonNeighbors } from '../src/lib/hex';
+import { hexDistance, hexKey, hexsonNeighbors } from '../src/lib/hex';
 import { useGameStore } from '../src/store/gameStore';
 
 const COMPOSITE = '\u0421\u041e\u0421\u0422\u0410\u0412\u041d\u0410\u042f \u041c\u0418\u041d\u0418\u0410\u0422\u042e\u0420\u0410';
@@ -238,17 +238,13 @@ const surfaceTile = store.getState().units
 if (!surfaceTile) throw new Error('Нет действия «Выйти на поверхность»');
 store.getState().selectAction(surfaceTile.id);
 state = store.getState();
-if (state.pendingAbilityChoice?.payload?.category !== 'tailSweep') {
-  throw new Error('Не открылось окно выбора «Взмаха Хвоста»');
+if (state.pendingAbilityChoice?.payload?.category === 'tailSweep') {
+  throw new Error('«Взмах Хвоста» не должен предлагаться при выходе Головы');
 }
-const skip = state.pendingAbilityChoice.options.find(option => option.id === 'skip');
-if (!skip) throw new Error('В окне «Взмаха» нет отказа');
-store.getState().resolveAbilityChoice('skip');
-state = store.getState();
 if (!state.pendingSurface) {
   console.log('SURFACE LOGS', state.logs.slice(0,6).map(l=>l.text));
   console.log('HEAD TILES', state.units.find(u=>u.id===head.id)?.attackTiles.map(t=>[t.id,t.kind,t.name]));
-  throw new Error('После окна «Взмаха» не открылся выбор Гекса');
+  throw new Error('Не открылся выбор Гекса для выхода');
 }
 const destination = state.pendingSurface.options[0]!;
 if (!store.getState().resolveSurfacePlacement(destination)) {
@@ -293,6 +289,12 @@ store.setState(current => ({
 }));
 
 // Повторный уход под землю переносит Хвост к новой позиции Головы.
+// Если рядом с Хвостом есть враг, перед переносом предлагается «Взмах Хвоста».
+const nearbyEnemy = state.units.find(unit => unit.player === 'player2')!;
+const adjacentToTail = base.grid.find(
+  hex => hexDistance(hex, tailAfterSurface.position) === 1,
+);
+if (!adjacentToTail) throw new Error('Нет Гекса рядом с Хвостом');
 store.setState(current => ({
   ...current,
   phase: 'activation',
@@ -300,9 +302,20 @@ store.setState(current => ({
   activeUnitId: null,
   activation: null,
   pendingAbilityChoice: null,
-  units: current.units.map(unit => ({
-    ...unit, activated: false, timeMarkers: 2,
-  })),
+  units: current.units.map(unit =>
+    unit.id === nearbyEnemy.id
+      ? {
+          ...unit,
+          deployed: true,
+          reserve: false,
+          position: adjacentToTail,
+          hp: 5,
+          dead: false,
+        }
+      : {
+          ...unit, activated: false, timeMarkers: 2,
+        },
+  ),
 }));
 store.getState().beginActivation(head.id);
 const burrowAgain = store.getState().units
@@ -310,6 +323,14 @@ const burrowAgain = store.getState().units
   .attackTiles.find(tile => tile.name.includes('УЙТИ ПОД ЗЕМЛЮ'));
 if (!burrowAgain) throw new Error('Нет повторного действия «Уйти под землю»');
 store.getState().selectAction(burrowAgain.id);
+state = store.getState();
+if (state.pendingAbilityChoice?.payload?.category !== 'tailSweep') {
+  throw new Error('Перед переносом Хвоста не предложен «Взмах Хвоста»');
+}
+if (state.pendingAbilityChoice.payload.resume !== 'burrow') {
+  throw new Error('«Взмах Хвоста» не продолжает уход под землю');
+}
+store.getState().resolveAbilityChoice('skip');
 state = store.getState();
 const tailAfterSecondBurrow = state.units.find(unit => unit.id === tail.id)!;
 if (

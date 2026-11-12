@@ -6741,13 +6741,10 @@ const damageUnit = (
  * врагов вокруг себя. Профиль карточки: Круговая атака, 2 Кубика Атаки
  * и 1 Мастерство, 3 урона, яд.
  */
-const tailSweep = (
-  state: GameState,
-  tail: Unit,
-): { units: Unit[]; stats: Record<PlayerId, PlayerScenarioStats>; logs: string[] } | null => {
-  if (!hasAbility(tail, 'ВЗМАХ ХВОСТА')) return null;
+const tailSweepEnemies = (state: GameState, tail: Unit): Unit[] => {
+  if (!hasAbility(tail, 'ВЗМАХ ХВОСТА')) return [];
   const tailFootprint = unitFootprint(tail, state.hexsonCenters);
-  const enemies = deployedUnits(state.units).filter(enemy => {
+  return deployedUnits(state.units).filter(enemy => {
     if (enemy.player === tail.player) return false;
     return (
       minHexDistanceBetween(
@@ -6756,6 +6753,14 @@ const tailSweep = (
       ) <= 1
     );
   });
+};
+
+const tailSweep = (
+  state: GameState,
+  tail: Unit,
+): { units: Unit[]; stats: Record<PlayerId, PlayerScenarioStats>; logs: string[] } | null => {
+  if (!hasAbility(tail, 'ВЗМАХ ХВОСТА')) return null;
+  const enemies = tailSweepEnemies(state, tail);
   if (enemies.length === 0) return null;
   let units = state.units;
   let stats = state.stats;
@@ -20670,6 +20675,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (logs.length > 0) {
         addLogs(logs.map(text => ({ text, step: 'Способность' })));
       }
+      if (
+        choice.payload?.resume === 'burrow' &&
+        typeof choice.payload?.actionId === 'string'
+      ) {
+        get().selectAction(choice.payload.actionId);
+        return;
+      }
       const headPart = state.units.find(
         item =>
           item.compositeRole === 'head' &&
@@ -23439,6 +23451,34 @@ export const useGameStore = create<GameState>((set, get) => ({
           item.compositeGroupId === unit.compositeGroupId &&
           !item.dead,
       );
+      if (
+        compositeTail?.deployed &&
+        !state.tailSweepSkip &&
+        tailSweepEnemies(state, compositeTail).length > 0
+      ) {
+        set({
+          pendingAbilityChoice: {
+            id: 'specialAction',
+            unitId: compositeTail.id,
+            player: unit.player,
+            title: '«Взмах Хвоста»',
+            description:
+              'Хвост покидает Гексон. Провести Круговую атаку: 2 Кубика Атаки + 1 Мастерство, 3 урона, яд?',
+            options: [
+              { id: 'perform', label: 'Провести «Взмах Хвоста»' },
+              { id: 'skip', label: 'Пропустить' },
+            ],
+            payload: {
+              category: 'tailSweep',
+              tailId: compositeTail.id,
+              resume: 'burrow',
+              actionId: tile.id,
+            },
+          },
+        });
+        return;
+      }
+      if (state.tailSweepSkip) set({ tailSweepSkip: false });
       const units = state.units.map(item => {
         if (item.id === unit.id) {
           return {
@@ -23546,32 +23586,6 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
-      const tailOnField = state.units.find(
-        item =>
-          item.compositeRole === 'tail' &&
-          item.compositeGroupId === unit.compositeGroupId &&
-          item.deployed &&
-          !item.dead,
-      );
-      if (tailOnField && !state.tailSweepSkip) {
-        set({
-          pendingAbilityChoice: {
-            id: 'specialAction',
-            unitId: tailOnField.id,
-            player: unit.player,
-            title: '«Взмах Хвоста»',
-            description:
-              'Хвост покидает Гексон. Провести Круговую атаку: 2 Кубика Атаки + 1 Мастерство, 3 урона, яд?',
-            options: [
-              { id: 'perform', label: 'Провести «Взмах Хвоста»' },
-              { id: 'skip', label: 'Пропустить' },
-            ],
-            payload: { category: 'tailSweep', tailId: tailOnField.id },
-          },
-        });
-        return;
-      }
-      if (state.tailSweepSkip) set({ tailSweepSkip: false });
       const lindwurm = hasLindwurmBody(unit);
       const tail = state.scenarioMarkers.find(
         marker =>
