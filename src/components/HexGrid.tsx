@@ -854,6 +854,23 @@ const HexGrid = () => {
     [phase, setupStage, activeUnitId, currentPlayer, units],
   );
 
+  /** Миниатюры под землёй не видны на поле, поэтому выбираются панелью. */
+  const undergroundUnits = useMemo(
+    () =>
+      phase === 'activation' && setupStage === 'complete' && !activeUnitId
+        ? units.filter(
+            item =>
+              item.underground &&
+              !item.dead &&
+              item.hp > 0 &&
+              !item.activated &&
+              item.player === currentPlayer &&
+              !item.isItem,
+          )
+        : [],
+    [phase, setupStage, activeUnitId, currentPlayer, units],
+  );
+
   /** Гексы зон расстановки: подсвечиваются до завершения Шага 3. */
   const zoneOwnerByHex = useMemo(() => {
     const map = new Map<string, Unit['player'] | null>();
@@ -3540,6 +3557,46 @@ const HexGrid = () => {
               }}
             >
               {item.name} — Удар с Небес
+            </button>
+          ))}
+        </div>
+      )}
+
+      {undergroundUnits.length > 0 && (
+        <div
+          style={{
+            position: 'absolute',
+            top: airborneUnits.length > 0 ? 105 : 12,
+            left: 12,
+            background: 'rgba(15, 24, 34, 0.94)',
+            border: '1px solid #8a6a3a',
+            borderRadius: 8,
+            padding: 10,
+            fontSize: 12,
+            color: '#f0d9a0',
+          }}
+        >
+          <div style={{ fontWeight: 'bold', marginBottom: 6 }}>Под землёй</div>
+          {undergroundUnits.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => beginActivation(item.id)}
+              style={{
+                display: 'block',
+                width: '100%',
+                textAlign: 'left',
+                marginBottom: 4,
+                padding: '6px 8px',
+                borderRadius: 5,
+                border: '1px solid #8a6a3a',
+                background: '#4a3f1f',
+                color: '#fff',
+                cursor: 'pointer',
+                fontSize: 12,
+              }}
+            >
+              {item.name} — Выйти на поверхность
             </button>
           ))}
         </div>
