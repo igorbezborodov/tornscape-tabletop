@@ -4860,7 +4860,7 @@ const activationGroupIdOf = (unit: Unit): string | null =>
   unit.temporaryActivationGroupId ??
   unit.linkGroupId ??
   unit.coActivationGroupId ??
-  null;
+  (unit.compositeGroupId ? `composite:${unit.compositeGroupId}` : null);
 
 const activationGroupOf = (units: Unit[], unit: Unit): Unit[] => {
   const groupId = activationGroupIdOf(unit);
@@ -4872,9 +4872,11 @@ const activationGroupOf = (units: Unit[], unit: Unit): Unit[] => {
 };
 
 const activationGroupLabel = (unit: Unit | undefined): string =>
-  unit?.coActivationGroupId || unit?.temporaryActivationGroupId
-    ? 'Совместная Активация'
-    : 'Связанная группа';
+  unit?.compositeGroupId
+    ? 'Составная миниатюра'
+    : unit?.coActivationGroupId || unit?.temporaryActivationGroupId
+      ? 'Совместная Активация'
+      : 'Связанная группа';
 
 /** Союзники, которых карточные правила тянут в общее окно Активации. */
 const autoActivationCompanionsFor = (
@@ -11814,20 +11816,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
     }
 
-    const tailPart = state.units.find(
-      item =>
-        item.compositeRole === 'tail' &&
-        item.compositeGroupId === unit.compositeGroupId &&
-        item.deployed,
-    );
-    if (tailPart) {
-      units = units.map(item =>
-        item.id === tailPart.id
-          ? { ...item, deployed: false, reserve: false, onPlatform: false }
-          : item,
-      );
-    }
-
+    // Хвост остаётся на месте, где Голова ушла под землю. Он не исчезает
+    // при выходе Головы: следующее «Уйти под землю» перенесёт его к новой
+    // позиции Головы.
     set({
       units,
       stats,
@@ -36338,23 +36329,14 @@ const syncCompositeHealth = (
     let canonical: number | null = null;
     if (prevHead && head.hp !== prevHead.hp) canonical = head.hp;
     else if (prevTail && tail.hp !== prevTail.hp) canonical = tail.hp;
-    let canonicalTime: number | null = null;
-    if (prevHead && head.timeMarkers !== prevHead.timeMarkers) {
-      canonicalTime = head.timeMarkers;
-    } else if (prevTail && tail.timeMarkers !== prevTail.timeMarkers) {
-      canonicalTime = tail.timeMarkers;
-    }
-    if (canonical === null && canonicalTime === null) return unit;
+    if (canonical === null) return unit;
     const maxHp = Math.max(head.maxHp, tail.maxHp);
-    const nextHp = canonical === null ? unit.hp : canonical;
-    const clampedHp = Math.max(0, Math.min(nextHp, maxHp));
+    const clampedHp = Math.max(0, Math.min(canonical, maxHp));
     const dead = clampedHp <= 0 || head.dead || tail.dead;
-    const nextTime = canonicalTime ?? unit.timeMarkers;
     if (
       unit.hp === clampedHp &&
       unit.maxHp === maxHp &&
-      unit.dead === dead &&
-      unit.timeMarkers === nextTime
+      unit.dead === dead
     ) {
       return unit;
     }
@@ -36364,7 +36346,6 @@ const syncCompositeHealth = (
       hp: clampedHp,
       maxHp,
       dead,
-      timeMarkers: nextTime,
     };
   });
   return changed ? units : null;

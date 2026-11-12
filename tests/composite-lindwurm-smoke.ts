@@ -2,8 +2,8 @@
  * Составная миниатюра Линдвурма по принятым решениям:
  * - во время расстановки выставляется только Голова;
  * - Хвост появляется вместо Головы, когда Голова уходит под землю;
- * - при выходе на поверхность Хвост исчезает, и разыгрывается окно «Взмаха»;
- * - у частей общий запас Жизней и общие Маркеры Времени;
+ * - при выходе на поверхность Хвост остаётся на месте ухода под землю;
+ * - у частей общий запас Жизней, но раздельные Маркеры Времени;
  * - вход из Резерва Хвост не создаёт.
  */
 import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
@@ -149,23 +149,35 @@ if (state.scenarioMarkers.some(marker => marker.kind === 'lindwurmTail')) {
   throw new Error('Создан старый маркер Хвоста вместо реальной второй карточки');
 }
 
-// Общие Жизни и общие Маркеры Времени.
+// Общие Жизни, но собственные Маркеры Времени у каждой части.
 state = store.getState();
 store.setState(current => ({
   units: current.units.map(unit =>
-    unit.id === head.id ? { ...unit, hp: 20, timeMarkers: 2 } : unit,
+    unit.id === head.id
+      ? { ...unit, hp: 20, timeMarkers: 1 }
+      : unit.id === tail.id
+        ? { ...unit, timeMarkers: 2 }
+        : unit,
   ),
 }));
 state = store.getState();
 const tailNow = state.units.find(unit => unit.id === tail.id)!;
 if (tailNow.hp !== 20) throw new Error('Урон Головы не перешёл на Хвост');
+if (
+  state.units.find(unit => unit.id === head.id)!.timeMarkers !== 1 ||
+  tailNow.timeMarkers !== 2
+) {
+  throw new Error('Маркеры Времени Головы и Хвоста должны быть раздельными');
+}
 store.setState(current => ({
   units: current.units.map(unit =>
     unit.id === tail.id ? { ...unit, timeMarkers: 1 } : unit,
   ),
 }));
-if (store.getState().units.find(unit => unit.id === head.id)!.timeMarkers !== 1) {
-  throw new Error('Маркеры Времени частей не общие');
+if (
+  store.getState().units.find(unit => unit.id === head.id)!.timeMarkers !== 1
+) {
+  throw new Error('Маркер Времени Хвоста изменил Маркеры Головы');
 }
 
 // Уход под землю: Хвост появляется вместо Головы.
@@ -233,8 +245,71 @@ if (!store.getState().resolveSurfacePlacement(destination)) {
   throw new Error('Голова не вышла на поверхность');
 }
 state = store.getState();
-if (state.units.find(unit => unit.id === tail.id)!.deployed) {
-  throw new Error('Хвост остался на поле после выхода Головы');
+const tailAfterSurface = state.units.find(unit => unit.id === tail.id)!;
+if (!tailAfterSurface.deployed) {
+  throw new Error('Хвост исчез после выхода Головы');
+}
+if (hexKey(tailAfterSurface.position) !== hexKey(headOldPosition)) {
+  throw new Error('Хвост сдвинулся с места, где Голова ушла под землю');
+}
+const headAfterSurface = state.units.find(unit => unit.id === head.id)!;
+if (hexKey(headAfterSurface.position) !== hexKey(destination)) {
+  throw new Error('Голова вышла не в выбранный Гекс');
+}
+
+// Состояния частей независимы: они не переносятся между Головой и Хвостом.
+store.setState(current => ({
+  units: current.units.map(unit =>
+    unit.id === head.id
+      ? { ...unit, stateMarkers: ['bleeding'] }
+      : unit.id === tail.id
+        ? { ...unit, stateMarkers: ['poisoned'] }
+        : unit,
+  ),
+}));
+state = store.getState();
+if (
+  !state.units.find(unit => unit.id === head.id)!.stateMarkers.includes('bleeding') ||
+  state.units.find(unit => unit.id === head.id)!.stateMarkers.includes('poisoned') ||
+  !state.units.find(unit => unit.id === tail.id)!.stateMarkers.includes('poisoned') ||
+  state.units.find(unit => unit.id === tail.id)!.stateMarkers.includes('bleeding')
+) {
+  throw new Error('Маркеры Состояний Головы и Хвоста смешались');
+}
+store.setState(current => ({
+  units: current.units.map(unit =>
+    unit.id === head.id ? { ...unit, stateMarkers: [] } : unit,
+  ),
+}));
+
+// Повторный уход под землю переносит Хвост к новой позиции Головы.
+store.setState(current => ({
+  ...current,
+  phase: 'activation',
+  currentPlayer: 'player1',
+  activeUnitId: null,
+  activation: null,
+  pendingAbilityChoice: null,
+  units: current.units.map(unit => ({
+    ...unit, activated: false, timeMarkers: 2,
+  })),
+}));
+store.getState().beginActivation(head.id);
+const burrowAgain = store.getState().units
+  .find(unit => unit.id === head.id)!
+  .attackTiles.find(tile => tile.name.includes('УЙТИ ПОД ЗЕМЛЮ'));
+if (!burrowAgain) throw new Error('Нет повторного действия «Уйти под землю»');
+store.getState().selectAction(burrowAgain.id);
+state = store.getState();
+const tailAfterSecondBurrow = state.units.find(unit => unit.id === tail.id)!;
+if (
+  !tailAfterSecondBurrow.deployed ||
+  hexKey(tailAfterSecondBurrow.position) !== hexKey(destination)
+) {
+  throw new Error('Хвост не переместился к новой позиции Головы');
+}
+if (!tailAfterSecondBurrow.stateMarkers.includes('poisoned')) {
+  throw new Error('Маркер Состояния Хвоста потерялся при переносе');
 }
 
 console.log('composite-lindwurm-smoke: ok');
