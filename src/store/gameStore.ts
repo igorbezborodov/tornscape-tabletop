@@ -16475,6 +16475,13 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || unit.deployed || unit.reserve) return false;
+    if (unit.compositeRole === 'tail') {
+      log(
+        'Хвост Составной миниатюры выставляется только вместе с Головой после «Уйти под землю».',
+        'Шаг 3',
+      );
+      return false;
+    }
     if (unit.isItem) {
       log(
         'Миниатюры-предметы выставляются автоматически вместе с Походным Снаряжением.',

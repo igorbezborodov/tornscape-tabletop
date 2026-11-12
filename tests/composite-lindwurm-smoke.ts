@@ -138,6 +138,9 @@ store.setState({
   pendingTakeItem: null,
   pendingWhirlwindDomain: null,
 });
+if (store.getState().deployUnit(tail.id, headHex)) {
+  throw new Error('Хвост ошибочно разрешено выставлять отдельно от Головы');
+}
 if (!store.getState().deployUnit(head.id, headHex)) {
   throw new Error('Голова не выставилась');
 }

@@ -347,6 +347,7 @@ const HexGrid = () => {
       item =>
         item.player === deployingPlayer &&
         !item.isItem &&
+        item.compositeRole !== 'tail' &&
         !item.deployed &&
         !item.reserve &&
         !item.ambushReady &&

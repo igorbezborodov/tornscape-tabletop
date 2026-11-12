@@ -677,6 +677,7 @@ const commandsForDeployment = (
     unit =>
       unit.player === prompt.player &&
       !unit.isItem &&
+      unit.compositeRole !== 'tail' &&
       !unit.deployed &&
       !unit.reserve &&
       !unit.flankReady &&
