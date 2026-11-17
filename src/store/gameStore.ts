@@ -31049,12 +31049,138 @@ export const useGameStore = create<GameState>((set, get) => ({
         `«${actionTile.name}»: Реакция отыграна без дополнительного эффекта.`,
       );
     }
-    units = units.map(item =>
-      item.id === unit.id
-        ? { ...item, activated: true, timeMarkers: Math.max(0, item.timeMarkers - actionTile.timeCost) }
-        : item,
-    );
-    set({ units, activation: withoutUnitCounter(state.activation) });
+    // «Засада», «Бегство» и подобные Реакции могут увести цель из
+    // дистанции или видимости уже заявленной Атаки. Атакующий успел
+    // потратить Действие, но бросок атаки не выполняется.
+    let cancelledAttack: { tile: ActionTile; reason: string } | null = null;
+    const attackActivation = state.activation;
+    const activeNow = units.find(item => item.id === active.id);
+    const reactingNow = units.find(item => item.id === unit.id);
+    if (
+      attackActivation?.selectedTargetId === unit.id &&
+      attackActivation.selectedActionId &&
+      activeNow &&
+      reactingNow &&
+      !activeNow.dead &&
+      activeNow.hp > 0
+    ) {
+      const attackTile = actionById(
+        activeNow,
+        attackActivation.selectedActionId,
+        terrainAt(state.terrain, activeNow.position),
+      );
+      if (
+        attackTile &&
+        (attackTile.kind === 'meleeAttack' ||
+          attackTile.kind === 'rangedAttack')
+      ) {
+        const attackKind =
+          attackTile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+        const distance = attackDistance(
+          activeNow,
+          reactingNow,
+          state.hexsonCenters,
+          attackKind,
+        );
+        const maxRange = targetMaxRange(
+          reactingNow,
+          attackTile.range,
+          attackKind,
+        );
+        const visible = canSeeInState(
+          state,
+          activeNow,
+          reactingNow,
+        ).visible;
+        if (distance > maxRange) {
+          cancelledAttack = {
+            tile: attackTile,
+            reason: `«${reactingNow.name}» вышла из дистанции атаки «${attackTile.name}» (${distance} > ${maxRange}).`,
+          };
+        } else if (!visible) {
+          cancelledAttack = {
+            tile: attackTile,
+            reason: `«${reactingNow.name}» больше не видна для атаки «${attackTile.name}».`,
+          };
+        }
+      }
+    }
+    if (cancelledAttack) {
+      entries.push(
+        `Атака «${cancelledAttack.tile.name}» отменена: ${cancelledAttack.reason} Действие уже потрачено, но бросок атаки не выполняется.`,
+      );
+    }
+    units = units.map(item => {
+      if (item.id === unit.id) {
+        return {
+          ...item,
+          activated: true,
+          timeMarkers: Math.max(
+            0,
+            item.timeMarkers - actionTile.timeCost,
+          ),
+        };
+      }
+      if (cancelledAttack && item.id === active.id) {
+        return {
+          ...item,
+          timeMarkers: Math.max(
+            0,
+            item.timeMarkers - cancelledAttack.tile.timeCost,
+          ),
+          concentration: 0,
+        };
+      }
+      return item;
+    });
+    const baseActivation = withoutUnitCounter(state.activation);
+    const nextActivation =
+      cancelledAttack && baseActivation
+        ? {
+            ...baseActivation,
+            usage: {
+              actionIds: [
+                ...baseActivation.usage.actionIds,
+                cancelledAttack.tile.id,
+              ],
+              attackUsed:
+                baseActivation.usage.attackUsed ||
+                !cancelledAttack.tile.fastAttack,
+              timeSpent:
+                baseActivation.usage.timeSpent +
+                cancelledAttack.tile.timeCost,
+            },
+            selectedActionId: null,
+            reachable: [],
+            targetIds: [],
+            selectedTargetId: null,
+            overload: false,
+            multiTargetIds: undefined,
+            targetConfirmed: undefined,
+            regionOrientation: undefined,
+            regionConfirmed: undefined,
+            areaHexson: undefined,
+            areaHexsonConfirmed: undefined,
+            counterOptions: [],
+            pendingCounters: [],
+            counterDefenseChoice: undefined,
+            pushFreeAttackChoice: undefined,
+            protectorFreeAttackChoice: undefined,
+            humanReactionPending: undefined,
+          }
+        : baseActivation;
+    set({
+      units,
+      activation: nextActivation,
+      ...(cancelledAttack
+        ? {
+            reachable: [],
+            selectionStack: state.selectionStack.filter(
+              request => request.payload?.purpose !== 'attackTarget',
+            ),
+          }
+        : {}),
+    });
     addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
     recordJournalEvent({
       type: 'reaction',

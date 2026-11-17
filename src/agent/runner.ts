@@ -433,7 +433,11 @@ export class AgentRunner {
         (a, b) => reactionTileScore(b) - reactionTileScore(a),
       )[0];
     const defend = choice.tiles.find(tile => tile.kind === 'defend');
-    const tile = reactor.hp <= 3 && defend ? defend : (counter ?? defend);
+    // Прочие Реакции («Засада», «Бегство», лечение и т. п.) тоже должны
+    // быть доступны боту: они разрешаются через ветку reaction === 'action'.
+    const action = choice.tiles.find(tile => tile.kind === 'reaction');
+    const tile =
+      reactor.hp <= 3 && defend ? defend : (counter ?? defend ?? action);
     if (!tile) return null;
 
     const command: AgentCommand | null =
@@ -463,7 +467,9 @@ export class AgentRunner {
       rationale:
         tile.kind === 'defend'
           ? `Реакция «${reactor.name}»: Защита перед атакой.`
-          : `Реакция «${reactor.name}»: ${tile.name} по атакующему.`,
+          : tile.kind === 'reaction'
+            ? `Реакция «${reactor.name}»: ${tile.name}.`
+            : `Реакция «${reactor.name}»: ${tile.name} по атакующему.`,
       score: 1,
     };
     state.logAgentDecision(decision.rationale, {
