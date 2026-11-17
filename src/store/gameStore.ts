@@ -16574,6 +16574,31 @@ export const useGameStore = create<GameState>((set, get) => ({
           : unit,
       );
     }
+    // Если сохранение сделано в открытом окне выбора домена, список в нём
+    // тоже мог остаться старым: синхронизируем его с уже исправленной
+    // Миниатюрой, иначе окно продолжит показывать только два домена.
+    const pendingDomain = data.pendingWhirlwindDomain as
+      | {
+          unitId?: string;
+          domains?: DomainSlug[];
+        }
+      | null
+      | undefined;
+    if (pendingDomain?.unitId) {
+      const pendingUnit = (data.units as Unit[] | undefined)?.find(
+        unit => unit.id === pendingDomain.unitId,
+      );
+      if (
+        pendingUnit &&
+        Array.isArray(pendingUnit.faithDomains) &&
+        pendingUnit.faithDomains.length > 0
+      ) {
+        data.pendingWhirlwindDomain = {
+          ...pendingDomain,
+          domains: [...new Set(pendingUnit.faithDomains)],
+        };
+      }
+    }
     // В старых снимках опустевший Вихрь мог остаться на поле после
     // исследования. Вне сценария 15 такие Вихри при загрузке убираются.
     if (Array.isArray(data.whirlwinds)) {

@@ -44,6 +44,11 @@ snapshot.units = state.units.map((unit, index) =>
       }
     : unit,
 );
+snapshot.pendingWhirlwindDomain = {
+  unitId: state.units[0]!.id,
+  unitName: 'Алдвин Мортенсон Искатель Истины',
+  domains: ['otraaks', 'rouna'],
+};
 store.getState().hydrateGame(snapshot);
 const aldwin = store
   .getState()
@@ -56,6 +61,16 @@ if (
 ) {
   throw new Error(
     `После загрузки у Алдвина остались не все домены: ${JSON.stringify(aldwin.faithDomains)}`,
+  );
+}
+const pendingDomain = store.getState().pendingWhirlwindDomain;
+if (
+  !pendingDomain ||
+  pendingDomain.domains.length !== 4 ||
+  expected.some(domain => !pendingDomain.domains.includes(domain as never))
+) {
+  throw new Error(
+    `Окно выбора домена не обновилось: ${JSON.stringify(pendingDomain?.domains)}`,
   );
 }
 console.log('OK hydrate Aldwin faith');
