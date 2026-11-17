@@ -48,7 +48,7 @@ import CombatDock from './components/CombatDock';
 import { MiniStatusIcon, StateMarkerIcon } from './components/StatusIcon';
 import { activeActions, attackForecastFor, playerTitle, reactionChoicesFor, secondaryTargetCandidates, sealSacrificeCandidatesFor, useGameStore } from './store/gameStore';
 import { checkActionLegality } from './lib/actions';
-import { regionAttackOrientation } from './lib/footprint';
+import { regionAttackOrientation, unitFootprint } from './lib/footprint';
 import { hungerReminder } from './lib/stateMarkers';
 import { ACTION_GROUP_LABEL, actionGroupFor, formatDicePoolDetailed } from './lib/actionPresentation';
 import { scenarioById, scoreMatch } from './lib/scenarios';
@@ -239,6 +239,7 @@ function App() {
     confirmAttack,
     rotateRegionAttack,
     confirmRegionAttack,
+    selectAreaAttackHexson,
     toggleMultiTarget,
     continueAttack,
     rerollStagedAgility,
@@ -363,6 +364,30 @@ function App() {
             activation.targetConfirmed === true,
           secondaryCount: secondaryCandidates.area.length,
         }
+      : undefined;
+  const areaHexsonSelection =
+    selectedAttackTile?.area === 'area' && selectedTarget && activation
+      ? (() => {
+          const hexsons = unitFootprint(
+            selectedTarget,
+            state.hexsonCenters,
+          ).hexsons;
+          if (hexsons.length <= 1) return undefined;
+          return {
+            options: hexsons,
+            selected:
+              activation.areaHexson ??
+              hexsons.find(
+                hexson =>
+                  hexson.q === selectedTarget.position.q &&
+                  hexson.r === selectedTarget.position.r,
+              ) ??
+              hexsons[0],
+            confirmed:
+              activation.areaHexsonConfirmed === true ||
+              activation.targetConfirmed === true,
+          };
+        })()
       : undefined;
   const multiLimit = Math.max(
     0,
@@ -1188,6 +1213,8 @@ function App() {
               target={selectedTarget}
               targetConfirmed={targetConfirmed}
               regionSelection={regionSelection}
+              areaHexsonSelection={areaHexsonSelection}
+              onSelectAreaHexson={selectAreaAttackHexson}
               forecast={attackForecast}
               defenseChoice={state.defenseChoice}
               defenderIsBot={targetDefenderIsBot}

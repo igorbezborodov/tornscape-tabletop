@@ -1346,6 +1346,36 @@ const HexGrid = () => {
     terrain,
   ]);
 
+  // «Атака по Площади» по цели, занимающей несколько Гексонов: подсвечиваем
+  // оба возможных Гексона до выбора.
+  const areaAttackKeys = useMemo(() => {
+    const selectedTargetId = activation?.selectedTargetId;
+    if (!selectedTargetId || !activation?.selectedActionId) {
+      return new Set<string>();
+    }
+    const attacker = units.find(unit => unit.id === activation.unitId);
+    const primary = units.find(unit => unit.id === selectedTargetId);
+    if (!attacker || !primary) return new Set<string>();
+    const tile = actionById(
+      attacker,
+      activation.selectedActionId,
+      terrain.get(hexKey(attacker.position)),
+    );
+    if (tile?.area !== 'area') return new Set<string>();
+    const hexsons = unitFootprint(primary, hexsonCenters).hexsons;
+    if (hexsons.length <= 1) return new Set<string>();
+    return new Set(
+      hexsons.flatMap(center => hexesOfHexson(center)).map(hexKey),
+    );
+  }, [
+    activation?.selectedTargetId,
+    activation?.selectedActionId,
+    activation?.unitId,
+    units,
+    terrain,
+    hexsonCenters,
+  ]);
+
   const controllers = useAgentConfigStore(state => state.controllers);
   const agentPrompt = promptFor(gameState);
   const humanCanAct =
@@ -1645,6 +1675,7 @@ const HexGrid = () => {
     if (smokeChargeKeys.has(key)) fill = '#5a6a78';
     if (abilityHexKeys.has(key)) fill = '#4a6fa8';
     if (regionAttackKeys.has(key)) fill = '#5a3f6a';
+    if (areaAttackKeys.has(key)) fill = '#3f5a6a';
     if (isTarget) fill = '#7a2a2a';
     // «Смещение»: все Гексы, куда цель может уйти.
     if (displacementOptionKeys.has(key)) fill = '#8a6a2f';

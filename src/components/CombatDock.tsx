@@ -3,6 +3,7 @@ import {
   ACTION_LABEL,
   DAMAGE_TYPE_LABEL,
   type ActionTile,
+  type HexCoord,
   type Unit,
 } from '../types/game';
 import {
@@ -26,6 +27,11 @@ type CombatDockProps = {
     confirmed: boolean;
     secondaryCount: number;
   };
+  areaHexsonSelection?: {
+    options: HexCoord[];
+    selected?: HexCoord;
+    confirmed: boolean;
+  };
   forecast: AttackForecast | null;
   defenseChoice: 'defend' | 'evasion';
   defenderIsBot: boolean;
@@ -33,6 +39,7 @@ type CombatDockProps = {
   onDefenseChoice: (choice: 'defend' | 'evasion') => void;
   onRotateRegion: (delta: number) => void;
   onConfirmRegion: () => void;
+  onSelectAreaHexson: (hex: HexCoord) => void;
   onConfirm: () => void;
   onOpenLog: () => void;
 };
@@ -55,6 +62,7 @@ const CombatDock = ({
   target,
   targetConfirmed,
   regionSelection,
+  areaHexsonSelection,
   forecast,
   defenseChoice,
   defenderIsBot,
@@ -62,11 +70,17 @@ const CombatDock = ({
   onDefenseChoice,
   onRotateRegion,
   onConfirmRegion,
+  onSelectAreaHexson,
   onConfirm,
   onOpenLog,
 }: CombatDockProps) => {
   const damageStyle = DAMAGE_TYPE_STYLE[tile.damageType ?? 'physical'];
   const tags = actionTags(tile);
+  const needsRegion = Boolean(regionSelection && !regionSelection.confirmed);
+  const needsAreaHexson = Boolean(
+    areaHexsonSelection && !areaHexsonSelection.confirmed,
+  );
+  const needsChoice = needsRegion || needsAreaHexson;
   const rangeText = formatRangeDistance(
     tile.range,
     tile.kind,
@@ -247,6 +261,63 @@ const CombatDock = ({
         </div>
       )}
 
+      {areaHexsonSelection && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 7,
+            padding: '7px 9px',
+            borderRadius: 6,
+            border: areaHexsonSelection.confirmed
+              ? '1px solid #4f7a5a'
+              : '1px dashed #d0a050',
+            background: areaHexsonSelection.confirmed
+              ? '#243b2f'
+              : '#3a3022',
+          }}
+        >
+          <div style={{ lineHeight: 1.45 }}>
+            <b>Атака по Площади.</b>{' '}
+            {areaHexsonSelection.confirmed
+              ? 'Гексон цели выбран.'
+              : 'Цель занимает несколько Гексонов. Выберите, в каком из них сработает Атака по Площади.'}
+          </div>
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            {areaHexsonSelection.options.map(hexson => {
+              const selected = Boolean(
+                areaHexsonSelection.selected &&
+                  areaHexsonSelection.selected.q === hexson.q &&
+                  areaHexsonSelection.selected.r === hexson.r,
+              );
+              return (
+                <button
+                  key={`${hexson.q},${hexson.r}`}
+                  type="button"
+                  disabled={areaHexsonSelection.confirmed}
+                  onClick={() => onSelectAreaHexson(hexson)}
+                  style={{
+                    padding: '6px 9px',
+                    borderRadius: 6,
+                    border: selected
+                      ? '2px solid #c9a227'
+                      : '1px solid #7a6a4a',
+                    background: selected ? '#5a4a1f' : '#3a3548',
+                    color: '#fff',
+                    cursor: areaHexsonSelection.confirmed
+                      ? 'default'
+                      : 'pointer',
+                    fontSize: 12,
+                  }}
+                >
+                  {selected ? '✓ ' : ''}Гексон {hexson.q},{hexson.r}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <div
         style={{
           display: 'flex',
@@ -391,32 +462,25 @@ const CombatDock = ({
           <button
             type="button"
             onClick={onConfirm}
-            disabled={Boolean(regionSelection && !regionSelection.confirmed)}
+            disabled={needsChoice}
             style={{
               padding: '7px 13px',
               borderRadius: 6,
               border: 'none',
-              background:
-                regionSelection && !regionSelection.confirmed
-                  ? '#6a6250'
-                  : '#c9a227',
-              color:
-                regionSelection && !regionSelection.confirmed
-                  ? '#b9b1a0'
-                  : '#101820',
+              background: needsChoice ? '#6a6250' : '#c9a227',
+              color: needsChoice ? '#b9b1a0' : '#101820',
               fontWeight: 'bold',
-              cursor:
-                regionSelection && !regionSelection.confirmed
-                  ? 'not-allowed'
-                  : 'pointer',
+              cursor: needsChoice ? 'not-allowed' : 'pointer',
               fontSize: 13,
             }}
           >
-            {regionSelection && !regionSelection.confirmed
+            {needsRegion
               ? 'Сначала подтвердите регион'
-              : targetConfirmed
-                ? 'Разрешить атаку'
-                : 'Подтвердить цель'}
+              : needsAreaHexson
+                ? 'Сначала выберите Гексон'
+                : targetConfirmed
+                  ? 'Разрешить атаку'
+                  : 'Подтвердить цель'}
           </button>
         </div>
       </div>

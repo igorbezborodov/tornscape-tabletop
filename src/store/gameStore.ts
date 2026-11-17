@@ -3556,6 +3556,10 @@ type ActivationState = {
   regionOrientation?: number;
   /** Атакующий выбрал и подтвердил регион. */
   regionConfirmed?: boolean;
+  /** «Атака по Площади»: выбранный Гексон цели, если она занимает несколько. */
+  areaHexson?: HexCoord;
+  /** Атакующий выбрал Гексон для «Атаки по Площади». */
+  areaHexsonConfirmed?: boolean;
   /** Окно Реакций защитника-человека, пока атакующий — бот. */
   humanReactionPending?: PlayerId;
   /** Кто может заявить Встречную Атаку по активной миниатюре. */
@@ -4222,6 +4226,8 @@ export type GameState = {
   setRegionAttackOrientation: (orientation: number) => void;
   /** Подтвердить выбранный регион; после этого цель можно подтверждать. */
   confirmRegionAttack: () => void;
+  /** Выбрать Гексон цели для «Атаки по Площади». */
+  selectAreaAttackHexson: (hex: HexCoord) => void;
   /** «Мультиатака»: выбрать/снять дополнительную цель до подтверждения. */
   toggleMultiTarget: (targetId: string) => void;
   /** Подтвердить текущий этап; skipAgility — отказаться от Шага 3/7. */
@@ -8276,8 +8282,14 @@ export const secondaryTargetCandidates = (
   );
   let area: Unit[] = [];
   if (tile.area) {
+    const chosenAreaHexson =
+      tile.area === 'area' &&
+      state.activation?.selectedTargetId === primaryTarget.id
+        ? state.activation.areaHexson
+        : undefined;
     const primaryHexson = hexKey(
-      hexsonOf(primaryTarget.position, state.hexsonCenters),
+      chosenAreaHexson ??
+        hexsonOf(primaryTarget.position, state.hexsonCenters),
     );
     const chosenOrientation =
       state.activation?.selectedTargetId === primaryTarget.id
@@ -16864,6 +16876,59 @@ export const useGameStore = create<GameState>((set, get) => ({
             `Загрузка: цель «${target.name}» больше не видна или вне дальности — выберите Действие заново.`,
             'Загрузка',
           );
+        }
+      }
+    }
+
+    // Если снимок сделан в момент выбора цели «Атаки по Площади», в нём
+    // может не быть выбранного Гексона цели. Восстанавливаем безопасное
+    // состояние: человек выбирает его в интерфейсе, бот получает вариант
+    // по умолчанию.
+    const hydratedAreaActivation = get().activation;
+    if (
+      hydratedAreaActivation?.selectedActionId &&
+      hydratedAreaActivation.selectedTargetId
+    ) {
+      const hydratedState = get();
+      const attacker = hydratedState.units.find(
+        unit => unit.id === hydratedAreaActivation.unitId,
+      );
+      const target = hydratedState.units.find(
+        unit => unit.id === hydratedAreaActivation.selectedTargetId,
+      );
+      const tile = attacker
+        ? actionById(
+            attacker,
+            hydratedAreaActivation.selectedActionId,
+            terrainAt(hydratedState.terrain, attacker.position),
+          )
+        : undefined;
+      if (attacker && target && tile?.area === 'area') {
+        const hexsons = unitFootprint(
+          target,
+          hydratedState.hexsonCenters,
+        ).hexsons;
+        const defaultHexson =
+          hexsons.find(
+            hexson =>
+              hexKey(hexson) ===
+              hexKey(hexsonOf(target.position, hydratedState.hexsonCenters)),
+          ) ?? hexsons[0];
+        if (
+          hexsons.length > 1 &&
+          !hydratedAreaActivation.areaHexsonConfirmed
+        ) {
+          const bot =
+            useAgentConfigStore.getState().controllers[attacker.player]
+              ?.kind === 'bot';
+          set({
+            activation: {
+              ...hydratedAreaActivation,
+              areaHexson: defaultHexson,
+              areaHexsonConfirmed:
+                hydratedAreaActivation.targetConfirmed === true || bot,
+            },
+          });
         }
       }
     }
@@ -27260,6 +27325,26 @@ export const useGameStore = create<GameState>((set, get) => ({
       attacker && target && tile?.area === 'region'
         ? regionAttackOrientation(target, attacker)
         : undefined;
+    const targetHexsons =
+      attacker && target && tile?.area === 'area'
+        ? unitFootprint(target, state.hexsonCenters).hexsons
+        : [];
+    const defaultAreaHexson =
+      targetHexsons.length > 0
+        ? (targetHexsons.find(
+            hexson =>
+              hexKey(hexson) ===
+              hexKey(hexsonOf(target!.position, state.hexsonCenters)),
+          ) ?? targetHexsons[0]!)
+        : undefined;
+    const areaBotControlled =
+      Boolean(attacker) &&
+      useAgentConfigStore.getState().controllers[attacker!.player]?.kind ===
+        'bot';
+    const areaHexsonConfirmed =
+      defaultAreaHexson === undefined
+        ? undefined
+        : targetHexsons.length <= 1 || areaBotControlled;
     const attackSelection = [...state.selectionStack]
       .reverse()
       .find(request => request.payload?.purpose === 'attackTarget');
@@ -27272,6 +27357,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         regionOrientation,
         regionConfirmed:
           regionOrientation === undefined ? undefined : false,
+        areaHexson: defaultAreaHexson,
+        areaHexsonConfirmed,
         counterOptions: [],
         pendingCounters: [],
         humanReactionPending: undefined,
@@ -27286,7 +27373,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     log(
       regionOrientation !== undefined
         ? 'Цель выбрана. Поверните регион атаки и подтвердите его.'
-        : 'Цель выбрана. Подтвердите атаку или выберите другую цель.',
+        : targetHexsons.length > 1
+          ? 'Цель выбрана. Выберите Гексон цели для Атаки по Площади.'
+          : 'Цель выбрана. Подтвердите атаку или выберите другую цель.',
       'Шаг 6',
     );
   },
@@ -27419,6 +27508,50 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
     log(
       'Регион атаки подтверждён. Теперь подтвердите цель и разрешите атаку.',
+      'Шаг 6',
+    );
+  },
+
+  selectAreaAttackHexson: hex => {
+    const state = get();
+    const activation = state.activation;
+    if (
+      !activation ||
+      !activation.selectedTargetId ||
+      activation.targetConfirmed
+    ) {
+      return;
+    }
+    const attacker = state.units.find(
+      unit => unit.id === activation.unitId,
+    );
+    const target = state.units.find(
+      unit => unit.id === activation.selectedTargetId,
+    );
+    const tile =
+      attacker && activation.selectedActionId
+        ? actionById(
+            attacker,
+            activation.selectedActionId,
+            state.terrain.get(hexKey(attacker.position)),
+          )
+        : undefined;
+    if (!attacker || !target || tile?.area !== 'area') return;
+    const footprint = unitFootprint(target, state.hexsonCenters);
+    const center = hexsonOf(hex, state.hexsonCenters);
+    const chosen = footprint.hexsons.find(
+      candidate => hexKey(candidate) === hexKey(center),
+    );
+    if (!chosen) return;
+    set({
+      activation: {
+        ...activation,
+        areaHexson: chosen,
+        areaHexsonConfirmed: true,
+      },
+    });
+    log(
+      `Атака по Площади: выбран Гексон ${chosen.q},${chosen.r}.`,
       'Шаг 6',
     );
   },
@@ -27675,6 +27808,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     ) {
       log(
         'Сначала выберите и подтвердите регион атаки.',
+        'Шаг 6',
+      );
+      return;
+    }
+
+    if (
+      tile.area === 'area' &&
+      target &&
+      activation.targetConfirmed !== true &&
+      unitFootprint(target, state.hexsonCenters).hexsons.length > 1 &&
+      (activation.areaHexsonConfirmed !== true || !activation.areaHexson)
+    ) {
+      log(
+        'Сначала выберите Гексон цели для Атаки по Площади.',
         'Шаг 6',
       );
       return;
@@ -28769,7 +28916,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     let areaCounterDamage = 0;
     if (tile.area) {
       const primaryHexson = hexKey(
-        hexsonOf(target.position, state.hexsonCenters),
+        (tile.area === 'area' ? activation.areaHexson : undefined) ??
+          hexsonOf(target.position, state.hexsonCenters),
       );
       const plannedArea = options.secondaryAreaTargets
         ? new Set(options.secondaryAreaTargets)
