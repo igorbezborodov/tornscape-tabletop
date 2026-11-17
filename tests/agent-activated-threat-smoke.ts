@@ -89,4 +89,26 @@ const spentThreat = threatAt(store.getState(), 'player1', ally, ally.position);
 if (spentThreat !== 0) {
   throw new Error(`Активированный стрелок всё ещё угрожает: ${spentThreat}`);
 }
+store.setState({
+  units: store.getState().units.map(unit =>
+    unit.id === enemy.id
+      ? {
+          ...unit,
+          activated: true,
+          attackTiles: [{ ...rangedTile, id: 'reaction-shot', reaction: true }],
+        }
+      : unit,
+  ),
+});
+const reactionThreat = threatAt(
+  store.getState(),
+  'player1',
+  ally,
+  ally.position,
+);
+if (reactionThreat !== 0) {
+  throw new Error(
+    `Активированная миниатюра не может заявлять Реакцию, но угроза ${reactionThreat}`,
+  );
+}
 console.log('OK activated threat');
