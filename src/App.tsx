@@ -1215,6 +1215,14 @@ function App() {
               regionSelection={regionSelection}
               areaHexsonSelection={areaHexsonSelection}
               onSelectAreaHexson={selectAreaAttackHexson}
+              counterOptions={targetCounterOptions}
+              reactionChoices={targetReactionChoices}
+              pendingCounterIds={pendingCounterIds}
+              counterDefenseChoice={activation?.counterDefenseChoice}
+              onDeclareReaction={(unitId, reaction, tileId) =>
+                declareReaction(unitId, reaction, tileId)
+              }
+              onCounterDefenseChoice={setCounterDefenseChoice}
               forecast={attackForecast}
               defenseChoice={state.defenseChoice}
               defenderIsBot={targetDefenderIsBot}
@@ -2343,91 +2351,6 @@ function App() {
                 )}
               {targetConfirmed && (
                 <>
-                  {targetCounterOptions.length === 0 ? (
-                    <div style={{ fontSize: 14, opacity: 0.8, marginTop: 8 }}>
-                      Встречную Атаку заявить некому.
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
-                      {targetCounterOptions.map(option => (
-                        <div key={option.unitId} style={{ fontSize: 14 }}>
-                          <div style={{ opacity: 0.9, marginBottom: 4 }}>«{option.name}»:</div>
-                          {pendingCounterIds.has(option.unitId) ? (
-                            <div style={{ color: '#c9a227' }}>Встречная Атака заявлена</div>
-                          ) : (
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                              {option.tiles.map(tile => (
-                                <button
-                                  key={tile.id}
-                                  type="button"
-                                  onClick={() =>
-                                    declareReaction(option.unitId, 'counterAttack', tile.id)
-                                  }
-                                  style={{
-                                    padding: '6px 8px',
-                                    borderRadius: 6,
-                                    border: '1px solid #55708a',
-                                    background: '#33506d',
-                                    color: '#fff',
-                                    cursor: 'pointer',
-                                    fontSize: 13,
-                                  }}
-                                >
-                                  {tile.name}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {pendingCounterIds.size > 0 && (
-                    <div style={{ marginTop: 10, fontSize: 13 }}>
-                      <div style={{ opacity: 0.85, marginBottom: 5 }}>
-                        Ответ атакующего на Встречные Атаки:
-                      </div>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => setCounterDefenseChoice('defend')}
-                          style={{
-                            padding: '6px 8px',
-                            borderRadius: 6,
-                            border: '1px solid #55708a',
-                            background:
-                              (activation?.counterDefenseChoice ?? 'defend') ===
-                              'defend'
-                                ? '#3f6b4f'
-                                : '#3a4a5d',
-                            color: '#fff',
-                            cursor: 'pointer',
-                            fontSize: 12,
-                          }}
-                        >
-                          Защита
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCounterDefenseChoice('evasion')}
-                          style={{
-                            padding: '6px 8px',
-                            borderRadius: 6,
-                            border: '1px solid #55708a',
-                            background:
-                              activation?.counterDefenseChoice === 'evasion'
-                                ? '#8a4a4a'
-                                : '#3a4a5d',
-                            color: '#fff',
-                            cursor: 'pointer',
-                            fontSize: 12,
-                          }}
-                        >
-                          Уклонение
-                        </button>
-                      </div>
-                    </div>
-                  )}
                   {(selectedAttackTile?.push ||
                     (selectedTarget &&
                       /ЧАЗЗ|АБГОРР/i.test(selectedTarget.name))) && (
@@ -2530,47 +2453,6 @@ function App() {
                             </div>
                           </div>
                         )}
-                    </div>
-                  )}
-                  {targetReactionChoices.length > 0 ? (
-                    <div style={{ marginTop: 10 }}>
-                      <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 5 }}>
-                        Реакция цели:
-                      </div>
-                      {targetReactionChoices.map(choice => (
-                        <div key={choice.unitId} style={{ marginBottom: 7 }}>
-                          <div style={{ fontSize: 13, opacity: 0.9, marginBottom: 4 }}>
-                            «{choice.name}» · {playerTitle(choice.player)}:
-                          </div>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            {choice.tiles.map(tile => (
-                              <button
-                                key={`${choice.unitId}-${tile.id}`}
-                                type="button"
-                                onClick={() =>
-                                  declareReaction(choice.unitId, 'action', tile.id)
-                                }
-                                style={{
-                                  padding: '6px 8px',
-                                  borderRadius: 6,
-                                  border: '1px solid #6f8ab0',
-                                  background: '#2f4560',
-                                  color: '#fff',
-                                  cursor: 'pointer',
-                                  fontSize: 13,
-                                }}
-                                title={tile.description}
-                              >
-                                {tile.name}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div style={{ fontSize: 13, opacity: 0.7, marginTop: 8 }}>
-                      Других Реакций нет.
                     </div>
                   )}
                 </>
@@ -2742,7 +2624,7 @@ function App() {
                   opacity: 0.85,
                 }}
               >
-                Подтверждение цели и Защита — в нижней панели атаки.
+                Реакции, подтверждение цели и Защита — в нижней панели атаки.
               </div>
             </div>
           )}

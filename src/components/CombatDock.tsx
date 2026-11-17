@@ -4,6 +4,7 @@ import {
   DAMAGE_TYPE_LABEL,
   type ActionTile,
   type HexCoord,
+  type PlayerId,
   type Unit,
 } from '../types/game';
 import {
@@ -32,6 +33,25 @@ type CombatDockProps = {
     selected?: HexCoord;
     confirmed: boolean;
   };
+  counterOptions?: Array<{
+    unitId: string;
+    name: string;
+    tiles: Array<{ id: string; name: string; description?: string }>;
+  }>;
+  reactionChoices?: Array<{
+    unitId: string;
+    name: string;
+    player: PlayerId;
+    tiles: Array<{ id: string; name: string; description?: string }>;
+  }>;
+  pendingCounterIds?: Set<string>;
+  counterDefenseChoice?: 'defend' | 'evasion';
+  onDeclareReaction?: (
+    unitId: string,
+    reaction: 'counterAttack' | 'action',
+    tileId: string,
+  ) => void;
+  onCounterDefenseChoice?: (choice: 'defend' | 'evasion') => void;
   forecast: AttackForecast | null;
   defenseChoice: 'defend' | 'evasion';
   defenderIsBot: boolean;
@@ -63,6 +83,12 @@ const CombatDock = ({
   targetConfirmed,
   regionSelection,
   areaHexsonSelection,
+  counterOptions = [],
+  reactionChoices = [],
+  pendingCounterIds,
+  counterDefenseChoice,
+  onDeclareReaction,
+  onCounterDefenseChoice,
   forecast,
   defenseChoice,
   defenderIsBot,
@@ -81,6 +107,7 @@ const CombatDock = ({
     areaHexsonSelection && !areaHexsonSelection.confirmed,
   );
   const needsChoice = needsRegion || needsAreaHexson;
+  const pendingCounters = pendingCounterIds ?? new Set<string>();
   const rangeText = formatRangeDistance(
     tile.range,
     tile.kind,
@@ -342,6 +369,158 @@ const CombatDock = ({
           </span>
         )}
       </div>
+
+      {targetConfirmed && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 7,
+            padding: '9px 10px',
+            borderRadius: 6,
+            border: '1px solid #5d769a',
+            background: '#1f2d3d',
+          }}
+        >
+          <div style={{ fontWeight: 'bold', fontSize: 13 }}>
+            Шаг 6: Реакции цели
+          </div>
+          {counterOptions.length === 0 && reactionChoices.length === 0 && (
+            <div style={{ fontSize: 12, opacity: 0.75 }}>
+              Доступных Реакций у цели нет.
+            </div>
+          )}
+          {counterOptions.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <div style={{ fontSize: 12, opacity: 0.8 }}>
+                Встречная Атака:
+              </div>
+              {counterOptions.map(option => (
+                <div
+                  key={option.unitId}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span style={{ fontSize: 12 }}>«{option.name}»:</span>
+                  {pendingCounters.has(option.unitId) ? (
+                    <span style={{ color: '#c9a227', fontSize: 12 }}>
+                      заявлена
+                    </span>
+                  ) : (
+                    option.tiles.map(counterTile => (
+                      <button
+                        key={counterTile.id}
+                        type="button"
+                        onClick={() =>
+                          onDeclareReaction?.(
+                            option.unitId,
+                            'counterAttack',
+                            counterTile.id,
+                          )
+                        }
+                        style={{
+                          padding: '5px 8px',
+                          borderRadius: 5,
+                          border: '1px solid #55708a',
+                          background: '#33506d',
+                          color: '#fff',
+                          cursor: 'pointer',
+                          fontSize: 12,
+                        }}
+                      >
+                        {counterTile.name}
+                      </button>
+                    ))
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {reactionChoices.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <div style={{ fontSize: 12, opacity: 0.8 }}>
+                Реакции цели:
+              </div>
+              {reactionChoices.map(choice => (
+                <div
+                  key={choice.unitId}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span style={{ fontSize: 12 }}>
+                    «{choice.name}» ·{' '}
+                    {choice.player === 'player1' ? 'Игрок 1' : 'Игрок 2'}:
+                  </span>
+                  {choice.tiles.map(reactionTile => (
+                    <button
+                      key={reactionTile.id}
+                      type="button"
+                      onClick={() =>
+                        onDeclareReaction?.(
+                          choice.unitId,
+                          'action',
+                          reactionTile.id,
+                        )
+                      }
+                      title={reactionTile.description}
+                      style={{
+                        padding: '5px 8px',
+                        borderRadius: 5,
+                        border: '1px solid #6f8ab0',
+                        background: '#2f4560',
+                        color: '#fff',
+                        cursor: 'pointer',
+                        fontSize: 12,
+                      }}
+                    >
+                      {reactionTile.name}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+          {pendingCounters.size > 0 && onCounterDefenseChoice && (
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <span style={{ fontSize: 12, opacity: 0.8 }}>
+                Ответ атакующего:
+              </span>
+              {(['defend', 'evasion'] as const).map(choice => (
+                <button
+                  key={choice}
+                  type="button"
+                  onClick={() => onCounterDefenseChoice(choice)}
+                  style={{
+                    padding: '5px 8px',
+                    borderRadius: 5,
+                    border:
+                      (counterDefenseChoice ?? 'defend') === choice
+                        ? '1px solid #c9a227'
+                        : '1px solid #55708a',
+                    background:
+                      (counterDefenseChoice ?? 'defend') === choice
+                        ? '#3f6b4f'
+                        : '#3a4a5d',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    fontSize: 12,
+                  }}
+                >
+                  {choice === 'defend' ? 'Защита' : 'Уклонение'}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div
         style={{
