@@ -83,6 +83,19 @@ export const threatAt = (
   for (const enemy of enemies) {
     for (const tile of enemy.attackTiles ?? []) {
       if (tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack') continue;
+      // Уже активированная Миниатюра не сможет снова выстрелить в этом
+      // Ходу; исключение — Реакции и «Штурмовые» атаки, пригодные для
+      // Свободных Атак. Иначе бот продолжает бояться уже отстрелявшегося
+      // Стреломета. Обычную Ближнюю Атаку оставляем: она ещё может
+      // сработать как Свободная при провокации.
+      if (
+        enemy.activated &&
+        !tile.reaction &&
+        tile.kind === 'rangedAttack' &&
+        !tile.assault
+      ) {
+        continue;
+      }
       const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
       const distance = attackDistance(enemy, hypothetical, state.hexsonCenters, kind);
       if (!canSeeInState(state, enemy, hypothetical).visible) continue;
