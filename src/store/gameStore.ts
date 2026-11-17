@@ -16557,6 +16557,23 @@ export const useGameStore = create<GameState>((set, get) => ({
         };
       });
     }
+    // Карточка Алдвина содержит все четыре приверженности. В старых снимках
+    // и в устаревшей базе каталога сохранились только две.
+    if (Array.isArray(data.units)) {
+      data.units = (data.units as Unit[]).map(unit =>
+        /^Алдвин/i.test(unit.name) && unit.faithDomains?.length !== 4
+          ? {
+              ...unit,
+              faithDomains: [
+                'torgvar',
+                'otraaks',
+                'rouna',
+                'noktiis',
+              ],
+            }
+          : unit,
+      );
+    }
     // В старых снимках опустевший Вихрь мог остаться на поле после
     // исследования. Вне сценария 15 такие Вихри при загрузке убираются.
     if (Array.isArray(data.whirlwinds)) {
