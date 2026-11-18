@@ -965,16 +965,20 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const damageToDefender = immune || techniqueIgnoresDamage ? 0 : rawDamage;
 
   // Урон с эффектом: срабатывает только от Критического Кубика Атаки.
-  const actionMarker =
-    !ctx.noDefense &&
-    criticalSurvived &&
-    action.effectOnCritical &&
-    !isMarkerBlockedByDefense(defenderProperties, action.effectOnCritical)
-      ? action.effectOnCritical
-      : null;
+  // На плитке может быть несколько значков состояний (например, Оглушение
+  // и Отравление одновременно).
+  const criticalMarkers =
+    !ctx.noDefense && criticalSurvived
+      ? (
+          action.effectsOnCritical ??
+          (action.effectOnCritical ? [action.effectOnCritical] : [])
+        ).filter(
+          marker => !isMarkerBlockedByDefense(defenderProperties, marker),
+        )
+      : [];
   const vulnerabilityStateMarker = vulnerabilityMarker(defenderProperties, sources);
   const damageApplied = !immune && damageToDefender > 0;
-  const stateMarker = damageApplied ? actionMarker : null;
+  const stateMarker = damageApplied ? criticalMarkers[0] ?? null : null;
   const vulnerabilityToApply = damageApplied ? vulnerabilityStateMarker : null;
 
   const damageEffectOperations =
@@ -998,6 +1002,9 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
             operation.op === 'stateMarker',
         )
         .map(operation => operation.marker),
+      // Дополнительные Маркеры от значков на плитке: первый применяется
+      // через stateMarker, остальные — здесь.
+      ...(damageApplied ? criticalMarkers.slice(1) : []),
       // Уязвимость и эффект Критического Успеха — разные источники Маркеров;
       // при уроне применяются оба, если это разные Маркеры.
       ...(vulnerabilityToApply ? [vulnerabilityToApply] : []),
@@ -1030,7 +1037,9 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
         ? `Атака без Урона: урон не наносится; успех Атаки: ${attackSucceeded ? 'есть' : 'нет'}.`
         : `Защищающийся «${defenderName}» получает ${damageToDefender} урона` +
           (counterDamage > 0 ? `; атакующий получает ${counterDamage} урона от Критического Успеха Защиты` : '') +
-          (stateMarker ? `; цель получает Маркер «${stateMarker}»` : '') +
+          (damageApplied && criticalMarkers.length > 0
+            ? `; цель получает Маркер(ы) «${criticalMarkers.join('», «')}»`
+            : '') +
           '.',
   });
 

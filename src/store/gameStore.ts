@@ -205,7 +205,12 @@ import {
   equipmentActionForSlug,
   equipmentModifierForSlug,
   mergeEquipmentBonusesFor,
+  stateMarkersOf,
 } from '../lib/rosterRules';
+import {
+  CRITICAL_STATE_EFFECTS,
+  criticalStateKey,
+} from '../lib/criticalStateEffects';
 import { EQUIPMENT_CATALOG } from '../lib/equipmentCatalog';
 import {
   effectOperationsFor,
@@ -16605,16 +16610,100 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
         let changed = false;
         const attackTiles = unit.attackTiles.map(tile => {
+          if (!/^МЕТКИЙ ВЫСТРЕЛ$/i.test(tile.name)) return tile;
+          const markers = [
+            ...new Set([
+              ...(tile.effectsOnCritical ??
+                (tile.effectOnCritical ? [tile.effectOnCritical] : [])),
+              'poisoned' as const,
+            ]),
+          ];
           if (
-            !/^МЕТКИЙ ВЫСТРЕЛ$/i.test(tile.name) ||
-            tile.effectOnCritical
+            markers.length === 1 &&
+            tile.effectOnCritical === 'poisoned' &&
+            tile.effectsOnCritical?.length === 1
           ) {
             return tile;
           }
           changed = true;
-          return { ...tile, effectOnCritical: 'poisoned' as const };
+          return {
+            ...tile,
+            effectOnCritical: markers[0],
+            effectsOnCritical: markers,
+          };
         });
         return changed ? { ...unit, attackTiles } : unit;
+      });
+    }
+    // Эффекты при крите, напечатанные на карточных плитках, восстанавливаем
+    // из описания действия: это также подхватывает старые сохранения.
+    if (Array.isArray(data.units)) {
+      data.units = (data.units as Unit[]).map(unit => {
+        if (!Array.isArray(unit.attackTiles)) return unit;
+        let changed = false;
+        const attackTiles = unit.attackTiles.map(tile => {
+          const markers = stateMarkersOf(tile.description ?? '');
+          if (markers.length === 0) return tile;
+          const existing =
+            tile.effectsOnCritical ??
+            (tile.effectOnCritical ? [tile.effectOnCritical] : []);
+          const merged = [...new Set([...existing, ...markers])];
+          if (merged.length === existing.length) return tile;
+          changed = true;
+          return {
+            ...tile,
+            effectOnCritical: merged[0],
+            effectsOnCritical: merged,
+          };
+        });
+        return changed ? { ...unit, attackTiles } : unit;
+      });
+    }
+    // В старых сохранениях плитки уже созданы со старым описанием.
+    // Подмешиваем состояния из таблицы значков карточек.
+    if (Array.isArray(data.units)) {
+      data.units = (data.units as Unit[]).map(unit => {
+        if (!Array.isArray(unit.attackTiles)) return unit;
+        const migrateTile = (tile: ActionTile): ActionTile => {
+          const markers =
+            CRITICAL_STATE_EFFECTS[criticalStateKey(unit.name, tile.name)];
+          if (!markers || markers.length === 0) return tile;
+          const existing =
+            tile.effectsOnCritical ??
+            (tile.effectOnCritical ? [tile.effectOnCritical] : []);
+          const merged = [...new Set([...existing, ...markers])];
+          const withoutMisreadFastAttack = markers.includes('stunned')
+            ? false
+            : tile.fastAttack;
+          if (
+            merged.length === existing.length &&
+            withoutMisreadFastAttack === tile.fastAttack
+          ) {
+            return tile;
+          }
+          return {
+            ...tile,
+            effectOnCritical: merged[0],
+            effectsOnCritical: merged,
+            fastAttack: withoutMisreadFastAttack,
+          };
+        };
+        const attackTiles = unit.attackTiles.map(migrateTile);
+        const specialAttackTiles = unit.specialAttackTiles?.map(migrateTile);
+        const changed =
+          attackTiles.some((tile, index) => tile !== unit.attackTiles[index]) ||
+          Boolean(
+            specialAttackTiles?.some(
+              (tile, index) => tile !== unit.specialAttackTiles?.[index],
+            ),
+          );
+        return changed
+          ? {
+              ...unit,
+              attackTiles,
+              ...(specialAttackTiles ? { specialAttackTiles } : {}),
+            }
+          : unit;
       });
     }
     // Карточка Алдвина содержит все четыре приверженности. В старых снимках

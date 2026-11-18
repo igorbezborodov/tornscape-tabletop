@@ -191,7 +191,9 @@
             "mastery": 2,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -211,7 +213,8 @@
             "agility": 1
           },
           "properties": [
-            "Круговая атака"
+            "Круговая атака",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -369,7 +372,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -503,7 +506,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -1015,7 +1018,8 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая атака"
+            "Быстрая атака",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -1158,7 +1162,7 @@
           },
           "properties": [
             "Атака по цепи Большая",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -1567,7 +1571,8 @@
             "agility": 1
           },
           "properties": [
-            "Парирование"
+            "Парирование",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -1718,7 +1723,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -1896,7 +1901,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -2079,7 +2084,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -2243,7 +2248,8 @@
             "agility": 4
           },
           "properties": [
-            "Парирование"
+            "Парирование",
+            "Отравление"
           ],
           "text": null
         },
@@ -2989,7 +2995,7 @@
           },
           "properties": [
             "Атака по цепи Малая",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -3299,7 +3305,7 @@
           },
           "properties": [
             "Атака по цепи Малая",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -3638,7 +3644,7 @@
           },
           "properties": [
             "Атака по цепи Малая",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -4205,7 +4211,7 @@
           },
           "properties": [
             "Атака по цепи Большая",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -4245,7 +4251,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -5373,7 +5379,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -5557,7 +5565,8 @@
             "agility": 0
           },
           "properties": [
-            "Атака по региону"
+            "Атака по региону",
+            "Горение"
           ],
           "text": null
         },
@@ -5732,7 +5741,8 @@
             "agility": 0
           },
           "properties": [
-            "Атака по цепи Малая"
+            "Атака по цепи Малая",
+            "Оглушение"
           ],
           "text": null
         }
@@ -5800,7 +5810,8 @@
             "agility": 1
           },
           "properties": [
-            "Атака по площади"
+            "Атака по площади",
+            "Оглушение"
           ],
           "text": null
         },
@@ -5961,7 +5972,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Оглушение"
+          ],
           "text": null
         },
         {
@@ -5981,7 +5994,8 @@
             "agility": 0
           },
           "properties": [
-            "Атака по цепи Малая"
+            "Атака по цепи Малая",
+            "Оглушение"
           ],
           "text": null
         },
@@ -6164,7 +6178,8 @@
             "agility": 2
           },
           "properties": [
-            "Мультиатака: 2"
+            "Мультиатака: 2",
+            "Оглушение"
           ],
           "text": null
         },
@@ -6185,7 +6200,8 @@
             "agility": 0
           },
           "properties": [
-            "Атака по цепи Малая"
+            "Атака по цепи Малая",
+            "Оглушение"
           ],
           "text": null
         },
@@ -6369,7 +6385,7 @@
           "properties": [
             "Атака по цепи",
             "Малая",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -6572,7 +6588,9 @@
             "mastery": 1,
             "agility": 0
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -6594,7 +6612,7 @@
           "properties": [
             "Атака по цепи",
             "Малая",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -6694,7 +6712,7 @@
           },
           "properties": [
             "Наступление Ур.2",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -6790,7 +6808,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -6810,7 +6830,8 @@
             "agility": 1
           },
           "properties": [
-            "Атака по площади"
+            "Атака по площади",
+            "Замедление"
           ],
           "text": null
         },
@@ -6956,7 +6977,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -7146,7 +7167,7 @@
           "properties": [
             "Атака по цепи",
             "Малая",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -7338,7 +7359,7 @@
           "properties": [
             "Атака по цепи",
             "Малая",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -8316,7 +8337,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -9518,7 +9541,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -9682,7 +9705,7 @@
           },
           "properties": [
             "Цель получает маркер Горение",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -9870,7 +9893,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -10399,7 +10422,7 @@
             "agility": 0
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -10558,7 +10581,9 @@
             "mastery": 1,
             "agility": 0
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -11556,7 +11581,8 @@
             "agility": 2
           },
           "properties": [
-            "Парирование"
+            "Парирование",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -11577,7 +11603,8 @@
             "agility": 2
           },
           "properties": [
-            "Круговая атака"
+            "Круговая атака",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -14572,7 +14599,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -14861,7 +14890,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -14882,7 +14913,8 @@
           },
           "properties": [
             "Атака по региону",
-            "Быстрая атака"
+            "Быстрая атака",
+            "Горение"
           ],
           "text": null
         },
@@ -15034,7 +15066,8 @@
             "agility": 0
           },
           "properties": [
-            "Атака по региону"
+            "Атака по региону",
+            "Горение"
           ],
           "text": null
         },
@@ -15054,7 +15087,9 @@
             "mastery": 1,
             "agility": 0
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -15231,7 +15266,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -15250,7 +15287,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -15389,7 +15428,9 @@
             "mastery": 3,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -16163,7 +16204,8 @@
           },
           "properties": [
             "Атака по региону",
-            "Без Видимости"
+            "Без Видимости",
+            "Горение"
           ],
           "text": null
         },
@@ -16185,7 +16227,8 @@
           },
           "properties": [
             "Атака по площади",
-            "Без Видимости"
+            "Без Видимости",
+            "Горение"
           ],
           "text": null
         },
@@ -16427,7 +16470,8 @@
             "agility": 2
           },
           "properties": [
-            "Парирование"
+            "Парирование",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -16448,7 +16492,8 @@
             "agility": 2
           },
           "properties": [
-            "Круговая атака"
+            "Круговая атака",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -17022,7 +17067,8 @@
           },
           "properties": [
             "Атака по площади",
-            "Штурмовое"
+            "Штурмовое",
+            "Горение"
           ],
           "text": null
         },
@@ -17043,7 +17089,8 @@
             "agility": 0
           },
           "properties": [
-            "Атака по региону"
+            "Атака по региону",
+            "Горение"
           ],
           "text": null
         },
@@ -17300,7 +17347,9 @@
             "mastery": 0,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -17739,7 +17788,8 @@
             "agility": 1
           },
           "properties": [
-            "Атака по площади"
+            "Атака по площади",
+            "Горение"
           ],
           "text": null
         },
@@ -17885,7 +17935,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -18197,7 +18249,8 @@
             "agility": 0
           },
           "properties": [
-            "Атака по площади"
+            "Атака по площади",
+            "Горение"
           ],
           "text": null
         },
@@ -18218,7 +18271,8 @@
             "agility": 0
           },
           "properties": [
-            "Атака по региону"
+            "Атака по региону",
+            "Горение"
           ],
           "text": null
         },
@@ -18385,7 +18439,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -18406,7 +18462,8 @@
           },
           "properties": [
             "Атака по региону",
-            "Быстрая атака"
+            "Быстрая атака",
+            "Горение"
           ],
           "text": null
         },
@@ -18683,7 +18740,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -18818,7 +18877,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -18838,7 +18899,8 @@
             "agility": 1
           },
           "properties": [
-            "Атака по площади"
+            "Атака по площади",
+            "Горение"
           ],
           "text": null
         },
@@ -18978,7 +19040,8 @@
             "agility": 0
           },
           "properties": [
-            "Атака по региону"
+            "Атака по региону",
+            "Горение"
           ],
           "text": null
         },
@@ -18998,7 +19061,9 @@
             "mastery": 1,
             "agility": 0
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -19171,7 +19236,8 @@
           },
           "properties": [
             "Атака по региону",
-            "Быстрая атака"
+            "Быстрая атака",
+            "Горение"
           ],
           "text": null
         },
@@ -19191,7 +19257,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -19349,7 +19417,8 @@
             "agility": 1
           },
           "properties": [
-            "Мультиатака: 2"
+            "Мультиатака: 2",
+            "Горение"
           ],
           "text": null
         },
@@ -19504,7 +19573,8 @@
             "agility": 1
           },
           "properties": [
-            "Мультиатака: 2"
+            "Мультиатака: 2",
+            "Горение"
           ],
           "text": null
         },
@@ -19681,7 +19751,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -19818,7 +19890,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -19839,7 +19913,8 @@
           },
           "properties": [
             "Атака по региону",
-            "Быстрая атака"
+            "Быстрая атака",
+            "Горение"
           ],
           "text": null
         },
@@ -20014,7 +20089,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -20033,7 +20110,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -20185,7 +20264,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -20362,7 +20443,8 @@
           },
           "properties": [
             "Атака по площади",
-            "Штурмовое"
+            "Штурмовое",
+            "Горение"
           ],
           "text": null
         },
@@ -20383,7 +20465,8 @@
             "agility": 0
           },
           "properties": [
-            "Атака по региону"
+            "Атака по региону",
+            "Горение"
           ],
           "text": null
         },
@@ -20496,7 +20579,8 @@
           },
           "properties": [
             "Атака по региону",
-            "Штурмовое"
+            "Штурмовое",
+            "Горение"
           ],
           "text": null
         },
@@ -21542,7 +21626,8 @@
             "agility": 1
           },
           "properties": [
-            "Атака по площади"
+            "Атака по площади",
+            "Горение"
           ],
           "text": null
         },
@@ -21562,7 +21647,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -22085,7 +22172,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -22258,7 +22345,9 @@
             "mastery": 2,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -22423,7 +22512,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -22443,7 +22534,8 @@
             "agility": 1
           },
           "properties": [
-            "Круговая атака"
+            "Круговая атака",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -22617,7 +22709,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -22961,7 +23055,8 @@
             "agility": 3
           },
           "properties": [
-            "Мультиатака: 2"
+            "Мультиатака: 2",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -23103,7 +23198,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Горение"
+          ],
           "text": null
         },
         {
@@ -24331,7 +24428,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -24638,7 +24735,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -24780,7 +24877,9 @@
             "mastery": 0,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -25783,7 +25882,8 @@
             "agility": 2
           },
           "properties": [
-            "Мультиатака:2"
+            "Мультиатака:2",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -25937,7 +26037,7 @@
             "agility": 2
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -26106,7 +26206,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -26241,7 +26341,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -26535,7 +26637,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -26687,7 +26791,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -27571,7 +27677,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -27592,7 +27698,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -27901,7 +28007,9 @@
             "mastery": 1,
             "agility": 0
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -28050,7 +28158,8 @@
             "agility": 1
           },
           "properties": [
-            "Атака по площади"
+            "Атака по площади",
+            "Горение"
           ],
           "text": null
         },
@@ -28251,7 +28360,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -29409,7 +29520,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -29548,7 +29661,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -30024,7 +30139,9 @@
             "mastery": 2,
             "agility": 3
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -30170,7 +30287,8 @@
             "agility": 2
           },
           "properties": [
-            "Атака без видимости"
+            "Атака без видимости",
+            "Отравление"
           ],
           "text": null
         },
@@ -30209,7 +30327,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -30509,7 +30629,9 @@
             "mastery": 1,
             "agility": 3
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -30662,7 +30784,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -30836,7 +30960,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -30990,7 +31116,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -31009,7 +31137,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -31165,7 +31295,8 @@
             "agility": 1
           },
           "properties": [
-            "Атака без видимости"
+            "Атака без видимости",
+            "Отравление"
           ],
           "text": null
         },
@@ -31488,7 +31619,7 @@
           },
           "properties": [
             "Однозарядный",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -31509,7 +31640,7 @@
             "agility": 0
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -32075,7 +32206,7 @@
           },
           "properties": [
             "Последний удар",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -32232,7 +32363,7 @@
           "properties": [
             "Бронебойный",
             "Последний удар",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -32367,7 +32498,8 @@
             "agility": 0
           },
           "properties": [
-            "Последний удар"
+            "Последний удар",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -32703,7 +32835,9 @@
             "mastery": 1,
             "agility": 0
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -32854,7 +32988,8 @@
             "agility": 1
           },
           "properties": [
-            "Атака по площади"
+            "Атака по площади",
+            "Отравление"
           ],
           "text": null
         },
@@ -33027,7 +33162,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -33411,7 +33548,9 @@
             "mastery": 2,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -33572,7 +33711,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -33750,7 +33889,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -34134,7 +34275,8 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение",
+            "Отравление"
           ],
           "text": null
         },
@@ -34279,7 +34421,8 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение",
+            "Отравление"
           ],
           "text": null
         },
@@ -34605,7 +34748,7 @@
             "agility": 1
           },
           "properties": [
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -35284,7 +35427,9 @@
             "mastery": 1,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -35648,7 +35793,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -36178,7 +36325,9 @@
             "mastery": 1,
             "agility": 0
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -36281,7 +36430,8 @@
             "agility": 1
           },
           "properties": [
-            "Мультиатака: 2"
+            "Мультиатака: 2",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -36466,7 +36616,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Паника"
+          ],
           "text": null
         },
         {
@@ -36485,7 +36637,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -36635,7 +36789,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -36801,7 +36957,9 @@
             "mastery": 0,
             "agility": 0
           },
-          "properties": [],
+          "properties": [
+            "Паника"
+          ],
           "text": null
         },
         {
@@ -37037,7 +37195,9 @@
             "mastery": 1,
             "agility": 3
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -37188,7 +37348,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -37336,7 +37498,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -37631,7 +37795,7 @@
           },
           "properties": [
             "Последний удар",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -37789,7 +37953,7 @@
           "properties": [
             "Бронебойный",
             "Последний удар",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -37925,7 +38089,8 @@
             "agility": 0
           },
           "properties": [
-            "Последний удар"
+            "Последний удар",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -38456,7 +38621,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -38606,7 +38773,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -38625,7 +38794,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Кровотечение"
+          ],
           "text": null
         },
         {
@@ -38779,7 +38950,7 @@
           "properties": [
             "Пробивание",
             "Атака по региону",
-            "Быстрая Атака"
+            "Оглушение"
           ],
           "text": null
         },
@@ -39021,7 +39192,9 @@
             "mastery": 1,
             "agility": 0
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -39174,7 +39347,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -39317,7 +39492,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -39336,7 +39513,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Замедление"
+          ],
           "text": null
         },
         {
@@ -39480,7 +39659,8 @@
             "agility": 2
           },
           "properties": [
-            "Притянуть"
+            "Притянуть",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -39628,7 +39808,8 @@
             "agility": 2
           },
           "properties": [
-            "Притянуть"
+            "Притянуть",
+            "Кровотечение"
           ],
           "text": null
         },
@@ -39816,7 +39997,9 @@
             "mastery": 1,
             "agility": 2
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {

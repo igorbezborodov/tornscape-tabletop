@@ -938,8 +938,11 @@ const STATE_MARKER_PATTERNS: Array<[StateMarker, RegExp]> = [
   ['panic', /паник/i],
 ];
 
-const stateMarkerOf = (text: string): StateMarker | undefined =>
-  STATE_MARKER_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0];
+/** Все Маркеры Состояния, напечатанные на плитке (их может быть несколько). */
+export const stateMarkersOf = (text: string): StateMarker[] =>
+  STATE_MARKER_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(
+    ([marker]) => marker,
+  );
 
 /** «Натиск»: бонусные кубики к атаке после Бега. */
 const chargeBonusesOf = (
@@ -1156,6 +1159,7 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
             : {}),
         }
       : undefined;
+  const criticalMarkers = stateMarkersOf(description);
 
   return {
     id: action.id ?? `card:${action.name}:${action.row}:${action.sortOrder}`,
@@ -1181,7 +1185,9 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
         ? { ...action.pool }
         : undefined,
     ether: /эфирн/i.test(description),
-    effectOnCritical: stateMarkerOf(description),
+    effectOnCritical: criticalMarkers[0],
+    effectsOnCritical:
+      criticalMarkers.length > 0 ? criticalMarkers : undefined,
     noDamageAttack: isAttack && damage === 0,
     assault: /штурмов/i.test(description),
     fastAttack: /быстр\S*\s+атак/i.test(description),
