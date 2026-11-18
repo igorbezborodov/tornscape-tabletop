@@ -16880,7 +16880,25 @@ export const useGameStore = create<GameState>((set, get) => ({
           Boolean(
             attacker.specialAttackTiles?.some(item => item.id === tile.id),
           );
+        const target = hydrated.units.find(
+          unit => unit.id === orphanStage.targetId,
+        );
+        let repairedPendingAttack = hydrated.pendingAttack;
+        if (!repairedPendingAttack) {
+          try {
+            repairedPendingAttack = {
+              attackerId: attacker.id,
+              targetId: orphanStage.targetId,
+              attackerName: attacker.name,
+              targetName: target?.name ?? 'Цель',
+              result: stagedAttackPreview(orphanStage.staged),
+            };
+          } catch {
+            repairedPendingAttack = null;
+          }
+        }
         set({
+          pendingAttack: repairedPendingAttack,
           units: hasTile
             ? hydrated.units
             : hydrated.units.map(unit =>
@@ -16923,6 +16941,20 @@ export const useGameStore = create<GameState>((set, get) => ({
           'Загрузка',
         );
       }
+    }
+    // Остался только предпросмотр результата без окна этапов и без
+    // активной миниатюры — закрываем его, иначе панель атаки висит и
+    // не даёт завершить Активацию.
+    const orphanPreview = get().pendingAttack;
+    if (
+      orphanPreview &&
+      !/^Копия «/.test(orphanPreview.attackerName) &&
+      !get().pendingAttackStage &&
+      !get().pendingStep11 &&
+      !get().activation
+    ) {
+      set({ pendingAttack: null });
+      log('Незавершённый результат атаки снят при загрузке.', 'Загрузка');
     }
     if (
       (hydrated.scenario === 'godsHearUs' ||

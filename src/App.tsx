@@ -2704,7 +2704,12 @@ function App() {
       {/* Карты Богов — нижняя часть экрана, на всю ширину */}
       <GodHandPanel />
 
-      {!humanCanAct && agentPrompt && !matchFinished && (
+      {!humanCanAct &&
+        agentPrompt &&
+        !matchFinished &&
+        !pendingAttack &&
+        !pendingAttackStage &&
+        !pendingStep11 && (
         <div
           style={{
             position: 'fixed',
