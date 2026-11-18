@@ -16596,6 +16596,27 @@ export const useGameStore = create<GameState>((set, get) => ({
         };
       });
     }
+    // «Меткий выстрел» Верены: на карте напечатан эффект «Отравление»
+    // при критическом уроне. В старых сохранениях плитка была без него.
+    if (Array.isArray(data.units)) {
+      data.units = (data.units as Unit[]).map(unit => {
+        if (!/^Верена/i.test(unit.name) || !Array.isArray(unit.attackTiles)) {
+          return unit;
+        }
+        let changed = false;
+        const attackTiles = unit.attackTiles.map(tile => {
+          if (
+            !/^МЕТКИЙ ВЫСТРЕЛ$/i.test(tile.name) ||
+            tile.effectOnCritical
+          ) {
+            return tile;
+          }
+          changed = true;
+          return { ...tile, effectOnCritical: 'poisoned' as const };
+        });
+        return changed ? { ...unit, attackTiles } : unit;
+      });
+    }
     // Карточка Алдвина содержит все четыре приверженности. В старых снимках
     // и в устаревшей базе каталога сохранились только две.
     if (Array.isArray(data.units)) {

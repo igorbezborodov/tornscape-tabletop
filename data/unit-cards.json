@@ -36445,7 +36445,9 @@
             "mastery": 2,
             "agility": 1
           },
-          "properties": [],
+          "properties": [
+            "Отравление"
+          ],
           "text": null
         },
         {
@@ -36595,7 +36597,7 @@
       "notes": [
         "Health drop is printed split red/green with 7; recorded as health 7. No green Agility die is printed in the profile; agilityDice null.",
         "МЕТКИЙ ВЫСТРЕЛ shows the ranged pictogram plus the skull/drop (poison) damage pictogram → damageType poison; ПОДАВЛЯЮЩИЙ ОГОНЬ shows the fist (physical).",
-        "All three attack tiles carry an unnamed red-circle white-skull badge on the right; not encoded.",
+        "The red-circle badge on МЕТКИЙ ВЫСТРЕЛ is a white poison droplet with a skull — effect «Отравление» on a critical hit; the other attack tiles carry a plain white-skull badge.",
         "УДАР КОГТЯМИ appears on the back above the КОНЦЕНТРАЦИЯ/ЗАЩИТА row.",
         "СЫВОРОТКА НЕ-ЖИЗНИ and ВЕТЕРАН banners are printed without rules text on this card.",
         "БЫСТРАЯ ПЕРЕЗАРЯДКА carries a «2 ◆» diamond icon.",
