@@ -158,7 +158,50 @@ try {
     console.log('PASS journal chronological order');
   }
   await investigateContext.close();
+
+  // «Губительный Туман»: подсвеченный Гекс должен обрабатываться как
+  // активный выбор Эфирного Явления, даже если ниже в стеке остался
+  // запрос прошлого действия (например, «Исследовать Вихрь»).
+  const fogSave = readFileSync('tests/fixtures/fog-direction-ui.json', 'utf8');
+  const fogContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const fogPage = await fogContext.newPage();
+  await fogPage.addInitScript(value => {
+    localStorage.setItem('tornscape:save', value);
+  }, fogSave);
+  await fogPage.goto(SERVER);
+  await fogPage.getByRole('button', { name: 'Продолжить' }).waitFor({ timeout: 10000 });
+  await fogPage.getByRole('button', { name: 'Продолжить' }).click();
+  await fogPage.getByText('Карты Эфирных Явлений').waitFor({ timeout: 10000 });
+  await fogPage.getByText(/Кликните нужное место/).waitFor({ timeout: 5000 });
+  const fogHexes = fogPage.locator('path[fill="#3f6a5a"]');
+  check(await fogHexes.count() > 0, '«Губительный Туман»: нет подсвеченных Гексов');
+  // Часть Гексов может быть за краем видимой области SVG; кликаем по
+  // первому реально видимому (elementFromPoint возвращает сам path).
+  const fogPoint = await fogPage.evaluate(() => {
+    const nodes = [...document.querySelectorAll('path[fill="#3f6a5a"]')];
+    for (const node of nodes) {
+      const rect = node.getBoundingClientRect();
+      const x = rect.x + rect.width / 2;
+      const y = rect.y + rect.height / 2;
+      if (document.elementFromPoint(x, y) === node) return { x, y };
+    }
+    return null;
+  });
+  check(Boolean(fogPoint), '«Губительный Туман»: нет видимого подсвеченного Гекса');
+  await fogPage.mouse.click(fogPoint.x, fogPoint.y);
+  await fogPage.waitForTimeout(500);
+  const fogText = await fogPage.locator('body').innerText();
+  check(
+    !fogText.includes('Кликните нужное место'),
+    '«Губительный Туман»: клик по подсвеченному Гексу не обработан',
+  );
+  check(
+    !fogText.includes('Карты Эфирных Явлений'),
+    '«Губительный Туман»: окно выбора не закрылось после клика',
+  );
+  console.log('PASS fog direction click');
+  await fogContext.close();
 } finally {
   await browser.close();
 }
-console.log('UI smoke: 6/6');
+console.log('UI smoke: 7/7');

@@ -1391,6 +1391,15 @@ const HexGrid = () => {
       if (optionId) resolveAbilityChoice(optionId);
       return;
     }
+    // Обязательный выбор Гекса из Эфирного Явления — активное верхнее окно.
+    // Обрабатываем его раньше запросов прошлых действий: иначе оставшийся
+    // в стеке «Исследовать Вихрь» (и подобные) перехватывает клик, хотя
+    // подсвеченные Гексы относятся уже к Эфирному Явлению.
+    if (etherealHexRequest) {
+      const optionId = etherealHexOptionByHex.get(key);
+      if (optionId) chooseEtherealOption(optionId);
+      return;
+    }
     const unitAt = unitsByHex.get(key);
     setInspectedUnitId(
       unitAt && unitAt.player !== currentPlayer ? unitAt.id : null,
@@ -1493,13 +1502,6 @@ const HexGrid = () => {
     if (investigateWhirlwindRequest) {
       const whirlwindId = investigateWhirlwindByHex.get(key);
       if (whirlwindId) chooseInvestigateWhirlwind(whirlwindId);
-      return;
-    }
-
-    // 0д. Карта Эфирного Явления с выбором Гекса/Гексона.
-    if (etherealHexRequest) {
-      const optionId = etherealHexOptionByHex.get(key);
-      if (optionId) chooseEtherealOption(optionId);
       return;
     }
 
