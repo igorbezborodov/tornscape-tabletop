@@ -13575,7 +13575,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     set({
       investigateWhirlwindId: whirlwindId,
-      selectionStack: popSelection(state.selectionStack),
+      // Дубли окон «Исследовать» не должны пережить выбор Вихря: иначе
+      // после розыгрыша действия на поле остаётся старое окно выбора.
+      selectionStack: state.selectionStack.filter(
+        request => request.payload?.purpose !== 'investigateWhirlwind',
+      ),
     });
     get().selectAction(payload.actionId);
   },
@@ -16523,6 +16527,29 @@ export const useGameStore = create<GameState>((set, get) => ({
           ? [godSelections[godSelections.length - 1]!]
           : []),
       ];
+    }
+    // Окно «Выберите Эфирный Вихрь» не должно переживать розыгрыш
+    // Исследования. В старых снимках оно могло остаться в стеке и
+    // блокировать интерфейс.
+    if (Array.isArray(data.selectionStack)) {
+      const activation = data.activation as
+        | { selectedActionId?: unknown }
+        | null
+        | undefined;
+      const selectedActionId =
+        typeof activation?.selectedActionId === 'string'
+          ? activation.selectedActionId
+          : null;
+      data.selectionStack = (
+        data.selectionStack as Array<{
+          payload?: Record<string, unknown>;
+        }>
+      ).filter(
+        request =>
+          request.payload?.purpose !== 'investigateWhirlwind' ||
+          (selectedActionId !== null &&
+            request.payload?.actionId === selectedActionId),
+      );
     }
     if (source.pendingLifeConduitQueue === undefined) {
       data.pendingLifeConduitQueue = [];
@@ -22925,7 +22952,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       (typeof pendingChoiceActionId === 'string'
         ? pendingChoiceActionId
         : null);
-    if (!activation || !selectedActionId) return;
+    if (!activation || !selectedActionId) {
+      // Действие уже разрешилось, а окно выбора Вихря осталось висеть —
+      // закрываем его, чтобы оно не блокировало интерфейс.
+      const current = get();
+      const selectionStack = current.selectionStack.filter(
+        request => request.payload?.purpose !== 'investigateWhirlwind',
+      );
+      if (selectionStack.length !== current.selectionStack.length) {
+        set({ selectionStack });
+        log('Окно выбора Вихря для «Исследовать» закрыто.', 'Шаг 5');
+      }
+      return;
+    }
     if (
       state.pendingAttackStage ||
       state.pendingStep11 ||
@@ -23020,7 +23059,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       selectionStack: state.selectionStack.filter(
         request =>
           request.payload?.purpose !== 'moveDestination' &&
-          request.payload?.purpose !== 'attackTarget',
+          request.payload?.purpose !== 'attackTarget' &&
+          request.payload?.purpose !== 'investigateWhirlwind',
       ),
     });
     log('Шаг 5: действие отменено.', 'Шаг 5');
@@ -25276,6 +25316,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           ? candidates.find(item => item.id === state.investigateWhirlwindId)
           : undefined;
         if (!whirlwind) {
+          // Повторный выбор «Исследовать» не должен копить окна выбора
+          // Вихря: активным остаётся только последнее.
+          const current = get();
+          const selectionStack = current.selectionStack.filter(
+            request => request.payload?.purpose !== 'investigateWhirlwind',
+          );
+          if (selectionStack.length !== current.selectionStack.length) {
+            set({ selectionStack });
+          }
           get().openSelection({
             kind: 'option',
             title: 'Выберите Эфирный Вихрь для Исследования',
@@ -25711,6 +25760,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         faithByDomain,
         pendingActionRoll: null,
         investigateWhirlwindId: null,
+        // Исследование разрешилось — окно выбора Вихря больше не нужно.
+        selectionStack: get().selectionStack.filter(
+          request => request.payload?.purpose !== 'investigateWhirlwind',
+        ),
         units: state.units.map(item => {
           if (item.id !== unit.id) return item;
           const carriedArtifacts = scenarioMarkers

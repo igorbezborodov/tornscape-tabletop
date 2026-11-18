@@ -173,6 +173,10 @@ try {
   await fogPage.getByRole('button', { name: 'Продолжить' }).click();
   await fogPage.getByText('Карты Эфирных Явлений').waitFor({ timeout: 10000 });
   await fogPage.getByText(/Кликните нужное место/).waitFor({ timeout: 5000 });
+  check(
+    (await fogPage.getByText('Исследовать: выберите Вихрь', { exact: true }).count()) === 0,
+    '«Губительный Туман»: устаревшее окно Исследования висит поверх выбора Гекса',
+  );
   const fogHexes = fogPage.locator('path[fill="#3f6a5a"]');
   check(await fogHexes.count() > 0, '«Губительный Туман»: нет подсвеченных Гексов');
   // Часть Гексов может быть за краем видимой области SVG; кликаем по
@@ -198,6 +202,17 @@ try {
   check(
     !fogText.includes('Карты Эфирных Явлений'),
     '«Губительный Туман»: окно выбора не закрылось после клика',
+  );
+  // После Тумана устаревшее окно Исследования снова становится верхним —
+  // его нужно уметь закрыть, иначе игра снова блокируется.
+  await fogPage
+    .getByText('Исследовать: выберите Вихрь', { exact: true })
+    .waitFor({ timeout: 5000 });
+  await fogPage.getByRole('button', { name: 'Закрыть окно' }).click();
+  await fogPage.waitForTimeout(300);
+  check(
+    (await fogPage.getByText('Исследовать: выберите Вихрь', { exact: true }).count()) === 0,
+    '«Исследовать»: устаревшее окно не закрылось кнопкой',
   );
   console.log('PASS fog direction click');
   await fogContext.close();

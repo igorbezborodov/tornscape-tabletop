@@ -1,12 +1,11 @@
 import { useGameStore } from '../store/gameStore';
 
 const InvestigateWhirlwindPanel = () => {
-  const { selectionStack } = useGameStore();
-  const request = [...selectionStack]
-    .reverse()
-    .find(item => item.payload?.purpose === 'investigateWhirlwind');
-
-  if (!request) return null;
+  const { selectionStack, cancelActionSelection } = useGameStore();
+  // Показываем только активное верхнее окно: устаревший запрос внизу
+  // стека не должен висеть поверх игры после завершения Исследования.
+  const request = selectionStack[selectionStack.length - 1];
+  if (request?.payload?.purpose !== 'investigateWhirlwind') return null;
 
   return (
     <div
@@ -24,6 +23,22 @@ const InvestigateWhirlwindPanel = () => {
         Доступные Вихри подсвечены целиком — кликните по любому Гексу Вихря на
         поле.
       </div>
+      <button
+        type="button"
+        onClick={cancelActionSelection}
+        style={{
+          marginTop: 9,
+          padding: '6px 10px',
+          borderRadius: 6,
+          border: '1px solid #55708a',
+          background: '#33404e',
+          color: '#fff',
+          cursor: 'pointer',
+          fontSize: 12,
+        }}
+      >
+        Закрыть окно
+      </button>
     </div>
   );
 };
