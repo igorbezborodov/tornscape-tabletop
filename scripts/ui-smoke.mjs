@@ -216,7 +216,53 @@ try {
   );
   console.log('PASS fog direction click');
   await fogContext.close();
+
+  // Очередь «Ожидают срабатывания»: при наведении на карту показывается
+  // подсказка с изображением карточки и её текстом.
+  const queueSave = readFileSync('tests/fixtures/god-queue-tooltip.json', 'utf8');
+  const queueContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const queuePage = await queueContext.newPage();
+  await queuePage.addInitScript(value => {
+    localStorage.setItem('tornscape:save', value);
+  }, queueSave);
+  await queuePage.goto(SERVER);
+  await queuePage.getByRole('button', { name: 'Продолжить' }).waitFor({ timeout: 10000 });
+  await queuePage.getByRole('button', { name: 'Продолжить' }).click();
+  const queueRow = queuePage.getByText('Воля Света · Игрок 1').first();
+  await queueRow.waitFor({ timeout: 10000 });
+  const queueRowBox = await queueRow.boundingBox();
+  await queueRow.hover();
+  const queueTooltip = queuePage.locator('[role="tooltip"]');
+  await queueTooltip.waitFor({ timeout: 5000 });
+  const queueTooltipText = await queueTooltip.innerText();
+  check(queueTooltipText.includes('Воля Света'), 'Подсказка очереди: нет названия карты');
+  check(
+    queueTooltipText.includes('Перед совершением бросков кубиков Защиты'),
+    'Подсказка очереди: нет условия карты',
+  );
+  const queueCardImage = queueTooltip.locator('img[alt="Карта: Воля Света"]');
+  check(
+    await queueCardImage.isVisible(),
+    'Подсказка очереди: не показано изображение карточки',
+  );
+  const queueTooltipBox = await queueTooltip.boundingBox();
+  check(
+    Boolean(queueTooltipBox && queueRowBox),
+    'Подсказка очереди: не удалось измерить положение',
+  );
+  check(
+    queueTooltipBox.y >= 0 && queueTooltipBox.y + queueTooltipBox.height <= queueRowBox.y + 1,
+    'Подсказка очереди: перекрывает строку или выходит за верх экрана',
+  );
+  await queuePage.mouse.move(5, 5);
+  await queuePage.waitForTimeout(300);
+  check(
+    (await queueTooltip.count()) === 0,
+    'Подсказка очереди: не скрывается после ухода курсора',
+  );
+  console.log('PASS god queue tooltip');
+  await queueContext.close();
 } finally {
   await browser.close();
 }
-console.log('UI smoke: 7/7');
+console.log('UI smoke: 8/8');

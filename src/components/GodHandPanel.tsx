@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { canReturnUnit, playerTitle, useGameStore } from '../store/gameStore';
 import { useAgentConfigStore } from '../agent/configStore';
 import { hasAbility } from '../lib/abilities';
@@ -46,6 +47,15 @@ const costLabel = (card: GodCardInput): string => {
   return 'X';
 };
 
+/** Подсказка к записи очереди: карта и положение над строкой списка. */
+type GodQueuePreview = {
+  card: GodCardInput;
+  left: number;
+  bottom: number;
+  width: number;
+  maxHeight: number;
+};
+
 /**
  * Панель Карт Богов: выводится в нижней части экрана на всю ширину.
  * Рядом с рукой показаны ресурсы действующего игрока — Маркеры Веры
@@ -86,6 +96,27 @@ const GodHandPanel = () => {
     playGodCard,
     cancelGodCard,
   } = useGameStore();
+  const [queuePreview, setQueuePreview] = useState<GodQueuePreview | null>(null);
+  // Подсказка открывается над строкой очереди: панель стоит у нижнего края,
+  // поэтому место есть только сверху. Портал не даёт обрезать её панелью.
+  const showQueuePreview = (card: GodCardInput, element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    const width = Math.min(300, Math.max(200, window.innerWidth - 16));
+    setQueuePreview({
+      card,
+      width,
+      bottom: window.innerHeight - rect.top + 8,
+      maxHeight: Math.max(
+        160,
+        Math.min(Math.round(window.innerHeight * 0.7), rect.top - 16),
+      ),
+      left: Math.min(
+        Math.max(8, rect.left),
+        Math.max(8, window.innerWidth - width - 8),
+      ),
+    });
+  };
+  const hideQueuePreview = () => setQueuePreview(null);
   const controllers = useAgentConfigStore(state => state.controllers);
   // Пока карта ждёт цель или разрешается, панель принадлежит её владельцу,
   // а не игроку с приоритетом ответа.
@@ -261,6 +292,7 @@ const GodHandPanel = () => {
 
   return (
     <div
+      onScroll={hideQueuePreview}
       style={{
         position: 'relative',
         zIndex: 900,
@@ -397,7 +429,24 @@ const GodHandPanel = () => {
             <div style={{ ...requestBlockStyle, flex: 'none' }}>
               <div style={{ fontWeight: 'bold', marginBottom: 4 }}>Ожидают срабатывания</div>
               {godStack.map((entry, index) => (
-                <div key={entry.id} style={{ fontSize: 12, opacity: index === godStack.length - 1 ? 1 : 0.65 }}>
+                <div
+                  key={entry.id}
+                  tabIndex={0}
+                  onMouseEnter={event =>
+                    showQueuePreview(entry.card, event.currentTarget)
+                  }
+                  onMouseLeave={hideQueuePreview}
+                  onFocus={event =>
+                    showQueuePreview(entry.card, event.currentTarget)
+                  }
+                  onBlur={hideQueuePreview}
+                  style={{
+                    fontSize: 12,
+                    opacity: index === godStack.length - 1 ? 1 : 0.65,
+                    cursor: 'help',
+                    borderRadius: 4,
+                  }}
+                >
                   {index === godStack.length - 1 ? '▸ ' : '· '}
                   {entry.card.name} · {playerTitle(entry.player)}
                 </div>
@@ -709,6 +758,96 @@ const GodHandPanel = () => {
           </div>
         )}
       </div>
+
+      {queuePreview &&
+        createPortal(
+          <div
+            role="tooltip"
+            aria-label={`Карта «${queuePreview.card.name}»`}
+            style={{
+              position: 'fixed',
+              bottom: queuePreview.bottom,
+              left: queuePreview.left,
+              width: queuePreview.width,
+              maxHeight: queuePreview.maxHeight,
+              overflowY: 'auto',
+              zIndex: 1100,
+              pointerEvents: 'none',
+              padding: 10,
+              borderRadius: 10,
+              border: '1px solid #c9a227',
+              background: 'rgba(18, 27, 38, 0.98)',
+              color: '#fff',
+              fontSize: 12,
+              boxShadow: '0 16px 40px rgba(0, 0, 0, 0.6)',
+            }}
+          >
+            {queuePreview.card.imageUrl ? (
+              <img
+                key={queuePreview.card.imageUrl}
+                src={queuePreview.card.imageUrl}
+                alt={`Карта: ${queuePreview.card.name}`}
+                onError={event => {
+                  event.currentTarget.style.display = 'none';
+                }}
+                style={{
+                  width: '100%',
+                  height: 'auto',
+                  display: 'block',
+                  borderRadius: 8,
+                  marginBottom: 8,
+                  background: '#1a2634',
+                }}
+              />
+            ) : (
+              <div
+                style={{
+                  marginBottom: 8,
+                  padding: '18px 8px',
+                  borderRadius: 8,
+                  border: '1px dashed #4a5a6d',
+                  background: '#1a2634',
+                  textAlign: 'center',
+                  opacity: 0.65,
+                }}
+              >
+                Изображение недоступно
+              </div>
+            )}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'baseline',
+                gap: 8,
+              }}
+            >
+              <b style={{ fontSize: 14 }}>{queuePreview.card.name}</b>
+              <span style={{ color: '#c9a227' }}>
+                {costLabel(queuePreview.card)}
+              </span>
+            </div>
+            {queuePreview.card.conditionText && (
+              <div style={{ marginTop: 4, color: '#e8b0a8', lineHeight: 1.4 }}>
+                <b>Условие: </b>
+                {queuePreview.card.conditionText}
+              </div>
+            )}
+            {queuePreview.card.effectText && (
+              <div
+                style={{
+                  marginTop: 6,
+                  opacity: 0.92,
+                  lineHeight: 1.45,
+                  whiteSpace: 'pre-line',
+                }}
+              >
+                {queuePreview.card.effectText}
+              </div>
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };
