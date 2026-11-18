@@ -16851,6 +16851,79 @@ export const useGameStore = create<GameState>((set, get) => ({
     // созданы до исправления. До выбора зон безопасно пересобрать поле по
     // актуальной схеме; в идущей партии координаты не трогаем.
     const hydrated = get();
+    // Раньше можно было завершить Активацию, не закрыв окно атаки: в
+    // сохранении оставался pendingAttackStage без активной миниатюры.
+    // Возвращаем атаку в окно, чтобы её можно было завершить.
+    const orphanStage = hydrated.pendingAttackStage;
+    const orphanCopyAttack = Boolean(
+      hydrated.pendingAttack &&
+        /^Копия «/.test(hydrated.pendingAttack.attackerName),
+    );
+    if (
+      orphanStage &&
+      !orphanCopyAttack &&
+      (!hydrated.activation ||
+        hydrated.activation.unitId !== orphanStage.attackerId ||
+        !hydrated.activation.selectedActionId)
+    ) {
+      const attacker = hydrated.units.find(
+        unit => unit.id === orphanStage.attackerId,
+      );
+      const tile = orphanStage.ctx?.action;
+      const canRestore =
+        attacker &&
+        tile &&
+        (!orphanStage.role || orphanStage.role === 'main');
+      if (canRestore) {
+        const hasTile =
+          attacker.attackTiles.some(item => item.id === tile.id) ||
+          Boolean(
+            attacker.specialAttackTiles?.some(item => item.id === tile.id),
+          );
+        set({
+          units: hasTile
+            ? hydrated.units
+            : hydrated.units.map(unit =>
+                unit.id === attacker.id
+                  ? {
+                      ...unit,
+                      specialAttackTiles: [
+                        ...(unit.specialAttackTiles ?? []),
+                        tile,
+                      ],
+                    }
+                  : unit,
+              ),
+          activation: {
+            unitId: attacker.id,
+            owner: attacker.player,
+            controller: attacker.player,
+            usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
+            selectedActionId: tile.id,
+            reachable: [],
+            targetIds: [orphanStage.targetId],
+            selectedTargetId: orphanStage.targetId,
+            targetConfirmed: true,
+            hazardsTriggered: [],
+            counterOptions: [],
+            pendingCounters: [],
+          },
+          activeUnitId: attacker.id,
+          currentPlayer: attacker.player,
+          phase: 'activation',
+        });
+        log(
+          'Незавершённая атака восстановлена: завершите Активацию — урон применится автоматически.',
+          'Шаг 11',
+        );
+      } else {
+        set({ pendingAttackStage: null, pendingAttack: null });
+        log(
+          'Незавершённая атака снята: восстановить её не удалось.',
+          'Загрузка',
+        );
+      }
+    }
     if (
       (hydrated.scenario === 'godsHearUs' ||
         hydrated.scenario === 'lostRelic') &&
@@ -35313,6 +35386,31 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   finishActivation: () => {
     const state = get();
+    if (state.pendingAttackStage) {
+      // На Шаге 11 кнопка уже называется «Применить урон и завершить
+      // атаку», но игрок может нажать «Завершить Активацию» раньше.
+      // В этом случае применяем урон автоматически, чтобы не потерять
+      // результат атаки и не оставить висящее окно боя.
+      if (
+        state.pendingAttackStage.phase === 'damage' &&
+        (!state.pendingAttackStage.role ||
+          state.pendingAttackStage.role === 'main')
+      ) {
+        get().continueAttack(true);
+        const after = get();
+        if (
+          after.pendingAttackStage ||
+          after.pendingStep11 ||
+          hasPendingDeathSaves(after)
+        ) {
+          log('Сначала завершите окно Шага 11.', 'Шаг 11');
+          return;
+        }
+        return get().finishActivation();
+      }
+      log('Сначала завершите текущую атаку.', 'Шаг 11');
+      return;
+    }
     if (state.pendingStep11) {
       log('Сначала завершите окно Шага 11.', 'Шаг 11');
       return;
@@ -36351,6 +36449,13 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   endTurn: () => {
     const state = get();
+    if (state.pendingAttackStage || state.pendingStep11) {
+      log(
+        'Сначала завершите текущую атаку и окно Шага 11.',
+        'Шаг 11',
+      );
+      return;
+    }
     if (hasPendingDeathSaves(state)) {
       log('Сначала разрешите окно спасения от смерти.', 'Смерть');
       return;
