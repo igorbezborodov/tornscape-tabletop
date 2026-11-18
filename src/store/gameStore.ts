@@ -16675,9 +16675,27 @@ export const useGameStore = create<GameState>((set, get) => ({
           const withoutMisreadFastAttack = markers.includes('stunned')
             ? false
             : tile.fastAttack;
+          let description = tile.description ?? '';
+          if (markers.includes('stunned')) {
+            description = description
+              .replace(/Быстр[а-яё]*\s+атак[а-яё]*/gi, '')
+              .replace(/·\s*·/g, '·')
+              .replace(/^\s*·\s*|\s*·\s*$/g, '')
+              .replace(/\s+/g, ' ')
+              .trim();
+          }
+          for (const marker of markers) {
+            const label = STATE_MARKER_LABEL[marker];
+            if (!description.toLowerCase().includes(label.toLowerCase())) {
+              description = description
+                ? `${description} · ${label}`
+                : label;
+            }
+          }
           if (
             merged.length === existing.length &&
-            withoutMisreadFastAttack === tile.fastAttack
+            withoutMisreadFastAttack === tile.fastAttack &&
+            description === (tile.description ?? '')
           ) {
             return tile;
           }
@@ -16686,6 +16704,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             effectOnCritical: merged[0],
             effectsOnCritical: merged,
             fastAttack: withoutMisreadFastAttack,
+            description: description || undefined,
           };
         };
         const attackTiles = unit.attackTiles.map(migrateTile);
