@@ -46,6 +46,10 @@ type CombatDockProps = {
   }>;
   pendingCounterIds?: Set<string>;
   counterDefenseChoice?: 'defend' | 'evasion';
+  /** Имя атакующего, отвечающего на Встречные Атаки. */
+  counterDefenseOwner?: string;
+  /** Ответ на Встречную Атаку выбирает бот — кнопки недоступны. */
+  counterDefenseLocked?: boolean;
   onDeclareReaction?: (
     unitId: string,
     reaction: 'counterAttack' | 'action',
@@ -87,6 +91,8 @@ const CombatDock = ({
   reactionChoices = [],
   pendingCounterIds,
   counterDefenseChoice,
+  counterDefenseOwner,
+  counterDefenseLocked = false,
   onDeclareReaction,
   onCounterDefenseChoice,
   forecast,
@@ -488,35 +494,51 @@ const CombatDock = ({
               ))}
             </div>
           )}
-          {pendingCounters.size > 0 && onCounterDefenseChoice && (
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          {pendingCounters.size > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                gap: 6,
+                alignItems: 'center',
+                flexWrap: 'wrap',
+              }}
+            >
               <span style={{ fontSize: 12, opacity: 0.8 }}>
-                Ответ атакующего:
+                {counterDefenseOwner
+                  ? `Ответ «${counterDefenseOwner}»:`
+                  : 'Ответ атакующего:'}
               </span>
-              {(['defend', 'evasion'] as const).map(choice => (
-                <button
-                  key={choice}
-                  type="button"
-                  onClick={() => onCounterDefenseChoice(choice)}
-                  style={{
-                    padding: '5px 8px',
-                    borderRadius: 5,
-                    border:
-                      (counterDefenseChoice ?? 'defend') === choice
-                        ? '1px solid #c9a227'
-                        : '1px solid #55708a',
-                    background:
-                      (counterDefenseChoice ?? 'defend') === choice
-                        ? '#3f6b4f'
-                        : '#3a4a5d',
-                    color: '#fff',
-                    cursor: 'pointer',
-                    fontSize: 12,
-                  }}
-                >
-                  {choice === 'defend' ? 'Защита' : 'Уклонение'}
-                </button>
-              ))}
+              {counterDefenseLocked || !onCounterDefenseChoice ? (
+                <span style={{ fontSize: 12, opacity: 0.75 }}>
+                  {counterDefenseChoice === 'evasion' ? 'Уклонение' : 'Защита'}{' '}
+                  (решает бот)
+                </span>
+              ) : (
+                (['defend', 'evasion'] as const).map(choice => (
+                  <button
+                    key={choice}
+                    type="button"
+                    onClick={() => onCounterDefenseChoice(choice)}
+                    style={{
+                      padding: '5px 8px',
+                      borderRadius: 5,
+                      border:
+                        (counterDefenseChoice ?? 'defend') === choice
+                          ? '1px solid #c9a227'
+                          : '1px solid #55708a',
+                      background:
+                        (counterDefenseChoice ?? 'defend') === choice
+                          ? '#3f6b4f'
+                          : '#3a4a5d',
+                      color: '#fff',
+                      cursor: 'pointer',
+                      fontSize: 12,
+                    }}
+                  >
+                    {choice === 'defend' ? 'Защита' : 'Уклонение'}
+                  </button>
+                ))
+              )}
             </div>
           )}
         </div>

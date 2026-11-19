@@ -11268,6 +11268,22 @@ export const useGameStore = create<GameState>((set, get) => ({
   setCounterDefenseChoice: choice => {
     const state = get();
     if (!state.activation) return;
+    // Как атакующий отвечает на Встречную Атаку, решает владелец
+    // атакующей миниатюры, а не тот, кто объявил контратаку.
+    const active = state.units.find(
+      unit => unit.id === state.activeUnitId,
+    );
+    if (
+      active &&
+      useAgentConfigStore.getState().controllers[active.player]?.kind !==
+        'human'
+    ) {
+      log(
+        'Как отвечать на Встречную Атаку, решает владелец атакующей миниатюры.',
+        'Шаг 6',
+      );
+      return;
+    }
     set({
       activation: {
         ...state.activation,
@@ -11275,9 +11291,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       },
     });
     log(
-      choice === 'evasion'
-        ? 'Ответ на Встречные Атаки: Уклонение.'
-        : 'Ответ на Встречные Атаки: Защита.',
+      `Ответ «${active?.name ?? 'атакующего'}» на Встречные Атаки: ${
+        choice === 'evasion' ? 'Уклонение' : 'Защита'
+      }.`,
       'Шаг 6',
     );
   },

@@ -1219,6 +1219,10 @@ function App() {
               reactionChoices={targetReactionChoices}
               pendingCounterIds={pendingCounterIds}
               counterDefenseChoice={activation?.counterDefenseChoice}
+              counterDefenseOwner={active?.name}
+              counterDefenseLocked={Boolean(
+                active && controllers[active.player]?.kind === 'bot',
+              )}
               onDeclareReaction={(unitId, reaction, tileId) =>
                 declareReaction(unitId, reaction, tileId)
               }
