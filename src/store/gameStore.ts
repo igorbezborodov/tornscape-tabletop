@@ -9885,11 +9885,23 @@ const godCardsForWindow = (
 const GOD_COMBAT_DEFENSE_RE =
   /перед совершением броска кубиков защиты|перед получением урона/i;
 const GOD_COMBAT_DAMAGE_RE = /перед получением урона/i;
+/**
+ * «После Броска Атаки»: защищающийся может ответить картой, которая
+ * перебрасывает успехи Атаки или превращает урон обратно в атакующего.
+ * «Удача» под шаблон не попадает: у неё своё окно броска Действия.
+ */
+const GOD_COMBAT_AFTER_ATTACK_RE =
+  /после (?:совершения )?броска кубиков.*атак/i;
 
-/** Окно защищающегося игрока или бота перед Броском Защиты или уроном. */
+/** Окно защищающегося игрока или бота после Броска Атаки, перед Защитой или уроном. */
 const godCombatWindowFor = (
   state: GameState,
-  stage: { phase: string; attackerId: string; targetId: string },
+  stage: {
+    phase: string;
+    attackerId: string;
+    targetId: string;
+    attackDice?: Array<{ type: string; face: string }>;
+  },
 ): {
   player: PlayerId;
   timing: 'combat';
@@ -9898,17 +9910,30 @@ const godCombatWindowFor = (
   resumeSkipAgility: boolean;
 } | null => {
   if (
+    stage.phase !== 'attackAgility' &&
     stage.phase !== 'attackerReroll' &&
     stage.phase !== 'comparison'
   ) {
     return null;
   }
+  // «Помеха», «Щит Огня» и «Кара» имеют смысл только при успехах Атаки:
+  // без них окно лишь задерживало бы атаку пустым вопросом.
+  if (stage.phase === 'attackAgility') {
+    const successes = (stage.attackDice ?? []).filter(
+      die =>
+        die.type === 'attack' &&
+        (die.face === 'success' || die.face === 'critical'),
+    ).length;
+    if (successes === 0) return null;
+  }
   const target = state.units.find(unit => unit.id === stage.targetId);
   if (!target) return null;
   const pattern =
-    stage.phase === 'attackerReroll'
-      ? GOD_COMBAT_DEFENSE_RE
-      : GOD_COMBAT_DAMAGE_RE;
+    stage.phase === 'attackAgility'
+      ? GOD_COMBAT_AFTER_ATTACK_RE
+      : stage.phase === 'attackerReroll'
+        ? GOD_COMBAT_DEFENSE_RE
+        : GOD_COMBAT_DAMAGE_RE;
   const cards = state.godHand[target.player].filter(
     card =>
       pattern.test(card.conditionText ?? '') &&
@@ -9931,9 +9956,11 @@ const godCombatWindowFor = (
     player: target.player,
     timing: 'combat',
     title:
-      stage.phase === 'attackerReroll'
-        ? 'Перед Броском Защиты: можно разыграть Карту Бога'
-        : 'Перед получением урона: можно разыграть Карту Бога',
+      stage.phase === 'attackAgility'
+        ? 'После Броска Атаки: можно разыграть Карту Бога'
+        : stage.phase === 'attackerReroll'
+          ? 'Перед Броском Защиты: можно разыграть Карту Бога'
+          : 'Перед получением урона: можно разыграть Карту Бога',
     key: `combat:${stage.attackerId}:${stage.targetId}:${stage.phase}`,
     resumeSkipAgility: false,
   };
@@ -11136,7 +11163,11 @@ export const useGameStore = create<GameState>((set, get) => ({
             ? GOD_START_WINDOW_RE
             : state.godReactionWindow.timing === 'activationEnd'
               ? GOD_END_WINDOW_RE
-              : GOD_COMBAT_DEFENSE_RE;
+              : state.pendingAttackStage?.phase === 'attackAgility'
+                ? GOD_COMBAT_AFTER_ATTACK_RE
+                : state.pendingAttackStage?.phase === 'attackerReroll'
+                  ? GOD_COMBAT_DEFENSE_RE
+                  : GOD_COMBAT_DAMAGE_RE;
         if (!pattern.test(card.conditionText ?? '')) {
           return {
             allowed: false,

@@ -2626,6 +2626,17 @@ const brugmarCardPlayScore = (
     );
     return canReach ? 2 + Math.min(2, hungry.length * 0.5) : -2;
   }
+  if (slug === 'interference') {
+    const stage = state.pendingAttackStage;
+    if (!stage) return -1;
+    const successes = stage.attackDice.filter(
+      die =>
+        die.type === 'attack' &&
+        (die.face === 'success' || die.face === 'critical'),
+    ).length;
+    if (successes === 0) return -2;
+    return 1 + Math.min(4, successes * 0.6);
+  }
   return 2;
 };
 
