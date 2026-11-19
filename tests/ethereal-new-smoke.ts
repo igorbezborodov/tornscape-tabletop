@@ -134,6 +134,14 @@ const setup = (
     selectionStack: [],
     firstFinishedPlayer: null,
     matchFinished: false,
+    // Новый блок теста начинается без открытых окон Карт Богов.
+    godReactionWindow: null,
+    godReactionSkipKey: null,
+    godPriority: null,
+    pendingGodCard: null,
+    pendingGodCardPlayer: null,
+    resolvingGodCardPlayer: null,
+    godStack: [],
   });
 };
 

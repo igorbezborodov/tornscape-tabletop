@@ -1,0 +1,183 @@
+/**
+ * Вторичные цели Атаки по Площади: перед уроном открывается окно Карт
+ * Богов («Плоть в Свет»), а смерти проходят через окно Шага 11
+ * («Неупокоение»), не завершая Активацию повторно.
+ */
+import { useGameStore } from '../src/store/gameStore';
+import type { GodCardInput, RosterUnitInput } from '../src/types/game';
+
+const unit = (id: string, player: 'player1' | 'player2'): RosterUnitInput => ({
+  id,
+  slug: id,
+  name: id,
+  factionSlug: 'test',
+  size: 'infantry',
+  maxHp: 6,
+  movement: 3,
+  runMovement: 6,
+  canStep: true,
+  canRun: true,
+  defensePool: { defense: 0, agility: 0 },
+  attackTiles: [],
+  points: 50,
+});
+
+const fleshIntoLight: GodCardInput = {
+  slug: 'flesh_into_light',
+  name: 'Плоть в Свет',
+  faithCost: 5,
+  domains: ['creation'],
+  tags: [],
+  rarity: 'common',
+  limit: 3,
+  conditionText: 'Перед получением Урона Союзной Миниатюрой.',
+  effectText: 'Иммунитет к физическому урону.',
+  imageUrl: null,
+};
+const restlessness: GodCardInput = {
+  slug: 'restlessness',
+  name: 'Неупокоение',
+  faithCost: 2,
+  domains: ['death'],
+  tags: [],
+  rarity: 'common',
+  limit: 3,
+  conditionText: 'В момент смерти Союзной Пехотной Миниатюры.',
+  effectText: 'Трансформация в Возвратившегося.',
+  imageUrl: null,
+};
+
+useGameStore.getState().startGameWithRosters(
+  [unit('p1-attacker', 'player1')],
+  [unit('p2-target', 'player2'), unit('p2-other', 'player2')],
+  { scenario: 'meetingEngagement', hazard: 'none' },
+);
+const base = useGameStore.getState();
+const attacker = base.units.find(item => item.player === 'player1')!;
+const target = base.units.find(item => item.name === 'p2-target')!;
+
+useGameStore.setState({
+  ...base,
+  units: base.units.map(item =>
+    item.id === target.id
+      ? { ...item, deployed: true, reserve: false, hp: 1, maxHp: 6 }
+      : { ...item, deployed: true, reserve: false, hp: 6, maxHp: 6 },
+  ),
+  setupStage: 'complete',
+  phase: 'activation',
+  currentPlayer: 'player1',
+  activeUnitId: null,
+  activation: null,
+  godHand: { player1: [], player2: [fleshIntoLight, restlessness] },
+  godDeck: { player1: [], player2: [] },
+  godDiscard: { player1: [], player2: [] },
+  faithByDomain: {
+    player1: { torgvar: 0, otraaks: 0, rouna: 0, noktiis: 0 },
+    player2: { torgvar: 5, otraaks: 0, rouna: 0, noktiis: 2 },
+  },
+  faithMarkers: { player1: 0, player2: 7 },
+  pendingAreaTargets: [
+    {
+      attackerId: attacker.id,
+      attackerName: attacker.name,
+      targetId: target.id,
+      targetName: target.name,
+      tileName: 'Огненный шар',
+      areaLabel: 'Атака по Площади',
+      attackKind: 'ranged',
+      ctx: {
+        action: {
+          id: 'test-area',
+          name: 'Огненный шар',
+          kind: 'rangedAttack',
+          timeCost: 1,
+          range: 3,
+          damage: 4,
+          pool: { attack: 3, mastery: 0, agility: 0 },
+        },
+        kind: 'ranged',
+        defender: {
+          name: target.name,
+          size: target.size,
+          defensePool: target.defensePool,
+        },
+      },
+      attackDice: [
+        { id: 'a-1', type: 'attack', face: 'success' },
+        { id: 'a-2', type: 'attack', face: 'success' },
+      ],
+      defenseDice: [
+        { id: 'd-1', type: 'defense', face: 'blank' },
+        { id: 'd-2', type: 'defense', face: 'blank' },
+      ],
+    },
+  ] as never,
+  pendingAttack: null,
+  pendingAttackStage: null,
+  pendingStep11: null,
+  godReactionWindow: null,
+  godReactionSkipKey: null,
+  pendingGodCard: null,
+  pendingGodCardPlayer: null,
+  resolvingGodCardPlayer: null,
+  selectionStack: [],
+  godStack: [],
+  logs: [],
+  matchFinished: false,
+} as never);
+
+// 1. Первый клик «Применить урон» открывает окно защищающемуся.
+useGameStore.getState().confirmAreaTarget();
+let state = useGameStore.getState();
+const openedTarget = state.units.find(item => item.id === target.id)!;
+if (
+  state.godReactionWindow?.player !== 'player2' ||
+  state.godReactionWindow.timing !== 'areaDamage'
+) {
+  throw new Error(
+    `Окно вторичной цели не открылось: ${JSON.stringify(state.godReactionWindow)}`,
+  );
+}
+if (openedTarget.hp !== 1) {
+  throw new Error('Урон применился до окна Карт Богов');
+}
+const fleshStatus = state.godCardStatus('flesh_into_light');
+if (!fleshStatus.allowed) {
+  throw new Error(`«Плоть в Свет» заблокирована: ${fleshStatus.reason}`);
+}
+
+// 2. Пропуск окна и повторное подтверждение применяют урон.
+useGameStore.getState().passGodReactionWindow();
+useGameStore.getState().confirmAreaTarget();
+state = useGameStore.getState();
+const dying = state.units.find(item => item.id === target.id)!;
+if (!(dying.hp <= 0 && !dying.dead)) {
+  throw new Error(
+    `Смерть не отложена до окна Шага 11: hp ${dying.hp}, dead ${dying.dead}`,
+  );
+}
+if (!state.pendingStep11?.area || !state.pendingStep11.dyingIds.includes(target.id)) {
+  throw new Error(
+    `Окно Шага 11 вторичной цели не открылось: ${JSON.stringify(state.pendingStep11)}`,
+  );
+}
+if (state.godPriority !== 'player2') {
+  throw new Error(
+    `Приоритет окна смерти не у владельца карты: ${state.godPriority}`,
+  );
+}
+
+// 3. Завершение Шага 11 обрабатывает смерть и не трогает Активацию повторно.
+useGameStore.getState().finishStep11();
+state = useGameStore.getState();
+if (state.pendingStep11) {
+  throw new Error('Окно Шага 11 не закрылось');
+}
+if (state.pendingAreaTargets.length !== 0) {
+  throw new Error('Очередь вторичных целей не опустела');
+}
+if (!state.units.find(item => item.id === target.id)?.dead) {
+  throw new Error('Смерть вторичной цели не применилась');
+}
+
+console.log('OK: окна вторичных целей и их смертей работают');

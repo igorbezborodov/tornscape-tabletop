@@ -3851,6 +3851,8 @@ export type GameState = {
     /** Успехи на красных Кубиках Атаки в этом броске. */
     attackSuccesses: number;
     dyingIds: string[];
+    /** Окно открыто вторичной целью Атаки по Площади/Региону. */
+    area?: boolean;
   } | null;
   /** Урон вне Атаки, ожидающий окна выбора (в т.ч. Печати Запретного Имени). */
   pendingExternalDamage: ExternalDamageWindow | null;
@@ -4093,7 +4095,14 @@ export type GameState = {
   /** Окно реакции неактивного игрока на начало/конец Активации. */
   godReactionWindow?: {
     player: PlayerId;
-    timing: 'activationStart' | 'activationEnd' | 'combat';
+    timing:
+      | 'activationStart'
+      | 'activationEnd'
+      | 'combat'
+      | 'moveEnd'
+      | 'turnStart'
+      | 'turnEnd'
+      | 'areaDamage';
     title: string;
     key: string;
     resumeSkipAgility?: boolean;
@@ -9786,8 +9795,12 @@ const godCardWindow = (
             reason: 'Только во время атаки, перед Броском Защиты.',
           };
     }
-    return state.activation &&
-      (!state.activation.selectedActionId || state.activation.targetConfirmed)
+    // Окно перед Защитой союзника открывается во время чужой атаки:
+    // в этот момент активная Активация принадлежит атакующему, поэтому
+    // наличие этапа атаки тоже делает момент подходящим.
+    return state.pendingAttackStage ||
+      (state.activation &&
+        (!state.activation.selectedActionId || state.activation.targetConfirmed))
       ? { allowed: true, reason: null }
       : { allowed: false, reason: 'Только до заявления Действия или после подтверждения цели.' };
   }
@@ -9803,7 +9816,9 @@ const godCardWindow = (
         };
   }
   if (/после броска|перед бросом защиты|после броска защиты|перед получением урона|после получения урона/.test(text)) {
-    return state.pendingAttack
+    // Вторичные цели Атаки по Площади разрешаются без pendingAttack:
+    // их защита уже брошена, и окно открыто именно перед уроном.
+    return state.pendingAttack || state.pendingAreaTargets.length > 0
       ? { allowed: true, reason: null }
       : { allowed: false, reason: 'Только после/перед соответствующим броском или уроном.' };
   }
@@ -9837,9 +9852,9 @@ const SUPPORTED_GOD_CARDS = new Set([
 ]);
 
 const GOD_START_WINDOW_RE =
-  /в начале активации (вражеской|любой) миниатюры/i;
+  /в начале активации (?:вражеской|любой)[^.]*?миниатюры/i;
 const GOD_END_WINDOW_RE =
-  /в конце активации (вражеской|любой) миниатюры/i;
+  /в конце активации (?:вражеской|любой)[^.]*?миниатюры/i;
 
 /**
  * Карта подходит к текущему моменту Активации для своего владельца:
@@ -9873,13 +9888,29 @@ const godCardsForWindow = (
 ): GodCardInput[] => {
   const pattern =
     timing === 'activationStart' ? GOD_START_WINDOW_RE : GOD_END_WINDOW_RE;
-  return state.godHand[player].filter(
-    card =>
-      pattern.test(card.conditionText ?? '') &&
+  const activatingUnit = state.activation
+    ? state.units.find(unit => unit.id === state.activation?.unitId)
+    : undefined;
+  return state.godHand[player].filter(card => {
+    if (!pattern.test(card.conditionText ?? '')) return false;
+    // «Оковы Света» действуют только на вражескую Пехоту/Крупную Пехоту:
+    // иначе окно открывалось бы впустую, а карта не нашла бы цели.
+    if (card.slug === 'shackles_of_light') {
+      return Boolean(
+        activatingUnit &&
+          activatingUnit.player !== player &&
+          (activatingUnit.size === 'infantry' ||
+            activatingUnit.size === 'largeInfantry') &&
+          (canPayGodCard(player, card, state.faithByDomain) ||
+            godCardEtherShortfall(state, player, card) > 0),
+      );
+    }
+    return (
       SUPPORTED_GOD_CARDS.has(card.slug) &&
       (canPayGodCard(player, card, state.faithByDomain) ||
-        godCardEtherShortfall(state, player, card) > 0),
-  );
+        godCardEtherShortfall(state, player, card) > 0)
+    );
+  });
 };
 
 const GOD_COMBAT_DEFENSE_RE =
@@ -9892,6 +9923,34 @@ const GOD_COMBAT_DAMAGE_RE = /перед получением урона/i;
  */
 const GOD_COMBAT_AFTER_ATTACK_RE =
   /после (?:совершения )?броска кубиков.*атак/i;
+/** «Контрудар»: защищающийся играет после своих бросков Кубиков Защиты. */
+const GOD_COMBAT_AFTER_DEFENSE_RE =
+  /после совершения бросков кубиков защиты/i;
+/**
+ * Карты, которые дают бонус союзнику перед его броском Защиты:
+ * «Проворство» («Действия или Защиты союзной Миниатвюры») и
+ * «Чемпион Смерти» («броска кубиков Союзной Миниатвюры»).
+ */
+const GOD_COMBAT_ALLY_DEFENSE_RE =
+  /перед совершением броска кубиков для определения успеха действия или защиты союзной миниатюрой/i;
+const GOD_COMBAT_ALLY_ROLL_RE =
+  /перед совершением броска кубиков союзной миниатюрой/i;
+
+/** Какие условия карт относятся к боевому окну на данной фазе атаки. */
+const godCombatPatternsForPhase = (phase?: string): RegExp[] => {
+  if (phase === 'attackAgility') return [GOD_COMBAT_AFTER_ATTACK_RE];
+  if (phase === 'attackerReroll') {
+    return [
+      GOD_COMBAT_DEFENSE_RE,
+      GOD_COMBAT_ALLY_DEFENSE_RE,
+      GOD_COMBAT_ALLY_ROLL_RE,
+    ];
+  }
+  if (phase === 'comparison') {
+    return [GOD_COMBAT_DAMAGE_RE, GOD_COMBAT_AFTER_DEFENSE_RE];
+  }
+  return [GOD_COMBAT_DEFENSE_RE];
+};
 
 /** Окно защищающегося игрока или бота после Броска Атаки, перед Защитой или уроном. */
 const godCombatWindowFor = (
@@ -9928,28 +9987,27 @@ const godCombatWindowFor = (
   }
   const target = state.units.find(unit => unit.id === stage.targetId);
   if (!target) return null;
-  const pattern =
-    stage.phase === 'attackAgility'
-      ? GOD_COMBAT_AFTER_ATTACK_RE
-      : stage.phase === 'attackerReroll'
-        ? GOD_COMBAT_DEFENSE_RE
-        : GOD_COMBAT_DAMAGE_RE;
+  const patterns = godCombatPatternsForPhase(stage.phase);
   const cards = state.godHand[target.player].filter(
-    card =>
-      pattern.test(card.conditionText ?? '') &&
-      SUPPORTED_GOD_CARDS.has(card.slug) &&
-      (canPayGodCard(
-        target.player,
-        card,
-        state.faithByDomain,
-        hasEquipmentSlug(target, 'amulet_divine_gaze') ? 1 : 0,
-      ) ||
-        godCardEtherShortfall(
-          state,
+    card => {
+      const text = card.conditionText ?? '';
+      return (
+        patterns.some(pattern => pattern.test(text)) &&
+        SUPPORTED_GOD_CARDS.has(card.slug) &&
+        (canPayGodCard(
           target.player,
           card,
+          state.faithByDomain,
           hasEquipmentSlug(target, 'amulet_divine_gaze') ? 1 : 0,
-        ) > 0),
+        ) ||
+          godCardEtherShortfall(
+            state,
+            target.player,
+            card,
+            hasEquipmentSlug(target, 'amulet_divine_gaze') ? 1 : 0,
+          ) > 0)
+      );
+    },
   );
   if (cards.length === 0) return null;
   return {
@@ -9964,6 +10022,158 @@ const godCombatWindowFor = (
     key: `combat:${stage.attackerId}:${stage.targetId}:${stage.phase}`,
     resumeSkipAgility: false,
   };
+};
+
+/** «Пламенная Земля»: ответ на Шаг/Бег вражеской миниатюры без Полёта. */
+const GOD_MOVE_END_RE = /после совершения действия шаг или бег/i;
+
+/**
+ * Открывает защищающемуся окно Карт Богов сразу после Шага/Бега врага.
+ * Отдельная точка входа: движение — не атака, поэтому боевые окна здесь
+ * не подходят, а ход активного игрока продолжается после «Пропустить».
+ */
+const openMoveEndGodWindow = (unit: Unit): void => {
+  const state = useGameStore.getState();
+  if (state.godReactionWindow || state.pendingGodCard) return;
+  if (
+    state.pendingAbilityChoice ||
+    state.pendingWhirlwindDomain ||
+    state.godStack.length > 0
+  ) {
+    return;
+  }
+  const reactor = otherPlayer(unit.player);
+  const cards = state.godHand[reactor].filter(
+    card =>
+      GOD_MOVE_END_RE.test(card.conditionText ?? '') &&
+      SUPPORTED_GOD_CARDS.has(card.slug) &&
+      (canPayGodCard(reactor, card, state.faithByDomain) ||
+        godCardEtherShortfall(state, reactor, card) > 0),
+  );
+  if (cards.length === 0) return;
+  useGameStore.setState({
+    godReactionWindow: {
+      player: reactor,
+      timing: 'moveEnd',
+      title: `«${unit.name}» завершает Шаг/Бег: можно разыграть Карту Бога`,
+      key: `moveEnd:${state.turn}:${unit.id}:${hexKey(unit.position)}`,
+    },
+    godPriority: reactor,
+  });
+  log(
+    `Окно Карт Богов: ${playerTitle(reactor)} может ответить на Шаг/Бег «${unit.name}».`,
+    'Карты Богов',
+  );
+};
+
+/** «В начале Хода» / «В начале или в конце Хода». */
+const GOD_TURN_START_RE = /в начале (?:или в конце )?хода/i;
+/** «В конце Хода» (включая «в начале или в конце Хода»). */
+const GOD_TURN_END_RE = /в конце хода/i;
+
+/**
+ * Окно второго игрока в начале или в конце Хода. По правилам эффекты
+ * «В начале/конце Хода» срабатывают у обоих игроков, а не только у того,
+ * чья сейчас очередь. Если окно уже было пропущено на этом рубеже,
+ * возвращает false и снимает отметку пропуска.
+ */
+const openTurnBoundaryGodWindow = (
+  state: GameState,
+  boundary: 'turnStart' | 'turnEnd',
+): boolean => {
+  if (state.godReactionWindow || state.pendingGodCard) return false;
+  if (
+    state.godStack.length > 0 ||
+    state.pendingAbilityChoice ||
+    state.pendingWhirlwindDomain
+  ) {
+    return false;
+  }
+  const key = `${boundary}:${state.turn}`;
+  if (state.godReactionSkipKey === key) {
+    useGameStore.setState({ godReactionSkipKey: null });
+    return false;
+  }
+  const reactor = otherPlayer(state.currentPlayer);
+  const pattern =
+    boundary === 'turnStart' ? GOD_TURN_START_RE : GOD_TURN_END_RE;
+  const cards = state.godHand[reactor].filter(
+    card =>
+      pattern.test(card.conditionText ?? '') &&
+      SUPPORTED_GOD_CARDS.has(card.slug) &&
+      (canPayGodCard(reactor, card, state.faithByDomain) ||
+        godCardEtherShortfall(state, reactor, card) > 0),
+  );
+  if (cards.length === 0) return false;
+  useGameStore.setState({
+    godReactionWindow: {
+      player: reactor,
+      timing: boundary,
+      title:
+        boundary === 'turnStart'
+          ? 'Начало Хода: можно разыграть Карту Бога'
+          : 'Конец Хода: можно разыграть Карту Бога',
+      key,
+    },
+    godPriority: reactor,
+  });
+  log(
+    `Окно Карт Богов: ${playerTitle(reactor)} может разыграть карту в ${boundary === 'turnStart' ? 'начале' : 'конце'} Хода ${state.turn}.`,
+    'Карты Богов',
+  );
+  return true;
+};
+
+/**
+ * Вторичная цель Атаки по Площади/Региону: защищающийся получает окно
+ * перед получением урона («Плоть в Свет», «Щит Веры»). После окна он сам
+ * подтверждает урон повторно, поэтому отдельного продолжения не нужно.
+ */
+const openAreaDamageGodWindow = (
+  state: GameState,
+  target: Unit,
+  key: string,
+): boolean => {
+  if (state.godReactionWindow) return true;
+  if (state.godReactionSkipKey === key) {
+    useGameStore.setState({ godReactionSkipKey: null });
+    return false;
+  }
+  const amuletReduction = hasEquipmentSlug(target, 'amulet_divine_gaze')
+    ? 1
+    : 0;
+  const cards = state.godHand[target.player].filter(
+    card =>
+      GOD_COMBAT_DAMAGE_RE.test(card.conditionText ?? '') &&
+      SUPPORTED_GOD_CARDS.has(card.slug) &&
+      (canPayGodCard(
+        target.player,
+        card,
+        state.faithByDomain,
+        amuletReduction,
+      ) ||
+        godCardEtherShortfall(
+          state,
+          target.player,
+          card,
+          amuletReduction,
+        ) > 0),
+  );
+  if (cards.length === 0) return false;
+  useGameStore.setState({
+    godReactionWindow: {
+      player: target.player,
+      timing: 'areaDamage',
+      title: `«${target.name}»: перед получением урона — можно разыграть Карту Бога`,
+      key,
+    },
+    godPriority: target.player,
+  });
+  log(
+    `Окно Карт Богов: ${playerTitle(target.player)} может защитить «${target.name}» перед уроном.`,
+    'Карты Богов',
+  );
+  return true;
 };
 
 const godCardAttackContextFor = (
@@ -11158,17 +11368,27 @@ export const useGameStore = create<GameState>((set, get) => ({
             reason: 'Сейчас открыто окно Карт Богов для другого момента.',
           };
         }
-        const pattern =
+        const windowPatterns =
           state.godReactionWindow.timing === 'activationStart'
-            ? GOD_START_WINDOW_RE
+            ? [GOD_START_WINDOW_RE]
             : state.godReactionWindow.timing === 'activationEnd'
-              ? GOD_END_WINDOW_RE
-              : state.pendingAttackStage?.phase === 'attackAgility'
-                ? GOD_COMBAT_AFTER_ATTACK_RE
-                : state.pendingAttackStage?.phase === 'attackerReroll'
-                  ? GOD_COMBAT_DEFENSE_RE
-                  : GOD_COMBAT_DAMAGE_RE;
-        if (!pattern.test(card.conditionText ?? '')) {
+              ? [GOD_END_WINDOW_RE]
+              : state.godReactionWindow.timing === 'moveEnd'
+                ? [GOD_MOVE_END_RE]
+                : state.godReactionWindow.timing === 'turnStart'
+                  ? [GOD_TURN_START_RE]
+                  : state.godReactionWindow.timing === 'turnEnd'
+                    ? [GOD_TURN_END_RE]
+                    : state.godReactionWindow.timing === 'areaDamage'
+                      ? [GOD_COMBAT_DAMAGE_RE]
+                      : godCombatPatternsForPhase(
+                          state.pendingAttackStage?.phase,
+                        );
+        if (
+          !windowPatterns.some(pattern =>
+            pattern.test(card.conditionText ?? ''),
+          )
+        ) {
           return {
             allowed: false,
             reason: 'Сейчас открыто окно Карт Богов для другого момента.',
@@ -16342,7 +16562,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       godReactionWindow: null,
       godPriority: null,
-      ...(window.timing !== 'activationStart'
+      ...(window.timing === 'combat' ||
+      window.timing === 'activationEnd' ||
+      window.timing === 'turnStart' ||
+      window.timing === 'turnEnd' ||
+      window.timing === 'areaDamage'
         ? { godReactionSkipKey: window.key }
         : {}),
     });
@@ -18946,6 +19170,20 @@ export const useGameStore = create<GameState>((set, get) => ({
   advancePhase: () => {
     const state = get();
     if (state.matchFinished) return;
+    if (state.godReactionWindow) {
+      log('Сначала разыграйте или пропустите окно Карт Богов.', 'Карты Богов');
+      return;
+    }
+    // «В начале/конце Хода»: второй игрок тоже получает своё окно.
+    if (
+      (state.phase === 'startOfTurn' || state.phase === 'endOfTurn') &&
+      openTurnBoundaryGodWindow(
+        state,
+        state.phase === 'startOfTurn' ? 'turnStart' : 'turnEnd',
+      )
+    ) {
+      return;
+    }
     if (['godHex', 'godChoice', 'returnHex', 'madnessTarget', 'denialTarget', 'strikeShadowTarget'].includes(String(currentSelection(state.selectionStack)?.payload?.purpose ?? ''))) {
       log('Сначала разрешите выбор Карты Богов.', 'Карты Богов');
       return;
@@ -23333,6 +23571,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   selectAction: (actionId, options) => {
     const state = get();
+    if (state.godReactionWindow) {
+      log('Сначала разыграйте или пропустите окно Карт Богов.', 'Карты Богов');
+      return;
+    }
     if (state.pendingFreeAttackPlan) return;
     // Результат прошлой атаки не должен перекрывать новое Действие.
     if (state.pendingAttack && !state.pendingAttackStage && !state.pendingStep11) {
@@ -26453,6 +26695,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   moveActiveUnit: (to, requestedPath, options) => {
     const state = get();
+    if (state.godReactionWindow) {
+      log('Сначала разыграйте или пропустите окно Карт Богов.', 'Карты Богов');
+      return false;
+    }
     if (state.pendingFreeAttackPlan) return false;
     if (hasPendingDeathSaves(state)) {
       log('Сначала разрешите окно спасения от смерти.', 'Смерть');
@@ -27155,6 +27401,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     if (isSideWiped(units)) get().finishMatch();
+    // «Пламенная Земля»: после Шага/Бега без Полёта защищающийся может
+    // ответить картой до того, как активный игрок продолжит Активацию.
+    if (
+      !get().matchFinished &&
+      hitContexts.length === 0 &&
+      (tile.kind === 'step' || tile.kind === 'run') &&
+      flightLevel(unit) === 0
+    ) {
+      openMoveEndGodWindow(
+        get().units.find(item => item.id === unit.id) ?? unit,
+      );
+    }
     return true;
   },
 
@@ -27196,8 +27454,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     // начатая из такого окна, должна проходить свои этапы, иначе
     // разрешение карты и окно взаимно блокируются.
     if (state.godReactionWindow && stage.role !== 'god') return;
+    // Для атаки Карты Бога окно защищающегося открываем только если
+    // другого окна сейчас нет: иначе мы перезаписали бы окно, из которого
+    // карта была разыграна. Рекурсии нет — вложенных окон не бывает.
     const window =
-      stage.role === 'god' ? null : godCombatWindowFor(state, stage);
+      stage.role === 'god' && state.godReactionWindow
+        ? null
+        : godCombatWindowFor(state, stage);
     if (window) {
       if (state.godReactionSkipKey === window.key) {
         set({ godReactionSkipKey: null });
@@ -27454,6 +27717,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const attacker = state.units.find(unit => unit.id === pending.attackerId);
     const target = state.units.find(unit => unit.id === pending.targetId);
+    // Вторичная цель: сначала окно Карт Богов «перед получением урона».
+    if (
+      target &&
+      openAreaDamageGodWindow(
+        state,
+        target,
+        `area:${pending.attackerId}:${pending.targetId}:${state.pendingAreaTargets.length}`,
+      )
+    ) {
+      return;
+    }
+    const beforeHp = new Map(
+      state.units.map(unit => [unit.id, unit.hp] as const),
+    );
     const areaResult = resolveAttack(
       {
         ...pending.ctx,
@@ -27485,6 +27762,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           attackKind: pending.attackKind,
           sealSacrificeId: null,
           deferToWindow: false,
+          // Смерть откладывается до окна «в момент смерти», как в основной атаке.
+          deferDeath: true,
         },
       );
       units = applied.units;
@@ -27527,6 +27806,77 @@ export const useGameStore = create<GameState>((set, get) => ({
         unit => unit.id === state.activation?.unitId,
       );
       activeUnitDied = !active || active.hp <= 0 || Boolean(active.dead);
+    }
+    // Смерти вторичных целей проходят через те же окна «в момент смерти»,
+    // что и основная атака. Если активный атакующий погиб, окно не
+    // открываем: Активация всё равно завершается.
+    const dyingIds = units
+      .filter(unit => {
+        const wasAlive = (beforeHp.get(unit.id) ?? 0) > 0;
+        return wasAlive && unit.hp <= 0 && !unit.dead;
+      })
+      .map(unit => unit.id);
+    const deathCardPlayer =
+      dyingIds.length > 0 && !activeUnitDied
+        ? (['player1', 'player2'] as PlayerId[]).find(player =>
+            state.godHand[player].some(
+              card =>
+                /в момент смерти|в конце Шага 11/i.test(
+                  card.conditionText ?? '',
+                ) && SUPPORTED_GOD_CARDS.has(card.slug),
+            ),
+          )
+        : undefined;
+    if (deathCardPlayer) {
+      set({
+        units,
+        stats,
+        faithMarkers,
+        faithByDomain,
+        pendingAreaTargets: state.pendingAreaTargets.slice(1),
+        pendingAttack:
+          state.pendingAreaTargets.length === 1 && !state.pendingAttackStage
+            ? null
+            : state.pendingAttack,
+        pendingStep11: {
+          attackerId: pending.attackerId,
+          targetId: pending.targetId,
+          kind: pending.attackKind,
+          damageType:
+            areaResult.damageType ??
+            pending.ctx.action.damageType ??
+            'physical',
+          attackSuccesses: countAnySuccess(
+            pending.attackDice.filter(die => die.type === 'attack'),
+          ),
+          dyingIds,
+          area: true,
+        },
+        godPriority: deathCardPlayer,
+      });
+      addLogs(entries.map(text => ({ text, step: 'Шаг 11' })));
+      log(
+        'Шаг 11: урон применён. Разыграйте Карты Богов «в момент смерти» или завершите Шаг 11.',
+        'Шаг 11',
+      );
+      return;
+    }
+    if (dyingIds.length > 0) {
+      for (const unitId of dyingIds) {
+        const dying = units.find(item => item.id === unitId);
+        if (!dying || dying.dead || dying.hp > 0) continue;
+        const resolved = resolveDeathSave(
+          { ...state, units, stats },
+          units,
+          dying.id,
+          stats,
+          [],
+          Boolean(attacker && hasAbility(attacker, 'КРЕПКИЕ ЧЕЛЮСТИ')),
+        );
+        units = resolved.units;
+        stats = resolved.stats;
+        entries.push(...resolved.logs);
+      }
     }
     set({
       units,
@@ -31564,6 +31914,25 @@ export const useGameStore = create<GameState>((set, get) => ({
         deathLogs.push(...markReward.logs);
       }
     }
+    // Вторичная цель Атаки по Площади/Региону: окно смерти открыто ею,
+    // основная атака уже разрешена — не повторяем её продолжения
+    // (Контратаки, Кулаки Молний и расход Действия).
+    if (pending.area) {
+      set({
+        units,
+        stats,
+        faithMarkers,
+        faithByDomain,
+        pendingStep11: null,
+        godPriority: null,
+        pendingAttack:
+          state.pendingAreaTargets.length === 0 && !state.pendingAttackStage
+            ? null
+            : state.pendingAttack,
+      });
+      addLogs(deathLogs.map(text => ({ text, step: 'Шаг 11' })));
+      return;
+    }
     if (
       attacker &&
       pending.kind === 'melee' &&
@@ -35449,6 +35818,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   finishActivation: () => {
     const state = get();
+    if (state.godReactionWindow) {
+      log('Сначала разыграйте или пропустите окно Карт Богов.', 'Карты Богов');
+      return;
+    }
     if (state.pendingAttackStage) {
       // На Шаге 11 кнопка уже называется «Применить урон и завершить
       // атаку», но игрок может нажать «Завершить Активацию» раньше.
@@ -36512,6 +36885,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   endTurn: () => {
     const state = get();
+    if (state.godReactionWindow) {
+      log('Сначала разыграйте или пропустите окно Карт Богов.', 'Карты Богов');
+      return;
+    }
     if (state.pendingAttackStage || state.pendingStep11) {
       log(
         'Сначала завершите текущую атаку и окно Шага 11.',
