@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { ARTIFACT_NAME, attackForecastFor, attackForecastForTarget, autoMovePathFor, canSeeInState, movePathOptionsFor, pendingLinkedDeploymentIds, reservePlacementAnchors, useGameStore } from '../store/gameStore';
-import { avangardLevel, hasAbility } from '../lib/abilities';
+import { hasAbility } from '../lib/abilities';
 import { promptFor } from '../agent/prompts';
+import { deploymentPlacements } from '../agent/legal';
 import { useAgentConfigStore } from '../agent/configStore';
-import { HEX_SIZE, HEXSON_DIRS, hexesOfHexson, hexKey, hexPath, hexToPixel, hexsonNeighbors, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
+import { HEX_SIZE, HEXSON_DIRS, hexesOfHexson, hexKey, hexPath, hexToPixel, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
 import {
   footprintAt,
   isHexsonMover,
@@ -400,34 +401,19 @@ const HexGrid = () => {
     : null;
   const zoneOptionsFor = useCallback(
     (unit: Unit) => {
-      const zone = deploymentZones.find(item => item.player === unit.player);
-      if (!zone) return [] as HexCoord[];
-      const avangard = avangardLevel(unit);
-      let options: HexCoord[];
-      if (avangard <= 0) {
-        options = isHexsonMover(unit.size)
-          ? zone.hexsons
-          : Array.from(zoneHexKeys(zone)).map(key => {
-              const [q, r] = key.split(',').map(Number);
-              return { q, r };
-            });
-      } else {
-        const centers = new Map<string, HexCoord>();
-        let frontier = zone.hexsons;
-        for (const center of frontier) centers.set(hexKey(center), center);
-        for (let step = 0; step < avangard; step += 1) {
-          frontier = frontier.flatMap(center => hexsonNeighbors(center));
-          for (const center of frontier) centers.set(hexKey(center), center);
-        }
-        if (isHexsonMover(unit.size)) {
-          options = [...centers.values()];
-        } else {
-          const hexes = new Map<string, HexCoord>();
-          for (const center of centers.values()) {
-            for (const hex of hexesOfHexson(center)) hexes.set(hexKey(hex), hex);
-          }
-          options = [...hexes.values()];
-        }
+      // Берём только реально допустимые места: свободные от миниатюр,
+      // укрытий и вне поля. Иначе окно предлагает занятые Гексы,
+      // подтверждение молча не срабатывает, а бот перебирает невалидные
+      // варианты и расстановка зависает.
+      const orientation = unit.orientation ?? 0;
+      const seen = new Set<string>();
+      const options: HexCoord[] = [];
+      for (const placement of deploymentPlacements(gameState, unit)) {
+        if (placement.orientation !== orientation) continue;
+        const key = hexKey(placement.hex);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        options.push(placement.hex);
       }
 
       if (unit.linkRole === 'member') {
@@ -444,7 +430,7 @@ const HexGrid = () => {
           hexsonCenters,
           leader.orientation,
         );
-        options = options.filter(anchor => {
+        return options.filter(anchor => {
           const footprint = footprintAt(
             unit,
             anchor,
@@ -457,7 +443,7 @@ const HexGrid = () => {
 
       return options;
     },
-    [deploymentZones, hexsonCenters, units],
+    [gameState, hexsonCenters, units],
   );
 
   useEffect(() => {

@@ -582,6 +582,27 @@ export const commandsForPrompt = (
     case 'deathSave':
     case 'ethereal':
     case 'etherealCopyAttack': {
+      if (prompt.payload?.purpose === 'deployHex') {
+        const unitId =
+          typeof prompt.payload?.unitId === 'string'
+            ? prompt.payload.unitId
+            : null;
+        const unit = unitId
+          ? state.units.find(item => item.id === unitId)
+          : undefined;
+        if (unit) {
+          const orientation = unit.orientation ?? 0;
+          const hasPlacement = deploymentPlacements(state, unit).some(
+            placement => placement.orientation === orientation,
+          );
+          // Зона заполнена: в окне выбора могли остаться только занятые
+          // Гексы. Без варианта Резерва бот перебирает невалидные Гексы
+          // и расстановка зависает, поэтому уводим миниатюру в Резерв.
+          if (!hasPlacement) {
+            return [{ type: 'deployToReserve', unitId: unit.id }];
+          }
+        }
+      }
       if (prompt.payload?.purpose === 'attackTarget') {
         const enemyOptions = prompt.options.filter(option => {
           const target = state.units.find(unit => unit.id === option.id);
@@ -606,7 +627,7 @@ export const commandsForPrompt = (
   }
 };
 
-const deploymentPlacements = (
+export const deploymentPlacements = (
   state: GameState,
   unit: GameState['units'][number],
 ): Array<{ hex: HexCoord; orientation: number }> => {
@@ -647,6 +668,17 @@ const deploymentPlacements = (
       if (
         unit.size !== 'huge' &&
         footprint.hexes.some(cell => isCoverCell(state.terrain, cell))
+      ) {
+        continue;
+      }
+      if (
+        state.scenario === 'etherWells' &&
+        footprint.hexes.some(cell =>
+          state.scenarioMarkers.some(
+            marker =>
+              marker.isWell && hexKey(marker.position) === hexKey(cell),
+          ),
+        )
       ) {
         continue;
       }
