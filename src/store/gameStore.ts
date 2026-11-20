@@ -3557,6 +3557,8 @@ type ActivationState = {
   multiTargetIds?: string[];
   /** Цель подтверждена; теперь можно заявлять Реакции и разрешать атаку. */
   targetConfirmed?: boolean;
+  /** Окно «Перед Броском Атаки» уже открывалось в этой Атаке. */
+  preAttackWindowChecked?: boolean;
   /** Ориентация региона Атаки по Региону, выбранная атакующим. */
   regionOrientation?: number;
   /** Атакующий выбрал и подтвердил регион. */
@@ -3640,7 +3642,8 @@ export type GodReactionWindow = {
     | 'moveEnd'
     | 'turnStart'
     | 'turnEnd'
-    | 'areaDamage';
+    | 'areaDamage'
+    | 'preAttack';
   title: string;
   key: string;
   resumeSkipAgility?: boolean;
@@ -9942,6 +9945,8 @@ const godCardsForWindow = (
   });
 };
 
+const GOD_COMBAT_BEFORE_ATTACK_RE =
+  /перед совершением броска кубиков атаки/i;
 const GOD_COMBAT_DEFENSE_RE =
   /перед совершением броска кубиков защиты|перед получением урона/i;
 const GOD_COMBAT_DAMAGE_RE = /перед получением урона/i;
@@ -11695,9 +11700,11 @@ export const useGameStore = create<GameState>((set, get) => ({
                     ? [GOD_TURN_END_RE]
                     : state.godReactionWindow.timing === 'areaDamage'
                       ? [GOD_COMBAT_DAMAGE_RE]
-                      : godCombatPatternsForPhase(
-                          state.pendingAttackStage?.phase,
-                        );
+                      : state.godReactionWindow.timing === 'preAttack'
+                        ? [GOD_COMBAT_BEFORE_ATTACK_RE]
+                        : godCombatPatternsForPhase(
+                            state.pendingAttackStage?.phase,
+                          );
         if (
           !windowPatterns.some(pattern =>
             pattern.test(card.conditionText ?? ''),
@@ -17673,7 +17680,16 @@ export const useGameStore = create<GameState>((set, get) => ({
           : tile?.kind === 'meleeAttack'
             ? 'melee'
             : null;
-      if (attacker && target && tile && attackKind) {
+      if (
+        attacker &&
+        target &&
+        tile &&
+        attackKind &&
+        // Уже начатая атака сохранила свой этап: повторная проверка цели
+        // при загрузке сбрасывала бой (в т.ч. из-за особенностей видимости
+        // после гидратации). Завершаем сохранённую атаку, а не начинаем заново.
+        !hydratedState.pendingAttackStage
+      ) {
         const visible = canSeeInState(
           hydratedState,
           attacker,
@@ -28802,10 +28818,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
-    const legality = checkActionLegality(attacker, tile, activation.usage);
-    if (!legality.allowed) {
-      log(legality.reason ?? 'Атака недоступна.', 'Шаг 5');
-      return;
+    // Проверка Действия нужна только при заявлении атаки. Продолжение
+    // уже начатой атаки не должно упираться в лимит «одна Атака за
+    // Активацию»: usage.attackUsed уже выставлен, а броски идут дальше.
+    if (!state.pendingAttackStage) {
+      const legality = checkActionLegality(attacker, tile, activation.usage);
+      if (!legality.allowed) {
+        log(legality.reason ?? 'Атака недоступна.', 'Шаг 5');
+        return;
+      }
     }
 
     if (
@@ -29184,6 +29205,52 @@ export const useGameStore = create<GameState>((set, get) => ({
       activation.overload && tile.kind === 'meleeAttack'
         ? overloadProfile(attacker)
         : null;
+
+    // «Перед совершением броска кубиков Атаки»: усиление должно попасть
+    // в текущий бросок, поэтому окно открывается после подтверждения
+    // цели, но до beginStagedAttack. Повторный confirm после окна
+    // запускает броски: флаг не даёт открыть окно второй раз.
+    if (
+      activation.targetConfirmed &&
+      !activation.preAttackWindowChecked &&
+      !state.pendingAttackStage &&
+      !state.godReactionWindow
+    ) {
+      const preAttackCards = state.godHand[attacker.player].filter(
+        card =>
+          GOD_COMBAT_BEFORE_ATTACK_RE.test(card.conditionText ?? '') &&
+          SUPPORTED_GOD_CARDS.has(card.slug) &&
+          godCardTargetCandidates(state, card, attacker.player).length > 0 &&
+          (canPayGodCard(attacker.player, card, state.faithByDomain) ||
+            godCardEtherShortfall(state, attacker.player, card) > 0),
+      );
+      if (preAttackCards.length > 0) {
+        set({
+          activation: {
+            ...activation,
+            preAttackWindowChecked: true,
+          },
+          godReactionWindow: {
+            player: attacker.player,
+            timing: 'preAttack',
+            title: 'Перед Броском Атаки: можно разыграть Карту Бога',
+            key: `preAttack:${state.turn}:${attacker.id}:${target.id}:${tile.id}`,
+          },
+          godPriority: attacker.player,
+        });
+        log(
+          `Окно Карт Богов: ${playerTitle(attacker.player)} может усилить атаку до броска.`,
+          'Карты Богов',
+        );
+        return;
+      }
+      set({
+        activation: {
+          ...activation,
+          preAttackWindowChecked: true,
+        },
+      });
+    }
 
     const stage = state.pendingAttackStage;
     if (!stage) {

@@ -262,6 +262,22 @@ export const lookaheadBonus = (
     ? state.units.find(unit => unit.id === activation.unitId)
     : undefined;
   let bonus = 0;
+  // Выбор, кем активироваться: hard сначала поднимает миниатюру, которая
+  // уже может нанести серию ударов, а не ту, что просто стоит ближе.
+  if (command.type === 'beginActivation') {
+    const unit = state.units.find(item => item.id === command.unitId);
+    if (unit && !unit.activated && unit.hp > 0 && !unit.dead) {
+      const plan = planAttackSequence(
+        state,
+        unit,
+        unit.position,
+        Math.max(1, unit.timeMarkers),
+        { depthLimit: 2 },
+      );
+      bonus += Math.max(0, plan.value) * 0.05;
+      if (unit.isLeader) bonus += 0.1;
+    }
+  }
   if (command.type === 'move' && active) {
     bonus += movementBonus(state, active, command.to, profile);
   }

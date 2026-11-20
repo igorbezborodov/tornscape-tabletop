@@ -338,7 +338,24 @@ try {
     (await resolveAttackButton.count()) === 0,
     'После запуска бросков осталась кнопка подтверждения атаки',
   );
-  console.log('PASS attack confirm');
+  // Автосохранение и загрузка: этап боя должен пережить новую страницу.
+  // addInitScript не должен перезаписать автосохранение исходной фикстурой.
+  await attackPage.waitForTimeout(1200);
+  const reloadedPage = await attackContext.newPage();
+  await reloadedPage.goto(SERVER);
+  await reloadedPage.getByRole('button', { name: 'Продолжить' }).waitFor({
+    timeout: 10000,
+  });
+  await reloadedPage.getByRole('button', { name: 'Продолжить' }).click();
+  await reloadedPage.getByRole('button', { name: 'Завершить Ловкость' }).waitFor({
+    timeout: 10000,
+  });
+  check(
+    (await reloadedPage.getByRole('button', { name: 'Разрешить атаку' }).count()) === 0,
+    'После загрузки атака вернулась к подтверждению цели',
+  );
+  await reloadedPage.close();
+  console.log('PASS attack confirm + autosave');
   await attackContext.close();
 } finally {
   await browser.close();

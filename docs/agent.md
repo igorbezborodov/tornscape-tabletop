@@ -1,0 +1,57 @@
+# Бот Tornscape Tabletop
+
+## Состав
+
+- `src/agent/runner.ts` — headless-цикл: получает окно из `promptFor`, команды из
+  `legalCommandsFor`, применяет их через `applyAgentCommand`.
+- `src/agent/prompts.ts`, `src/agent/legal.ts` — описывают окна ввода и
+  допустимые команды для человека и бота.
+- `src/agent/policy/heuristic.ts` — базовая эвристика: действия, цели,
+  расстановка, Карты Богов и снаряжение.
+- `src/agent/evaluate.ts` — оценка позиции, движения, цели и Действия;
+  подключает поиск серий атак.
+- `src/agent/sequence.ts` — `planAttackSequence`: перебор всех целей и ударов
+  в пределах Маркеров Времени, выбор порядка, добиваний и учёт ответа.
+- `src/agent/tactics.ts` — угроза Гексу и профиль видимого ростера.
+
+## Чем отличается hard
+
+- Движение оценивается не одной атакой, а лучшей серией ударов из новой
+  позиции с учётом ответа выживших врагов.
+- Выбор цели и Действия проверяет серию с зафиксированным первым ударом:
+  добивание, порядок целей и урон в единицу времени.
+- Урон считается по арке Защиты Больших миниатюр; раненые отходят из
+  контакта, стрелки держат дистанцию, сбалансированный профиль тянется к
+  Маркерам Сценария.
+- При выборе активной миниатюры hard поднимает ту, которая уже может
+  начать серию ударов.
+
+Веса находятся в `src/agent/evaluate.ts` (`HARD_*`); базовые параметры
+поиска — в `src/agent/sequence.ts` (`SEQUENCE_*`). Менять их следует только
+после регрессии на 100+ партиях.
+
+## Команды
+
+```bash
+npm run agent:selfplay -- --games 10 --seed 1 --god-cards --vary
+npm run agent:selfplay -- --games 64 --seed 1000 --all-spells --vary --max-steps 2000
+npm run agent:selfplay -- --games 64 --seed 3000 --random-decks --deck-size 24 --vary
+npm run agent:regression -- --games 120 --seed 1 --matchup "hard vs normal" --roster duel
+npm run agent:regression -- --games 120 --seed 1 --matchup "hard vs normal (tactical)" --roster tactical
+npm run agent:regression -- --games 40 --seed 1 --matchup "hard vs normal (huge)" --roster huge
+npm run agent:plan-bench
+```
+
+При сбое self-play печатает `REPRO`, сид, сценарий, опасность и обе деки.
+Для точечного разбора регрессии есть `--trace-game <index>` (индекс с нуля):
+он печатает последние решения и состояние окна.
+
+## Контрольные ориентиры
+
+- Дуэль, 300 партий: hard 165 : normal 125, 10 ничьих, 0 сбоев.
+- Тактика, 300 партий: hard 145 : normal 142, 13 ничьих, 0 сбоев.
+- Большие + Техника, 120 партий: hard 71 : normal 46, 3 ничьих, 0 сбоев.
+- Огромные/Крупные + болото, 40 партий: 23 : 12, 5 ничьих, 0 сбоев.
+
+Перед изменением оценок обязательны `npx tsc -b`, `npm run lint`,
+`npm test` и регрессия на сопоставимой выборке.
