@@ -323,6 +323,15 @@ try {
       .isDisabled(),
     'Кнопка завершения расстановки активна при невыставленных миниатюрах',
   );
+  await deployPage.getByRole('button', { name: /Игрок 1 · 50 очк/ }).first().click();
+  await deployPage.locator('[data-hex="15,-12"]').dispatchEvent('click');
+  await deployPage.getByRole('button', { name: 'Подтвердить' }).click();
+  await deployPage.getByText(/Выставлено Миниатюр: 1/).waitFor({ timeout: 5000 });
+  check(
+    (await deployPage.getByText('Шаг 3: расстановка — Игрок 2', { exact: true }).count()) > 0,
+    'После выставления миниатюры ход не перешёл к Игроку 2',
+  );
+  console.log('PASS deployment place');
   console.log('PASS deployment screen');
   await deployContext.close();
 
