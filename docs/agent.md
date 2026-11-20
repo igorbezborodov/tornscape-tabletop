@@ -36,11 +36,20 @@
 npm run agent:selfplay -- --games 10 --seed 1 --god-cards --vary
 npm run agent:selfplay -- --games 64 --seed 1000 --all-spells --vary --max-steps 2000
 npm run agent:selfplay -- --games 64 --seed 3000 --random-decks --deck-size 24 --vary
+npm run agent:selfplay -- --games 16 --seed 7000 --focus-situational --tribal --vary
 npm run agent:regression -- --games 120 --seed 1 --matchup "hard vs normal" --roster duel
+npm run agent:regression -- --games 120 --seed 1 --matchup "hard vs normal" --roster duel --scenario sabotage
 npm run agent:regression -- --games 120 --seed 1 --matchup "hard vs normal (tactical)" --roster tactical
 npm run agent:regression -- --games 40 --seed 1 --matchup "hard vs normal (huge)" --roster huge
 npm run agent:plan-bench
 ```
+
+`--focus-situational --tribal` держит 13 редких карт в руках и даёт ростеру
+ключевые слова Брумгар/Зурбаг/Дриадинт. В синтетических партиях стабильно
+разрешаются только `feast_of_zurbags`, `feast`, `belly_emptying`; остальные
+требуют смерти, защиты или Резерва и проверяются точечными тестами
+(`god-window-*`, `battle-window-*`, `declarative-trigger-smoke`).
+
 
 При сбое self-play печатает `REPRO`, сид, сценарий, опасность и обе деки.
 Для точечного разбора регрессии есть `--trace-game <index>` (индекс с нуля):
@@ -52,6 +61,11 @@ npm run agent:plan-bench
 - Тактика, 300 партий: hard 145 : normal 142, 13 ничьих, 0 сбоев.
 - Большие + Техника, 120 партий: hard 71 : normal 46, 3 ничьих, 0 сбоев.
 - Огромные/Крупные + болото, 40 партий: 23 : 12, 5 ничьих, 0 сбоев.
+- Дуэль по сценариям (по 60 партий): meetingEngagement 33:24,
+  sabotage 27:14, bloodAndFlame 31:26, rescue 19:24 (120 партий — 39:42),
+  portals 11:13 (120 партий — 20:31, 69 ничьих).
+- UI-smoke: подтверждение атаки, защита, окно Карт Богов, автосохранение и
+  загрузка боя — 10/10.
 
 Перед изменением оценок обязательны `npx tsc -b`, `npm run lint`,
 `npm test` и регрессия на сопоставимой выборке.

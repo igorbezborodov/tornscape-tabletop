@@ -354,8 +354,40 @@ try {
     (await reloadedPage.getByRole('button', { name: 'Разрешить атаку' }).count()) === 0,
     'После загрузки атака вернулась к подтверждению цели',
   );
+  // Полный бой человека: Защита, сравнение, урон и окно Карт Богов.
+  const advanceButtons = [
+    reloadedPage.getByRole('button', { name: /^Пропустить окно$/ }),
+    reloadedPage.getByRole('button', { name: /^Защита ·/ }),
+    reloadedPage.getByRole('button', { name: /^Рассчитать урон$/ }),
+    reloadedPage.getByRole('button', { name: /^Применить урон и завершить атаку$/ }),
+    reloadedPage.getByRole('button', { name: /^Завершить Ловкость$/ }),
+    reloadedPage.getByRole('button', { name: /^Бросить защиту$/ }),
+    reloadedPage.getByRole('button', { name: /^Завершить перебросы/ }),
+    reloadedPage.getByRole('button', { name: /^Завершить защиту$/ }),
+    reloadedPage.getByRole('button', { name: /^Шаг 8: завершить Активацию$/ }),
+  ];
+  for (let step = 0; step < 30; step += 1) {
+    await reloadedPage.waitForTimeout(200);
+    let clicked = false;
+    for (const button of advanceButtons) {
+      if ((await button.count()) > 0) {
+        await button.first().click();
+        clicked = true;
+        break;
+      }
+    }
+    if (!clicked) break;
+  }
+  check(
+    (await reloadedPage
+      .getByRole('button', {
+        name: /Применить урон|Бросить защиту|Завершить Ловкость/,
+      })
+      .count()) === 0,
+    'Бой человека не завершился: остался этап атаки',
+  );
   await reloadedPage.close();
-  console.log('PASS attack confirm + autosave');
+  console.log('PASS attack confirm + autosave + defense');
   await attackContext.close();
 } finally {
   await browser.close();

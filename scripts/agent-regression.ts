@@ -34,6 +34,8 @@ const games = Math.max(1, readArg('games', 20));
 const baseSeed = readArg('seed', 1);
 const matchupFilter = readStringArg('matchup', '').toLowerCase();
 const rosterFilter = readStringArg('roster', '').toLowerCase();
+const scenarioFilter = readStringArg('scenario', '');
+const hazardFilter = readStringArg('hazard', '');
 const traceGame = readArg('trace-game', -1);
 
 const melee: ActionTile = {
@@ -238,7 +240,10 @@ const matchups: Matchup[] = [
 
 const run = (matchup: Matchup): MatchupResult => {
   const result: MatchupResult = {
-    name: matchup.name,
+    name:
+      scenarioFilter || hazardFilter
+        ? `${matchup.name} [${scenarioFilter || 'meetingEngagement'}${hazardFilter ? `, ${hazardFilter}` : ''}]`
+        : matchup.name,
     aWins: 0,
     bWins: 0,
     draws: 0,
@@ -261,8 +266,10 @@ const run = (matchup: Matchup): MatchupResult => {
       useGameStore
         .getState()
         .startGameWithRosters(buildRoster('p1'), buildRoster('p2'), {
-          scenario: 'meetingEngagement',
-          hazard: matchup.hazard ?? 'none',
+          scenario: scenarioFilter || 'meetingEngagement',
+          hazard:
+            (hazardFilter as HazardTerrainChoice) ||
+            (matchup.hazard ?? 'none'),
         });
       const aFirst = index % 2 === 0;
       const trace: string[] | null = index === traceGame ? [] : null;

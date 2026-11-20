@@ -43,6 +43,8 @@ const maxSteps = Math.max(100, readArg('max-steps', 4000));
 const withGodCards = args.includes('--god-cards');
 const allSpells = args.includes('--all-spells');
 const randomDecks = args.includes('--random-decks');
+const focusSituational = args.includes('--focus-situational');
+const tribal = args.includes('--tribal');
 const deckSize = Math.max(1, readArg('deck-size', 16));
 const scenarioOverride = readStringArg('scenario', '');
 const hazardOverride = readStringArg('hazard', '');
@@ -56,7 +58,8 @@ const saveLogs = args.includes('--save-logs');
 const vary = args.includes('--vary');
 const logDir = path.resolve(readStringArg('log-dir', 'logs/battle-journal'));
 const hazardOptions: HazardTerrainChoice[] = ['none', 'flame', 'swamp', 'quicksand'];
-const withCards = withGodCards || allSpells || randomDecks;
+const withCards =
+  withGodCards || allSpells || randomDecks || focusSituational;
 if (allSpells && randomDecks) {
   console.warn('--all-spells и --random-decks взаимоисключающие: использую --all-spells.');
 }
@@ -90,7 +93,7 @@ const unit = (
   attackTiles: [melee],
   points: isLeader ? 120 : 80,
   isLeader,
-  keywords: [],
+  keywords: tribal ? ['Брумгар', 'Зурбаг', 'Дриадинт'] : [],
   abilities: [],
   equipment: [],
 });
@@ -141,6 +144,24 @@ const REAL_GOD_DECK = [
   .map(slug => realSpellBySlug.get(slug))
   .filter((card): card is GodCardInput => Boolean(card));
 const spellPool = [...realSpellBySlug.values()];
+const SITUATIONAL_SLUGS = [
+  'will_of_light',
+  'counterattack',
+  'shield_of_fire',
+  'feast_of_zurbags',
+  'hungry_twin',
+  'feast',
+  'vargat_gift',
+  'belly_emptying',
+  'return',
+  'unlife',
+  'restlessness',
+  'vengeance_of_thorns',
+  'strike_from_the_shadows',
+];
+const SITUATIONAL_DECK = SITUATIONAL_SLUGS
+  .map(slug => realSpellBySlug.get(slug))
+  .filter((card): card is GodCardInput => Boolean(card));
 
 const shuffle = <T>(items: T[]): T[] => {
   const copy = [...items];
@@ -152,6 +173,12 @@ const shuffle = <T>(items: T[]): T[] => {
 };
 
 const decksForGame = (): Record<'player1' | 'player2', GodCardInput[]> => {
+  if (focusSituational) {
+    return {
+      player1: [...SITUATIONAL_DECK],
+      player2: [...SITUATIONAL_DECK],
+    };
+  }
   if (allSpells) {
     return { player1: [...spellPool], player2: [...spellPool] };
   }
@@ -204,14 +231,27 @@ for (let index = 0; index < games; index += 1) {
       // Запас Веры: у синтетических ростеров нет Приверженностей, но
       // настоящие карты требуют цветные Маркеры Веры. Для полного
       // каталога запас больше, чтобы карты реально доходили до стола.
-      const supply = allSpells || randomDecks ? 20 : 8;
+      const supply = allSpells || randomDecks || focusSituational ? 20 : 8;
       useGameStore.setState({
         faithByDomain: {
           player1: { torgvar: supply, otraaks: supply, rouna: supply, noktiis: supply },
           player2: { torgvar: supply, otraaks: supply, rouna: supply, noktiis: supply },
         },
         faithMarkers: { player1: supply * 4, player2: supply * 4 },
-        crystals: { player1: allSpells || randomDecks ? 12 : 6, player2: allSpells || randomDecks ? 12 : 6 },
+        crystals: {
+          player1: allSpells || randomDecks || focusSituational ? 12 : 6,
+          player2: allSpells || randomDecks || focusSituational ? 12 : 6,
+        },
+      });
+    }
+    if (focusSituational) {
+      // В фокусе все ситуативные карты сразу в руке: иначе за партию
+      // успевают прийти лишь две, и редкие триггеры не проверяются.
+      useGameStore.setState({
+        godHand: {
+          player1: [...SITUATIONAL_DECK],
+          player2: [...SITUATIONAL_DECK],
+        },
       });
     }
     const decisionLog: AgentDecision[] = [];
@@ -348,6 +388,12 @@ if (withCards) {
       allSpells ? ` из ${spellPool.length}` : ''
     }.`,
   );
+  if (focusSituational) {
+    const playedFocus = SITUATIONAL_SLUGS.filter(slug => playedCards.has(slug));
+    console.log(
+      `Ситуативные карты в фокусе (${playedFocus.length}/${SITUATIONAL_SLUGS.length}): ${playedFocus.join(', ') || '—'}`,
+    );
+  }
   if (reportUnplayed) {
     const unplayed = spellPool
       .map(card => card.slug)
