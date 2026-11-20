@@ -284,7 +284,7 @@ export const planAttackSequence = (
       if (currentHp <= 0) continue;
       const dealt = Math.min(option.damage, currentHp);
       const lethal = option.damage >= currentHp;
-      let gain = dealt;
+      let gain = dealt + (target.hp < target.maxHp ? 0.75 : 0);
       if (lethal) {
         gain +=
           target.points * SEQUENCE_KILL_POINTS +
