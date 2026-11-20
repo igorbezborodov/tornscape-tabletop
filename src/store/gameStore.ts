@@ -10183,6 +10183,33 @@ const restoreSuspendedGodWindow = (): boolean => {
 };
 
 /**
+ * Кто первым получает окно «в момент смерти»: сначала владелец
+ * погибающей миниатюры, затем второй игрок с подходящей картой.
+ */
+const deathCardPlayerFor = (
+  state: GameState,
+  dyingIds: string[],
+): PlayerId | undefined => {
+  const hasDeathCard = (player: PlayerId) =>
+    state.godHand[player].some(
+      card =>
+        /в момент смерти|в конце Шага 11/i.test(
+          card.conditionText ?? '',
+        ) && SUPPORTED_GOD_CARDS.has(card.slug),
+    );
+  const owners = new Set<PlayerId>();
+  for (const id of dyingIds) {
+    const unit = state.units.find(item => item.id === id);
+    if (unit) owners.add(unit.player);
+  }
+  const players: PlayerId[] = ['player1', 'player2'];
+  return [
+    ...players.filter(player => owners.has(player)),
+    ...players.filter(player => !owners.has(player)),
+  ].find(hasDeathCard);
+};
+
+/**
  * Вторичная цель Атаки по Площади/Региону: защищающийся получает окно
  * перед получением урона («Плоть в Свет», «Щит Веры»). После окна он сам
  * подтверждает урон повторно, поэтому отдельного продолжения не нужно.
@@ -27904,15 +27931,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       })
       .map(unit => unit.id);
     const deathCardPlayer =
-      dyingIds.length > 0 && !activeUnitDied
-        ? (['player1', 'player2'] as PlayerId[]).find(player =>
-            state.godHand[player].some(
-              card =>
-                /в момент смерти|в конце Шага 11/i.test(
-                  card.conditionText ?? '',
-                ) && SUPPORTED_GOD_CARDS.has(card.slug),
-            ),
-          )
+      dyingIds.length > 0
+        ? deathCardPlayerFor(state, dyingIds)
         : undefined;
     if (deathCardPlayer) {
       set({
@@ -30475,13 +30495,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
       })
       .map(unit => unit.id);
-    const deathCardPlayer = (['player1', 'player2'] as PlayerId[]).find(player =>
-      state.godHand[player].some(
-        card =>
-          /в момент смерти|в конце Шага 11/i.test(card.conditionText ?? '') &&
-          SUPPORTED_GOD_CARDS.has(card.slug),
-      ),
-    );
+    const deathCardPlayer = deathCardPlayerFor(state, dyingIds);
 
     if (dyingIds.length > 0 && deathCardPlayer) {
       set({
@@ -32018,6 +32032,22 @@ export const useGameStore = create<GameState>((set, get) => ({
             : state.pendingAttack,
       });
       addLogs(deathLogs.map(text => ({ text, step: 'Шаг 11' })));
+      const activeAfterArea = activation
+        ? units.find(unit => unit.id === activation.unitId)
+        : undefined;
+      const activeDiedAfterArea = Boolean(
+        activation &&
+          (!activeAfterArea ||
+            activeAfterArea.hp <= 0 ||
+            activeAfterArea.dead),
+      );
+      if (activeDiedAfterArea) {
+        // Атакующий погиб от ответного урона площади: Активация завершается,
+        // отложенное окно этого контекста устарело.
+        useGameStore.setState({ godWindowSuspended: [] });
+        get().finishActivation();
+        return;
+      }
       restoreSuspendedGodWindow();
       return;
     }

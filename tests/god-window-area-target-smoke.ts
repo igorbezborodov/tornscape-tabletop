@@ -46,6 +46,20 @@ const restlessness: GodCardInput = {
   effectText: 'Трансформация в Возвратившегося.',
   imageUrl: null,
 };
+/** Вторая карта смерти у другого игрока: приоритет должен остаться у владельца цели. */
+const vengeance: GodCardInput = {
+  slug: 'vengeance_of_thorns',
+  name: 'Месть Шипов',
+  faithCost: { life: 2, death: 2 },
+  domains: ['death', 'life'],
+  tags: [],
+  rarity: 'common',
+  limit: 3,
+  conditionText:
+    'В конце Шага 11 «Нанесение Урона» от Атаки Ближнего Боя.',
+  effectText: 'Атака по убийце перед гибелью.',
+  imageUrl: null,
+};
 
 useGameStore.getState().startGameWithRosters(
   [unit('p1-attacker', 'player1')],
@@ -68,14 +82,17 @@ useGameStore.setState({
   currentPlayer: 'player1',
   activeUnitId: null,
   activation: null,
-  godHand: { player1: [], player2: [fleshIntoLight, restlessness] },
+  godHand: {
+    player1: [vengeance],
+    player2: [fleshIntoLight, restlessness],
+  },
   godDeck: { player1: [], player2: [] },
   godDiscard: { player1: [], player2: [] },
   faithByDomain: {
-    player1: { torgvar: 0, otraaks: 0, rouna: 0, noktiis: 0 },
+    player1: { torgvar: 0, otraaks: 0, rouna: 2, noktiis: 2 },
     player2: { torgvar: 5, otraaks: 0, rouna: 0, noktiis: 2 },
   },
-  faithMarkers: { player1: 0, player2: 7 },
+  faithMarkers: { player1: 4, player2: 7 },
   pendingAreaTargets: [
     {
       attackerId: attacker.id,
@@ -178,6 +195,75 @@ if (state.pendingAreaTargets.length !== 0) {
 }
 if (!state.units.find(item => item.id === target.id)?.dead) {
   throw new Error('Смерть вторичной цели не применилась');
+}
+
+// 4. Гибель атакующего от ответного урона площади: окно смерти
+// открывается, а после Шага 11 Активация завершается.
+useGameStore.setState({
+  ...base,
+  units: base.units.map(item => {
+    if (item.id === attacker.id) {
+      return {
+        ...item,
+        deployed: true,
+        reserve: false,
+        hp: 0,
+        dead: true,
+      };
+    }
+    if (item.id === target.id) {
+      return {
+        ...item,
+        deployed: true,
+        reserve: false,
+        hp: 0,
+        dead: false,
+      };
+    }
+    return { ...item, deployed: true, reserve: false, hp: 6, maxHp: 6 };
+  }),
+  setupStage: 'complete',
+  phase: 'activation',
+  currentPlayer: 'player1',
+  activeUnitId: attacker.id,
+  activation: {
+    unitId: attacker.id,
+    owner: 'player1',
+    controller: 'player1',
+    usage: { actionIds: ['test-area'], attackUsed: true, timeSpent: 1 },
+    selectedActionId: null,
+    reachable: [],
+    targetIds: [],
+    hazardsTriggered: [],
+    selectedTargetId: null,
+    counterOptions: [],
+    pendingCounters: [],
+    startPosition: attacker.position,
+    startOrientation: 0,
+  } as never,
+  pendingAreaTargets: [],
+  pendingStep11: {
+    attackerId: attacker.id,
+    targetId: target.id,
+    kind: 'ranged',
+    damageType: 'physical',
+    attackSuccesses: 2,
+    dyingIds: [target.id],
+    area: true,
+  },
+  pendingAttack: null,
+  pendingAttackStage: null,
+  godPriority: 'player2',
+  logs: [],
+  matchFinished: false,
+} as never);
+useGameStore.getState().finishStep11();
+state = useGameStore.getState();
+if (state.pendingStep11) {
+  throw new Error('Окно смерти вторичной цели не закрылось');
+}
+if (state.activation) {
+  throw new Error('Активация не завершилась после гибели атакующего');
 }
 
 console.log('OK: окна вторичных целей и их смертей работают');
