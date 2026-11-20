@@ -1130,6 +1130,18 @@ const scoreTakeItemAction = (
 ): number => {
   let best = 2;
   for (const candidate of takeItemCandidates(state, unit)) {
+    if (candidate.kind === 'marker') {
+      const marker = state.scenarioMarkers.find(
+        item => item.id === candidate.targetId,
+      );
+      if (state.scenario === 'rescue' && marker?.kind === 'prisoner') {
+        const carried = state.scenarioMarkers.filter(
+          item => item.kind === 'prisoner' && item.carrierUnitId,
+        ).length;
+        best = Math.max(best, 7 + (carried === 0 ? 2 : 0));
+      }
+      continue;
+    }
     if (candidate.kind !== 'item') continue;
     const item = unitById(state, candidate.targetId);
     if (!item) continue;

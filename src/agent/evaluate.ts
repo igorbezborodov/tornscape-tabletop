@@ -277,24 +277,17 @@ const movementBonus = (
     }
   }
   if (state.scenario === 'rescue') {
-    const ownZone = state.deploymentZones.find(
-      zone => zone.player === active.player,
-    );
+    // VP за пленников начисляются за контроль, а не за доставку в зону.
+    // Поэтому носитель не должен убегать домой: важно захватить пленника
+    // и остаться в игре. Пока пленников нет, идём к ближайшему.
     const prisoners = state.scenarioMarkers.filter(
       marker => marker.kind === 'prisoner',
     );
     const controlled = prisoners.filter(
-      marker => marker.owner === active.player,
+      marker => marker.carrierUnitId || marker.owner === active.player,
     );
-    const destinationCenter = hexsonOf(to, state.hexsonCenters);
-    if (controlled.length > 0 && ownZone) {
-      const distance = Math.min(
-        ...ownZone.hexsons.map(center =>
-          hexDistance(center, destinationCenter),
-        ),
-      );
-      bonus -= distance * 0.4;
-    } else if (prisoners.length > 0) {
+    if (controlled.length === 0 && prisoners.length > 0) {
+      const destinationCenter = hexsonOf(to, state.hexsonCenters);
       const distance = Math.min(
         ...prisoners.map(marker =>
           hexDistance(
