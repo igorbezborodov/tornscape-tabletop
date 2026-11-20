@@ -298,6 +298,34 @@ try {
   console.log('PASS turn start window');
   await turnContext.close();
 
+  // Экран расстановки: панель, выбор миниатюры и Резерв доступны.
+  const deploySave = readFileSync('tests/fixtures/deployment-ui.json', 'utf8');
+  const deployContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const deployPage = await deployContext.newPage();
+  await deployPage.addInitScript(value => {
+    localStorage.setItem('tornscape:save', value);
+  }, deploySave);
+  await deployPage.goto(SERVER);
+  await deployPage.getByRole('button', { name: 'Продолжить' }).waitFor({ timeout: 10000 });
+  await deployPage.getByRole('button', { name: 'Продолжить' }).click();
+  await deployPage.getByText('Шаг 3: расстановка — Игрок 1', { exact: true }).waitFor({ timeout: 10000 });
+  check(
+    (await deployPage.getByRole('button', { name: /Игрок 1 · 50 очк/ }).count()) > 0,
+    'На экране расстановки нет выбора миниатюры',
+  );
+  check(
+    (await deployPage.getByRole('button', { name: /В Резерв/ }).count()) > 0,
+    'На экране расстановки нет кнопки Резерва',
+  );
+  check(
+    await deployPage
+      .getByRole('button', { name: /Сначала выставьте все Миниатюры/ })
+      .isDisabled(),
+    'Кнопка завершения расстановки активна при невыставленных миниатюрах',
+  );
+  console.log('PASS deployment screen');
+  await deployContext.close();
+
   // Двухфазное подтверждение атаки: первый клик запоминает цель,
   // второй запускает броски. Раньше окно между ними сбрасывало цель.
   const attackSave = readFileSync('tests/fixtures/attack-confirm-ui.json', 'utf8');
@@ -392,4 +420,4 @@ try {
 } finally {
   await browser.close();
 }
-console.log('UI smoke: 10/10');
+console.log('UI smoke: 11/11');

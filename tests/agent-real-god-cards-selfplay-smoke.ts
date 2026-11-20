@@ -85,6 +85,7 @@ const cases: Array<{
   scenario: string;
   hazard: HazardTerrainChoice;
   allSpells?: boolean;
+  randomDeck?: boolean;
 }> = [
   { seed: 3030, scenario: SCENARIO_LIST[3]!.id, hazard: 'flame' },
   { seed: 2029, scenario: SCENARIO_LIST[2]!.id, hazard: 'swamp' },
@@ -95,12 +96,27 @@ const cases: Array<{
     hazard: 'flame',
     allSpells: true,
   },
+  {
+    seed: 23180,
+    scenario: 'meetingEngagement',
+    hazard: 'none',
+    randomDeck: true,
+  },
 ];
 
 for (const game of cases) {
   const originalRandom = Math.random;
   Math.random = createSeededRandom(game.seed);
-  const deck = game.allSpells ? spellPool : realDeck;
+  const shuffled = [...spellPool];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[swap]] = [shuffled[swap]!, shuffled[index]!];
+  }
+  const deck = game.allSpells
+    ? spellPool
+    : game.randomDeck
+      ? shuffled.slice(0, 24)
+      : realDeck;
   const supply = game.allSpells ? 20 : 8;
   useGameStore
     .getState()

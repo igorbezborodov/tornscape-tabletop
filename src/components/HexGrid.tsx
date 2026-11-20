@@ -1963,6 +1963,7 @@ const HexGrid = () => {
             return (
               <path
                 key={`base-${key}`}
+                data-hex={key}
                 d={hexPath(x, y, HEX_SIZE - HEX_INSET)}
                 fill={hexFill(key, unit, terrain.get(key))}
                 stroke={
