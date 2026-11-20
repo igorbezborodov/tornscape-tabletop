@@ -31,6 +31,7 @@ import type {
   HeroSummaryDto,
 } from './api';
 import type { ScenarioId } from './scenarios';
+import { godCardTimingsFor } from './godCardWindowMatrix';
 import type { HazardTerrainChoice } from './setup';
 import {
   factionPriorFor,
@@ -70,6 +71,15 @@ export type AutoRosterResult = {
   selection: RosterSelection;
   explanation: string[];
   problems: string[];
+};
+
+const seededTieBreak = (value: string, seed?: number): number => {
+  let hash = (seed ?? 0) >>> 0;
+  for (const char of value) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash;
 };
 
 const heroCard = (hero: HeroDetailHeroDto): RosterHeroCard => ({
@@ -159,6 +169,28 @@ const unitSituationBonus = (
     case 'whirlwindHunter':
       if (/эфир|вихр|кристалл|исслед/.test(text)) bonus += 3;
       break;
+    case 'portals':
+      if (unitRole(unit) === 'ranged') bonus += 1.5;
+      if (/движ|шаг|бег|перемещ/.test(text)) bonus += 1;
+      break;
+    case 'domination':
+      if (unit.size === 'big' || unit.size === 'huge') bonus += 2;
+      if (unitRole(unit) === 'ranged') bonus += 1;
+      break;
+    case 'cursedArtifact':
+    case 'breakthrough':
+      if (/движ|шаг|бег|перемещ|полет|лета/.test(text)) bonus += 2;
+      if (unitRole(unit) === 'durable') bonus += 1;
+      break;
+    case 'bloodAndFlame':
+      if (unitRole(unit) === 'melee' || unitRole(unit) === 'ranged') {
+        bonus += 1.5;
+      }
+      break;
+    case 'source':
+    case 'etherWells':
+      if (/эфир|кристалл|колодец|собер/.test(text)) bonus += 2;
+      break;
     default:
       break;
   }
@@ -224,6 +256,64 @@ const roleCoverage = (selection: RosterSelection): number => {
   return roles.size;
 };
 
+const roleCounts = (
+  selection: RosterSelection,
+): Record<'melee' | 'ranged' | 'support' | 'durable', number> => {
+  const counts = { melee: 0, ranged: 0, support: 0, durable: 0 };
+  for (const unit of selection.units) {
+    counts[unitRole(unit)] += unit.quantity;
+  }
+  for (const companion of selection.companions) {
+    counts[unitRole(companion)] += companion.quantity;
+  }
+  return counts;
+};
+
+/**
+ * Баланс состава: для отряда нужен фронт, стрелки, поддержка и что-то
+ * живучее. Пустые роли и перекос в одну роль штрафуются, но мягко —
+ * иначе отряд жертвует качеством ради формального набора.
+ */
+const compositionScore = (
+  selection: RosterSelection,
+  options: AutoRosterOptions,
+): number => {
+  const total = selectionUnitCount(selection);
+  if (total === 0) return 0;
+  const counts = roleCounts(selection);
+  const targetRanged = total >= 2 ? Math.max(1, Math.round(total * 0.3)) : 0;
+  const targetSupport = total >= 4 ? 1 : 0;
+  const targetDurable = total >= 3 ? 1 : 0;
+  const targetMelee = Math.max(
+    1,
+    total - targetRanged - targetSupport - targetDurable,
+  );
+  const targets = {
+    melee: targetMelee,
+    ranged: targetRanged,
+    support: targetSupport,
+    durable: targetDurable,
+  };
+  let score = 0;
+  for (const role of ['melee', 'ranged', 'support', 'durable'] as const) {
+    const diff = Math.abs(counts[role] - targets[role]);
+    score -= diff * 1.2;
+    if (targets[role] > 0 && counts[role] > 0) score += 1.5;
+  }
+  if (total >= 4 && counts.support === 0) score -= 2;
+  if (total >= 3 && counts.ranged === 0) score -= 1.5;
+  // Сценарии на движение/контроль любят более мобильный отряд.
+  if (
+    options.scenario === 'portals' ||
+    options.scenario === 'rescue' ||
+    options.scenario === 'breakthrough' ||
+    options.scenario === 'cursedArtifact'
+  ) {
+    if (counts.ranged > 0) score += 0.5;
+  }
+  return score;
+};
+
 const unitsValue = (
   selection: RosterSelection,
   options: AutoRosterOptions,
@@ -244,7 +334,8 @@ const selectionScore = (
   selectionPoints(selection) * 0.2 +
   unitsValue(selection, options) +
   roleCoverage(selection) * 8 +
-  selectionUnitCount(selection) * 3;
+  selectionUnitCount(selection) * 3 +
+  compositionScore(selection, options);
 
 const signature = (selection: RosterSelection): string =>
   [
@@ -596,6 +687,8 @@ const fillUnits = (
       .sort(
         (a, b) =>
           selectionScore(b, options) - selectionScore(a, options) ||
+          seededTieBreak(signature(a), options.seed) -
+            seededTieBreak(signature(b), options.seed) ||
           signature(a).localeCompare(signature(b)),
       )
       .slice(0, 48);
@@ -622,22 +715,80 @@ const fillUnits = (
   return best;
 };
 
+/** Крупная группа окна карты: колода должна покрывать разные моменты. */
+const spellWindowGroup = (spell: RosterSpellOption): string => {
+  const timings = godCardTimingsFor({
+    conditionText: spell.conditionText ?? '',
+  });
+  if (timings.some(timing => timing.startsWith('turn'))) return 'turn';
+  if (
+    timings.some(
+      timing =>
+        timing === 'unlife' ||
+        timing === 'allyDeath' ||
+        timing === 'attackDamageStep',
+    )
+  ) {
+    return 'death';
+  }
+  if (timings.some(timing => timing.includes('Activation'))) {
+    return 'activation';
+  }
+  if (
+    timings.some(timing =>
+      [
+        'beforeAttackRoll',
+        'afterAttackRoll',
+        'beforeDefenseRoll',
+        'afterDefenseRoll',
+      ].includes(timing),
+    )
+  ) {
+    return 'combat';
+  }
+  if (
+    timings.some(timing =>
+      ['actionRoll', 'actionRollAfter', 'allyRoll'].includes(timing),
+    )
+  ) {
+    return 'roll';
+  }
+  if (timings.includes('moveEnd')) return 'move';
+  return 'other';
+};
+
 const fillSpells = (
   selection: RosterSelection,
   detail: HeroDetailDto,
 ): RosterSelection => {
   let next = selection;
   const sources = faithSourcesOf(selection);
-  const candidates = [...detail.spells].sort(
-    (a, b) =>
-      spellValue(b, sources) - spellValue(a, sources) ||
-      a.weight - b.weight ||
-      a.slug.localeCompare(b.slug),
-  );
-  for (const spell of candidates) {
-    if (selectionSpellCount(next) >= SPELLS_PER_ROSTER) break;
-    if (!canAddSpell(next, spell).allowed) continue;
-    next = addSpell(next, spell);
+  const candidates = [...detail.spells];
+  // Жадно добираем колоду, но с бонусом за ещё не покрытые окна:
+  // десять карт одного типа хуже, чем боевая, защитная и рубежная основа.
+  while (selectionSpellCount(next) < SPELLS_PER_ROSTER) {
+    const covered = new Set(next.spells.map(spellWindowGroup));
+    let best: RosterSpellOption | null = null;
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const spell of candidates) {
+      if (!canAddSpell(next, spell).allowed) continue;
+      const group = spellWindowGroup(spell);
+      const score =
+        spellValue(spell, sources) +
+        (covered.has(group) ? 0 : 2.4) +
+        (spell.weight ?? 0) * 0.01;
+      if (
+        score > bestScore ||
+        (score === bestScore &&
+          best &&
+          spell.slug.localeCompare(best.slug) < 0)
+      ) {
+        best = spell;
+        bestScore = score;
+      }
+    }
+    if (!best) break;
+    next = addSpell(next, best);
   }
   return next;
 };
@@ -650,6 +801,38 @@ export const completeSpellDeck = (
   selection: RosterSelection,
   detail: HeroDetailDto,
 ): RosterSelection => fillSpells(selection, detail);
+
+/** Кому снаряжение полезнее по роли, а не просто первому подходящему. */
+const equipmentBearerFit = (
+  bearer: { slug: string; kind: 'hero' | 'unit' | 'companion' },
+  item: RosterEquipmentOption,
+  selection: RosterSelection,
+): number => {
+  const text = `${item.name} ${item.effectText ?? ''}`.toLowerCase();
+  const unit =
+    selection.units.find(itemUnit => itemUnit.slug === bearer.slug) ??
+    selection.companions.find(
+      itemCompanion => itemCompanion.slug === bearer.slug,
+    );
+  const heroRole = () => {
+    const actions = selection.heroCard?.actions ?? [];
+    if (actions.some(action => action.kind === 'rangedAttack')) return 'ranged';
+    return 'melee';
+  };
+  const role = unit ? unitRole(unit) : heroRole();
+  let score = 0;
+  if (/защит|кубикS*s*Защиты|жизн|леч|исцел/.test(text)) {
+    if (role === 'durable') score += 3;
+    if (role === 'support') score += 2;
+  }
+  if (/атак|урон|кубикS*s*Атаки/.test(text)) {
+    if (role === 'melee' || role === 'ranged') score += 2.5;
+  }
+  if (/движ|шаг|бег|перемещ/.test(text)) {
+    if (role === 'ranged' || role === 'support') score += 1.5;
+  }
+  return score + (unit?.health ?? 10) * 0.01;
+};
 
 const fillEquipment = (
   selection: RosterSelection,
@@ -667,10 +850,50 @@ const fillEquipment = (
     const eligible = eligibleBearersFor(next, item);
     if (eligible.length === 0) continue;
     if (next.equipment.some(entry => entry.slug === item.slug)) continue;
+    const bearer = [...eligible].sort(
+      (a, b) =>
+        equipmentBearerFit(b, item, next) - equipmentBearerFit(a, item, next) ||
+        a.slug.localeCompare(b.slug),
+    )[0]!;
     const added = addEquipment(next, item);
-    next = assignEquipmentBearer(added, item.slug, eligible[0]!.slug);
+    next = assignEquipmentBearer(added, item.slug, bearer.slug);
   }
   return next;
+};
+
+type HeroChoice = Awaited<ReturnType<typeof chooseHero>>;
+
+/**
+ * Top-N лидеров выбранной фракции. Итоговый ростер собирается для каждого
+ * кандидата: сильная карточка лидера не всегда даёт лучший отряд.
+ */
+const chooseHeroCandidates = async (
+  options: AutoRosterOptions,
+  limit = 3,
+): Promise<HeroChoice[]> => {
+  const first = await chooseHero(options);
+  const lockedHero = options.heroSlug ?? options.base?.heroSlug;
+  if (lockedHero || !first.faction) return [first];
+  const summaries = await options.catalog.listHeroes(first.faction.slug);
+  if (summaries.length <= 1) return [first];
+  const ranked = await Promise.all(
+    summaries.map(async summary => {
+      const detail = await options.catalog.loadHero(summary.slug);
+      return { detail, score: heroDetailScore(detail, options) };
+    }),
+  );
+  ranked.sort(
+    (a, b) =>
+      b.score - a.score ||
+      seededTieBreak(a.detail.hero.slug, options.seed) -
+        seededTieBreak(b.detail.hero.slug, options.seed) ||
+      a.detail.hero.slug.localeCompare(b.detail.hero.slug),
+  );
+  return ranked.slice(0, Math.max(1, limit)).map(entry => ({
+    detail: entry.detail,
+    domain: first.domain,
+    faction: first.faction,
+  }));
 };
 
 /**
@@ -684,33 +907,53 @@ export const autoBuildRoster = async (
   options: AutoRosterOptions,
 ): Promise<AutoRosterResult> => {
   const formatPoints = Math.max(50, options.formatPoints);
-  const chosen = await chooseHero({ ...options, formatPoints });
+  const fillOptions = { ...options, formatPoints };
   const base =
     options.mode === 'fill' ? options.base : undefined;
-  const baseHeroMatches =
-    base?.heroSlug === chosen.detail.hero.slug;
-  let selection = baseHeroMatches && base
-    ? {
-        ...base,
-        formatPoints,
-        domainSlug: chosen.domain?.slug ?? base.domainSlug,
-        domainName: chosen.domain?.name ?? base.domainName,
-        factionSlug: chosen.faction?.slug ?? base.factionSlug,
-        factionName: chosen.faction?.name ?? base.factionName,
-        heroCard: base.heroCard ?? heroCard(chosen.detail.hero),
-      }
-    : selectionForHero(
-        chosen.detail,
-        formatPoints,
-        chosen.domain,
-        chosen.faction,
-      );
-
-  selection = fillUnits(selection, chosen.detail, options);
-  selection = fillSpells(selection, chosen.detail);
-  selection = fillEquipment(selection, chosen.detail);
-
-  const problems = selectionProblems(selection);
+  const candidates = await chooseHeroCandidates(fillOptions);
+  let best:
+    | { selection: RosterSelection; problems: string[]; score: number }
+    | null = null;
+  for (const chosen of candidates) {
+    const baseHeroMatches =
+      base?.heroSlug === chosen.detail.hero.slug;
+    let selection = baseHeroMatches && base
+      ? {
+          ...base,
+          formatPoints,
+          domainSlug: chosen.domain?.slug ?? base.domainSlug,
+          domainName: chosen.domain?.name ?? base.domainName,
+          factionSlug: chosen.faction?.slug ?? base.factionSlug,
+          factionName: chosen.faction?.name ?? base.factionName,
+          heroCard: base.heroCard ?? heroCard(chosen.detail.hero),
+        }
+      : selectionForHero(
+          chosen.detail,
+          formatPoints,
+          chosen.domain,
+          chosen.faction,
+        );
+    selection = fillUnits(selection, chosen.detail, fillOptions);
+    selection = fillSpells(selection, chosen.detail);
+    selection = fillEquipment(selection, chosen.detail);
+    const problems = selectionProblems(selection);
+    const score =
+      selectionScore(selection, fillOptions) - problems.length * 100;
+    if (
+      !best ||
+      score > best.score ||
+      (score === best.score &&
+        seededTieBreak(selection.heroSlug ?? '', options.seed) <
+          seededTieBreak(best.selection.heroSlug ?? '', options.seed))
+    ) {
+      best = { selection, problems, score };
+    }
+  }
+  if (!best) {
+    throw new Error('Автоподбор не нашёл ни одного лидера.');
+  }
+  const selection = best.selection;
+  const problems = best.problems;
   const explanation = [
     `Лидер: ${selection.heroName ?? '—'} (${selection.heroPoints} очк.).`,
     `Юниты (${selectionUnitCount(selection)}): ${
@@ -733,6 +976,16 @@ export const autoBuildRoster = async (
       formatPoints - selectionPoints(selection)
     }.`,
     `Роли: ${[...new Set(selection.units.map(unit => unitRole(unit)))].join(', ') || '—'}.`,
+    (() => {
+      const counts = roleCounts(selection);
+      return `Состав: ближний бой ${counts.melee}, стрелки ${counts.ranged}, поддержка ${counts.support}, живучие ${counts.durable}.`;
+    })(),
+    (() => {
+      const groups = [
+        ...new Set(selection.spells.map(spell => spellWindowGroup(spell))),
+      ];
+      return `Окна колоды: ${groups.join(', ') || '—'}.`;
+    })(),
   ];
   if (options.scenario || options.hazard) {
     explanation.push('При выборе ролей учтены сценарий и опасный ландшафт.');

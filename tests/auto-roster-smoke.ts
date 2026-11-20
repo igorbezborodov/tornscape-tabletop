@@ -428,4 +428,54 @@ if (
   );
 }
 
+// Колода должна покрывать разные окна, а не набираться из карт одного типа.
+const coverageDetail = JSON.parse(
+  JSON.stringify(details.get('hero-bright')),
+) as HeroDetailDto;
+coverageDetail.hero.faith = ['life'];
+coverageDetail.units = coverageDetail.units.map(unit => ({
+  ...unit,
+  faith: ['life'],
+}));
+const windowConditions = [
+  'В начале Активации Союзной Миниатюры.',
+  'Перед совершением броска кубиков Защиты.',
+  'В конце Хода.',
+];
+coverageDetail.spells = coverageDetail.spells.map((spell, index) => ({
+  ...spell,
+  domainSlug: 'life',
+  faithCost: 1,
+  conditionText:
+    windowConditions[index] ??
+    'Перед совершением броска кубиков Атаки.',
+  effectText: 'Нанесите урон.',
+}));
+const coverageCatalog: AutoRosterCatalog = {
+  ...catalog,
+  loadHero: async heroSlug =>
+    heroSlug === 'hero-bright'
+      ? coverageDetail
+      : catalog.loadHero(heroSlug),
+};
+const covered = await autoBuildRoster({
+  mode: 'auto',
+  formatPoints: 300,
+  catalog: coverageCatalog,
+  domainSlug: 'life',
+  factionSlug: 'bright',
+  heroSlug: 'hero-bright',
+  seed: 1,
+});
+const coveredConditions = covered.selection.spells
+  .map(spell => spell.conditionText ?? '')
+  .join(' | ');
+for (const condition of windowConditions) {
+  if (!coveredConditions.includes(condition)) {
+    throw new Error(
+      `Колода не покрывает окно «${condition}»: ${coveredConditions}`,
+    );
+  }
+}
+
 console.log('OK: автоподбор ростера и частичные ограничения');
