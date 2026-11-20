@@ -222,12 +222,41 @@ const movementBonus = (
   // Сценарные цели: в «Порталах» важно стоять на порталах, в «Спасении» —
   // контролировать пленников и доставлять их в свою зону.
   if (state.scenario === 'portals') {
-    const portalMarkers = state.scenarioMarkers.filter(marker => marker.isPortal);
-    const footprint = footprintAt(moved, to, state.hexsonCenters);
-    const onPortal = portalMarkers.some(marker =>
-      footprint.hexes.some(hex => hexKey(hex) === hexKey(marker.position)),
-    );
-    if (onPortal) bonus += 2.5;
+    const portals = state.scenarioMarkers.filter(marker => marker.isPortal);
+    if (portals.length > 0) {
+      const destinationCenter = hexsonOf(to, state.hexsonCenters);
+      const nearestPortal = Math.min(
+        ...portals.map(marker =>
+          hexDistance(marker.position, destinationCenter),
+        ),
+      );
+      // Градиент к Порталу важен не меньше, чем сам факт стояния:
+      // иначе бот прыгает через портал и к концу Хода снова уходит.
+      bonus -= nearestPortal * 0.6;
+      const onPortal = (unit: Unit, position: HexCoord): boolean => {
+        const footprint = footprintAt(unit, position, state.hexsonCenters);
+        return portals.some(marker =>
+          footprint.hexes.some(hex => hexKey(hex) === hexKey(marker.position)),
+        );
+      };
+      const movedOnPortal = onPortal(active, to);
+      if (movedOnPortal) bonus += 3;
+      let ownOnPortals = 0;
+      let enemyOnPortals = 0;
+      for (const unit of state.units) {
+        if (unit.dead || unit.hp <= 0 || !unit.deployed || unit.reserve) {
+          continue;
+        }
+        const atPortal =
+          unit.id === active.id
+            ? movedOnPortal
+            : onPortal(unit, unit.position);
+        if (!atPortal) continue;
+        if (unit.player === active.player) ownOnPortals += 1;
+        else enemyOnPortals += 1;
+      }
+      bonus += (ownOnPortals - enemyOnPortals) * 1.2;
+    }
   }
   if (state.scenario === 'rescue') {
     const ownZone = state.deploymentZones.find(

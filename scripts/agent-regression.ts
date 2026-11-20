@@ -37,6 +37,7 @@ const rosterFilter = readStringArg('roster', '').toLowerCase();
 const scenarioFilter = readStringArg('scenario', '');
 const hazardFilter = readStringArg('hazard', '');
 const traceGame = readArg('trace-game', -1);
+const drawDetails = args.includes('--draw-details');
 
 const melee: ActionTile = {
   id: 'regression-melee',
@@ -364,7 +365,18 @@ const run = (matchup: Matchup): MatchupResult => {
         continue;
       }
       const aPlayer = aFirst ? 'player1' : 'player2';
-      if (state.score.winner === 'draw') result.draws += 1;
+      if (state.score.winner === 'draw') {
+        result.draws += 1;
+        if (drawDetails) {
+          console.log(
+            `Ничья #${index + 1}: ${state.score.player1}:${state.score.player2}, ` +
+              `turn=${state.turn}, portals=${state.stats.player1.portalOccupants}/${state.stats.player2.portalOccupants}, ` +
+              `lost=${state.stats.player1.portalMarkersLost}/${state.stats.player2.portalMarkersLost}, ` +
+              `crystals=${state.crystals.player1}/${state.crystals.player2}, ` +
+              `prisoners=${state.stats.player1.capturedPrisoners}/${state.stats.player2.capturedPrisoners}`,
+          );
+        }
+      }
       else if (state.score.winner === aPlayer) result.aWins += 1;
       else result.bWins += 1;
     } catch (error) {
