@@ -297,7 +297,50 @@ try {
   );
   console.log('PASS turn start window');
   await turnContext.close();
+
+  // Двухфазное подтверждение атаки: первый клик запоминает цель,
+  // второй запускает броски. Раньше окно между ними сбрасывало цель.
+  const attackSave = readFileSync('tests/fixtures/attack-confirm-ui.json', 'utf8');
+  const attackContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const attackPage = await attackContext.newPage();
+  await attackPage.addInitScript(value => {
+    localStorage.setItem('tornscape:save', value);
+  }, attackSave);
+  await attackPage.goto(SERVER);
+  await attackPage.getByRole('button', { name: 'Продолжить' }).waitFor({ timeout: 10000 });
+  await attackPage.getByRole('button', { name: 'Продолжить' }).click();
+  const confirmTargetButton = attackPage.getByRole('button', {
+    name: 'Подтвердить цель',
+  });
+  await confirmTargetButton.waitFor({ timeout: 10000 });
+  check(
+    (await attackPage.getByRole('button', { name: 'Завершить Ловкость' }).count()) === 0,
+    'Атака началась до подтверждения цели',
+  );
+  await confirmTargetButton.click();
+  const resolveAttackButton = attackPage.getByRole('button', {
+    name: 'Разрешить атаку',
+  });
+  await resolveAttackButton.waitFor({ timeout: 5000 });
+  check(
+    (await confirmTargetButton.count()) === 0,
+    'После подтверждения цели кнопка снова предлагает выбрать цель',
+  );
+  check(
+    (await attackPage.getByRole('button', { name: 'Завершить Ловкость' }).count()) === 0,
+    'Броски атаки начались до второго подтверждения',
+  );
+  await resolveAttackButton.click();
+  await attackPage.getByRole('button', { name: 'Завершить Ловкость' }).waitFor({
+    timeout: 5000,
+  });
+  check(
+    (await resolveAttackButton.count()) === 0,
+    'После запуска бросков осталась кнопка подтверждения атаки',
+  );
+  console.log('PASS attack confirm');
+  await attackContext.close();
 } finally {
   await browser.close();
 }
-console.log('UI smoke: 9/9');
+console.log('UI smoke: 10/10');

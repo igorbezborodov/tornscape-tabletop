@@ -17,6 +17,7 @@ import type {
 } from '../src/agent/types';
 import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, RosterUnitInput } from '../src/types/game';
+import type { HazardTerrainChoice } from '../src/lib/setup';
 
 const args = process.argv.slice(2);
 const readArg = (name: string, fallback: number): number => {
@@ -32,6 +33,8 @@ const readStringArg = (name: string, fallback: string): string => {
 const games = Math.max(1, readArg('games', 20));
 const baseSeed = readArg('seed', 1);
 const matchupFilter = readStringArg('matchup', '').toLowerCase();
+const rosterFilter = readStringArg('roster', '').toLowerCase();
+const traceGame = readArg('trace-game', -1);
 
 const melee: ActionTile = {
   id: 'regression-melee',
@@ -127,6 +130,42 @@ const bigRoster = (tag: string): RosterUnitInput[] => [
   unit(`${tag}-soldier`, `Боец ${tag}`, false),
 ];
 
+const hugeMelee: ActionTile = {
+  ...machineMelee,
+  id: 'regression-huge-melee',
+  name: 'Дробилка',
+  damage: 3,
+  pool: { attack: 2, agility: 0, mastery: 0 },
+};
+
+/** Огромная миниатюра и Крупная Пехота: следы на несколько Гексонов. */
+const hugeRoster = (tag: string): RosterUnitInput[] => [
+  {
+    id: `${tag}-colossus`,
+    name: `Колосс ${tag}`,
+    factionSlug: `regression-${tag}`,
+    size: 'huge',
+    maxHp: 18,
+    movement: 2,
+    runMovement: 4,
+    canStep: true,
+    canRun: true,
+    defensePool: { defense: 2, agility: 0 },
+    attackTiles: [hugeMelee],
+    points: 200,
+    isLeader: true,
+    keywords: [],
+    abilities: [],
+    equipment: [],
+  },
+  {
+    ...unit(`${tag}-large`, `Крупный ${tag}`, false),
+    size: 'largeInfantry',
+    maxHp: 12,
+    points: 100,
+  },
+];
+
 const controller = (
   difficulty: AgentDifficulty,
   profile: AgentProfile,
@@ -147,7 +186,8 @@ type Matchup = {
   name: string;
   a: BotControllerBase;
   b: BotControllerBase;
-  roster?: 'duel' | 'tactical' | 'big';
+  roster?: 'duel' | 'tactical' | 'big' | 'huge';
+  hazard?: HazardTerrainChoice;
 };
 
 type MatchupResult = {
@@ -183,6 +223,13 @@ const matchups: Matchup[] = [
     b: { kind: 'bot', difficulty: 'normal', profile: 'balanced' },
   },
   {
+    name: 'hard vs normal (huge)',
+    roster: 'huge',
+    hazard: 'swamp',
+    a: { kind: 'bot', difficulty: 'hard', profile: 'balanced' },
+    b: { kind: 'bot', difficulty: 'normal', profile: 'balanced' },
+  },
+  {
     name: 'aggressive vs defensive',
     a: { kind: 'bot', difficulty: 'normal', profile: 'aggressive' },
     b: { kind: 'bot', difficulty: 'normal', profile: 'defensive' },
@@ -204,18 +251,21 @@ const run = (matchup: Matchup): MatchupResult => {
     Math.random = createSeededRandom(seed);
     try {
       const buildRoster =
-        matchup.roster === 'big'
-          ? bigRoster
-          : matchup.roster === 'tactical'
-            ? tacticalRoster
-            : roster;
+        matchup.roster === 'huge'
+          ? hugeRoster
+          : matchup.roster === 'big'
+            ? bigRoster
+            : matchup.roster === 'tactical'
+              ? tacticalRoster
+              : roster;
       useGameStore
         .getState()
         .startGameWithRosters(buildRoster('p1'), buildRoster('p2'), {
           scenario: 'meetingEngagement',
-          hazard: 'none',
+          hazard: matchup.hazard ?? 'none',
         });
       const aFirst = index % 2 === 0;
+      const trace: string[] | null = index === traceGame ? [] : null;
       const runner = new AgentRunner({
         controllers: {
           player1: aFirst
@@ -226,20 +276,97 @@ const run = (matchup: Matchup): MatchupResult => {
             : controller(matchup.a.difficulty, matchup.a.profile, seed),
         },
         maxSteps: 5000,
+        onDecision: trace
+          ? (decision, before) => {
+              const active = before.activation
+                ? before.units.find(
+                    unit => unit.id === before.activation?.unitId,
+                  )
+                : undefined;
+              trace.push(
+                `${decision.promptId} ${JSON.stringify(decision.command)} | ` +
+                  `act=${before.activation?.selectedActionId ?? '-'}/${before.activation?.targetIds.length ?? '-'} ` +
+                  `tm=${active?.timeMarkers ?? '-'} actv=${active?.activated ?? '-'}/${active?.reactivations ?? '-'} ` +
+                  `sel=${before.selectionStack.length} ` +
+                  `stage=${before.pendingAttackStage?.phase ?? '-'} window=${before.godReactionWindow?.title ?? '-'} ` +
+                  `ethReact=${before.pendingEtherealReactivation ?? '-'} qReact=${before.pendingReactivation?.unitId ?? '-'}`,
+              );
+              if (trace.length > 200) trace.shift();
+            }
+          : undefined,
       });
       const outcome = runner.run(5000);
       result.steps += outcome.steps;
       const state = useGameStore.getState();
+      if (trace) {
+        console.log(`--- трассировка ${matchup.name} #${index + 1} ---`);
+        for (const line of trace.slice(-40)) console.log(line);
+        console.log(
+          'Состояние:',
+          JSON.stringify({
+            phase: state.phase,
+            turn: state.turn,
+            player: state.currentPlayer,
+            activation: state.activation
+              ? {
+                  unitId: state.activation.unitId,
+                  actionId: state.activation.selectedActionId,
+                  targetIds: state.activation.targetIds,
+                  selectedTargetId: state.activation.selectedTargetId,
+                  targetConfirmed: state.activation.targetConfirmed,
+                }
+              : null,
+            selectionStack: state.selectionStack.map(request => ({
+              kind: request.kind,
+              purpose: request.payload?.purpose,
+              selectedId: request.selectedId,
+              options: request.options.length,
+            })),
+            pendingAttackStage: state.pendingAttackStage?.phase ?? null,
+            pendingAbilityChoice: state.pendingAbilityChoice?.id ?? null,
+            godReactionWindow: state.godReactionWindow?.title ?? null,
+            godStack: state.godStack.length,
+            pendingEtherealReactivation:
+              state.pendingEtherealReactivation ?? null,
+            pendingReactivation: state.pendingReactivation?.unitId ?? null,
+            units: state.units.map(unit => ({
+              id: unit.id,
+              hp: unit.hp,
+              dead: unit.dead,
+              activated: unit.activated,
+              reactivations: unit.reactivations,
+              timeMarkers: unit.timeMarkers,
+              position: unit.position,
+              statuses: unit.statuses,
+            })),
+          }),
+        );
+        console.log(
+          'Логи:',
+          state.logs
+            .slice(0, 12)
+            .map(entry => entry.text)
+            .join(' | '),
+        );
+      }
       if (!state.matchFinished || !state.score) {
         result.failures += 1;
+        console.warn(
+          `Сбой ${matchup.name} #${index + 1}: seed=${seed}, reason=${outcome.reason}, prompt=${outcome.lastPromptId ?? '—'}`,
+        );
         continue;
       }
       const aPlayer = aFirst ? 'player1' : 'player2';
       if (state.score.winner === 'draw') result.draws += 1;
       else if (state.score.winner === aPlayer) result.aWins += 1;
       else result.bWins += 1;
-    } catch {
+    } catch (error) {
       result.failures += 1;
+      console.warn(
+        `Исключение ${matchup.name} #${index + 1}: seed=${seed}, ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
     } finally {
       Math.random = originalRandom;
     }
@@ -247,13 +374,21 @@ const run = (matchup: Matchup): MatchupResult => {
   return result;
 };
 
-const selected = matchupFilter
-  ? matchups.filter(matchup =>
-      matchup.name.toLowerCase().includes(matchupFilter),
-    )
-  : matchups;
+const selected = (
+  matchupFilter
+    ? matchups.filter(matchup =>
+        matchup.name.toLowerCase().includes(matchupFilter),
+      )
+    : matchups
+).filter(
+  matchup =>
+    !rosterFilter || (matchup.roster ?? 'duel') === rosterFilter,
+);
 if (selected.length === 0) {
-  console.error('Нет матчапов по фильтру:', matchupFilter);
+  console.error(
+    'Нет матчапов по фильтру:',
+    [matchupFilter, rosterFilter].filter(Boolean).join(' / '),
+  );
   process.exit(1);
 }
 

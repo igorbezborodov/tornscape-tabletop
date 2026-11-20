@@ -151,7 +151,8 @@ Node.js устанавливать не нужно: он уже лежит в э
 ЧТО ГДЕ ЛЕЖИТ
 - prisma\\dev.db       — каталог армий и сохранённые ростеры (SQLite);
 - logs\\battle-journal — JSON и Markdown журналов завершённых партий;
-- data\\agent-priors.json — статистика для автоподбора (если есть).
+- data\\agent-priors.json — статистика для автоподбора (если есть);
+- CHANGELOG.md         — что изменилось в этой сборке.
 
 Если порт 3417 занят, откройте START.bat в блокноте и поменяйте PORT=3417
 на другой свободный порт.
@@ -291,6 +292,10 @@ const version = `Сборка: ${new Date().toLocaleString('ru-RU')}${
 await writeFile(path.join(appDir, 'START.bat'), buildStartBat(), 'utf8');
 await writeFile(path.join(appDir, 'ПРОЧТИ-МЕНЯ.txt'), buildReadme(version), 'utf8');
 await writeFile(path.join(appDir, 'version.txt'), `${version}\n`, 'utf8');
+const changelogPath = path.join(root, 'CHANGELOG.md');
+if (await exists(changelogPath)) {
+  await copyFile(changelogPath, path.join(appDir, 'CHANGELOG.md'));
+}
 
 log('Пакую ZIP');
 await rm(zipPath, { force: true });

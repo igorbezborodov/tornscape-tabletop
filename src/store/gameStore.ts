@@ -9854,7 +9854,7 @@ const godCardWindow = (
   return { allowed: true, reason: null };
 };
 
-const SUPPORTED_GOD_CARDS = new Set([
+export const SUPPORTED_GOD_CARDS = new Set([
   'healing', 'recovery', 'wave_of_life', 'growth_of_faith',
   'lightning', 'disease', 'ignition', 'poison_vine', 'slow_down', 'blindness',
   'thorn', 'despair', 'hellfire', 'sphere_of_fire', 'chain_lightning',
@@ -21585,6 +21585,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingCounterPlan: null,
       pendingStep11: null,
       whirlwindDomainOverride: null,
+      // Реактивация началась — обещание «Омута Времен»/«Слова Хозяина»
+      // выполнено. Иначе флаг остаётся и Активация повторяется бесконечно.
+      pendingEtherealReactivation:
+        state.pendingEtherealReactivation === unit.id
+          ? null
+          : state.pendingEtherealReactivation,
     });
 
     const manipulatorAbility = (working.abilities ?? []).find(candidate =>
