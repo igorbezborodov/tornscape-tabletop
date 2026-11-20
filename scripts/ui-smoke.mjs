@@ -326,6 +326,31 @@ try {
   console.log('PASS deployment screen');
   await deployContext.close();
 
+  // Движение: выбор «Шага», Гекса и маршрута; сохранение выбора.
+  const moveSave = readFileSync('tests/fixtures/movement-ui.json', 'utf8');
+  const moveContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const movePage = await moveContext.newPage();
+  await movePage.addInitScript(value => {
+    localStorage.setItem('tornscape:save', value);
+  }, moveSave);
+  await movePage.goto(SERVER);
+  await movePage.getByRole('button', { name: 'Продолжить' }).waitFor({ timeout: 10000 });
+  await movePage.getByRole('button', { name: 'Продолжить' }).click();
+  await movePage.waitForTimeout(500);
+  await movePage.locator('button').nth(2).click();
+  await movePage.locator('[data-hex="11,-1"]').dispatchEvent('click');
+  await movePage.getByRole('button', { name: 'Пройти по маршруту' }).waitFor({
+    timeout: 5000,
+  });
+  await movePage.getByRole('button', { name: 'Пройти по маршруту' }).click();
+  await movePage.waitForTimeout(600);
+  check(
+    (await movePage.getByText('Маркеры Времени: ◆◆ (2/3)', { exact: false }).count()) > 0,
+    'Перемещение не списало Маркер Времени',
+  );
+  console.log('PASS movement');
+  await moveContext.close();
+
   // Двухфазное подтверждение атаки: первый клик запоминает цель,
   // второй запускает броски. Раньше окно между ними сбрасывало цель.
   const attackSave = readFileSync('tests/fixtures/attack-confirm-ui.json', 'utf8');
@@ -420,4 +445,4 @@ try {
 } finally {
   await browser.close();
 }
-console.log('UI smoke: 11/11');
+console.log('UI smoke: 12/12');
