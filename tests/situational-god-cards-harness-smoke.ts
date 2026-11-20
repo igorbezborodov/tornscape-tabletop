@@ -4,7 +4,9 @@
  * Тест не дублирует сами сценарии, а закрепляет покрытие: удалить тест
  * или сломать окно без падения этого харнесса нельзя.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { SIMPLE_GOD_CARD_EFFECTS } from '../src/lib/godCardEffects';
 import { godCardTimingsFor } from '../src/lib/godCardWindowMatrix';
 import { SUPPORTED_GOD_CARDS } from '../src/store/gameStore';
@@ -57,7 +59,28 @@ const harness: HarnessEntry[] = entries.map(([slug, timing, testFile]) => {
   return { card, timing, testFile };
 });
 
-console.log(`OK: харнесс ситуативных карт — ${harness.length}`);
+// Поведенческая часть: каждый подготовленный тест запускается отдельным
+// процессом и должен завершиться без ошибок. Это не дублирование npm test,
+// а гарантия, что карта привязана именно к исполняемому сценарию.
+const tsxCli = path.join(
+  process.cwd(),
+  'node_modules',
+  'tsx',
+  'dist',
+  'cli.mjs',
+);
+for (const entry of harness) {
+  try {
+    execFileSync(process.execPath, [tsxCli, entry.testFile], {
+      cwd: process.cwd(),
+      stdio: 'pipe',
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Подготовленный тест ${entry.testFile} для ${entry.card.slug} упал: ${message}`);
+  }
+}
+console.log(`OK: харнесс ситуативных карт — ${harness.length} (поведенчески)`);
 for (const entry of harness) {
   console.log(`  ${entry.card.slug} → ${entry.timing} (${entry.testFile})`);
 }
