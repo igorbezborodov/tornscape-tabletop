@@ -2,6 +2,8 @@
 
 ## 20.11.2026
 
+- «Неупокоение» теперь проверяется поведенчески: трансформация в
+  Возвратившегося, 1 Жизнь и удаление из dyingIds.
 - Харнесс карт привязан к эффектам: shield_of_fire → final-window-smoke,
   return → return-without-equipment-smoke, vengeance → declarative-trigger,
   will_of_light проверяет +2 Защиты против стихий.

@@ -266,4 +266,70 @@ if (state.activation) {
   throw new Error('Активация не завершилась после гибели атакующего');
 }
 
+// 5. «Неупокоение» трансформирует погибающую Пехоту в Возвратившегося.
+useGameStore.setState({
+  ...base,
+  units: base.units.map(item => {
+    if (item.id === target.id) {
+      return {
+        ...item,
+        deployed: true,
+        reserve: false,
+        hp: 0,
+        maxHp: 6,
+        dead: false,
+        keywords: ['Живой'],
+      };
+    }
+    return { ...item, deployed: true, reserve: false, hp: 6, maxHp: 6 };
+  }),
+  setupStage: 'complete',
+  phase: 'activation',
+  currentPlayer: 'player1',
+  godHand: { player1: [], player2: [restlessness] },
+  faithByDomain: {
+    player1: { torgvar: 0, otraaks: 0, rouna: 0, noktiis: 0 },
+    player2: { torgvar: 0, otraaks: 0, rouna: 0, noktiis: 3 },
+  },
+  faithMarkers: { player1: 0, player2: 3 },
+  pendingStep11: {
+    attackerId: attacker.id,
+    targetId: target.id,
+    kind: 'melee',
+    damageType: 'physical',
+    attackSuccesses: 2,
+    dyingIds: [target.id],
+  },
+  pendingAttack: null,
+  pendingAttackStage: null,
+  godPriority: 'player2',
+  logs: [],
+  matchFinished: false,
+} as never);
+useGameStore.getState().prepareGodCard('restlessness');
+useGameStore.getState().playGodCard(target.id);
+useGameStore.getState().passGodPriority();
+useGameStore.getState().passGodPriority();
+state = useGameStore.getState();
+const transformed = state.units.find(item => item.id === target.id);
+if (
+  !transformed ||
+  transformed.name !== 'Возвратившийся Мод.1' ||
+  transformed.hp !== 1 ||
+  transformed.dead ||
+  !transformed.transformed
+) {
+  throw new Error(
+    `«Неупокоение» не трансформировало цель: ${JSON.stringify({
+      name: transformed?.name,
+      hp: transformed?.hp,
+      dead: transformed?.dead,
+      transformed: transformed?.transformed,
+    })}`,
+  );
+}
+if (state.pendingStep11?.dyingIds.includes(target.id)) {
+  throw new Error('«Неупокоение» не убрало цель из списка погибающих');
+}
+
 console.log('OK: окна вторичных целей и их смертей работают');
