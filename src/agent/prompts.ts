@@ -258,6 +258,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
         pendingSlug: null,
         priority: window.player,
       },
+      suffix: window.key,
     });
   }
 
@@ -342,6 +343,14 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
         attackDice: stage.attackDice,
         defenseDice: stage.defenseDice,
       },
+      // ID должен меняться на каждом этапе: иначе headless-раннер считает
+      // длинную серию фаз одной и той же атаки «зависанием».
+      suffix: [
+        stage.phase,
+        stage.attackDice.map(die => die.face).join(''),
+        (stage.defenseDice ?? []).map(die => die.face).join(''),
+        stage.sealSacrificeId ?? '',
+      ].join(':'),
     });
   }
 
@@ -357,6 +366,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
         targetId: state.pendingStep11.targetId,
         dyingIds: state.pendingStep11.dyingIds,
       },
+      suffix: `${state.pendingStep11.attackerId}:${state.pendingStep11.targetId}:${state.pendingStep11.dyingIds.join(',')}`,
     });
   }
 

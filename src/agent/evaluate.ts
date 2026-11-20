@@ -186,12 +186,13 @@ const nearestMarkerDistance = (
 
 // Веса подобраны self-play-регрессией hard vs normal (200 партий).
 const HARD_ATTACK_MOVE_WEIGHT_DUEL = 0.8;
-const HARD_ATTACK_MOVE_WEIGHT_TACTICAL = 1.2;
+const HARD_ATTACK_MOVE_WEIGHT_TACTICAL = 0.5;
 const HARD_ADJACENCY_PENALTY = 0.3;
-const HARD_THREAT_WEIGHT_DUEL = 0.8;
-const HARD_THREAT_WEIGHT_TACTICAL = 0.8;
-const HARD_TARGET_WEIGHT = 2.2;
-const HARD_LEADER_TARGET_BONUS = 20;
+const HARD_THREAT_WEIGHT_DUEL = 0.2;
+const HARD_THREAT_WEIGHT_TACTICAL = 0;
+const HARD_TARGET_WEIGHT = 1;
+const HARD_LEADER_TARGET_BONUS = 3;
+const HARD_TACTICAL_LEADER_THREAT = 0.8;
 
 const threatAt = (state: GameState, target: Unit): number =>
   state.units
@@ -240,7 +241,8 @@ const movementBonus = (
   const moved = { ...active, position: to };
   const threatScale =
     (duel ? HARD_THREAT_WEIGHT_DUEL : HARD_THREAT_WEIGHT_TACTICAL) *
-    (active.isLeader ? 1.5 : active.hp <= 3 ? 1.25 : 1);
+      (active.isLeader ? 1.5 : active.hp <= 3 ? 1.25 : 1) +
+    (!duel && active.isLeader ? HARD_TACTICAL_LEADER_THREAT : 0);
   bonus -= threatAt(state, moved) * threatScale;
   const adjacentEnemies = state.units.filter(
     enemy =>
