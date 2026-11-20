@@ -92,6 +92,41 @@ const tacticalRoster = (tag: string): RosterUnitInput[] => [
   unit(`${tag}-archer`, `Стрелок ${tag}`, false, 'ranged'),
 ];
 
+const machineMelee: ActionTile = {
+  ...melee,
+  id: 'regression-machine-melee',
+  name: 'Таран',
+  damage: 3,
+  pool: { attack: 3, agility: 0, mastery: 0 },
+};
+
+/** Большая Миниатюра с Техникой: проверяет след и арки Защиты в игре. */
+const machine = (tag: string): RosterUnitInput => ({
+  id: `${tag}-machine`,
+  name: `Машина ${tag}`,
+  factionSlug: `regression-${tag}`,
+  size: 'big',
+  maxHp: 14,
+  movement: 2,
+  runMovement: 4,
+  canStep: true,
+  canRun: true,
+  defensePool: { defense: 2, agility: 0 },
+  technique: true,
+  defenseArcs: { front: 3, left: 2, right: 2, rear: 0 },
+  attackTiles: [machineMelee],
+  points: 150,
+  isLeader: true,
+  keywords: [],
+  abilities: [],
+  equipment: [],
+});
+
+const bigRoster = (tag: string): RosterUnitInput[] => [
+  machine(tag),
+  unit(`${tag}-soldier`, `Боец ${tag}`, false),
+];
+
 const controller = (
   difficulty: AgentDifficulty,
   profile: AgentProfile,
@@ -112,7 +147,7 @@ type Matchup = {
   name: string;
   a: BotControllerBase;
   b: BotControllerBase;
-  roster?: 'duel' | 'tactical';
+  roster?: 'duel' | 'tactical' | 'big';
 };
 
 type MatchupResult = {
@@ -142,6 +177,12 @@ const matchups: Matchup[] = [
     b: { kind: 'bot', difficulty: 'normal', profile: 'balanced' },
   },
   {
+    name: 'hard vs normal (big)',
+    roster: 'big',
+    a: { kind: 'bot', difficulty: 'hard', profile: 'balanced' },
+    b: { kind: 'bot', difficulty: 'normal', profile: 'balanced' },
+  },
+  {
     name: 'aggressive vs defensive',
     a: { kind: 'bot', difficulty: 'normal', profile: 'aggressive' },
     b: { kind: 'bot', difficulty: 'normal', profile: 'defensive' },
@@ -162,9 +203,12 @@ const run = (matchup: Matchup): MatchupResult => {
     const originalRandom = Math.random;
     Math.random = createSeededRandom(seed);
     try {
-      const buildRoster = matchup.roster === 'tactical'
-        ? tacticalRoster
-        : roster;
+      const buildRoster =
+        matchup.roster === 'big'
+          ? bigRoster
+          : matchup.roster === 'tactical'
+            ? tacticalRoster
+            : roster;
       useGameStore
         .getState()
         .startGameWithRosters(buildRoster('p1'), buildRoster('p2'), {

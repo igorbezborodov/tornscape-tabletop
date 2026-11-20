@@ -78,34 +78,57 @@ const realDeck = [
 ]
   .map(slug => spellBySlug.get(slug))
   .filter((card): card is GodCardInput => Boolean(card));
+const spellPool = [...spellBySlug.values()];
 
 const cases: Array<{
   seed: number;
   scenario: string;
   hazard: HazardTerrainChoice;
+  allSpells?: boolean;
 }> = [
   { seed: 3030, scenario: SCENARIO_LIST[3]!.id, hazard: 'flame' },
   { seed: 2029, scenario: SCENARIO_LIST[2]!.id, hazard: 'swamp' },
   { seed: 6077, scenario: SCENARIO_LIST[6]!.id, hazard: 'swamp' },
+  {
+    seed: 13417,
+    scenario: 'sabotage',
+    hazard: 'flame',
+    allSpells: true,
+  },
 ];
 
 for (const game of cases) {
   const originalRandom = Math.random;
   Math.random = createSeededRandom(game.seed);
+  const deck = game.allSpells ? spellPool : realDeck;
+  const supply = game.allSpells ? 20 : 8;
   useGameStore
     .getState()
     .startGameWithRosters(roster('p1'), roster('p2'), {
       scenario: game.scenario,
       hazard: game.hazard,
-      godCards: { player1: realDeck, player2: realDeck },
+      godCards: { player1: deck, player2: deck },
     });
   useGameStore.setState({
     faithByDomain: {
-      player1: { torgvar: 8, otraaks: 8, rouna: 8, noktiis: 8 },
-      player2: { torgvar: 8, otraaks: 8, rouna: 8, noktiis: 8 },
+      player1: {
+        torgvar: supply,
+        otraaks: supply,
+        rouna: supply,
+        noktiis: supply,
+      },
+      player2: {
+        torgvar: supply,
+        otraaks: supply,
+        rouna: supply,
+        noktiis: supply,
+      },
     },
-    faithMarkers: { player1: 32, player2: 32 },
-    crystals: { player1: 6, player2: 6 },
+    faithMarkers: { player1: supply * 4, player2: supply * 4 },
+    crystals: {
+      player1: game.allSpells ? 12 : 6,
+      player2: game.allSpells ? 12 : 6,
+    },
   });
   const runner = new AgentRunner({
     controllers: {

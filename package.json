@@ -17,6 +17,7 @@
     "agent:selfplay": "tsx scripts/agent-selfplay.ts",
     "agent:analytics": "tsx scripts/agent-analytics.ts",
     "agent:regression": "tsx scripts/agent-regression.ts",
+    "agent:plan-bench": "tsx scripts/agent-plan-bench.ts",
     "preview": "vite preview",
     "db:seed": "prisma db seed",
     "db:studio": "node scripts/prisma-studio.mjs",

@@ -21996,13 +21996,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       const remaining = (queues[player] ?? []).filter(
         id => !nextSelected.includes(id),
       );
-      const nextPlayer = (['player1', 'player2'] as PlayerId[]).find(
-        item => item !== player && (queues[item]?.length ?? 0) > 0,
-      );
       const makeChoice = (
         choicePlayer: PlayerId,
         ids: string[],
         selectedIds: string[],
+        payloadQueues: Record<PlayerId, string[]>,
       ): NonNullable<GameState['pendingAbilityChoice']> | null => {
         const firstId = ids.find(id => !selectedIds.includes(id));
         const firstUnit = firstId
@@ -22025,12 +22023,17 @@ export const useGameStore = create<GameState>((set, get) => ({
               label: `«${unit.name}»`,
               detail: playerTitle(choicePlayer),
             })),
-          payload: { queues, selected: selectedIds },
+          payload: { queues: payloadQueues, selected: selectedIds },
         };
       };
 
       if (nextSelected.length < 2 && remaining.length > 0) {
-        const next = makeChoice(player, queues[player] ?? [], nextSelected);
+        const next = makeChoice(
+          player,
+          queues[player] ?? [],
+          nextSelected,
+          queues,
+        );
         if (!next) {
           set({ pendingAbilityChoice: null });
           return;
@@ -22057,12 +22060,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       }));
       const nextQueues = { ...queues };
       delete nextQueues[player];
-      const nextChargePlayer = nextPlayer;
+      // Следующего игрока ищем уже в обновлённых очередях: иначе после
+      // завершения второго игрока очередь первого возвращалась и окно
+      // выбора Зарядов зацикливалось.
+      const nextChargePlayer = (
+        ['player1', 'player2'] as PlayerId[]
+      ).find(item => (nextQueues[item]?.length ?? 0) > 0);
       if (nextChargePlayer) {
         const next = makeChoice(
           nextChargePlayer,
           nextQueues[nextChargePlayer] ?? [],
           [],
+          nextQueues,
         );
         set({
           scenarioMarkers: [...state.scenarioMarkers, ...charges],

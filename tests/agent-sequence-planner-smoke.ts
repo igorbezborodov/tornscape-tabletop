@@ -3,7 +3,11 @@
  * несколько целей, а урон учитывает арку Защиты Большой миниатюры —
  * след и ориентация меняют ожидаемый результат удара.
  */
-import { expectedDamageOf, planAttackSequence } from '../src/agent/evaluate';
+import {
+  describeSequencePlan,
+  expectedDamageOf,
+  planAttackSequence,
+} from '../src/agent/sequence';
 import { hexKey, hexNeighbors, hexsonNeighbors } from '../src/lib/hex';
 import { defenseArcFor } from '../src/lib/technique';
 import { useGameStore } from '../src/store/gameStore';
@@ -101,6 +105,12 @@ if (plan.kills < 2) {
 }
 if (plan.attackValue <= 0) {
   throw new Error('План не оценил добивания положительно');
+}
+if (plan.sequence.length < 2) {
+  throw new Error('План не сохранил порядок ударов для отладки');
+}
+if (!describeSequencePlan(state, plan).includes('Добито целей: 2')) {
+  throw new Error('Отладочный разбор плана не показывает добитые цели');
 }
 
 // Арка Защиты Большой миниатюры: сзади защиты 0, спереди 3.

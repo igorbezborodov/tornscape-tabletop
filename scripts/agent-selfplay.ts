@@ -6,7 +6,8 @@
  *
  * Проверяет, что раннер проходит все окна ввода, партия доходит до подсчёта ПО,
  * а в журнале появляются решения агента. С --god-cards используются
- * настоящие Карты Богов из data/option-cards.json.
+ * настоящие Карты Богов из data/option-cards.json; --all-spells берёт весь
+ * каталог заклинаний, --random-decks собирает случайные колоды (--deck-size).
  */
 import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -40,15 +41,25 @@ const games = Math.max(1, readArg('games', 10));
 const baseSeed = readArg('seed', 1);
 const maxSteps = Math.max(100, readArg('max-steps', 4000));
 const withGodCards = args.includes('--god-cards');
+const allSpells = args.includes('--all-spells');
+const randomDecks = args.includes('--random-decks');
+const deckSize = Math.max(1, readArg('deck-size', 16));
+const scenarioOverride = readStringArg('scenario', '');
+const hazardOverride = readStringArg('hazard', '');
 const easyMode = args.includes('--easy');
 const p1Easy = args.includes('--p1-easy');
 const p2Easy = args.includes('--p2-easy');
 const verbose = args.includes('--verbose');
+const reportUnplayed = args.includes('--report-unplayed');
 const noReactions = args.includes('--no-reactions');
 const saveLogs = args.includes('--save-logs');
 const vary = args.includes('--vary');
 const logDir = path.resolve(readStringArg('log-dir', 'logs/battle-journal'));
 const hazardOptions: HazardTerrainChoice[] = ['none', 'flame', 'swamp', 'quicksand'];
+const withCards = withGodCards || allSpells || randomDecks;
+if (allSpells && randomDecks) {
+  console.warn('--all-spells и --random-decks взаимоисключающие: использую --all-spells.');
+}
 
 const melee: ActionTile = {
   id: 'selfplay-melee',
@@ -129,47 +140,78 @@ const REAL_GOD_DECK = [
 ]
   .map(slug => realSpellBySlug.get(slug))
   .filter((card): card is GodCardInput => Boolean(card));
+const spellPool = [...realSpellBySlug.values()];
+
+const shuffle = <T>(items: T[]): T[] => {
+  const copy = [...items];
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(Math.random() * (index + 1));
+    [copy[index], copy[swap]] = [copy[swap]!, copy[index]!];
+  }
+  return copy;
+};
+
+const decksForGame = (): Record<'player1' | 'player2', GodCardInput[]> => {
+  if (allSpells) {
+    return { player1: [...spellPool], player2: [...spellPool] };
+  }
+  if (randomDecks) {
+    return {
+      player1: shuffle(spellPool).slice(0, deckSize),
+      player2: shuffle(spellPool).slice(0, deckSize),
+    };
+  }
+  return { player1: REAL_GOD_DECK, player2: REAL_GOD_DECK };
+};
 
 const failures: string[] = [];
 let totalSteps = 0;
 const wins = { player1: 0, player2: 0, draw: 0 };
+const playedCards = new Set<string>();
 let savedLogs = 0;
 
 for (let index = 0; index < games; index += 1) {
   const seed = baseSeed + index * 1009;
-  const scenario = vary
-    ? SCENARIO_LIST[index % SCENARIO_LIST.length]!.id
-    : 'meetingEngagement';
-  const hazard: HazardTerrainChoice = vary
-    ? hazardOptions[index % hazardOptions.length]!
-    : 'none';
+  const scenario =
+    scenarioOverride ||
+    (vary
+      ? SCENARIO_LIST[index % SCENARIO_LIST.length]!.id
+      : 'meetingEngagement');
+  const hazard: HazardTerrainChoice =
+    (hazardOverride as HazardTerrainChoice) ||
+    (vary ? hazardOptions[index % hazardOptions.length]! : 'none');
   const originalRandom = Math.random;
   Math.random = createSeededRandom(seed);
+  const decks = decksForGame();
+  const deckText = (player: 'player1' | 'player2') =>
+    decks[player].map(card => card.slug).join(',');
   try {
     useGameStore
       .getState()
       .startGameWithRosters(roster('p1'), roster('p2'), {
         scenario,
         hazard,
-        ...(withGodCards
+        ...(withCards
           ? {
               godCards: {
-                player1: REAL_GOD_DECK,
-                player2: REAL_GOD_DECK,
+                player1: decks.player1,
+                player2: decks.player2,
               },
             }
           : {}),
       });
-    if (withGodCards) {
+    if (withCards) {
       // Запас Веры: у синтетических ростеров нет Приверженностей, но
-      // настоящие карты требуют цветные Маркеры Веры.
+      // настоящие карты требуют цветные Маркеры Веры. Для полного
+      // каталога запас больше, чтобы карты реально доходили до стола.
+      const supply = allSpells || randomDecks ? 20 : 8;
       useGameStore.setState({
         faithByDomain: {
-          player1: { torgvar: 8, otraaks: 8, rouna: 8, noktiis: 8 },
-          player2: { torgvar: 8, otraaks: 8, rouna: 8, noktiis: 8 },
+          player1: { torgvar: supply, otraaks: supply, rouna: supply, noktiis: supply },
+          player2: { torgvar: supply, otraaks: supply, rouna: supply, noktiis: supply },
         },
-        faithMarkers: { player1: 32, player2: 32 },
-        crystals: { player1: 6, player2: 6 },
+        faithMarkers: { player1: supply * 4, player2: supply * 4 },
+        crystals: { player1: allSpells || randomDecks ? 12 : 6, player2: allSpells || randomDecks ? 12 : 6 },
       });
     }
     const decisionLog: AgentDecision[] = [];
@@ -190,6 +232,15 @@ for (let index = 0; index < games; index += 1) {
     const result = runner.run(maxSteps);
     const state = useGameStore.getState();
     totalSteps += result.steps;
+    for (const event of state.battleJournal.events) {
+      if (
+        event.type === 'god_card' &&
+        event.data?.stage === 'resolved' &&
+        typeof event.data.slug === 'string'
+      ) {
+        playedCards.add(event.data.slug);
+      }
+    }
     const decisionCount = state.battleJournal.events.filter(
       event => event.type === 'agent_decision',
     ).length;
@@ -226,6 +277,28 @@ for (let index = 0; index < games; index += 1) {
       failures.push(
         `партия ${index + 1}: ${result.reason}, prompt ${result.lastPromptId ?? '—'}`,
       );
+      const replay = [
+        'npm run agent:selfplay --',
+        '--games 1',
+        `--seed ${seed}`,
+        `--max-steps ${maxSteps}`,
+        `--scenario ${scenario}`,
+        `--hazard ${hazard}`,
+        allSpells
+          ? '--all-spells'
+          : randomDecks
+            ? `--random-decks --deck-size ${deckSize}`
+            : withGodCards
+              ? '--god-cards'
+              : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      console.log('Повтор:', replay);
+      if (withCards) {
+        console.log('Дека p1:', deckText('player1'));
+        console.log('Дека p2:', deckText('player2'));
+      }
       console.log('Prompt:', JSON.stringify(promptFor(useGameStore.getState())));
       console.log(
         'Логи:',
@@ -269,6 +342,19 @@ console.log(
 console.log(
   `Победы: Игрок 1 — ${wins.player1}, Игрок 2 — ${wins.player2}, ничьи — ${wins.draw}.`,
 );
+if (withCards) {
+  console.log(
+    `Карт Богов: сыграно ${playedCards.size} уникальных${
+      allSpells ? ` из ${spellPool.length}` : ''
+    }.`,
+  );
+  if (reportUnplayed) {
+    const unplayed = spellPool
+      .map(card => card.slug)
+      .filter(slug => !playedCards.has(slug));
+    console.log(`Не сыграно (${unplayed.length}): ${unplayed.join(', ')}`);
+  }
+}
 if (saveLogs) {
   console.log(`Сохранено журналов: ${savedLogs} в ${logDir}.`);
 }
