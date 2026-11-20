@@ -1,7 +1,7 @@
 import { activeActions, canSeeInState, type GameState } from '../store/gameStore';
 import { scoreMatch } from '../lib/scenarios';
-import { hexKey } from '../lib/hex';
-import { attackDistance, unitDistance } from '../lib/footprint';
+import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
+import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
 import { threatAt as threatAtHex } from './tactics';
 import { planAttackSequence } from './sequence';
@@ -219,6 +219,46 @@ const movementBonus = (
   }
   // Сценарий: даже сбалансированный бот должен немного тянуться к Маркерам,
   // иначе при равной боевой ценности он топчется на месте.
+  // Сценарные цели: в «Порталах» важно стоять на порталах, в «Спасении» —
+  // контролировать пленников и доставлять их в свою зону.
+  if (state.scenario === 'portals') {
+    const portalMarkers = state.scenarioMarkers.filter(marker => marker.isPortal);
+    const footprint = footprintAt(moved, to, state.hexsonCenters);
+    const onPortal = portalMarkers.some(marker =>
+      footprint.hexes.some(hex => hexKey(hex) === hexKey(marker.position)),
+    );
+    if (onPortal) bonus += 2.5;
+  }
+  if (state.scenario === 'rescue') {
+    const ownZone = state.deploymentZones.find(
+      zone => zone.player === active.player,
+    );
+    const prisoners = state.scenarioMarkers.filter(
+      marker => marker.kind === 'prisoner',
+    );
+    const controlled = prisoners.filter(
+      marker => marker.owner === active.player,
+    );
+    const destinationCenter = hexsonOf(to, state.hexsonCenters);
+    if (controlled.length > 0 && ownZone) {
+      const distance = Math.min(
+        ...ownZone.hexsons.map(center =>
+          hexDistance(center, destinationCenter),
+        ),
+      );
+      bonus -= distance * 0.4;
+    } else if (prisoners.length > 0) {
+      const distance = Math.min(
+        ...prisoners.map(marker =>
+          hexDistance(
+            hexsonOf(marker.position, state.hexsonCenters),
+            destinationCenter,
+          ),
+        ),
+      );
+      bonus -= distance * 0.35;
+    }
+  }
   const objectiveWeight =
     profile === 'objective'
       ? 0.6
