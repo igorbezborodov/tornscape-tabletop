@@ -3630,6 +3630,22 @@ export type PendingAreaTarget = {
   crystalUsed?: boolean;
 };
 
+/** Окно Карт Богов, открытое для ответа игрока. */
+export type GodReactionWindow = {
+  player: PlayerId;
+  timing:
+    | 'activationStart'
+    | 'activationEnd'
+    | 'combat'
+    | 'moveEnd'
+    | 'turnStart'
+    | 'turnEnd'
+    | 'areaDamage';
+  title: string;
+  key: string;
+  resumeSkipAgility?: boolean;
+};
+
 export type GameState = {
   grid: HexCoord[];
   hexsonCenters: Set<string>;
@@ -3821,7 +3837,10 @@ export type GameState = {
   setFreeAttackEvasion: (evasion: boolean) => void;
   resolveFreeAttackPlan: (mode?: 'all' | 'none') => void;
   /** Выбор Защиты/Уклонения исходного атакующего от Встречных Атак. */
-  setCounterDefenseChoice: (choice: 'defend' | 'evasion') => void;
+  setCounterDefenseChoice: (
+    choice: 'defend' | 'evasion',
+    options?: { allowBot?: boolean },
+  ) => void;
   setPushFreeAttackChoice: (choice: 'allow' | 'decline') => void;
   setProtectorFreeAttackChoice: (choice: 'allow' | 'decline') => void;
   /** Пошаговая атака: каждый этап ждёт подтверждения и окна Карт Богов. */
@@ -4093,20 +4112,12 @@ export type GameState = {
   /** «Взмах Хвоста» уже предложен/разрешён при текущем выходе на поверхность. */
   tailSweepSkip?: boolean;
   /** Окно реакции неактивного игрока на начало/конец Активации. */
-  godReactionWindow?: {
-    player: PlayerId;
-    timing:
-      | 'activationStart'
-      | 'activationEnd'
-      | 'combat'
-      | 'moveEnd'
-      | 'turnStart'
-      | 'turnEnd'
-      | 'areaDamage';
-    title: string;
-    key: string;
-    resumeSkipAgility?: boolean;
-  } | null;
+  godReactionWindow?: GodReactionWindow | null;
+  /**
+   * Вложенные окна: пока разрешается атака Карты Бога, внешнее окно
+   * откладывается и возвращается после её завершения.
+   */
+  godWindowSuspended?: GodReactionWindow[];
   /** Окно конца Активации уже закрыто и завершение продолжается. */
   godReactionSkipKey?: string | null;
   score: MatchScore | null;
@@ -10085,7 +10096,10 @@ const openTurnBoundaryGodWindow = (
   if (
     state.godStack.length > 0 ||
     state.pendingAbilityChoice ||
-    state.pendingWhirlwindDomain
+    state.pendingWhirlwindDomain ||
+    state.pendingAttackStage ||
+    state.pendingStep11 ||
+    state.pendingAreaTargets.length > 0
   ) {
     return false;
   }
@@ -10119,6 +10133,50 @@ const openTurnBoundaryGodWindow = (
   });
   log(
     `Окно Карт Богов: ${playerTitle(reactor)} может разыграть карту в ${boundary === 'turnStart' ? 'начале' : 'конце'} Хода ${state.turn}.`,
+    'Карты Богов',
+  );
+  return true;
+};
+
+/**
+ * Открывает окно рубежа сразу после перехода фазы, не дожидаясь, пока
+ * текущий игрок нажмёт «Продолжить».
+ */
+const maybeOpenTurnBoundaryWindow = (
+  boundary: 'turnStart' | 'turnEnd',
+): void => {
+  const state = useGameStore.getState();
+  if (state.matchFinished) return;
+  openTurnBoundaryGodWindow(state, boundary);
+};
+
+/**
+ * Возвращает отложенное внешнее окно после разрешения вложенной атаки
+ * Карты Бога. Пока висит окно, карта, Шаг 11 или очередь целей — ждём.
+ */
+const restoreSuspendedGodWindow = (): boolean => {
+  const state = useGameStore.getState();
+  const suspended = state.godWindowSuspended ?? [];
+  if (suspended.length === 0) return false;
+  if (
+    state.godReactionWindow ||
+    state.pendingGodCard ||
+    state.pendingGodAttack ||
+    state.pendingAttackStage ||
+    state.pendingStep11 ||
+    state.godStack.length > 0 ||
+    state.pendingAreaTargets.length > 0
+  ) {
+    return false;
+  }
+  const [previous, ...rest] = suspended;
+  useGameStore.setState({
+    godReactionWindow: previous,
+    godPriority: previous.player,
+    godWindowSuspended: rest,
+  });
+  log(
+    `Возвращено окно Карт Богов: ${previous.title}.`,
     'Карты Богов',
   );
   return true;
@@ -10744,6 +10802,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingGodCardPlayer: null,
   godReactionWindow: null,
   godReactionSkipKey: null,
+  godWindowSuspended: [],
   pendingFaithChoices: [],
   pendingSealFaith: null,
   pendingPotion: null,
@@ -10964,6 +11023,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingGodCardPlayer: null,
       godReactionWindow: null,
       godReactionSkipKey: null,
+      godWindowSuspended: [],
       pendingFaithChoices: [],
       pendingSealFaith: null,
       pendingPotion: null,
@@ -11265,7 +11325,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     startNextFreeAttackStage();
   },
 
-  setCounterDefenseChoice: choice => {
+  setCounterDefenseChoice: (choice, options) => {
     const state = get();
     if (!state.activation) return;
     // Как атакующий отвечает на Встречную Атаку, решает владелец
@@ -11274,6 +11334,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       unit => unit.id === state.activeUnitId,
     );
     if (
+      !options?.allowBot &&
       active &&
       useAgentConfigStore.getState().controllers[active.player]?.kind !==
         'human'
@@ -11284,6 +11345,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
+    if (state.activation.counterDefenseChoice === choice) return;
     set({
       activation: {
         ...state.activation,
@@ -18712,6 +18774,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         player2: currentState.godCards.player2 + 2,
       },
     }));
+    maybeOpenTurnBoundaryWindow('turnStart');
   },
 
   confirmMulLink: candidateId => {
@@ -19190,6 +19253,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       log('Сначала разыграйте или пропустите окно Карт Богов.', 'Карты Богов');
       return;
     }
+    // Отложенное внешнее окно возвращается до продолжения фаз.
+    if (restoreSuspendedGodWindow()) return;
     // «В начале/конце Хода»: второй игрок тоже получает своё окно.
     if (
       (state.phase === 'startOfTurn' || state.phase === 'endOfTurn') &&
@@ -19457,6 +19522,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           step: 'Фаза V',
           data: { from: 'whirlwindMovement', to: 'endOfTurn' },
         });
+        maybeOpenTurnBoundaryWindow('turnEnd');
         break;
 
       case 'endOfTurn': {
@@ -19585,6 +19651,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           get().finishMatch();
           return;
         }
+        maybeOpenTurnBoundaryWindow('turnStart');
         break;
       }
     }
@@ -27470,20 +27537,24 @@ export const useGameStore = create<GameState>((set, get) => ({
     // начатая из такого окна, должна проходить свои этапы, иначе
     // разрешение карты и окно взаимно блокируются.
     if (state.godReactionWindow && stage.role !== 'god') return;
-    // Для атаки Карты Бога окно защищающегося открываем только если
-    // другого окна сейчас нет: иначе мы перезаписали бы окно, из которого
-    // карта была разыграна. Рекурсии нет — вложенных окон не бывает.
-    const window =
-      stage.role === 'god' && state.godReactionWindow
-        ? null
-        : godCombatWindowFor(state, stage);
+    const outerWindow = state.godReactionWindow ?? null;
+    const window = godCombatWindowFor(state, stage);
     if (window) {
       if (state.godReactionSkipKey === window.key) {
         set({ godReactionSkipKey: null });
       } else {
+        // Вложенная атака Карты Бога: внешнее окно откладываем и вернём
+        // его, когда атака полностью разрешится.
+        const suspended =
+          stage.role === 'god' && outerWindow
+            ? [...(state.godWindowSuspended ?? []), outerWindow]
+            : state.godWindowSuspended ?? [];
         set({
           godReactionWindow: { ...window, resumeSkipAgility: skipAgility },
           godPriority: window.player,
+          ...(suspended.length > (state.godWindowSuspended ?? []).length
+            ? { godWindowSuspended: suspended }
+            : {}),
         });
         log(
           `${playerTitle(window.player)}: окно Карт Богов — ${window.title}.`,
@@ -31947,6 +32018,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             : state.pendingAttack,
       });
       addLogs(deathLogs.map(text => ({ text, step: 'Шаг 11' })));
+      restoreSuspendedGodWindow();
       return;
     }
     if (
@@ -32144,7 +32216,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
     }
     if (get().ethereal.copyActivation || activeUnitDied) {
+      // Активация завершается — отложенное окно этого контекста устарело.
+      useGameStore.setState({ godWindowSuspended: [] });
       get().finishActivation();
+    } else {
+      restoreSuspendedGodWindow();
     }
   },
 
@@ -36666,6 +36742,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!movement) {
       set({ phase: 'endOfTurn', whirlwindMovement: null, poisonClouds: [], smokeCharges: [] });
       log('Фаза V: на поле нет Вихрей, которые могут двигаться.', 'Фаза V');
+      maybeOpenTurnBoundaryWindow('turnEnd');
       return;
     }
     set({ whirlwindMovement: movement, poisonClouds: [], smokeCharges: [] });
@@ -36838,6 +36915,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (!movement) break;
       if (movement.remainingIds.length === 0) {
         set({ phase: 'endOfTurn', whirlwindMovement: null });
+        maybeOpenTurnBoundaryWindow('turnEnd');
         break;
       }
       const whirlwindId = movement.selectedId ?? movement.remainingIds[0];
@@ -38011,6 +38089,7 @@ function advanceGodAttackStage(
       : state.pendingAttack,
   });
   useGameStore.getState().playGodCard(plan.targetId);
+  restoreSuspendedGodWindow();
 }
 
 /** Начинает пошаговое разрешение второй цели Групповой Атаки. */

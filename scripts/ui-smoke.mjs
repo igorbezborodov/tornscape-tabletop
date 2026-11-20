@@ -262,7 +262,42 @@ try {
   );
   console.log('PASS god queue tooltip');
   await queueContext.close();
+
+  // Окно начала Хода: второй игрок тоже может разыграть карту, и рука
+  // в этот момент не заблокирована фразой «ход другого игрока».
+  const turnSave = readFileSync('tests/fixtures/god-window-turn-start.json', 'utf8');
+  const turnContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const turnPage = await turnContext.newPage();
+  await turnPage.addInitScript(value => {
+    localStorage.setItem('tornscape:save', value);
+  }, turnSave);
+  await turnPage.goto(SERVER);
+  await turnPage.getByRole('button', { name: 'Продолжить' }).waitFor({ timeout: 10000 });
+  await turnPage.getByRole('button', { name: 'Продолжить' }).click();
+  await turnPage.getByRole('button', { name: /Фаза I: начать ход/ }).click();
+  const turnWindowTitle = turnPage.getByText(
+    'Начало Хода: можно разыграть Карту Бога',
+    { exact: true },
+  );
+  await turnWindowTitle.waitFor({ timeout: 5000 });
+  check(
+    (await turnPage.getByText('Провидение', { exact: true }).count()) > 0,
+    'В окне начала Хода нет «Провидения» в руке',
+  );
+  const turnPlayButtons = turnPage.locator('button', { hasText: 'Разыграть' });
+  const turnAnyEnabled = await turnPlayButtons.evaluateAll(buttons =>
+    buttons.some(button => !button.disabled),
+  );
+  check(turnAnyEnabled, 'Окно начала Хода не разблокировало руку');
+  await turnPage.getByRole('button', { name: 'Пропустить окно' }).click();
+  await turnPage.waitForTimeout(300);
+  check(
+    (await turnWindowTitle.count()) === 0,
+    'Окно начала Хода не закрылось после пропуска',
+  );
+  console.log('PASS turn start window');
+  await turnContext.close();
 } finally {
   await browser.close();
 }
-console.log('UI smoke: 8/8');
+console.log('UI smoke: 9/9');

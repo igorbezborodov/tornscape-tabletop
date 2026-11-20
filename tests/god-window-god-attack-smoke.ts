@@ -127,7 +127,7 @@ if (!status.allowed) {
   throw new Error(`«Воля Света» заблокирована: ${status.reason}`);
 }
 
-// 2. Внешнее окно (из которого разыграна карта) не перезаписывается.
+// 2. Вложенная атака: внутреннее окно открывается, внешнее откладывается.
 const outer = {
   player: 'player2' as const,
   timing: 'activationStart' as const,
@@ -138,12 +138,38 @@ useGameStore.setState(stateFor(outer));
 useGameStore.getState().continueAttack(false);
 state = useGameStore.getState();
 if (
-  state.godReactionWindow?.key !== 'outer-window' ||
-  state.godReactionWindow.title !== 'Начало Активации'
+  state.godReactionWindow?.player !== 'player2' ||
+  state.godReactionWindow.timing !== 'combat'
 ) {
   throw new Error(
-    `Внешнее окно Карт Богов перезаписано: ${JSON.stringify(state.godReactionWindow)}`,
+    `Вложенное окно атаки Карты Бога не открылось: ${JSON.stringify(state.godReactionWindow)}`,
+  );
+}
+if (
+  (state.godWindowSuspended ?? []).length !== 1 ||
+  state.godWindowSuspended?.[0]?.key !== 'outer-window'
+) {
+  throw new Error(
+    `Внешнее окно не отложено: ${JSON.stringify(state.godWindowSuspended)}`,
   );
 }
 
-console.log('OK: атака Карты Бога открывает окно без рекурсии');
+// Пропускаем внутреннее окно, затем убираем тестовый этап и продолжаем
+// фазу — отложенное внешнее окно должно вернуться.
+useGameStore.getState().passGodReactionWindow();
+useGameStore.setState({ pendingAttackStage: null });
+useGameStore.getState().advancePhase();
+state = useGameStore.getState();
+if (
+  state.godReactionWindow?.key !== 'outer-window' ||
+  (state.godWindowSuspended ?? []).length !== 0
+) {
+  throw new Error(
+    `Внешнее окно не вернулось: ${JSON.stringify({
+      window: state.godReactionWindow,
+      suspended: state.godWindowSuspended,
+    })}`,
+  );
+}
+
+console.log('OK: вложенные окна атаки Карты Бога работают');

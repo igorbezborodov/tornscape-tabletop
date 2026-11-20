@@ -192,6 +192,7 @@ export type AgentCommand =
       tileId?: string;
     }
   | { type: 'setDefenseChoice'; choice: 'defend' | 'evasion' }
+  | { type: 'setCounterDefenseChoice'; choice: 'defend' | 'evasion' }
   | { type: 'advancePhase' }
   | { type: 'rollInitiative' }
   | { type: 'endTurn' }

@@ -353,6 +353,46 @@ export class AgentRunner {
     return decision;
   }
 
+  /**
+   * Как атакующий отвечает на Встречные Атаки: при угрозе и запасе
+   * Ловкости бот уходит в Уклонение, иначе держит Защиту.
+   */
+  private evaluateCounterDefenseChoice(): AgentDecision | null {
+    const state = useGameStore.getState();
+    const activation = state.activation;
+    if (!activation || activation.pendingCounters.length === 0) return null;
+    if (activation.counterDefenseChoice !== undefined) return null;
+    const active = state.units.find(unit => unit.id === activation.unitId);
+    if (!active || active.dead || active.hp <= 0) return null;
+    if (this.config.controllers[active.player].kind !== 'bot') return null;
+    const agility = active.defensePool?.agility ?? 0;
+    const choice: 'defend' | 'evasion' =
+      active.hp <= 4 && agility > 0 ? 'evasion' : 'defend';
+    const command: AgentCommand = {
+      type: 'setCounterDefenseChoice',
+      choice,
+    };
+    if (!applyAgentCommand(command)) return null;
+    const decision: AgentDecision = {
+      promptId: `counterDefense:${state.turn}:${activation.unitId}`,
+      command,
+      rationale:
+        choice === 'evasion'
+          ? `«${active.name}» отвечает на Встречную Атаку Уклонением.`
+          : `«${active.name}» отвечает на Встречную Атаку Защитой.`,
+      score: 1,
+    };
+    state.logAgentDecision(decision.rationale, {
+      promptId: decision.promptId,
+      promptKind: 'counterDefenseChoice',
+      player: active.player,
+      commandType: command.type,
+      command,
+    });
+    this.config.onDecision?.(decision, state);
+    return decision;
+  }
+
   private evaluateReaction(): AgentDecision | null {
     const state = useGameStore.getState();
     const activation = state.activation;
@@ -824,6 +864,8 @@ export class AgentRunner {
     }
     // Свободных Атак нет: обычные окна Реакций/Защиты/расходников.
     {
+      const counterDefense = this.evaluateCounterDefenseChoice();
+      if (counterDefense) return counterDefense;
       const defense = this.evaluateDefenseChoice();
       if (defense) return defense;
       const consumable = this.evaluateConsumable();

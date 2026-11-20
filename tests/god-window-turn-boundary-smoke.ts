@@ -132,9 +132,12 @@ if (state.phase !== 'drawGodCard') {
   throw new Error(`Фаза не сменилась после окна начала Хода: ${state.phase}`);
 }
 
-// Конец Хода: окно у второго игрока и «Возвращение» доступно.
-useGameStore.setState(stateFor([returnCard], 'endOfTurn'));
-useGameStore.getState().advancePhase();
+// Конец Хода открывается автоматически при входе в фазу.
+useGameStore.setState({
+  ...(stateFor([returnCard, providence], 'whirlwindMovement') as object),
+  whirlwinds: [],
+} as never);
+useGameStore.getState().startWhirlwindMovement();
 state = useGameStore.getState();
 if (
   state.phase !== 'endOfTurn' ||
@@ -142,7 +145,7 @@ if (
   state.godReactionWindow.timing !== 'turnEnd'
 ) {
   throw new Error(
-    `Окно конца Хода не открылось: ${JSON.stringify({
+    `Окно конца Хода не открылось при входе в фазу: ${JSON.stringify({
       phase: state.phase,
       window: state.godReactionWindow,
     })}`,
@@ -159,6 +162,26 @@ state = useGameStore.getState();
 if (state.turn !== 2 || state.phase !== 'startOfTurn') {
   throw new Error(
     `Ход не перешёл к следующему: turn ${state.turn}, phase ${state.phase}`,
+  );
+}
+// Новый Ход тоже сразу открывает окно второго игрока («Провидение»).
+if (
+  state.godReactionWindow?.player !== 'player2' ||
+  state.godReactionWindow.timing !== 'turnStart' ||
+  state.godReactionWindow.key !== 'turnStart:2'
+) {
+  throw new Error(
+    `Окно начала нового Хода не открылось автоматически: ${JSON.stringify(
+      state.godReactionWindow,
+    )}`,
+  );
+}
+useGameStore.getState().passGodReactionWindow();
+useGameStore.getState().advancePhase();
+state = useGameStore.getState();
+if (state.phase !== 'drawGodCard') {
+  throw new Error(
+    `Фаза не сменилась после окна нового Хода: ${state.phase}`,
   );
 }
 

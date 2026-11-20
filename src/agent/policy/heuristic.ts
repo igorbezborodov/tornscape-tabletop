@@ -2551,6 +2551,32 @@ const armorGodCardPlayScore = (
   return 4 + Math.min(3, attackSuccesses * 0.8);
 };
 
+/** Ожидаемый урон текущей атаки или площадной цели по миниатюрам игрока. */
+const incomingCombatDamageFor = (
+  state: GameState,
+  player: PlayerId,
+): number => {
+  const stage = state.pendingAttackStage;
+  if (stage) {
+    const target = state.units.find(unit => unit.id === stage.targetId);
+    if (!target || target.player !== player) return 0;
+    const successes = stage.attackDice.filter(
+      die => die.face === 'success' || die.face === 'critical',
+    ).length;
+    return successes * Math.max(1, stage.ctx.action.damage ?? 1);
+  }
+  const area = state.pendingAreaTargets[0];
+  if (area) {
+    const target = state.units.find(unit => unit.id === area.targetId);
+    if (!target || target.player !== player) return 0;
+    const successes = area.attackDice.filter(
+      die => die.face === 'success' || die.face === 'critical',
+    ).length;
+    return successes * Math.max(1, area.ctx.action.damage ?? 1);
+  }
+  return 0;
+};
+
 /** Насколько брумгарская Карта Бога полезна именно сейчас. */
 const brugmarCardPlayScore = (
   state: GameState,
@@ -2636,6 +2662,90 @@ const brugmarCardPlayScore = (
     ).length;
     if (successes === 0) return -2;
     return 1 + Math.min(4, successes * 0.6);
+  }
+  if (slug === 'providence') {
+    // +3 к своему Броску Инициативы: полезно только в начале Хода.
+    return state.phase === 'startOfTurn' || state.phase === 'drawGodCard'
+      ? 2.4
+      : 0.5;
+  }
+  if (slug === 'word_of_war') {
+    // Карта усиливает ВСЕ миниатюры, включая вражеские: играем, только
+    // если свой перевес по атакам больше.
+    const attackWeight = (units: Unit[]) =>
+      units.reduce((sum, unit) => {
+        const hasMelee = (unit.attackTiles ?? []).some(
+          tile => tile.kind === 'meleeAttack',
+        );
+        const hasRanged = (unit.attackTiles ?? []).some(
+          tile => tile.kind === 'rangedAttack',
+        );
+        return sum + (hasMelee ? 2 : 0) + (hasRanged ? 1 : 0);
+      }, 0);
+    const net =
+      attackWeight(aliveAlliesOf(state, player)) -
+      attackWeight(enemiesOf(state, player));
+    return 1 + Math.max(-0.9, Math.min(1.8, net * 0.12));
+  }
+  if (slug === 'spoilage') {
+    // Карточное преимущество: сброс карты из руки врага.
+    return 1.6;
+  }
+  if (slug === 'return') {
+    const recoverable = state.units.filter(
+      unit =>
+        unit.player === player &&
+        unit.dead &&
+        unit.diedTurn === state.turn &&
+        unit.size === 'infantry' &&
+        !unit.transformed &&
+        unit.keywords?.some(keyword => /Живой/i.test(keyword)),
+    );
+    if (recoverable.length === 0) return -2;
+    return (
+      2.5 +
+      Math.min(2, Math.max(...recoverable.map(quickUnitValue)) * 0.1)
+    );
+  }
+  if (slug === 'flaming_earth') {
+    const move = state.lastMove;
+    if (!move || move.hexes <= 0) return -2;
+    const target = state.units.find(unit => unit.id === move.unitId);
+    if (!target) return -2;
+    const defense =
+      (target.defensePool?.defense ?? 0) + (target.defenseBonus ?? 0);
+    const expected = Math.max(
+      0.2,
+      move.hexes * (1 - Math.min(0.7, defense * 0.2)),
+    );
+    return 1 + Math.min(2.5, expected * 0.35);
+  }
+  if (slug === 'agility') {
+    const threat = incomingCombatDamageFor(state, player);
+    return threat >= 3 ? 2.6 : 0.6;
+  }
+  if (slug === 'champion_of_death') {
+    // Носитель умирает в конце Активации: только как последний шанс.
+    const desperate = aliveAlliesOf(state, player).some(
+      unit => unit.hp <= 3,
+    );
+    return desperate ? 2.2 : 0.4;
+  }
+  if (slug === 'shield_of_fire' || slug === 'punishment') {
+    const stage = state.pendingAttackStage;
+    if (!stage) return -2;
+    const successes = stage.attackDice.filter(
+      die => die.face === 'success' || die.face === 'critical',
+    ).length;
+    if (successes === 0) return 0.5;
+    if (slug === 'shield_of_fire') return 2 + Math.min(3, successes * 0.5);
+    const target = state.units.find(unit => unit.id === stage.targetId);
+    const expected = incomingCombatDamageFor(state, player);
+    return target && expected >= target.hp ? 3.2 : 1.2 + successes * 0.2;
+  }
+  if (slug === 'flesh_into_light' || slug === 'shield_of_faith') {
+    const threat = incomingCombatDamageFor(state, player);
+    return threat >= 3 ? 2.8 : 0.7;
   }
   return 2;
 };

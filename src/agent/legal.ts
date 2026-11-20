@@ -1092,6 +1092,9 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
     case 'setDefenseChoice':
       store.setDefenseChoice(command.choice);
       return true;
+    case 'setCounterDefenseChoice':
+      store.setCounterDefenseChoice(command.choice, { allowBot: true });
+      return true;
     case 'startWhirlwindMovement':
       store.startWhirlwindMovement();
       return true;
