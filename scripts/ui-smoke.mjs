@@ -351,13 +351,22 @@ try {
   await movePage.getByRole('button', { name: 'Пройти по маршруту' }).waitFor({
     timeout: 5000,
   });
+  await movePage.waitForTimeout(1200);
+  const moveReload = await moveContext.newPage();
+  await moveReload.goto(SERVER);
+  await moveReload.getByRole('button', { name: 'Продолжить' }).waitFor({ timeout: 10000 });
+  await moveReload.getByRole('button', { name: 'Продолжить' }).click();
+  await moveReload.getByRole('button', { name: 'Пройти по маршруту' }).waitFor({
+    timeout: 10000,
+  });
+  await moveReload.close();
   await movePage.getByRole('button', { name: 'Пройти по маршруту' }).click();
   await movePage.waitForTimeout(600);
   check(
     (await movePage.getByText('Маркеры Времени: ◆◆ (2/3)', { exact: false }).count()) > 0,
     'Перемещение не списало Маркер Времени',
   );
-  console.log('PASS movement');
+  console.log('PASS movement + autosave');
   await moveContext.close();
 
   // Двухфазное подтверждение атаки: первый клик запоминает цель,

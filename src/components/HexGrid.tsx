@@ -961,6 +961,41 @@ const HexGrid = () => {
     [activation?.unitId, units],
   );
 
+  // После загрузки маршрут хранится только выбранным Гексом в selectionStack:
+  // локальный pendingMovePath пуст, поэтому кнопка «Пройти по маршруту»
+  // не появлялась. Восстанавливаем кратчайший путь к сохранённой цели.
+  const savedMoveSelection = useMemo(
+    () =>
+      [...selectionStack]
+        .reverse()
+        .find(
+          request =>
+            request.payload?.purpose === 'moveDestination' &&
+            Boolean(request.selectedId),
+        ),
+    [selectionStack],
+  );
+  useEffect(() => {
+    if (
+      pendingMovePath.length > 0 ||
+      !activation?.selectedActionId ||
+      !activeMoveUnit ||
+      !savedMoveSelection?.selectedId
+    ) {
+      return;
+    }
+    const [q, r] = savedMoveSelection.selectedId.split(',').map(Number);
+    if (!Number.isFinite(q) || !Number.isFinite(r)) return;
+    const path = autoMovePathFor(gameState, { q: q!, r: r! });
+    if (path) setPendingMovePath(path);
+  }, [
+    activation?.selectedActionId,
+    activeMoveUnit,
+    gameState,
+    pendingMovePath.length,
+    savedMoveSelection,
+  ]);
+
   /** Соседние якоря, доступные как следующий шаг ручного маршрута. */
   const movePathOptions = useMemo(
     () =>
