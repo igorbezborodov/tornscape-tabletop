@@ -2,6 +2,7 @@ import { activeActions, canSeeInState, type GameState } from '../store/gameStore
 import { scoreMatch } from '../lib/scenarios';
 import { hexKey } from '../lib/hex';
 import { attackDistance, unitDistance } from '../lib/footprint';
+import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
 import { threatAt as threatAtHex } from './tactics';
 import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
 import type {
@@ -77,8 +78,11 @@ export const expectedAttackValue = (
   const damage = tile.damage ?? 1;
   const attackDice =
     (tile.pool?.attack ?? 0) + (tile.pool?.mastery ?? 0);
-  let defense =
-    (target.defensePool?.defense ?? 0) + (target.defenseBonus ?? 0);
+  const defenseDice = defenseDiceForArc(
+    target,
+    defenseArcFor(target, attacker, state.hexsonCenters),
+  );
+  let defense = defenseDice + (target.defenseBonus ?? 0);
   if (!target.ignoreArmorRules && !target.ignoreArmorPiercing) {
     if (tile.armorPiercing === 1 && defense > 0) {
       defense = Math.max(1, defense - 1);
@@ -98,73 +102,273 @@ export const expectedAttackValue = (
   return expected + kill + wounded + firstStrike + parry;
 };
 
-const attackOptionsFrom = (
+/** Ожидаемый урон одного удара без бонусов за добивание. */
+export const expectedDamageOf = (
+  state: GameState,
+  attacker: Unit,
+  target: Unit,
+  tile: ActionTile,
+): number => {
+  if (tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack') return 0;
+  const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+  const distance = attackDistance(
+    attacker,
+    target,
+    state.hexsonCenters,
+    kind,
+  );
+  if (distance > tile.range) return 0;
+  if (!canSeeInState(state, attacker, target).visible) return 0;
+  const damage = tile.damage ?? 1;
+  const attackDice = (tile.pool?.attack ?? 0) + (tile.pool?.mastery ?? 0);
+  // Защита по арке: у Больших миниатюр и машин пул зависит от того,
+  // какой стороной они стоят к атакующему; след и ориентация влияют на урон.
+  const defenseDice = defenseDiceForArc(
+    target,
+    defenseArcFor(target, attacker, state.hexsonCenters),
+  );
+  let defense = defenseDice + (target.defenseBonus ?? 0);
+  if (!target.ignoreArmorRules && !target.ignoreArmorPiercing) {
+    if (tile.armorPiercing === 1 && defense > 0) {
+      defense = Math.max(1, defense - 1);
+    } else if (tile.armorPiercing === 2) {
+      defense = Math.max(0, defense - 2);
+    }
+  }
+  return Math.max(
+    0.3,
+    damage * ((attackDice + 1) / 2 - defense * 0.3),
+  );
+};
+
+type SequenceOption = {
+  targetId: string;
+  tileId: string;
+  timeCost: number;
+  damage: number;
+};
+
+/** Кандидаты последовательности: лучшая и выбранная атаки на каждую цель. */
+const sequenceOptionsFrom = (
   state: GameState,
   unit: Unit,
   position: HexCoord,
-): Array<{ value: number; targetId: string; timeCost: number; lethal: boolean }> => {
+  preferredTileId?: string,
+): SequenceOption[] => {
   const moved = { ...unit, position };
   return state.units
     .filter(enemy => enemy.player !== unit.player && alive(enemy))
     .flatMap(enemy => {
-      const tile = (unit.attackTiles ?? []).find(candidate => {
-        if (
-          candidate.kind !== 'meleeAttack' &&
-          candidate.kind !== 'rangedAttack'
-        ) {
-          return false;
-        }
-        return (
-          attackDistance(
-            moved,
-            enemy,
-            state.hexsonCenters,
-            candidate.kind === 'rangedAttack' ? 'ranged' : 'melee',
-          ) <= candidate.range
+      // У миниатюры может быть несколько атакующих плиток (например,
+      // ближний бой и стрельба). Для продолжения серии берём лучшую по
+      // урону в единицу времени, но выбранную игроком плитку сохраняем
+      // отдельным вариантом: иначе первый удар заявленным Действием
+      // выпал бы из перебора.
+      const usable = (unit.attackTiles ?? [])
+        .filter(candidate => {
+          if (
+            candidate.kind !== 'meleeAttack' &&
+            candidate.kind !== 'rangedAttack'
+          ) {
+            return false;
+          }
+          const kind =
+            candidate.kind === 'rangedAttack' ? 'ranged' : 'melee';
+          return (
+            attackDistance(moved, enemy, state.hexsonCenters, kind) <=
+              candidate.range &&
+            canSeeInState(state, moved, enemy).visible
+          );
+        })
+        .sort(
+          (a, b) =>
+            (b.damage ?? 1) / Math.max(1, b.timeCost ?? 1) -
+            (a.damage ?? 1) / Math.max(1, a.timeCost ?? 1),
         );
-      });
-      return tile
-        ? [{
-            value: expectedAttackValue(state, moved, enemy, tile),
-            targetId: enemy.id,
-            timeCost: Math.max(1, tile.timeCost ?? 1),
-            lethal: (tile.damage ?? 0) >= enemy.hp,
-          }]
-        : [];
-    });
+      if (usable.length === 0) return [];
+      const chosen = usable.slice(0, 1);
+      const preferred = preferredTileId
+        ? usable.find(tile => tile.id === preferredTileId)
+        : undefined;
+      if (preferred && preferred.id !== chosen[0]?.id) {
+        chosen.push(preferred);
+      }
+      return chosen.map(tile => ({
+        targetId: enemy.id,
+        tileId: tile.id,
+        timeCost: Math.max(1, tile.timeCost ?? 1),
+        damage: expectedDamageOf(state, moved, enemy, tile),
+      }));
+    })
+    .sort(
+      (a, b) =>
+        b.damage / Math.max(1, b.timeCost) -
+        a.damage / Math.max(1, a.timeCost),
+    )
+    .slice(0, 8);
 };
 
+export type SequencePlan = {
+  /** Ценность последовательности без ответа врага. */
+  attackValue: number;
+  /** Лучший ожидаемый ответ выжившего врага. */
+  reply: number;
+  /** Итог: атака минус дисконтированный ответ. */
+  value: number;
+  kills: number;
+};
+
+const SEQUENCE_MAX_DEPTH = 3;
+/** Убывание ценности следующих ударов: первый удар уже выбран. */
+const SEQUENCE_DECAY = [1, 0.45, 0.25];
+const SEQUENCE_KILL_POINTS = 0.8;
+const SEQUENCE_KILL_BONUS = 6;
+const SEQUENCE_REPLY_WEIGHT = 0.1;
+const sequencePlanCache = new WeakMap<
+  GameState,
+  Map<string, SequencePlan>
+>();
+
 /**
- * Двухшаговый темп hard: лучшая атака из позиции и, если после неё остаётся
- * Маркер Времени, ещё одна атака. Вторая атака оценивается ниже первой,
- * чтобы бот не жертвовал позицией только ради гипотетического темпа.
+ * Перебор последовательностей атак в пределах бюджета Маркеров Времени:
+ * все доступные цели, повторные удары, добивания и порядок действий.
+ * Первый удар тоже оплачивается из бюджета, поэтому при выборе Действия или
+ * цели передаётся полный запас Маркеров Времени, а не остаток после удара:
+ * иначе при нулевом остатке оценка всех вариантов была бы нулевой.
+ * Оценка учитывает лучший ответ выжившего врага. Кэшируется по состоянию.
  */
-const bestAttackSequenceFrom = (
+export const planAttackSequence = (
   state: GameState,
   unit: Unit,
   position: HexCoord,
   budget: number,
-): number => {
-  const options = attackOptionsFrom(state, unit, position);
-  if (options.length === 0 || budget < 1) return 0;
-  let remaining = budget;
-  let total = 0;
-  const killedTargets = new Set<string>();
-  for (let step = 0; step < 2; step += 1) {
-    const available = options.filter(
-      option =>
-        option.timeCost <= remaining &&
-        !(option.lethal && killedTargets.has(option.targetId)),
+  options: {
+    /** Зафиксировать цель первого удара (выбор цели). */
+    firstTargetId?: string;
+    /** Зафиксировать плитку первого удара (выбор Действия). */
+    firstTileId?: string;
+    depthLimit?: number;
+  } = {},
+): SequencePlan => {
+  const cacheKey = [
+    unit.id,
+    position.q,
+    position.r,
+    budget,
+    options.firstTargetId ?? '',
+    options.firstTileId ?? '',
+    options.depthLimit ?? '',
+  ].join(':');
+  const cached = sequencePlanCache.get(state)?.get(cacheKey);
+  if (cached) return cached;
+
+  const enemies = state.units.filter(
+    enemy => enemy.player !== unit.player && alive(enemy),
+  );
+  const enemyById = new Map(enemies.map(enemy => [enemy.id, enemy]));
+  const candidates = sequenceOptionsFrom(
+    state,
+    unit,
+    position,
+    options.firstTileId,
+  );
+  const maxDepth = Math.max(
+    1,
+    Math.min(options.depthLimit ?? SEQUENCE_MAX_DEPTH, 4),
+  );
+  let best = {
+    value: 0,
+    kills: new Set<string>(),
+  };
+
+  const moved = { ...unit, position };
+  const dangerToUs = (enemy: Unit): number =>
+    (enemy.attackTiles ?? []).reduce(
+      (bestHit, tile) =>
+        Math.max(bestHit, expectedDamageOf(state, enemy, moved, tile)),
+      0,
     );
-    if (available.length === 0) break;
-    const best = available.reduce((current, option) =>
-      option.value > current.value ? option : current,
-    );
-    total += best.value * (step === 0 ? 1 : 0.45);
-    remaining -= best.timeCost;
-    if (best.lethal) killedTargets.add(best.targetId);
+
+  const walk = (
+    remaining: number,
+    depth: number,
+    value: number,
+    hp: Map<string, number>,
+    kills: Set<string>,
+  ): void => {
+    if (value > best.value) {
+      best = { value, kills: new Set(kills) };
+    }
+    if (depth >= maxDepth) return;
+    for (const option of candidates) {
+      if (option.timeCost > remaining) continue;
+      if (
+        depth === 0 &&
+        options.firstTileId &&
+        option.tileId !== options.firstTileId
+      ) {
+        continue;
+      }
+      if (
+        depth === 0 &&
+        options.firstTargetId &&
+        option.targetId !== options.firstTargetId
+      ) {
+        continue;
+      }
+      const target = enemyById.get(option.targetId);
+      if (!target) continue;
+      const currentHp = hp.get(target.id) ?? target.hp;
+      if (currentHp <= 0) continue;
+      const dealt = Math.min(option.damage, currentHp);
+      const lethal = option.damage >= currentHp;
+      let gain = dealt;
+      if (lethal) {
+        gain +=
+          target.points * SEQUENCE_KILL_POINTS +
+          SEQUENCE_KILL_BONUS +
+          dangerToUs(target) * 0.6;
+      } else if (
+        currentHp > target.maxHp / 2 &&
+        currentHp - option.damage <= target.maxHp / 2
+      ) {
+        gain += 0.7;
+      }
+      const nextHp = new Map(hp);
+      nextHp.set(target.id, Math.max(0, currentHp - option.damage));
+      const nextKills = new Set(kills);
+      if (lethal) nextKills.add(target.id);
+      const decay = SEQUENCE_DECAY[Math.min(depth, SEQUENCE_DECAY.length - 1)]!;
+      walk(
+        remaining - option.timeCost,
+        depth + 1,
+        value + gain * decay,
+        nextHp,
+        nextKills,
+      );
+    }
+  };
+
+  if (budget >= 1) walk(budget, 0, 0, new Map(), new Set());
+
+  let reply = 0;
+  for (const enemy of enemies) {
+    if (best.kills.has(enemy.id)) continue;
+    reply = Math.max(reply, dangerToUs(enemy));
   }
-  return total;
+  const plan: SequencePlan = {
+    attackValue: best.value,
+    reply,
+    value: best.value - reply * SEQUENCE_REPLY_WEIGHT,
+    kills: best.kills.size,
+  };
+  let bucket = sequencePlanCache.get(state);
+  if (!bucket) {
+    bucket = new Map();
+    sequencePlanCache.set(state, bucket);
+  }
+  bucket.set(cacheKey, plan);
+  return plan;
 };
 
 const nearestMarkerDistance = (
@@ -184,15 +388,17 @@ const nearestMarkerDistance = (
   );
 };
 
-// Веса подобраны self-play-регрессией hard vs normal (200 партий).
-const HARD_ATTACK_MOVE_WEIGHT_DUEL = 0.8;
-const HARD_ATTACK_MOVE_WEIGHT_TACTICAL = 0.5;
+// Веса подобраны self-play-регрессией hard vs normal.
 const HARD_ADJACENCY_PENALTY = 0.3;
 const HARD_THREAT_WEIGHT_DUEL = 0.2;
 const HARD_THREAT_WEIGHT_TACTICAL = 0;
-const HARD_TARGET_WEIGHT = 1;
-const HARD_LEADER_TARGET_BONUS = 3;
+const HARD_LEADER_TARGET_BONUS = 6;
 const HARD_TACTICAL_LEADER_THREAT = 0.8;
+/** Веса поиска последовательностей hard (подобраны self-play). */
+const HARD_SEQUENCE_WEIGHT_DUEL = 0.8;
+const HARD_SEQUENCE_WEIGHT_TACTICAL = 0.4;
+const HARD_SEQUENCE_ACTION_WEIGHT = 0.15;
+const HARD_SEQUENCE_TARGET_WEIGHT = 1.5;
 
 const threatAt = (state: GameState, target: Unit): number =>
   state.units
@@ -232,11 +438,12 @@ const movementBonus = (
   const duel = ownCount <= 2;
   let bonus = 0;
   if (remaining >= 1) {
+    const plan = planAttackSequence(state, active, to, remaining);
     bonus +=
-      bestAttackSequenceFrom(state, active, to, remaining) *
+      plan.value *
       (duel
-        ? HARD_ATTACK_MOVE_WEIGHT_DUEL
-        : HARD_ATTACK_MOVE_WEIGHT_TACTICAL);
+        ? HARD_SEQUENCE_WEIGHT_DUEL
+        : HARD_SEQUENCE_WEIGHT_TACTICAL);
   }
   const moved = { ...active, position: to };
   const threatScale =
@@ -271,9 +478,9 @@ const parseHexOption = (optionId: string): HexCoord | null => {
 };
 
 /**
- * Бонус сложного уровня: статический просмотр на один шаг.
- * Мы не мутируем стор: для движения оцениваем лучшую атаку из новой позиции,
- * для атаки — ожидаемый урон и добивание.
+ * Бонус сложного уровня: полный перебор последовательностей атак в пределах
+ * оставшихся Маркеров Времени. Движение оценивается лучшей серией ударов из
+ * новой позиции, выбор цели/Действия — серией с зафиксированным первым ударом.
  */
 export const lookaheadBonus = (
   state: GameState,
@@ -299,12 +506,16 @@ export const lookaheadBonus = (
       tile &&
       (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack')
     ) {
-      const remaining = active.timeMarkers - (tile.timeCost ?? 1);
-      // Второй шаг hard: после выбранной атаки проверить, остаётся ли
-      // Маркер Времени на ещё одну атаку из той же позиции.
-      bonus +=
-        bestAttackSequenceFrom(state, active, active.position, remaining) *
-        0.25;
+      // Первый удар оплачивается из бюджета плана, поэтому передаём полный
+      // запас Маркеров Времени: иначе добивание/продолжение не увидеть.
+      const plan = planAttackSequence(
+        state,
+        active,
+        active.position,
+        active.timeMarkers,
+        { firstTileId: tile.id },
+      );
+      bonus += plan.value * HARD_SEQUENCE_ACTION_WEIGHT;
     }
   }
   if (command.type === 'selectAttackTarget' && active) {
@@ -313,8 +524,15 @@ export const lookaheadBonus = (
       item => item.id === activation?.selectedActionId,
     );
     if (target && tile) {
+      const plan = planAttackSequence(
+        state,
+        active,
+        active.position,
+        active.timeMarkers,
+        { firstTargetId: target.id, firstTileId: tile.id },
+      );
       bonus +=
-        expectedAttackValue(state, active, target, tile) * 2 +
+        plan.value * HARD_SEQUENCE_TARGET_WEIGHT +
         (target.isLeader ? HARD_LEADER_TARGET_BONUS : 0);
     }
   }
@@ -332,10 +550,16 @@ export const lookaheadBonus = (
         item => item.id === activation?.selectedActionId,
       );
       if (target && tile) {
+        const plan = planAttackSequence(
+          state,
+          active,
+          active.position,
+          active.timeMarkers,
+          { firstTargetId: target.id, firstTileId: tile.id },
+        );
         bonus +=
-          expectedAttackValue(state, active, target, tile) *
-          HARD_TARGET_WEIGHT;
-        if (target.isLeader) bonus += HARD_LEADER_TARGET_BONUS;
+          plan.value * HARD_SEQUENCE_TARGET_WEIGHT +
+          (target.isLeader ? HARD_LEADER_TARGET_BONUS : 0);
       }
     }
     if (command.optionId.startsWith('target:') && active) {

@@ -2,6 +2,7 @@ import {
   canPlayUnlife,
   canUseImprovedSerum,
   godCardNeedsTarget,
+  godCardTargetCandidates,
   lifeConduitAlliesFor,
   lifeConduitTransferableAmount,
   sealSacrificeCandidatesFor,
@@ -151,10 +152,15 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
       title: '«Провидение»: выберите три кубика инициативы',
       required: true,
       selectedIds: initiative.selected.map(index => `die:${index}`),
-      options: initiative.dice.map((die, index) => ({
-        id: `die:${index}`,
-        label: `${index + 1}: ${die.face === 'critical' ? 'крит' : die.face === 'success' ? 'успех' : 'ничего'}`,
-      })),
+      options: [
+        ...initiative.dice.map((die, index) => ({
+          id: `die:${index}`,
+          label: `${index + 1}: ${die.face === 'critical' ? 'крит' : die.face === 'success' ? 'успех' : 'ничего'}`,
+        })),
+        ...(initiative.selected.length >= 3
+          ? [{ id: 'confirm', label: 'Подтвердить выбор' }]
+          : []),
+      ],
       payload: {
         selected: initiative.selected,
         dice: initiative.dice,
@@ -232,9 +238,19 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     return selectionPrompt(copySpawnSelection);
   }
 
+  // Во время атаки Карты Бога внешнее окно не должно перекрывать её этапы,
+  // но боевое окно защищающегося (созданное этой атакой) — наоборот.
+  const windowDuringGodAttack =
+    Boolean(state.pendingGodAttack) &&
+    state.godReactionWindow?.timing === 'combat';
+  const cardResolving =
+    Boolean(state.resolvingGodCardPlayer) && !state.pendingGodAttack;
   if (
     state.godReactionWindow &&
-    !state.pendingGodCard &&
+    // Карта, которая уже разрешается (в т.ч. атака Карты Бога), не должна
+    // скрывать окно ответа противника. Окно ждёт только тогда, когда
+    // владелец ещё выбирает цель/подтверждает розыгрыш.
+    (!state.pendingGodCard || windowDuringGodAttack || cardResolving) &&
     state.godStack.length === 0
   ) {
     const window = state.godReactionWindow;
@@ -956,7 +972,20 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
   }
 
   const selection = currentSelection(state.selectionStack);
-  if (selection) {
+  const selectionPurpose = selection?.payload?.purpose;
+  const godCardPending =
+    Boolean(state.pendingGodCard) || state.godStack.length > 0;
+  // Выбор цели/Гекса самой Активации не должен перекрывать ожидающую
+  // Карту Бога: иначе её цель не выбрать, а ход по выбранному Действию
+  // заблокирован открытым окном — бот зацикливается.
+  if (
+    selection &&
+    !(
+      godCardPending &&
+      (selectionPurpose === 'moveDestination' ||
+        selectionPurpose === 'attackTarget')
+    )
+  ) {
     return selectionPrompt(selection);
   }
 
@@ -982,24 +1011,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
       state.currentPlayer;
     const pending = state.pendingGodCard;
     if (pending && godCardNeedsTarget(pending)) {
-      const ally =
-        /Союзн/i.test(
-          `${pending.conditionText ?? ''} ${pending.effectText ?? ''}`,
-        ) ||
-        [
-          'sun_mark',
-          'will_of_light',
-          'strengthen_the_armor',
-          'gift_of_life',
-          'unlife',
-        ].includes(pending.slug);
-      const targets = state.units.filter(
-        unit =>
-          unit.hp > 0 &&
-          !unit.dead &&
-          unit.deployed &&
-          (ally ? unit.player === player : unit.player !== player),
-      );
+      const targets = godCardTargetCandidates(state, pending, player);
       return makePrompt(state, {
         kind: 'godCard',
         player,
@@ -1045,11 +1057,13 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
       title: 'Окно Карт Богов: сыграть карту или передать приоритет',
       required: false,
       options: [
-        ...state.godHand[player].map(card => ({
-          id: `card:${card.slug}`,
-          label: card.name,
-          detail: card.effectText ?? card.conditionText ?? undefined,
-        })),
+        ...state.godHand[player]
+          .filter(card => state.godCardStatus(card.slug).allowed)
+          .map(card => ({
+            id: `card:${card.slug}`,
+            label: card.name,
+            detail: card.effectText ?? card.conditionText ?? undefined,
+          })),
         { id: 'pass', label: 'Передать приоритет' },
       ],
       payload: {
@@ -1186,17 +1200,29 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
       state.activation.owner ??
       activeUnit?.player ??
       state.currentPlayer;
-    if (state.activation.selectedTargetId && !state.activation.targetConfirmed) {
-      const regionPrompt = regionAttackPrompt(
-        state,
-        owner,
-        state.activation.selectedTargetId,
-      );
+    if (
+      state.activation.selectedTargetId &&
+      !state.pendingAttackStage &&
+      !state.pendingStep11
+    ) {
+      // Подтверждение атаки двухфазное: первый confirm запоминает цель,
+      // второй запускает броски. Пока атака не началась, окно должно
+      // оставаться тем же — иначе бот снова выбирает цель, сбрасывает
+      // подтверждение и зацикливается.
+      const regionPrompt = state.activation.targetConfirmed
+        ? null
+        : regionAttackPrompt(
+            state,
+            owner,
+            state.activation.selectedTargetId,
+          );
       if (regionPrompt) return regionPrompt;
       return makePrompt(state, {
         kind: 'attackConfirm',
         player: owner,
-        title: 'Подтвердите цель и разрешите атаку',
+        title: state.activation.targetConfirmed
+          ? 'Разрешите атаку'
+          : 'Подтвердите цель и разрешите атаку',
         required: true,
         options: [{ id: 'confirm', label: 'Подтвердить атаку' }],
         payload: {

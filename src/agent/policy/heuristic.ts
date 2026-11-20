@@ -48,6 +48,7 @@ import {
   movementProfile,
 } from '../../lib/movementRules';
 import { hasAbility, hasKeyword } from '../../lib/abilities';
+import { defenseArcFor } from '../../lib/technique';
 import {
   equipmentActionScore,
   equipmentAttackScore,
@@ -657,6 +658,16 @@ const positionScore = (
   const extraHazards = footprintHazardContacts(state, unit, hex).filter(
     contact => hexKey(contact.hex) !== hexKey(hex),
   ).length;
+  // Машины и Биг-Техника: ориентация определяет арку Защиты. Поворот
+  // «лицом» к угрозе ценнее, чем доворот тылом даже в удобную клетку.
+  const arcScore =
+    unit.defenseArcs && unit.size === 'big'
+      ? enemiesOf(state, player).reduce((sum, enemy) => {
+          const arc = defenseArcFor(moved, enemy, state.hexsonCenters);
+          const weight = arc === 'front' ? 0.6 : arc === 'rear' ? -0.8 : -0.2;
+          return sum + weight;
+        }, 0)
+      : 0;
   return (
     approach +
     objective +
@@ -666,6 +677,7 @@ const positionScore = (
     smoke +
     investigateSpot +
     safety +
+    arcScore +
     rangedFocusPositionScore(state, player, unit, hex) +
     boilerPositionBonus(state, player, unit, hex) +
     conduitPositionScore(state, player, unit, hex) +
@@ -3616,13 +3628,19 @@ const scoreCommandBase = (
         }
       }
       if (prompt.kind === 'initiativeChoice') {
+        if (command.optionId === 'confirm') {
+          const selected = Array.isArray(prompt.payload?.selected)
+            ? (prompt.payload.selected as number[]).length
+            : 0;
+          return selected >= 3 ? 4 : 0;
+        }
         const dice = prompt.payload?.dice;
         const index = Number(command.optionId.split(':')[1]);
         if (Array.isArray(dice) && typeof dice[index] === 'object') {
           const face = (dice[index] as { face?: string }).face;
           return face === 'critical' ? 3 : face === 'success' ? 2 : 0;
         }
-        return command.optionId === 'confirm' ? 1 : 0;
+        return 0;
       }
       if (prompt.kind === 'attackStage') {
         const stage = state.pendingAttackStage;

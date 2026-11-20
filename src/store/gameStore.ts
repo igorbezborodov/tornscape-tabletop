@@ -10360,12 +10360,40 @@ const attackRollGuardRule: GodCardPlayGuardRule = (state, card) => {
 };
 
 /**
+ * Карты, которые усиливают/защищают именно защищающегося: владелец
+ * должен контролировать цель текущей атаки. Иначе атакующий мог выбрать
+ * такую карту в окне, но не мог выбрать допустимую цель — и отменял её
+ * по кругу.
+ */
+const defenderOnlyGuard: GodCardPlayGuardRule = (
+  state,
+  card,
+  _target,
+  player,
+) => {
+  const stage = state.pendingAttackStage;
+  const area = state.pendingAreaTargets[0];
+  const defenderId = stage?.targetId ?? area?.targetId;
+  const defender = defenderId
+    ? state.units.find(unit => unit.id === defenderId)
+    : undefined;
+  if (!defender || defender.player !== player) {
+    return `«${card.name}»: карта защиты разыгрывается только защищающимся игроком.`;
+  }
+  return null;
+};
+
+/**
  * Частные проверки цели/момента отдельных Карт Богов. Общие проверки
  * (жива ли цель, союзник/враг, иммунитет) выполняются до этой таблицы.
  */
 const GOD_CARD_PLAY_GUARD_RULES: Partial<
   Record<string, GodCardPlayGuardRule>
 > = {
+  will_of_light: defenderOnlyGuard,
+  strengthen_the_armor: defenderOnlyGuard,
+  flesh_into_light: defenderOnlyGuard,
+  shield_of_faith: defenderOnlyGuard,
   teleport: (_state, _card, target) => {
     if (
       target &&
@@ -10469,6 +10497,14 @@ const GOD_CARD_PLAY_GUARD_RULES: Partial<
   },
 };
 
+/** Карты, которые разыгрывает только защищающийся. */
+const DEFENDER_ONLY_GOD_CARDS = new Set([
+  'will_of_light',
+  'strengthen_the_armor',
+  'flesh_into_light',
+  'shield_of_faith',
+]);
+
 const godCardPlayGuard = (
   state: GameState,
   card: GodCardInput,
@@ -10516,6 +10552,56 @@ const godCardPlayGuard = (
   const specialGuard = GOD_CARD_PLAY_GUARD_RULES[card.slug];
   if (specialGuard) return specialGuard(state, card, target, player);
   return null;
+};
+
+/** Может ли конкретная миниатюра быть целью Карты Бога. */
+export const godCardTargetAllowed = (
+  state: GameState,
+  card: GodCardInput,
+  target: Unit,
+  player: PlayerId,
+): boolean => godCardPlayGuard(state, card, target, player) === null;
+
+/**
+ * Кандидаты цели Карты Бога — та же фильтрация, что в окне выбора.
+ * Статус карты использует её, чтобы не предлагать розыгрыш без цели:
+ * иначе бот выбирает карту, не находит цель, отменяет её и повторяет.
+ */
+export const godCardTargetCandidates = (
+  state: GameState,
+  card: GodCardInput,
+  player: PlayerId,
+): Unit[] => {
+  const ally =
+    /Союзн/i.test(
+      `${card.conditionText ?? ''} ${card.effectText ?? ''}`,
+    ) ||
+    [
+      'sun_mark',
+      'will_of_light',
+      'strengthen_the_armor',
+      'gift_of_life',
+      'unlife',
+    ].includes(card.slug);
+  const dyingCard =
+    card.slug === 'restlessness' ||
+    card.slug === 'vengeance_of_thorns';
+  return state.units.filter(unit => {
+    if (unit.isItem) return false;
+    if (card.slug === 'return') {
+      return canReturnUnit(unit, player, state.turn);
+    }
+    const dying =
+      dyingCard &&
+      Boolean(state.pendingStep11?.dyingIds.includes(unit.id));
+    if (!dying && (unit.hp <= 0 || unit.dead || !unit.deployed)) {
+      return false;
+    }
+    if (!(ally ? unit.player === player : unit.player !== player)) {
+      return false;
+    }
+    return godCardTargetAllowed(state, card, unit, player);
+  });
 };
 
 /** Подписи причин, по которым Вихрь не может войти в Гексон. */
@@ -11505,6 +11591,73 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!card) return { allowed: false, reason: 'Этой Карты Бога нет в руке.' };
     if (!SUPPORTED_GOD_CARDS.has(card.slug)) {
       return { allowed: false, reason: 'Карта отсутствует в реестре эффектов.' };
+    }
+    if (DEFENDER_ONLY_GOD_CARDS.has(card.slug)) {
+      // Защитные карты принадлежат защищающемуся: атакующий не должен
+      // видеть их доступными в окне ответа (иначе он выбирает карту,
+      // не может выбрать цель и отменяет её по кругу).
+      const stage = state.pendingAttackStage;
+      const area = state.pendingAreaTargets[0];
+      const defenderId = stage?.targetId ?? area?.targetId;
+      const defender = defenderId
+        ? state.units.find(unit => unit.id === defenderId)
+        : undefined;
+      if (!defender || defender.player !== player) {
+        return {
+          allowed: false,
+          reason: `«${card.name}»: карта защиты разыгрывается только защищающимся игроком.`,
+        };
+      }
+    }
+    // Доступность должна совпадать с проверкой при розыгрыше: иначе бот
+    // выбирает карту в окне, а playGodCard отклоняет её по моменту/цели.
+    const statusGuard = godCardPlayGuard(state, card, undefined, player);
+    if (statusGuard) {
+      return { allowed: false, reason: statusGuard };
+    }
+    const hasSpecialTargetRule =
+      Boolean(GOD_CARD_PLAY_GUARD_RULES[card.slug]) ||
+      card.slug === 'return' ||
+      card.slug === 'restlessness' ||
+      card.slug === 'vengeance_of_thorns';
+    // В открытом окне карта без допустимых целей недоступна. Вне окна
+    // статус остаётся справочным: синтетические состояния без цели не
+    // должны ломать проверку стоимости.
+    if (
+      godCardNeedsTarget(card) &&
+      (state.godReactionWindow ||
+        state.pendingGodCard ||
+        state.godStack.length > 0) &&
+      godCardTargetCandidates(state, card, player).length === 0
+    ) {
+      return {
+        allowed: false,
+        reason: `«${card.name}»: сейчас нет допустимой цели.`,
+      };
+    }
+    if (godCardNeedsTarget(card) && hasSpecialTargetRule) {
+      const canReturn = card.slug === 'return';
+      const dyingCard =
+        card.slug === 'restlessness' ||
+        card.slug === 'vengeance_of_thorns';
+      const candidates = state.units.filter(unit => {
+        if (unit.isItem) return false;
+        if (canReturn) return canReturnUnit(unit, player, state.turn);
+        if (dyingCard) {
+          return Boolean(state.pendingStep11?.dyingIds.includes(unit.id));
+        }
+        return unit.hp > 0 && !unit.dead && unit.deployed;
+      });
+      if (
+        !candidates.some(unit =>
+          godCardTargetAllowed(state, card, unit, player),
+        )
+      ) {
+        return {
+          allowed: false,
+          reason: `«${card.name}»: сейчас нет допустимой цели.`,
+        };
+      }
     }
     if (state.godReactionWindow) {
       // «Отказ» отвечает на уже заявленную Карту Бога. Его окно — стек
@@ -13080,6 +13233,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         [pending.opponent]: [...state.godDiscard[pending.opponent], card],
       },
       pendingSpoilage: null,
+      // Выбор карты для «Порчи» открывался отдельным окном: закрываем его
+      // вместе с разрешением, иначе оно остаётся верхним и цикл повторяется.
+      selectionStack: state.selectionStack.filter(
+        request =>
+          !(
+            request.payload?.purpose === 'godChoice' &&
+            request.payload?.choiceKind === 'spoilage'
+          ),
+      ),
     });
     log(
       `«Порча»: карта «${card.name}» сброшена из руки ${playerTitle(pending.opponent)}.`,
@@ -32640,6 +32802,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           ...state.godDiscard,
           [opponent]: [...state.godDiscard[opponent], removed],
         },
+        // Окно «Порчи» закрывается вместе с выбранной картой, иначе
+        // выбор открывается снова и бот ходит по кругу.
+        pendingSpoilage: null,
       });
       close();
       log(

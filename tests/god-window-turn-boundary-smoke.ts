@@ -60,8 +60,8 @@ const returnCard = card(
 );
 
 useGameStore.getState().startGameWithRosters(
-  [unit('p1-unit', 'player1')],
-  [unit('p2-unit', 'player2')],
+  [unit('p1-unit', 'player1'), unit('p1-unit-2', 'player1')],
+  [unit('p2-unit', 'player2'), unit('p2-unit-2', 'player2')],
   { scenario: 'meetingEngagement', hazard: 'none' },
 );
 const base = useGameStore.getState();
@@ -133,9 +133,26 @@ if (state.phase !== 'drawGodCard') {
 }
 
 // Конец Хода открывается автоматически при входе в фазу.
+const endOfTurnState = stateFor(
+  [returnCard, providence],
+  'whirlwindMovement',
+) as Record<string, unknown> & { units: Array<Record<string, unknown>> };
 useGameStore.setState({
-  ...(stateFor([returnCard, providence], 'whirlwindMovement') as object),
+  ...endOfTurnState,
   whirlwinds: [],
+  // «Возвращению» нужна погибшая в этом Ходу Пехота [Живой].
+  units: endOfTurnState.units.map(unit =>
+    unit.name === 'p2-unit'
+      ? {
+          ...unit,
+          dead: true,
+          hp: 0,
+          diedTurn: 1,
+          keywords: ['Живой'],
+          transformed: false,
+        }
+      : unit,
+  ),
 } as never);
 useGameStore.getState().startWhirlwindMovement();
 state = useGameStore.getState();

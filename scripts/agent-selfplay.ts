@@ -5,9 +5,11 @@
  *   npm run agent:selfplay -- --games 10 --seed 1
  *
  * Проверяет, что раннер проходит все окна ввода, партия доходит до подсчёта ПО,
- * а в журнале появляются решения агента.
+ * а в журнале появляются решения агента. С --god-cards используются
+ * настоящие Карты Богов из data/option-cards.json.
  */
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { AgentRunner } from '../src/agent/runner';
 import { createSeededRandom } from '../src/agent/policy/random';
@@ -97,12 +99,36 @@ const controller = (
   seed,
 });
 
-const testCard = (name: string): GodCardInput => ({
-  slug: name,
-  name,
-  faithCost: 1,
-  tags: [],
-});
+// Настоящие Карты Богов: пул покрывает все типы окон (начало/конец
+// Активации, броски, смерти, рубежи Хода, защита, контратаки).
+const spellCatalog = JSON.parse(
+  readFileSync('data/option-cards.json', 'utf8'),
+) as Array<GodCardInput & { kind: string }>;
+const realSpellBySlug = new Map(
+  spellCatalog
+    .filter(card => card.kind === 'spell')
+    .map(card => [card.slug, card]),
+);
+const REAL_GOD_DECK = [
+  'lightning',
+  'will_of_light',
+  'strengthen_the_armor',
+  'interference',
+  'counterattack',
+  'shield_of_fire',
+  'flesh_into_light',
+  'shackles_of_light',
+  'agility',
+  'champion_of_death',
+  'return',
+  'providence',
+  'word_of_war',
+  'spoilage',
+  'flaming_earth',
+  'punishment',
+]
+  .map(slug => realSpellBySlug.get(slug))
+  .filter((card): card is GodCardInput => Boolean(card));
 
 const failures: string[] = [];
 let totalSteps = 0;
@@ -128,12 +154,24 @@ for (let index = 0; index < games; index += 1) {
         ...(withGodCards
           ? {
               godCards: {
-                player1: [testCard('test-god-p1')],
-                player2: [testCard('test-god-p2')],
+                player1: REAL_GOD_DECK,
+                player2: REAL_GOD_DECK,
               },
             }
           : {}),
       });
+    if (withGodCards) {
+      // Запас Веры: у синтетических ростеров нет Приверженностей, но
+      // настоящие карты требуют цветные Маркеры Веры.
+      useGameStore.setState({
+        faithByDomain: {
+          player1: { torgvar: 8, otraaks: 8, rouna: 8, noktiis: 8 },
+          player2: { torgvar: 8, otraaks: 8, rouna: 8, noktiis: 8 },
+        },
+        faithMarkers: { player1: 32, player2: 32 },
+        crystals: { player1: 6, player2: 6 },
+      });
+    }
     const decisionLog: AgentDecision[] = [];
     const runner = new AgentRunner({
       controllers: {

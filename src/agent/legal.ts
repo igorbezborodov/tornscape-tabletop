@@ -295,11 +295,24 @@ export const commandsForPrompt = (
       return [{ type: 'rollInitiative' }];
     case 'initiativeAdvance':
       return [{ type: 'advancePhase' }];
-    case 'initiativeChoice':
-      return prompt.options.map(option => ({
-        type: 'promptOption',
-        optionId: option.id,
-      }));
+    case 'initiativeChoice': {
+      const selectedIds = new Set(
+        (Array.isArray(prompt.payload?.selected)
+          ? (prompt.payload.selected as number[])
+          : []
+        ).map(index => `die:${index}`),
+      );
+      const commands: AgentCommand[] = prompt.options
+        .filter(option => option.id !== 'confirm' && !selectedIds.has(option.id))
+        .map(option => ({
+          type: 'promptOption' as const,
+          optionId: option.id,
+        }));
+      if (selectedIds.size >= 3) {
+        commands.push({ type: 'promptOption', optionId: 'confirm' });
+      }
+      return commands;
+    }
     case 'startOfTurn':
     case 'drawGodCard':
       return [{ type: 'advancePhase' }];
