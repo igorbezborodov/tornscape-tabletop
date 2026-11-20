@@ -66,6 +66,14 @@ const championOfDeath = card(
   'Перед совершением броска кубиков Союзной Миниатюрой.',
   '+1 красный, +1 чёрный, +1 зелёный кубик.',
 );
+const willOfLight = card(
+  'will_of_light',
+  'Воля Света',
+  2,
+  'creation',
+  'Перед совершением броска кубиков Защиты.',
+  'Миниатюра получает +2 от Атак с Видом Урона: Огонь, Холод, Электричество и Яд до конца Активации.',
+);
 
 useGameStore.getState().startGameWithRosters(
   [unit('p1-attacker', 'player1')],
@@ -206,6 +214,32 @@ const championStatus = state.godCardStatus('champion_of_death');
 if (!championStatus.allowed) {
   throw new Error(
     `«Чемпион Смерти» заблокирован в окне: ${championStatus.reason}`,
+  );
+}
+
+// 4. «Воля Света» применяет +2 Защиты против стихий.
+useGameStore.setState(stateFor('attackerReroll', willOfLight, 'torgvar', 3));
+useGameStore.getState().continueAttack(false);
+state = useGameStore.getState();
+if (state.godReactionWindow?.player !== 'player2') {
+  throw new Error('Окно «Воли Света» не открылось');
+}
+useGameStore.getState().prepareGodCard('will_of_light');
+useGameStore.getState().playGodCard(defender.id);
+useGameStore.getState().passGodPriority();
+useGameStore.getState().passGodPriority();
+state = useGameStore.getState();
+const warded = state.units.find(item => item.id === defender.id);
+if (
+  !warded ||
+  warded.defenseBonusVsType?.fire !== 2 ||
+  warded.defenseBonusVsType?.cold !== 2 ||
+  warded.defenseBonusVsType?.electric !== 2 ||
+  warded.defenseBonusVsType?.poison !== 2
+) {
+  throw new Error(
+    '«Воля Света» не дала +2 против стихий: ' +
+      JSON.stringify(warded?.defenseBonusVsType),
   );
 }
 

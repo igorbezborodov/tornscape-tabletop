@@ -23,13 +23,13 @@ const catalog = JSON.parse(
 ) as Array<GodCardInput & { kind: string }>;
 const bySlug = new Map(catalog.map(card => [card.slug, card]));
 const entries: Array<[string, string, string]> = [
-  ['will_of_light', 'beforeDefenseRoll', 'tests/agent-armor-god-cards-smoke.ts'],
+  ['will_of_light', 'beforeDefenseRoll', 'tests/god-window-defense-stages-smoke.ts'],
   ['counterattack', 'afterDefenseRoll', 'tests/god-window-defense-stages-smoke.ts'],
-  ['shield_of_fire', 'afterAttackRoll', 'tests/agent-new-window-cards-smoke.ts'],
-  ['return', 'turnEnd', 'tests/god-window-turn-boundary-smoke.ts'],
+  ['shield_of_fire', 'afterAttackRoll', 'tests/final-window-smoke.ts'],
+  ['return', 'turnEnd', 'tests/return-without-equipment-smoke.ts'],
   ['unlife', 'unlife', 'tests/death-save-smoke.ts'],
   ['restlessness', 'allyDeath', 'tests/god-window-area-target-smoke.ts'],
-  ['vengeance_of_thorns', 'attackDamageStep', 'tests/god-window-area-target-smoke.ts'],
+  ['vengeance_of_thorns', 'attackDamageStep', 'tests/declarative-trigger-smoke.ts'],
   ['strike_from_the_shadows', 'activationEndAny', 'tests/declarative-trigger-smoke.ts'],
   ['hungry_twin', 'activationStartAlly', 'tests/summon-cards-smoke.ts'],
   ['vargat_gift', 'activationStartAlly', 'tests/vargat-smoke.ts'],
