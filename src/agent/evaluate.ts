@@ -1,4 +1,9 @@
-import { activeActions, canSeeInState, type GameState } from '../store/gameStore';
+import {
+  MAX_TURNS,
+  activeActions,
+  canSeeInState,
+  type GameState,
+} from '../store/gameStore';
 import { scoreMatch } from '../lib/scenarios';
 import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
 import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
@@ -242,15 +247,39 @@ const movementBonus = (
   if (state.scenario === 'portals') {
     const portals = state.scenarioMarkers.filter(marker => marker.isPortal);
     if (portals.length > 0) {
+      const lastTurn = state.turn >= MAX_TURNS;
+      const ownUnits = state.units.filter(
+        unit =>
+          unit.player === active.player &&
+          !unit.dead &&
+          unit.hp > 0 &&
+          unit.deployed &&
+          !unit.reserve,
+      );
+      const distanceToPortal = (unit: Unit): number => {
+        const center = hexsonOf(unit.position, state.hexsonCenters);
+        return Math.min(
+          ...portals.map(marker =>
+            hexDistance(marker.position, center),
+          ),
+        );
+      };
+      // «Дежурный» назначается с первого Хода, а не только в последнем:
+      // иначе бот доходит до портала слишком поздно или не доходит вовсе.
+      const camperId = ownUnits.length > 0
+        ? [...ownUnits].sort(
+            (a, b) => distanceToPortal(a) - distanceToPortal(b),
+          )[0]!.id
+        : null;
+      const isCamper = active.id === camperId;
       const destinationCenter = hexsonOf(to, state.hexsonCenters);
       const nearestPortal = Math.min(
         ...portals.map(marker =>
           hexDistance(marker.position, destinationCenter),
         ),
       );
-      // Мягкий градиент: бот тянется к порталам, но не собирается на
-      // одном из них и не жертвует боем ради любой цены.
-      bonus -= nearestPortal * 0.6;
+      const gradient = isCamper ? (lastTurn ? 2.5 : 1.1) : lastTurn ? 0.2 : 0.35;
+      bonus -= nearestPortal * gradient;
       const onPortal = (unit: Unit, position: HexCoord): boolean => {
         const footprint = footprintAt(unit, position, state.hexsonCenters);
         return portals.some(marker =>
@@ -258,7 +287,9 @@ const movementBonus = (
         );
       };
       const movedOnPortal = onPortal(active, to);
-      if (movedOnPortal) bonus += 3;
+      if (movedOnPortal) {
+        bonus += isCamper ? (lastTurn ? 8 : 4) : lastTurn ? 2 : 1.5;
+      }
       let ownOnPortals = 0;
       let enemyOnPortals = 0;
       for (const unit of state.units) {
@@ -273,7 +304,9 @@ const movementBonus = (
         if (unit.player === active.player) ownOnPortals += 1;
         else enemyOnPortals += 1;
       }
-      bonus += (ownOnPortals - enemyOnPortals) * 1.2;
+      bonus +=
+        (ownOnPortals - enemyOnPortals) *
+        (isCamper ? (lastTurn ? 2.5 : 1.5) : lastTurn ? 0.5 : 0.8);
     }
   }
   if (state.scenario === 'rescue') {
