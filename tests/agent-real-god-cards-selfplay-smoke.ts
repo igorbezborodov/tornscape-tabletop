@@ -102,6 +102,18 @@ const cases: Array<{
     hazard: 'none',
     randomDeck: true,
   },
+  {
+    seed: 4001,
+    scenario: 'sabotage',
+    hazard: 'swamp',
+    randomDeck: true,
+  },
+  {
+    seed: 5001,
+    scenario: 'portals',
+    hazard: 'quicksand',
+    randomDeck: true,
+  },
 ];
 
 for (const game of cases) {
