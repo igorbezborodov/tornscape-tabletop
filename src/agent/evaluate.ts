@@ -10,6 +10,8 @@ import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
 import { threatAt as threatAtHex } from './tactics';
 import { planAttackSequence } from './sequence';
+import { portalAssignments } from './scenarioPlan';
+import { footprintMobilityScore } from './footprintPosition';
 import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
 import type {
   AgentDifficulty,
@@ -216,6 +218,7 @@ const movementBonus = (
       unitDistance(moved, enemy, state.hexsonCenters) <= 1,
   ).length;
   bonus -= adjacentEnemies * HARD_ADJACENCY_PENALTY;
+  bonus += footprintMobilityScore(state, active, to) * 0.5;
   // Отход: раненый бот не должен оставаться в контакте, а стрелок —
   // держать дистанцию. Считаем, сколько врагов было вплотную до и после.
   const adjacentAt = (position: HexCoord): number =>
@@ -256,30 +259,30 @@ const movementBonus = (
           unit.deployed &&
           !unit.reserve,
       );
-      const distanceToPortal = (unit: Unit): number => {
-        const center = hexsonOf(unit.position, state.hexsonCenters);
-        return Math.min(
-          ...portals.map(marker =>
-            hexDistance(marker.position, center),
-          ),
-        );
-      };
-      // «Дежурный» назначается с первого Хода, а не только в последнем:
-      // иначе бот доходит до портала слишком поздно или не доходит вовсе.
-      const camperId = ownUnits.length > 0
-        ? [...ownUnits].sort(
-            (a, b) => distanceToPortal(a) - distanceToPortal(b),
-          )[0]!.id
-        : null;
-      const isCamper = active.id === camperId;
-      const destinationCenter = hexsonOf(to, state.hexsonCenters);
-      const nearestPortal = Math.min(
-        ...portals.map(marker =>
-          hexDistance(marker.position, destinationCenter),
-        ),
+      const assignments = portalAssignments(
+        state,
+        active.player,
+        Math.max(1, Math.floor(ownUnits.length / 3)),
       );
-      const gradient = isCamper ? (lastTurn ? 2.5 : 1.1) : lastTurn ? 0.2 : 0.35;
-      bonus -= nearestPortal * gradient;
+      const assignment = assignments.find(item => item.unitId === active.id);
+      const destinationCenter = hexsonOf(to, state.hexsonCenters);
+      const distance = assignment
+        ? hexDistance(destinationCenter, assignment.portal)
+        : Math.min(
+            ...portals.map(marker =>
+              hexDistance(marker.position, destinationCenter),
+            ),
+          );
+      // Назначенный «дежурный» идёт к своему Порталу с первого Хода.
+      // Остальные — бойцы, их сценарий не тянет к точке сбора.
+      const gradient = assignment
+        ? lastTurn
+          ? 2.5
+          : 1.1
+        : lastTurn
+          ? 0.2
+          : 0.35;
+      bonus -= distance * gradient;
       const onPortal = (unit: Unit, position: HexCoord): boolean => {
         const footprint = footprintAt(unit, position, state.hexsonCenters);
         return portals.some(marker =>
@@ -288,7 +291,7 @@ const movementBonus = (
       };
       const movedOnPortal = onPortal(active, to);
       if (movedOnPortal) {
-        bonus += isCamper ? (lastTurn ? 8 : 4) : lastTurn ? 2 : 1.5;
+        bonus += assignment ? (lastTurn ? 8 : 4) : lastTurn ? 2 : 1.5;
       }
       let ownOnPortals = 0;
       let enemyOnPortals = 0;
@@ -306,7 +309,7 @@ const movementBonus = (
       }
       bonus +=
         (ownOnPortals - enemyOnPortals) *
-        (isCamper ? (lastTurn ? 2.5 : 1.5) : lastTurn ? 0.5 : 0.8);
+        (assignment ? (lastTurn ? 2.5 : 1.5) : lastTurn ? 0.5 : 0.8);
     }
   }
   if (state.scenario === 'rescue') {
