@@ -9723,37 +9723,55 @@ export const canReturnUnit = (
   unit.size === 'infantry' &&
   Boolean(unit.keywords?.some(keyword => /Живой/i.test(keyword)));
 
+type GodCardWindowRule = (
+  state: GameState,
+  card: GodCardInput,
+) => { allowed: boolean; reason: string | null };
+
+/** «Удача» и «Помеха»: момент после броска Действия или Атаки. */
+const attackRollWindowRule = (
+  state: GameState,
+  slug: string,
+): { allowed: boolean; reason: string | null } => {
+  const attackStage = state.pendingAttackStage;
+  const attackPhaseOk =
+    attackStage &&
+    ['attackAgility', 'attackerReroll', 'defenderReroll'].includes(
+      attackStage.phase,
+    );
+  const actionRoll = slug === 'luck' ? state.pendingActionRoll : null;
+  return actionRoll || attackPhaseOk
+    ? { allowed: true, reason: null }
+    : {
+        allowed: false,
+        reason:
+          slug === 'luck'
+            ? '«Удача»: только после броска кубиков Действия.'
+            : '«Помеха»: только после Броска Атаки.',
+      };
+};
+
+/** Частные правила момента для карт, не подходящих под общие шаблоны. */
+const GOD_CARD_WINDOW_RULES: Partial<
+  Record<string, GodCardWindowRule>
+> = {
+  unlife: () => ({
+    allowed: false,
+    reason:
+      '«Не-Жизнь» разыгрывается в отдельном окне после провального броска «Зомби» или «Сыворотки Не-Жизни».',
+  }),
+  luck: (state, card) => attackRollWindowRule(state, card.slug),
+  interference: (state, card) => attackRollWindowRule(state, card.slug),
+};
+
 const godCardWindow = (
   card: GodCardInput,
   state: GameState,
 ): { allowed: boolean; reason: string | null } => {
   const text = (card.conditionText ?? '').toLowerCase();
   const activation = state.activation;
-  if (card.slug === 'unlife') {
-    return {
-      allowed: false,
-      reason:
-        '«Не-Жизнь» разыгрывается в отдельном окне после провального броска «Зомби» или «Сыворотки Не-Жизни».',
-    };
-  }
-  if (card.slug === 'luck' || card.slug === 'interference') {
-    const attackStage = state.pendingAttackStage;
-    const attackPhaseOk =
-      attackStage &&
-      ['attackAgility', 'attackerReroll', 'defenderReroll'].includes(
-        attackStage.phase,
-      );
-    const actionRoll = card.slug === 'luck' ? state.pendingActionRoll : null;
-    return actionRoll || attackPhaseOk
-      ? { allowed: true, reason: null }
-      : {
-          allowed: false,
-          reason:
-            card.slug === 'luck'
-              ? '«Удача»: только после броска кубиков Действия.'
-              : '«Помеха»: только после Броска Атаки.',
-        };
-  }
+  const specialWindow = GOD_CARD_WINDOW_RULES[card.slug];
+  if (specialWindow) return specialWindow(state, card);
   if (state.pendingStep11 && !/момент смерти|конце шага 11/.test(text)) {
     return {
       allowed: false,
@@ -10317,6 +10335,140 @@ const resolveGodCardAttack = (
  * Целевые и фазовые проверки Карт Богов. Возвращает причину отказа
  * или null, если карту можно разыграть.
  */
+type GodCardPlayGuardRule = (
+  state: GameState,
+  card: GodCardInput,
+  target: Unit | undefined,
+  player: PlayerId,
+) => string | null;
+
+/** «Удача»/«Помеха»: момент после броска Действия или Атаки. */
+const attackRollGuardRule: GodCardPlayGuardRule = (state, card) => {
+  const attackStage = state.pendingAttackStage;
+  const attackPhaseOk =
+    attackStage &&
+    ['attackAgility', 'attackerReroll', 'defenderReroll'].includes(
+      attackStage.phase,
+    );
+  const actionRoll = card.slug === 'luck' ? state.pendingActionRoll : null;
+  if (!actionRoll && !attackPhaseOk) {
+    return card.slug === 'luck'
+      ? '«Удача»: играется после Броска Атаки или броска Действия.'
+      : `«${card.name}»: играется после Броска Атаки, до Броска Защиты.`;
+  }
+  return null;
+};
+
+/**
+ * Частные проверки цели/момента отдельных Карт Богов. Общие проверки
+ * (жива ли цель, союзник/враг, иммунитет) выполняются до этой таблицы.
+ */
+const GOD_CARD_PLAY_GUARD_RULES: Partial<
+  Record<string, GodCardPlayGuardRule>
+> = {
+  teleport: (_state, _card, target) => {
+    if (
+      target &&
+      target.size !== 'infantry' &&
+      target.size !== 'big'
+    ) {
+      return '«Телепорт»: целью должна быть Союзная Пехотная или Большая Миниатюра.';
+    }
+    return null;
+  },
+  strike_from_the_shadows: (_state, _card, target) => {
+    if (
+      target &&
+      (!target.reserve || !hasAbility(target, 'ЛЕСНАЯ ЗАСАДА'))
+    ) {
+      return '«Удар из Тени»: цель должна быть союзником с правилом «Лесная Засада» в Резерве.';
+    }
+    return null;
+  },
+  counterattack: (state, _card, _target, player) => {
+    const attackStage = state.pendingAttackStage;
+    const defender = attackStage
+      ? state.units.find(unit => unit.id === attackStage.targetId)
+      : undefined;
+    if (
+      !attackStage ||
+      !defender ||
+      defender.player !== player ||
+      !(
+        attackStage.phase === 'comparison' ||
+        attackStage.phase === 'defenseAgility' ||
+        attackStage.phase === 'defenderDefenseReroll' ||
+        attackStage.phase === 'attackerDefenseReroll'
+      )
+    ) {
+      return '«Контрудар»: играется защищающимся после Броска Защиты.';
+    }
+    return null;
+  },
+  interference: attackRollGuardRule,
+  luck: attackRollGuardRule,
+  shield_of_fire: (state, _card, _target, player) => {
+    const attackStage = state.pendingAttackStage;
+    const defender = attackStage
+      ? state.units.find(unit => unit.id === attackStage.targetId)
+      : undefined;
+    const attackSuccesses = attackStage
+      ? attackStage.attackDice.filter(
+          die =>
+            die.type === 'attack' &&
+            (die.face === 'success' || die.face === 'critical'),
+        ).length
+      : 0;
+    if (
+      !attackStage ||
+      !defender ||
+      defender.player !== player ||
+      attackStage.phase === 'damage' ||
+      attackSuccesses === 0
+    ) {
+      return '«Щит Огня»: играется защищающимся после Броска Атаки, если есть успехи.';
+    }
+    return null;
+  },
+  word_of_power: (state, _card, target, player) => {
+    if (
+      target &&
+      (!state.activation ||
+        state.activation.unitId !== target.id ||
+        target.player === player ||
+        (target.size !== 'infantry' &&
+          target.size !== 'largeInfantry') ||
+        target.keywords?.some(keyword => /Персонаж/i.test(keyword)))
+    ) {
+      return '«Слово Власти»: целью должна быть активная вражеская Пехотная или Крупная Пехотная миниатюра без ключевого слова Персонаж.';
+    }
+    return null;
+  },
+  shackles_of_light: (state, _card, target) => {
+    if (
+      target &&
+      (!state.activation ||
+        state.activation.unitId !== target.id ||
+        (target.size !== 'infantry' &&
+          target.size !== 'largeInfantry'))
+    ) {
+      return '«Оковы Света»: целью должна быть активная вражеская Пехотная или Крупная Пехотная миниатюра.';
+    }
+    return null;
+  },
+  feast: (_state, _card, target) => {
+    if (target) {
+      const brugmar = target.keywords?.some(keyword =>
+        /Брумгар/i.test(keyword),
+      );
+      if (!brugmar || target.statuses.includes('rampage')) {
+        return '«Пир»: целью должен быть союзник [Брумгар], не имеющий статуса «Разгул».';
+      }
+    }
+    return null;
+  },
+};
+
 const godCardPlayGuard = (
   state: GameState,
   card: GodCardInput,
@@ -10361,104 +10513,8 @@ const godCardPlayGuard = (
       ? 'Цель Охоты имеет иммунитет к вражеским Картам Богов.'
       : `«${target.name}» имеет правило «Любимец Богов» и не может быть целью Карт Богов оппонента.`;
   }
-  if (
-    card.slug === 'teleport' &&
-    target &&
-    target.size !== 'infantry' &&
-    target.size !== 'big'
-  ) {
-    return '«Телепорт»: целью должна быть Союзная Пехотная или Большая Миниатюра.';
-  }
-  if (
-    card.slug === 'strike_from_the_shadows' &&
-    target &&
-    (!target.reserve || !hasAbility(target, 'ЛЕСНАЯ ЗАСАДА'))
-  ) {
-    return '«Удар из Тени»: цель должна быть союзником с правилом «Лесная Засада» в Резерве.';
-  }
-  if (card.slug === 'counterattack') {
-    const attackStage = state.pendingAttackStage;
-    const defender = attackStage
-      ? state.units.find(unit => unit.id === attackStage.targetId)
-      : undefined;
-    if (
-      !attackStage ||
-      !defender ||
-      defender.player !== player ||
-      !(
-        attackStage.phase === 'comparison' ||
-        attackStage.phase === 'defenseAgility' ||
-        attackStage.phase === 'defenderDefenseReroll' ||
-        attackStage.phase === 'attackerDefenseReroll'
-      )
-    ) {
-      return '«Контрудар»: играется защищающимся после Броска Защиты.';
-    }
-  }
-  if (card.slug === 'interference' || card.slug === 'luck') {
-    const attackStage = state.pendingAttackStage;
-    const attackPhaseOk =
-      attackStage &&
-      ['attackAgility', 'attackerReroll', 'defenderReroll'].includes(
-        attackStage.phase,
-      );
-    const actionRoll = card.slug === 'luck' ? state.pendingActionRoll : null;
-    if (!actionRoll && !attackPhaseOk) {
-      return card.slug === 'luck'
-        ? '«Удача»: играется после Броска Атаки или броска Действия.'
-        : `«${card.name}»: играется после Броска Атаки, до Броска Защиты.`;
-    }
-  }
-  if (card.slug === 'shield_of_fire') {
-    const attackStage = state.pendingAttackStage;
-    const defender = attackStage
-      ? state.units.find(unit => unit.id === attackStage.targetId)
-      : undefined;
-    const attackSuccesses = attackStage
-      ? attackStage.attackDice.filter(
-          die =>
-            die.type === 'attack' &&
-            (die.face === 'success' || die.face === 'critical'),
-        ).length
-      : 0;
-    if (
-      !attackStage ||
-      !defender ||
-      defender.player !== player ||
-      attackStage.phase === 'damage' ||
-      attackSuccesses === 0
-    ) {
-      return '«Щит Огня»: играется защищающимся после Броска Атаки, если есть успехи.';
-    }
-  }
-  if (card.slug === 'word_of_power' && target) {
-    if (
-      !state.activation ||
-      state.activation.unitId !== target.id ||
-      target.player === player ||
-      (target.size !== 'infantry' && target.size !== 'largeInfantry') ||
-      target.keywords?.some(keyword => /Персонаж/i.test(keyword))
-    ) {
-      return '«Слово Власти»: целью должна быть активная вражеская Пехотная или Крупная Пехотная миниатюра без ключевого слова Персонаж.';
-    }
-  }
-  if (card.slug === 'shackles_of_light' && target) {
-    if (
-      !state.activation ||
-      state.activation.unitId !== target.id ||
-      (target.size !== 'infantry' && target.size !== 'largeInfantry')
-    ) {
-      return '«Оковы Света»: целью должна быть активная вражеская Пехотная или Крупная Пехотная миниатюра.';
-    }
-  }
-  if (card.slug === 'feast' && target) {
-    const brugmar = target.keywords?.some(keyword =>
-      /Брумгар/i.test(keyword),
-    );
-    if (!brugmar || target.statuses.includes('rampage')) {
-      return '«Пир»: целью должен быть союзник [Брумгар], не имеющий статуса «Разгул».';
-    }
-  }
+  const specialGuard = GOD_CARD_PLAY_GUARD_RULES[card.slug];
+  if (specialGuard) return specialGuard(state, card, target, player);
   return null;
 };
 
