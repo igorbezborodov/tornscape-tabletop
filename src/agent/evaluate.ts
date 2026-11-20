@@ -153,6 +153,20 @@ const threatAt = (state: GameState, target: Unit): number =>
       return sum + best;
     }, 0);
 
+/** Общая цель фокуса hard: раненый, затем Лидер, затем дешёвый враг. */
+const focusTargetFor = (state: GameState, player: PlayerId): string | null => {
+  const enemies = state.units.filter(
+    enemy => enemy.player !== player && alive(enemy),
+  );
+  if (enemies.length === 0) return null;
+  const ranked = [...enemies].sort((a, b) => {
+    const scoreA = a.hp * 10 - (a.isLeader ? 12 : 0) + a.points * 0.01;
+    const scoreB = b.hp * 10 - (b.isLeader ? 12 : 0) + b.points * 0.01;
+    return scoreA - scoreB;
+  });
+  return ranked[0]!.id;
+};
+
 /**
  * Оценка перемещения сложным ботом. Учитывает атаку из новой позиции,
  * общую цель армии, сохранение строя и риск оказаться в окружении.
@@ -179,6 +193,10 @@ const movementBonus = (
       (duel
         ? HARD_SEQUENCE_WEIGHT_DUEL
         : HARD_SEQUENCE_WEIGHT_TACTICAL);
+    const focusId = focusTargetFor(state, active.player);
+    if (focusId && plan.sequence.some(step => step.targetId === focusId)) {
+      bonus += 0.8;
+    }
   }
   const moved = { ...active, position: to };
   const threatScale =
