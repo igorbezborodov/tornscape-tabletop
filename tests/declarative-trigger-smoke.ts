@@ -215,6 +215,36 @@ try {
     item => item.payload?.purpose === 'godHex' && item.payload?.hexKind === 'strikeShadow',
   );
   if (!request) throw new Error('Удар из Тени не открыл выбор Гекса');
+  const [strikeQ, strikeR] = request.options[0]!.id.split(',').map(Number);
+  store.getState().chooseGodHex({ q: strikeQ!, r: strikeR! });
+  let strikeState = store.getState();
+  const placed = strikeState.units.find(item => item.id === 'a');
+  if (!placed || !placed.deployed || placed.reserve) {
+    throw new Error(
+      `Удар из Тени не выставил засадника: ${JSON.stringify({
+        deployed: placed?.deployed,
+        reserve: placed?.reserve,
+        position: placed?.position,
+      })}`,
+    );
+  }
+  const strikeTargetRequest = strikeState.selectionStack.find(
+    item => item.payload?.purpose === 'strikeShadowTarget',
+  );
+  if (strikeTargetRequest) {
+    const targetId = strikeTargetRequest.options[0]?.id;
+    if (targetId) {
+      store.getState().resolveStrikeShadowTarget(targetId);
+      strikeState = store.getState();
+    }
+  }
+  if (
+    !strikeState.logs.some(entry =>
+      /Лесной Засады|Удар из Тени/.test(entry.text),
+    )
+  ) {
+    throw new Error('Удар из Тени не оставил записи о выходе из Засады');
+  }
   console.log('strike shadow Ok');
 } finally {
   Math.random = originalRandom;
