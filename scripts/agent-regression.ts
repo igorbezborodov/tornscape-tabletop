@@ -373,7 +373,8 @@ const run = (matchup: Matchup): MatchupResult => {
               `turn=${state.turn}, portals=${state.stats.player1.portalOccupants}/${state.stats.player2.portalOccupants}, ` +
               `lost=${state.stats.player1.portalMarkersLost}/${state.stats.player2.portalMarkersLost}, ` +
               `crystals=${state.crystals.player1}/${state.crystals.player2}, ` +
-              `prisoners=${state.stats.player1.capturedPrisoners}/${state.stats.player2.capturedPrisoners}`,
+              `prisoners=${state.stats.player1.capturedPrisoners}/${state.stats.player2.capturedPrisoners}, ` +
+              `alive=${state.units.filter(u=>u.player==='player1'&&u.hp>0&&!u.dead&&u.deployed).length}/${state.units.filter(u=>u.player==='player2'&&u.hp>0&&!u.dead&&u.deployed).length}`,
           );
         }
       }

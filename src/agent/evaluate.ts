@@ -248,8 +248,8 @@ const movementBonus = (
           hexDistance(marker.position, destinationCenter),
         ),
       );
-      // Градиент к Порталу важен не меньше, чем сам факт стояния:
-      // иначе бот прыгает через портал и к концу Хода снова уходит.
+      // Мягкий градиент: бот тянется к порталам, но не собирается на
+      // одном из них и не жертвует боем ради любой цены.
       bonus -= nearestPortal * 0.6;
       const onPortal = (unit: Unit, position: HexCoord): boolean => {
         const footprint = footprintAt(unit, position, state.hexsonCenters);
