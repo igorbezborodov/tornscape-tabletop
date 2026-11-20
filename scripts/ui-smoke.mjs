@@ -369,6 +369,45 @@ try {
   console.log('PASS movement + autosave');
   await moveContext.close();
 
+  // Атака по Площади: выбранный Гексон подсвечивается на поле.
+  const areaSave = readFileSync('tests/fixtures/area-hexson-ui.json', 'utf8');
+  const areaContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const areaPage = await areaContext.newPage();
+  await areaPage.addInitScript(value => {
+    localStorage.setItem('tornscape:save', value);
+  }, areaSave);
+  await areaPage.goto(SERVER);
+  await areaPage.getByRole('button', { name: 'Продолжить' }).waitFor({ timeout: 10000 });
+  await areaPage.getByRole('button', { name: 'Продолжить' }).click();
+  await areaPage.getByText('Атака по Площади.', { exact: false }).waitFor({ timeout: 10000 });
+  const areaButtons = areaPage.locator('button').filter({ hasText: /Гексон \d/ });
+  check(
+    (await areaButtons.count()) >= 2,
+    'В Атаке по Площади нет выбора Гексонов',
+  );
+  const selectedAreaKeys = () =>
+    areaPage.evaluate(() =>
+      [...document.querySelectorAll('[data-hex]')]
+        .filter(el => getComputedStyle(el).fill === 'rgb(160, 106, 42)')
+        .map(el => el.getAttribute('data-hex'))
+        .sort(),
+    );
+  const areaBefore = await selectedAreaKeys();
+  check(areaBefore.length > 0, 'Выбранный Гексон не подсвечен на поле');
+  await areaButtons.nth(1).click();
+  await areaPage.waitForTimeout(300);
+  const areaAfter = await selectedAreaKeys();
+  check(
+    JSON.stringify(areaBefore) !== JSON.stringify(areaAfter),
+    'Подсветка не изменилась после выбора другого Гексона',
+  );
+  check(
+    (await areaButtons.nth(1).innerText()).includes('✓'),
+    'В меню не отмечен выбранный Гексон',
+  );
+  console.log('PASS area hexson highlight');
+  await areaContext.close();
+
   // Двухфазное подтверждение атаки: первый клик запоминает цель,
   // второй запускает броски. Раньше окно между ними сбрасывало цель.
   const attackSave = readFileSync('tests/fixtures/attack-confirm-ui.json', 'utf8');
@@ -463,4 +502,4 @@ try {
 } finally {
   await browser.close();
 }
-console.log('UI smoke: 12/12');
+console.log('UI smoke: 14/14');

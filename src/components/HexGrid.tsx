@@ -1367,6 +1367,44 @@ const HexGrid = () => {
     terrain,
   ]);
 
+  // Выбранный в меню Гексон Атаки по Площади: подсвечиваем его отдельно.
+  const selectedAreaHexKeys = useMemo(() => {
+    const selectedTargetId = activation?.selectedTargetId;
+    if (!selectedTargetId || !activation?.selectedActionId) {
+      return new Set<string>();
+    }
+    const attacker = units.find(unit => unit.id === activation.unitId);
+    const primary = units.find(unit => unit.id === selectedTargetId);
+    if (!attacker || !primary) return new Set<string>();
+    const tile = actionById(
+      attacker,
+      activation.selectedActionId,
+      terrain.get(hexKey(attacker.position)),
+    );
+    if (tile?.area !== 'area') return new Set<string>();
+    const hexsons = unitFootprint(primary, hexsonCenters).hexsons;
+    if (hexsons.length <= 1) return new Set<string>();
+    const selected =
+      activation.areaHexson ??
+      hexsons.find(
+        center =>
+          center.q === primary.position.q &&
+          center.r === primary.position.r,
+      ) ??
+      hexsons[0];
+    return selected
+      ? new Set(hexesOfHexson(selected).map(hexKey))
+      : new Set<string>();
+  }, [
+    activation?.areaHexson,
+    activation?.selectedTargetId,
+    activation?.selectedActionId,
+    activation?.unitId,
+    units,
+    terrain,
+    hexsonCenters,
+  ]);
+
   // «Атака по Площади» по цели, занимающей несколько Гексонов: подсвечиваем
   // оба возможных Гексона до выбора.
   const areaAttackKeys = useMemo(() => {
@@ -1700,6 +1738,7 @@ const HexGrid = () => {
     if (regionAttackKeys.has(key)) fill = '#5a3f6a';
     if (areaAttackKeys.has(key)) fill = '#3f5a6a';
     if (isTarget) fill = '#7a2a2a';
+    if (selectedAreaHexKeys.has(key)) fill = '#a06a2a';
     // «Смещение»: все Гексы, куда цель может уйти.
     if (displacementOptionKeys.has(key)) fill = '#8a6a2f';
     if (isActive) fill = '#c9a227';
@@ -1928,7 +1967,9 @@ const HexGrid = () => {
         onPointerMove={handlePointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        onPointerLeave={() => setHoveredUnitId(null)}
+        onPointerLeave={() => {
+          setHoveredUnitId(null);
+        }}
         onClickCapture={e => {
           if (suppressClickRef.current) {
             suppressClickRef.current = false;
