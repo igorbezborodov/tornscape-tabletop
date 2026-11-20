@@ -408,6 +408,34 @@ try {
   console.log('PASS area hexson highlight');
   await areaContext.close();
 
+  // Лечение: Критический Успех можно потратить на снятие Маркера.
+  const healSave = readFileSync('tests/fixtures/heal-crit-ui.json', 'utf8');
+  const healContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const healPage = await healContext.newPage();
+  await healPage.addInitScript(value => {
+    localStorage.setItem('tornscape:save', value);
+  }, healSave);
+  await healPage.goto(SERVER);
+  await healPage.getByRole('button', { name: 'Продолжить' }).waitFor({ timeout: 10000 });
+  await healPage.getByRole('button', { name: 'Продолжить' }).click();
+  await healPage.getByText('Бросок действия', { exact: true }).waitFor({ timeout: 10000 });
+  const healMarkerButton = healPage.getByRole('button', { name: /Снять «Горение»/ });
+  await healMarkerButton.waitFor({ timeout: 5000 });
+  await healMarkerButton.click();
+  await healPage.waitForTimeout(300);
+  check(
+    (await healMarkerButton.count()) === 0,
+    'Маркер не снят Критическим Успехом Лечения',
+  );
+  await healPage.getByRole('button', { name: 'Продолжить действие' }).click();
+  await healPage.waitForTimeout(300);
+  check(
+    (await healPage.getByText('Бросок действия', { exact: true }).count()) === 0,
+    'Окно Лечения не закрылось после применения',
+  );
+  console.log('PASS healing critical marker');
+  await healContext.close();
+
   // Двухфазное подтверждение атаки: первый клик запоминает цель,
   // второй запускает броски. Раньше окно между ними сбрасывало цель.
   const attackSave = readFileSync('tests/fixtures/attack-confirm-ui.json', 'utf8');
@@ -502,4 +530,4 @@ try {
 } finally {
   await browser.close();
 }
-console.log('UI smoke: 14/14');
+console.log('UI smoke: 15/15');

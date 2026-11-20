@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { DIE_META, FACE_LABEL } from '../lib/dice';
 import { actionRollAgilityBudget } from '../lib/actionRolls';
 import { useGameStore } from '../store/gameStore';
+import { STATE_MARKER_LABEL, type StateMarker } from '../types/game';
 
 const dieButtonStyle = (selected: boolean) =>
   ({
@@ -22,6 +23,7 @@ const ActionRollPanel = () => {
     rerollActionRoll,
     discardEquipment,
     continueActionRoll,
+    spendHealCritical,
   } = useGameStore();
   const [selectedAgility, setSelectedAgility] = useState<string[]>([]);
   const [selectedEther, setSelectedEther] = useState<string[]>([]);
@@ -39,6 +41,17 @@ const ActionRollPanel = () => {
   const etherIds = selectedEther.filter(id =>
     dice.some(die => die.id === id),
   );
+  const resolutionTarget = pendingActionRoll.resolution
+    ? units.find(item => item.id === pendingActionRoll.resolution?.targetId)
+    : undefined;
+  const criticals = dice.filter(die => die.face === 'critical').length;
+  const healMarkersUsed = pendingActionRoll.healMarkersUsed?.length ?? 0;
+  const healMarkerChoices: StateMarker[] =
+    pendingActionRoll.resolution?.kind === 'specialHeal' &&
+    resolutionTarget &&
+    criticals > healMarkersUsed
+      ? [...new Set(resolutionTarget.stateMarkers)]
+      : [];
   const fateCards = (unit.equipment ?? []).find(
     item => item.slug === 'fate_cards' && !item.discarded,
   );
@@ -242,6 +255,41 @@ const ActionRollPanel = () => {
           >
             Сбросить «Карты Судьбы» и перебросить выбранные ({fateIds.length})
           </button>
+        </div>
+      )}
+
+      {healMarkerChoices.length > 0 && (
+        <div
+          style={{
+            padding: 9,
+            borderRadius: 6,
+            border: '1px solid #8a6a3a',
+            background: '#2f2a1f',
+          }}
+        >
+          <div style={{ marginBottom: 6, opacity: 0.9 }}>
+            Критический Успех Лечения: можно вместо Лечения снять один Маркер.
+          </div>
+          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+            {healMarkerChoices.map(marker => (
+              <button
+                key={marker}
+                type="button"
+                onClick={() => spendHealCritical(marker)}
+                style={{
+                  padding: '6px 9px',
+                  borderRadius: 6,
+                  border: '1px solid #a08040',
+                  background: '#4a3a1f',
+                  color: '#fff',
+                  cursor: 'pointer',
+                  fontSize: 12,
+                }}
+              >
+                Снять «{STATE_MARKER_LABEL[marker]}»
+              </button>
+            ))}
+          </div>
         </div>
       )}
 

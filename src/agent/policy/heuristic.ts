@@ -3487,6 +3487,24 @@ const scoreCommandBase = (
         if (command.optionId.startsWith('actionReroll:')) {
           return scoreActionReroll(state, player, command.optionId);
         }
+        if (command.optionId.startsWith('healMarker:')) {
+          const pending = state.pendingActionRoll;
+          if (!pending || pending.resolution?.kind !== 'specialHeal') {
+            return -1;
+          }
+          const target = unitById(state, pending.resolution.targetId);
+          if (!target) return -1;
+          const marker = command.optionId.slice('healMarker:'.length) as StateMarker;
+          const criticals = pending.dice.filter(
+            die => die.face === 'critical',
+          ).length;
+          const used = pending.healMarkersUsed?.length ?? 0;
+          if (!target.stateMarkers.includes(marker) || used >= criticals) {
+            return -1;
+          }
+          const missing = Math.max(0, target.maxHp - target.hp);
+          return 3 + MARKER_DANGER[marker] * 2 - (missing > 0 ? 2.5 : 0);
+        }
         return 1;
       }
       if (prompt.kind === 'externalDamage') {

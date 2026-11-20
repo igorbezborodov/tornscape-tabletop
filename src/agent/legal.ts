@@ -869,6 +869,28 @@ const commandsForActionRoll = (state: GameState): AgentCommand[] => {
       });
     }
   }
+  const healTarget =
+    pending.resolution?.kind === 'specialHeal'
+      ? state.units.find(
+          item => item.id === pending.resolution!.targetId,
+        )
+      : undefined;
+  const healCriticals = pending.dice.filter(
+    die => die.face === 'critical',
+  ).length;
+  const healMarkersUsed = pending.healMarkersUsed?.length ?? 0;
+  if (
+    healTarget &&
+    healCriticals > healMarkersUsed &&
+    healTarget.stateMarkers.length > 0
+  ) {
+    for (const marker of [...new Set(healTarget.stateMarkers)]) {
+      commands.push({
+        type: 'promptOption',
+        optionId: `healMarker:${marker}`,
+      });
+    }
+  }
   const fateCards = (unit.equipment ?? []).find(
     item => item.slug === 'fate_cards' && !item.discarded,
   );
@@ -1187,6 +1209,12 @@ const applyPromptOption = (optionId: string): boolean => {
     case 'actionRoll': {
       if (optionId === 'continue') {
         state.continueActionRoll();
+        return true;
+      }
+      if (optionId.startsWith('healMarker:')) {
+        state.spendHealCritical(
+          optionId.slice('healMarker:'.length) as StateMarker,
+        );
         return true;
       }
       if (optionId.startsWith('actionReroll:')) {

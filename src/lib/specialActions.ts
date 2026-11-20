@@ -372,6 +372,13 @@ export const specialActionTargets = (
     if (category === 'cleanse') {
       return markers.some(marker => ally.stateMarkers.includes(marker));
     }
-    return ally.hp < ally.maxHp;
+    // Лечение с броском кубика может выбрать цель с полным запасом Жизней,
+    // если у неё есть Маркер Состояния (глоссарий, «Лечение»).
+    const healingRollsDice =
+      (tile.pool?.attack ?? 0) + (tile.pool?.mastery ?? 0) > 0;
+    return (
+      ally.hp < ally.maxHp ||
+      (healingRollsDice && ally.stateMarkers.length > 0)
+    );
   });
 };

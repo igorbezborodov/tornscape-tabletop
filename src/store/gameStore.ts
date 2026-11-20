@@ -3702,6 +3702,8 @@ export type GameState = {
       tileName: string;
       timeCost: number;
     };
+    /** Критические успехи, потраченные на снятие Маркеров вместо Лечения. */
+    healMarkersUsed?: StateMarker[];
   } | null;
   /** Колода, очередь и текущий контекст Карт Эфирных Явлений. */
   ethereal: EtherealState;
@@ -4193,6 +4195,8 @@ export type GameState = {
   chooseInitiativeDie: (index: number) => void;
   confirmInitiativeChoice: () => void;
   continueActionRoll: () => void;
+  /** Потратить Критический Успех Лечения на снятие Маркера Состояния. */
+  spendHealCritical: (marker: StateMarker) => void;
   /** Переброс кубиков неатакующего действия Ловкостью или эфиром. */
   rerollActionRoll: (
     source: 'agility' | 'ether',
@@ -20118,6 +20122,36 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
   },
 
+  spendHealCritical: marker => {
+    const state = get();
+    const pending = state.pendingActionRoll;
+    if (!pending?.resolution || pending.resolution.kind !== 'specialHeal') {
+      return;
+    }
+    const target = state.units.find(
+      item => item.id === pending.resolution!.targetId,
+    );
+    if (!target || target.dead || target.hp <= 0) return;
+    const criticals = countCriticals(pending.dice);
+    const used = pending.healMarkersUsed ?? [];
+    if (used.length >= criticals) return;
+    if (!target.stateMarkers.includes(marker)) return;
+    const updated = removeStateMarker(target, marker);
+    set({
+      units: state.units.map(item =>
+        item.id === target.id ? updated : item,
+      ),
+      pendingActionRoll: {
+        ...pending,
+        healMarkersUsed: [...used, marker],
+      },
+    });
+    log(
+      `«${target.name}»: Критический Успех Лечения снимает Маркер «${STATE_MARKER_LABEL[marker]}» вместо Лечения.`,
+      'Шаг 6',
+    );
+  },
+
   continueActionRoll: () => {
     const state = get();
     const pending = state.pendingActionRoll;
@@ -20160,8 +20194,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
     }
     if (resolution.kind === 'specialHeal') {
+      const markerCriticals = Math.min(
+        criticals,
+        pending.healMarkersUsed?.length ?? 0,
+      );
+      const effectiveSuccesses = Math.max(0, successes - markerCriticals);
       const healed = Math.min(
-        successes,
+        effectiveSuccesses,
         Math.max(0, target.maxHp - target.hp),
       );
       const healedUnit: Unit = { ...target, hp: target.hp + healed };
@@ -20170,7 +20209,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       queueLifeConduitHeal(healedUnit, healed);
       entries.push(
-        `«${unit.name}» — «${resolution.tileName}»: бросок ${describeDice(pending.dice)} — «${target.name}» восстанавливает ${healed} Жизн${healed === 1 ? 'ь' : 'ей'} (${target.hp} → ${healedUnit.hp}/${target.maxHp}).`,
+        `«${unit.name}» — «${resolution.tileName}»: бросок ${describeDice(pending.dice)} — «${target.name}» восстанавливает ${healed} Жизн${healed === 1 ? 'ь' : 'ей'} (${target.hp} → ${healedUnit.hp}/${target.maxHp})${markerCriticals > 0 ? `; Критических на снятие Маркеров: ${markerCriticals}` : ''}.`,
       );
     } else {
       const damaged = damageUnit(
