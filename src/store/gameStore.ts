@@ -22071,6 +22071,108 @@ export const useGameStore = create<GameState>((set, get) => ({
         )
       );
     };
+    if (choice.payload?.stage === 'platformDisembark') {
+      const targetId = String(choice.payload?.disembarkTargetId ?? '');
+      const target = state.units.find(item => item.id === targetId);
+      const actionId = String(
+        choice.payload?.actionId ?? state.activation?.selectedActionId ?? '',
+      );
+      const tile = state.activation
+        ? actionById(
+            unit,
+            actionId,
+            terrainAt(state.terrain, unit.position),
+          )
+        : undefined;
+      const [q, r] = optionId.split(',').map(Number);
+      if (
+        !target ||
+        !tile ||
+        !Number.isFinite(q) ||
+        !Number.isFinite(r) ||
+        !choice.options.some(option => option.id === optionId) ||
+        !chosenHexIsFree(q!, r!)
+      ) {
+        set({ pendingAbilityChoice: null });
+        log('«Поднять на Платформу»: выбранный Гекс высадки недоступен.', 'Шаг 6');
+        return;
+      }
+      let units = state.units.map(item =>
+        item.id === target.id
+          ? {
+              ...item,
+              deployed: true,
+              onPlatform: false,
+              platformCarrierId: undefined,
+              position: { q: q!, r: r! },
+            }
+          : item,
+      );
+      log(
+        `«${target.name}» сходит с платформы «${unit.name}» в ${q},${r}.`,
+        'Шаг 6',
+      );
+      if (!choice.payload?.second && highPlatformLevel(unit) !== 1) {
+        const remaining = specialActionTargets(
+          { ...state, units },
+          unit,
+          tile,
+        ).filter(item => item.id !== target.id);
+        if (remaining.length > 0) {
+          set({
+            units,
+            pendingAbilityChoice: {
+              ...choice,
+              title: `${tile.name}: вторая цель`,
+              description:
+                'Можно поднять/высадить ещё одного пехотного союзника или завершить действие.',
+              options: [
+                ...remaining.map(item => ({
+                  id: item.id,
+                  label: `«${item.name}»${item.onPlatform ? ' (на платформе)' : ''}`,
+                })),
+                { id: 'skip', label: 'Завершить действие' },
+              ],
+              payload: {
+                ...choice.payload,
+                stage: 'platformSecond',
+                second: true,
+              },
+            },
+          });
+          return;
+        }
+      }
+      const actor = units.find(item => item.id === unit.id) ?? unit;
+      units = units.map(item =>
+        item.id === unit.id
+          ? {
+              ...actor,
+              timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+            }
+          : item,
+      );
+      set({
+        units,
+        activation: state.activation
+          ? {
+              ...state.activation,
+              usage: {
+                actionIds: [...state.activation.usage.actionIds, tile.id],
+                attackUsed: state.activation.usage.attackUsed,
+                timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+              },
+              selectedActionId: null,
+              selectedTargetId: null,
+              targetIds: [],
+              reachable: [],
+            }
+          : null,
+        pendingAbilityChoice: null,
+        reachable: [],
+      });
+      return;
+    }
     if (choice.payload?.stage === 'etherHungerDestination') {
       const allyId = String(choice.payload?.allyId ?? '');
       const ally = state.units.find(item => item.id === allyId);
@@ -22459,8 +22561,111 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     if (optionId === 'skip') {
+      // Платформа: первая цель уже поднята/высажена. Отказ от второй цели
+      // не должен отменять оплату времени и саму первую цель.
+      if (
+        choice.payload?.stage === 'platformSecond' &&
+        state.activation
+      ) {
+        const actionId = String(
+          choice.payload?.actionId ?? state.activation.selectedActionId ?? '',
+        );
+        const tile = actionById(
+          unit,
+          actionId,
+          terrainAt(state.terrain, unit.position),
+        );
+        if (tile) {
+          let units = state.units.map(item =>
+            item.id === unit.id
+              ? {
+                  ...item,
+                  timeMarkers: Math.max(0, item.timeMarkers - tile.timeCost),
+                }
+              : item,
+          );
+          set({
+            units,
+            activation: {
+              ...state.activation,
+              usage: {
+                actionIds: [...state.activation.usage.actionIds, tile.id],
+                attackUsed: state.activation.usage.attackUsed,
+                timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+              },
+              selectedActionId: null,
+              selectedTargetId: null,
+              targetIds: [],
+              reachable: [],
+            },
+            pendingAbilityChoice: null,
+            reachable: [],
+          });
+          log(`«${tile.name}»: действие завершено после одной цели.`, 'Шаг 6');
+          return;
+        }
+      }
       set({ pendingAbilityChoice: null });
       log(`«${choice.title}»: игрок отказался от применения.`, 'Фаза IV');
+      return;
+    }
+    if (choice.payload?.stage === 'etherFeastNext') {
+      const ally = state.units.find(item => item.id === optionId);
+      const actionId = String(choice.payload?.actionId ?? '');
+      const tile = actionById(
+        unit,
+        actionId,
+        terrainAt(state.terrain, unit.position),
+      );
+      if (!ally || !tile) {
+        set({ pendingAbilityChoice: null });
+        return;
+      }
+      const gained = gainStatus(ally, 'rampage');
+      let next = gained.unit;
+      const marker = next.stateMarkers[0];
+      if (marker) next = removeStateMarker(next, marker);
+      let units = state.units.map(item =>
+        item.id === ally.id ? next : item,
+      );
+      const usedIds = [
+        ...((choice.payload?.usedIds as string[] | undefined) ?? []),
+        ally.id,
+      ];
+      const count = Math.max(1, Number(choice.payload?.count ?? 1));
+      const remaining = specialActionTargets(
+        { ...state, units },
+        unit,
+        tile,
+      ).filter(item => !usedIds.includes(item.id));
+      const pending =
+        usedIds.length < count && remaining.length > 0
+          ? {
+              ...choice,
+              title: `${tile.name}: союзник ${usedIds.length + 1} из ${count}`,
+              description:
+                'Выберите следующего союзника [Брумгар] или завершите действие.',
+              options: [
+                ...remaining.map(item => ({
+                  id: item.id,
+                  label: `«${item.name}»`,
+                })),
+                { id: 'skip', label: 'Завершить действие' },
+              ],
+              payload: {
+                ...choice.payload,
+                usedIds,
+                count,
+              },
+            }
+          : null;
+      set({ units, pendingAbilityChoice: pending });
+      log(
+        `«Великий Пир»: «${ally.name}» получает «Разгул»${
+          marker ? ` и теряет Маркер «${STATE_MARKER_LABEL[marker]}»` : ''
+        }.`,
+        'Шаг 6',
+      );
       return;
     }
     if (choice.id === 'specialAction') {
@@ -22625,18 +22830,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           }
         } else if (meta.card === 'great_feast') {
           const count = Math.max(1, meta.targets ?? 1);
-          const candidates = specialActionTargets(state, unit, tile)
-            .filter(item => item.id !== target.id)
-            .sort((a, b) => {
-              const aRampage = a.statuses.includes('rampage') ? 1 : 0;
-              const bRampage = b.statuses.includes('rampage') ? 1 : 0;
-              if (aRampage !== bRampage) return aRampage - bRampage;
-              return b.stateMarkers.length - a.stateMarkers.length;
-            });
-          const affected = [target, ...candidates].slice(0, count);
-          for (const ally of affected) {
+          const applyFeast = (ally: Unit): void => {
             const current = units.find(item => item.id === ally.id);
-            if (!current) continue;
+            if (!current) return;
             const gained = gainStatus(current, 'rampage');
             let next = gained.unit;
             const marker = next.stateMarkers[0];
@@ -22649,6 +22845,39 @@ export const useGameStore = create<GameState>((set, get) => ({
                 marker ? ` и теряет Маркер «${STATE_MARKER_LABEL[marker]}»` : ''
               }.`,
             );
+          };
+          applyFeast(target);
+          if (count > 1) {
+            const usedIds = [target.id];
+            const remaining = specialActionTargets(
+              { ...state, units },
+              unit,
+              tile,
+            ).filter(item => !usedIds.includes(item.id));
+            if (remaining.length > 0) {
+              pending = {
+                id: 'specialAction',
+                unitId: unit.id,
+                player: unit.player,
+                title: `${tile.name}: союзник ${usedIds.length + 1} из ${count}`,
+                description:
+                  'Выберите следующего союзника [Брумгар] или завершите действие.',
+                options: [
+                  ...remaining.map(item => ({
+                    id: item.id,
+                    label: `«${item.name}»`,
+                  })),
+                  { id: 'skip', label: 'Завершить действие' },
+                ],
+                payload: {
+                  actionId: tile.id,
+                  category,
+                  stage: 'etherFeastNext',
+                  usedIds,
+                  count,
+                },
+              };
+            }
           }
         }
 
@@ -23634,18 +23863,19 @@ export const useGameStore = create<GameState>((set, get) => ({
                 unitFootprint(item, state.hexsonCenters).hexes.map(hexKey),
               ),
           );
-          const free = hexNeighbors(unit.position).find(hex => {
-            if (!inBounds(hex) || occupied.has(hexKey(hex))) return false;
-            return !state.units.some(
+          const freeHexes = hexNeighbors(unit.position).filter(hex =>
+            inBounds(hex) &&
+            !occupied.has(hexKey(hex)) &&
+            !units.some(
               item =>
                 item.id !== target.id &&
                 item.deployed &&
                 unitFootprint(item, state.hexsonCenters).hexes.some(
                   cell => hexKey(cell) === hexKey(hex),
                 ),
-            );
-          });
-          if (!free) {
+            ),
+          );
+          if (freeHexes.length === 0) {
             set({ pendingAbilityChoice: null });
             log(
               `«${tile.name}»: рядом с «${unit.name}» нет свободного Гекса для высадки.`,
@@ -23653,20 +23883,28 @@ export const useGameStore = create<GameState>((set, get) => ({
             );
             return;
           }
-          units = units.map(item =>
-            item.id === target.id
-              ? {
-                  ...item,
-                  deployed: true,
-                  onPlatform: false,
-                  platformCarrierId: undefined,
-                  position: free,
-                }
-              : item,
+          set({
+            pendingAbilityChoice: {
+              ...choice,
+              title: `${tile.name}: куда высадить «${target.name}»`,
+              description: 'Выберите свободный Гекс для высадки с платформы.',
+              options: freeHexes.map(hex => ({
+                id: hexKey(hex),
+                label: `${hex.q},${hex.r}`,
+              })),
+              payload: {
+                ...choice.payload,
+                stage: 'platformDisembark',
+                disembarkTargetId: target.id,
+                second: choice.payload?.stage === 'platformSecond',
+              },
+            },
+          });
+          log(
+            `«${tile.name}»: выберите Гекс для высадки «${target.name}».`,
+            'Шаг 6',
           );
-          entries.push(
-            `«${target.name}» сходит с платформы «${unit.name}» в ${hexKey(free)}.`,
-          );
+          return;
         } else {
           units = units.map(item =>
             item.id === target.id
@@ -37253,13 +37491,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       units.find(item => item.id === activation.unitId) ??
       state.units.find(item => item.id === activation.unitId);
     // У Составной миниатюры вторая часть может появиться уже во время
-    // Активации (Хвост после «Уйти под землю»). Поэтому группу берём не
-    // только из заранее сохранённого pendingActivationGroupId.
+    // Активации (Хвост после «Уйти под землю»). Группу берём не только из
+    // заранее сохранённого pendingActivationGroupId, но и с самой миниатюры:
+    // «Ярость» может создать Совместную Активацию уже в ходе Активации.
     const completedGroupId =
       state.pendingActivationGroupId ??
-      (completedGroupUnit?.compositeGroupId
-        ? activationGroupIdOf(completedGroupUnit)
-        : null);
+      (completedGroupUnit ? activationGroupIdOf(completedGroupUnit) : null);
     const groupRemaining = completedGroupId
       ? units.filter(
           item =>

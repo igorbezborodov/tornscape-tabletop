@@ -197,8 +197,9 @@ export const specialActionTargets = (
         hasKeyword(ally, 'БРУМГАР') &&
         unitDistance(unit, ally, state.hexsonCenters) <= range &&
         (meta.card !== 'fury' ||
-          meta.tier === 1 ||
-          ally.attackTiles.some(tile2 => tile2.kind === 'meleeAttack')),
+          (!ally.activated &&
+            (meta.tier === 1 ||
+              ally.attackTiles.some(tile2 => tile2.kind === 'meleeAttack')))),
     );
   }
   if (category === 'damage') {

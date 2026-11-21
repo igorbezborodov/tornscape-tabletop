@@ -247,6 +247,20 @@ expect(
     Boolean(furyA.coActivationGroupId),
   'Ярость не связала Харгала и союзника',
 );
+store.getState().finishActivation();
+state = store.getState();
+expect(
+  state.currentPlayer === 'player1' &&
+    Boolean(state.pendingActivationGroupId) &&
+    !state.units.find(item => item.id === allyAUnit.id)?.activated,
+  'После Активации Харгала очередь перешла сопернику вместо союзника',
+);
+store.getState().beginActivation(allyAUnit.id);
+state = store.getState();
+expect(
+  state.activation?.unitId === allyAUnit.id,
+  'Союзник не смог активироваться в рамках Совместной Активации',
+);
 
 // Ярость II/III: рывок и бонус к Атаке Ближнего Боя.
 setTurn('fury');
@@ -325,6 +339,18 @@ store.setState({
 });
 store.getState().selectAction(targetFor('great_feast', 3).id);
 store.getState().resolveAbilityChoice(allyAUnit.id);
+state = store.getState();
+expect(
+  state.pendingAbilityChoice?.payload?.stage === 'etherFeastNext',
+  'Великий Пир не предложил второго союзника',
+);
+store.getState().resolveAbilityChoice(allyBUnit.id);
+state = store.getState();
+expect(
+  state.pendingAbilityChoice?.payload?.stage === 'etherFeastNext',
+  'Великий Пир не предложил третьего союзника',
+);
+store.getState().resolveAbilityChoice(allyCUnit.id);
 state = store.getState();
 for (const id of [allyAUnit.id, allyBUnit.id, allyCUnit.id]) {
   expect(

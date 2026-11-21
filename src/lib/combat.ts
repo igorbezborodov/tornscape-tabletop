@@ -44,6 +44,7 @@ import {
 } from './dice';
 import {
   attackSources,
+  blocksEtherMarkers,
   defenseBonusFromProperties,
   isImmuneToSources,
   isMarkerBlockedByDefense,
@@ -967,17 +968,41 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   // Урон с эффектом: срабатывает только от Критического Кубика Атаки.
   // На плитке может быть несколько значков состояний (например, Оглушение
   // и Отравление одновременно).
+  const etherAttack = sources.includes('ether');
+  const etherMarkersBlocked = etherAttack && blocksEtherMarkers(defenderProperties);
+  const markerTileEffects =
+    action.effectsOnCritical ??
+    (action.effectOnCritical ? [action.effectOnCritical] : []);
   const criticalMarkers =
     !ctx.noDefense && criticalSurvived
-      ? (
-          action.effectsOnCritical ??
-          (action.effectOnCritical ? [action.effectOnCritical] : [])
-        ).filter(
-          marker => !isMarkerBlockedByDefense(defenderProperties, marker),
+      ? markerTileEffects.filter(
+          marker =>
+            !isMarkerBlockedByDefense(defenderProperties, marker) &&
+            !etherMarkersBlocked,
         )
       : [];
-  const vulnerabilityStateMarker = vulnerabilityMarker(defenderProperties, sources);
+  const vulnerabilityStateMarkerBase = vulnerabilityMarker(
+    defenderProperties,
+    sources,
+  );
   const damageApplied = !immune && damageToDefender > 0;
+  // «Уязвимость к Эфирным Атакам»: при уроне получает Маркер Эффекта
+  // Эфирной Атаки, даже если Критический Успех не выпал.
+  const etherVulnerable =
+    etherAttack &&
+    (defenderProperties?.vulnerabilities ?? []).some(
+      item => item.source === 'ether',
+    );
+  const etherVulnerabilityMarker =
+    damageApplied &&
+    etherVulnerable &&
+    !etherMarkersBlocked &&
+    !vulnerabilityStateMarkerBase
+      ? (markerTileEffects[0] ?? null)
+      : null;
+  const vulnerabilityStateMarker = etherMarkersBlocked
+    ? null
+    : vulnerabilityStateMarkerBase ?? etherVulnerabilityMarker;
   const stateMarker = damageApplied ? criticalMarkers[0] ?? null : null;
   const vulnerabilityToApply = damageApplied ? vulnerabilityStateMarker : null;
 
@@ -996,18 +1021,24 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       : [];
   const effectMarkers = [
     ...new Set([
-      ...damageEffectOperations
-        .filter(
-          (operation): operation is Extract<EffectOperation, { op: 'stateMarker' }> =>
-            operation.op === 'stateMarker',
-        )
-        .map(operation => operation.marker),
+      ...(etherMarkersBlocked
+        ? []
+        : damageEffectOperations
+            .filter(
+              (operation): operation is Extract<EffectOperation, { op: 'stateMarker' }> =>
+                operation.op === 'stateMarker',
+            )
+            .map(operation => operation.marker)),
       // Дополнительные Маркеры от значков на плитке: первый применяется
       // через stateMarker, остальные — здесь.
-      ...(damageApplied ? criticalMarkers.slice(1) : []),
+      ...(damageApplied && !etherMarkersBlocked
+        ? criticalMarkers.slice(1)
+        : []),
       // Уязвимость и эффект Критического Успеха — разные источники Маркеров;
       // при уроне применяются оба, если это разные Маркеры.
-      ...(vulnerabilityToApply ? [vulnerabilityToApply] : []),
+      ...(!etherMarkersBlocked && vulnerabilityToApply
+        ? [vulnerabilityToApply]
+        : []),
     ]),
   ];
   const effectStatuses = [

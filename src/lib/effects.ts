@@ -211,6 +211,14 @@ export const isImmuneToSources = (
 ): boolean =>
   (properties?.immunities ?? []).some(source => sources.includes(source));
 
+/** «Защита от Эфира»: блокирует все Маркеры Эффекта Эфирных Атак. */
+export const blocksEtherMarkers = (
+  properties: UnitProperties | undefined,
+): boolean =>
+  (properties?.defenses ?? []).some(
+    defense => defense.source === 'ether' && defense.level > 0,
+  );
+
 /**
  * Маркер от Уязвимости при получении урона. Защита от того же источника
  * блокирует соответствующий Маркер.

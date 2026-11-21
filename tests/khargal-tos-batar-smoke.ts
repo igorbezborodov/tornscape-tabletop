@@ -8,6 +8,7 @@ import path from 'node:path';
 import heroCards from '../data/hero-cards.json';
 import unitCards from '../data/unit-cards.json';
 import { highPlatformLevel } from '../src/lib/abilities';
+import { resolveAttack, type AttackContext } from '../src/lib/combat';
 import { unitProperties } from '../src/lib/effects';
 import { hexKey, hexNeighbors } from '../src/lib/hex';
 import {
@@ -19,7 +20,14 @@ import { specialActionCategory } from '../src/lib/specialActions';
 import { makeSummonedUnit } from '../src/lib/summons';
 import { summonTemplates } from '../src/lib/summonTemplates';
 import { useGameStore } from '../src/store/gameStore';
-import type { RosterUnitInput, Unit } from '../src/types/game';
+import type {
+  ActionTile,
+  DieFace,
+  DieResult,
+  DieType,
+  RosterUnitInput,
+  Unit,
+} from '../src/types/game';
 
 const expect = (condition: unknown, message: string): void => {
   if (!condition) throw new Error(message);
@@ -225,6 +233,46 @@ expect(
 expect(
   !state.units.find(unit => unit.name === allyB.name)?.onPlatform,
   'Второй союзник поднялся на платформу сверх лимита I',
+);
+
+// Высадка с платформы: игрок сам выбирает свободный Гекс.
+store.setState({
+  activation: state.activation
+    ? {
+        ...state.activation,
+        usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
+        selectedActionId: null,
+        selectedTargetId: null,
+        targetIds: [],
+        reachable: [],
+      }
+    : null,
+  units: state.units.map(unit =>
+    unit.name === carrier.name ? { ...unit, timeMarkers: 2 } : unit,
+  ),
+  pendingAbilityChoice: null,
+  logs: [],
+});
+store.getState().selectAction(platformTile.id);
+store.getState().resolveAbilityChoice(allyA.id);
+state = store.getState();
+expect(
+  state.pendingAbilityChoice?.payload?.stage === 'platformDisembark',
+  'Высадка не открыла выбор Гекса',
+);
+const disembarkHex = state.pendingAbilityChoice!.options[0]!.id;
+store.getState().resolveAbilityChoice(disembarkHex);
+state = store.getState();
+const disembarked = state.units.find(unit => unit.name === allyA.name)!;
+expect(
+  disembarked.deployed &&
+    !disembarked.onPlatform &&
+    hexKey(disembarked.position) === disembarkHex,
+  'Высадка не перенесла союзника в выбранный Гекс',
+);
+expect(
+  state.units.find(unit => unit.name === carrier.name)?.timeMarkers === 1,
+  'Высадка не списала Маркер Времени',
 );
 
 // «Эфирный призыв» в реальной активации создаёт Вепря с вырезанной иконкой.
@@ -484,6 +532,76 @@ expect(
       coBoarAfter.temporaryActivationGroupId &&
     Boolean(coKhargalAfter.temporaryActivationGroupId),
   'Совместная Активация Харгала и Вепря не создала группу',
+);
+
+// Эфирные Атаки: Защита от Эфира блокирует Маркеры, Уязвимость — добавляет.
+const etherAttack: ActionTile = {
+  id: 'ether-attack',
+  name: 'ЭФИРНЫЙ УДАР',
+  kind: 'rangedAttack',
+  timeCost: 1,
+  range: 3,
+  damage: 3,
+  damageType: 'physical',
+  ether: true,
+  effectOnCritical: 'burning',
+  pool: { attack: 2, mastery: 0, agility: 0 },
+};
+const die = (type: DieType, face: DieFace, id: number): DieResult => ({
+  id: `ether-die-${id}`,
+  type,
+  face,
+});
+const etherContext = (
+  properties: NonNullable<AttackContext['defender']>['properties'],
+  attackDice: DieResult[],
+): AttackContext => ({
+  action: etherAttack,
+  kind: 'ranged',
+  attackDiceReady: true,
+  initialAttackDice: attackDice,
+  defenseDiceReady: true,
+  initialDefenseDice: [],
+  defender: {
+    name: 'Цель',
+    size: 'infantry',
+    defensePool: { defense: 0, agility: 0 },
+    maxHp: 10,
+    properties,
+  },
+});
+const etherProtected = resolveAttack(
+  etherContext(
+    {
+      defenses: [{ source: 'ether', level: 2, blocksMarker: null }],
+      vulnerabilities: [],
+      immunities: [],
+    },
+    [die('attack', 'critical', 1)],
+  ),
+  'Цель',
+);
+expect(
+  etherProtected.stateMarker === null &&
+    !etherProtected.effectMarkers.includes('burning'),
+  '«Защита от Эфира» пропустила Маркер Эфирной Атаки',
+);
+const etherVulnerable = resolveAttack(
+  etherContext(
+    {
+      defenses: [],
+      vulnerabilities: [{ source: 'ether', level: 1, marker: null }],
+      immunities: [],
+    },
+    [die('attack', 'success', 2)],
+  ),
+  'Цель',
+);
+expect(
+  etherVulnerable.damageToDefender > 0 &&
+    (etherVulnerable.stateMarker === 'burning' ||
+      etherVulnerable.effectMarkers.includes('burning')),
+  '«Уязвимость к Эфирным Атакам» не наложила Маркер Эффекта',
 );
 
 console.log('khargal-tos-batar-smoke: ok');
