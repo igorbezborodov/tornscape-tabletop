@@ -377,6 +377,17 @@ export const checkActionLegality = (
   if (usage.actionIds.includes(tile.id)) {
     return { allowed: false, reason: `Действие «${tile.name}» уже использовано в этой Активации.` };
   }
+  if (
+    tile.ethermation &&
+    usage.actionIds.some(id =>
+      id.startsWith(`ether:${tile.ethermation!.card}:`),
+    )
+  ) {
+    return {
+      allowed: false,
+      reason: `С карты «${tile.name.replace(/\s+(I|II|III)$/i, '')}» уже выбран уровень в этой Активации.`,
+    };
+  }
 
   // Похожее действие: та же плитка по названию или действие того же
   // одноразового вида, но с другим id (например, второй «Шаг» с другой карты).

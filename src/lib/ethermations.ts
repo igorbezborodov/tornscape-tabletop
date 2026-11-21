@@ -174,14 +174,20 @@ export const ethermationActionTiles = (slug: EthermationCardSlug): ActionTile[] 
   const card = ETHERMATION_CARDS[slug];
   return card.rows.map((row, index) => {
     const tier = index + 1;
-    const faith = row.faithCost > 0
-      ? { faithCost: { domain: 'otraaks' as const, amount: row.faithCost } }
-      : {};
+    // Три уровня: 1 ОД, 2 ОД и 2 ОД + 2 красных кристалла.
+    // У «Ярости» второй уровень дополнительно требует 1 кристалл.
+    const timeCost = tier === 1 ? 1 : 2;
+    const faithAmount =
+      row.faithCost > 0 ? row.faithCost : tier === 3 ? 2 : 0;
+    const faith =
+      faithAmount > 0
+        ? { faithCost: { domain: 'otraaks' as const, amount: faithAmount } }
+        : {};
     return {
       id: `ether:${slug}:${tier}`,
       name: `${card.name} ${ROMAN[index]}`,
       kind: 'special',
-      timeCost: 1,
+      timeCost,
       range: row.range,
       pool: { attack: 0, mastery: 0, agility: 0 },
       ...faith,
@@ -193,7 +199,9 @@ export const ethermationActionTiles = (slug: EthermationCardSlug): ActionTile[] 
         ...(row.moveRange ? { moveRange: row.moveRange } : {}),
         ...(row.stateDice ? { stateDice: row.stateDice } : {}),
       },
-      description: `${row.faithCost > 0 ? `Стоимость Веры: ${row.faithCost}. ` : ''}${row.text}`,
+      description: `${
+        faithAmount > 0 ? `Стоимость Веры: ${faithAmount}. ` : ''
+      }${row.text}`,
     };
   });
 };

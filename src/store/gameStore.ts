@@ -24743,6 +24743,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (tile.kind === 'special') {
       const category = specialActionCategory(tile);
+      if (
+        tile.ethermation &&
+        activation.usage.actionIds.some(id =>
+          id.startsWith(`ether:${tile.ethermation!.card}:`),
+        )
+      ) {
+        log(
+          `С карты «${tile.name.replace(/\s+(I|II|III)$/i, '')}» уже выбран уровень в этой Активации.`,
+          'Шаг 5',
+        );
+        return;
+      }
       if (category === 'flight' && unit.stateMarkers.length > 0) {
         log(
           '«Взлететь в Небо» нельзя заявлять с Маркерами Состояний.',

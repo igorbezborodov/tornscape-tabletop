@@ -191,6 +191,23 @@ const setTurn = (cardSlug?: keyof typeof ETHERMATION_CARDS): void => {
 const targetFor = (card: keyof typeof ETHERMATION_CARDS, tier: number) =>
   ethermationActionTiles(card).find(tile => tile.ethermation?.tier === tier)!;
 
+expect(
+  targetFor('chaos', 1).timeCost === 1 &&
+    targetFor('chaos', 1).faithCost === undefined &&
+    targetFor('chaos', 2).timeCost === 2 &&
+    targetFor('chaos', 2).faithCost === undefined &&
+    targetFor('chaos', 3).timeCost === 2 &&
+    targetFor('chaos', 3).faithCost?.amount === 2,
+  'Уровни Эфирнации должны стоить 1 ОД / 2 ОД / 2 ОД + 2 кристалла',
+);
+expect(
+  targetFor('fury', 2).timeCost === 2 &&
+    targetFor('fury', 2).faithCost?.amount === 1 &&
+    targetFor('fury', 3).timeCost === 2 &&
+    targetFor('fury', 3).faithCost?.amount === 2,
+  'У Ярости неверные стоимости уровней',
+);
+
 // Фаза I: открытие карты в начале Хода.
 setTurn();
 store.setState({
