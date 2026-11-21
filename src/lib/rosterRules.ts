@@ -993,7 +993,10 @@ const standardKindOf = (name: string): ActionKind | null => {
 };
 
 /** Преобразует плитку из карточного JSON в игровую Плитку Действия. */
-export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
+export const cardActionToTile = (
+  action: RosterUnitAction,
+  options: { faith?: string[] } = {},
+): ActionTile => {
   const standardKind = standardKindOf(action.name);
   const description = [...action.properties, action.text].filter(Boolean).join(' · ');
   const isReactionCard = action.kind === 'reaction';
@@ -1164,7 +1167,84 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
             : {}),
         }
       : undefined;
-  const criticalMarkers = stateMarkersOf(description);
+  const targetMarkerProperties = action.properties.filter(property =>
+    /^Цель получает маркер/i.test(property),
+  );
+  const targetMarkerText = action.text?.match(
+    /Цель получает маркер\s+([^.]+)/i,
+  )?.[1];
+  const targetMarkerSource = [
+    ...targetMarkerProperties,
+    targetMarkerText ?? '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const targetMarkers = [
+    ...new Set(stateMarkersOf(targetMarkerSource)),
+  ];
+  const targetStatuses: NonNullable<ActionTile['targetStatuses']> =
+    /Цель получает статус\s+Горюч/i.test(description)
+      ? ['flammable']
+      : [];
+  const criticalMarkers = stateMarkersOf(description).filter(
+    marker => !targetMarkers.includes(marker),
+  );
+  const executeMatch =
+    description.match(
+      /(\d+)\s+Успех\S*\s*:\s*Цель атаки[^.]*умирает/i,
+    ) ??
+    (/Цель атаки[^.]*умирает/i.test(description)
+      ? ['2']
+      : null);
+  const advanceMatch = description.match(
+    /Наступление\s*Ур\.?\s*([12])/i,
+  );
+  const faithWords: Record<string, 'torgvar' | 'otraaks' | 'rouna' | 'noktiis'> = {
+    creation: 'torgvar',
+    destruction: 'otraaks',
+    life: 'rouna',
+    death: 'noktiis',
+  };
+  const genericFaithText = action.properties
+    .concat(action.text ? [action.text] : [])
+    .join(' · ');
+  const dualFaith = genericFaithText.match(
+    /Стоимость Веры:\s*(\d+)\s*\(\s*жизн[а-яё]*\s*\)\s*\+\s*(\d+)\s*\(\s*смерт[а-яё]*\s*\)/i,
+  );
+  const genericFaith = (() => {
+    if (dualFaith) return null;
+    const match = genericFaithText.match(
+      /Стоимость Веры:\s*(\d+)/i,
+    );
+    if (!match) return null;
+    const amount = Number(match[1]);
+    const wordDomain = /жизн/i.test(genericFaithText)
+      ? 'rouna'
+      : /смерт/i.test(genericFaithText)
+        ? 'noktiis'
+        : undefined;
+    const domain =
+      wordDomain ??
+      (options.faith ?? [])
+        .map(faith => faithWords[faith])
+        .find(Boolean) ??
+      'torgvar';
+    return { domain, amount };
+  })();
+  const faithCosts = dualFaith
+    ? {
+        rouna: Number(dualFaith[1]),
+        noktiis: Number(dualFaith[2]),
+      }
+    : undefined;
+  const auraMatch = description.match(
+    /Аура:\s*(все Враги|все миниатюры|все)\b/i,
+  );
+  const aura = auraMatch
+    ? /Враг/i.test(auraMatch[1])
+      ? ('enemies' as const)
+      : ('both' as const)
+    : undefined;
 
   return {
     id: action.id ?? `card:${action.name}:${action.row}:${action.sortOrder}`,
@@ -1198,6 +1278,32 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
     fastAttack: /быстр\S*\s+атак/i.test(description),
     armorPiercing,
     breaching,
+    lifeDrain: /Вытягивание жизни/i.test(description) || undefined,
+    lastStrike: /Последний удар/i.test(description) || undefined,
+    relic: /Реликт/i.test(description) || undefined,
+    ricochet: /Рикошет/i.test(description) || undefined,
+    cavalryCharge: /Кавалерийский натиск/i.test(description) || undefined,
+    executeSuccesses: executeMatch
+      ? Number(executeMatch[1] ?? executeMatch[0])
+      : undefined,
+    executeSizes: executeMatch ? ['infantry', 'big'] : undefined,
+    attackWithoutVisibility:
+      /Атака без видимости|Без Видимости/i.test(description) || undefined,
+    advanceLevel: advanceMatch
+      ? (Number(advanceMatch[1]) as 1 | 2)
+      : undefined,
+    ignoreArmorPiercing:
+      isReactionCard &&
+      /Игнорирует правило Бронебойность/i.test(description)
+        ? true
+        : undefined,
+    noDefenseDiceUntilActivation:
+      /Цель не использует Кубики Защиты/i.test(description) || undefined,
+    oneShot: /Однозарядный/i.test(description) || undefined,
+    targetMarkers: targetMarkers.length > 0 ? targetMarkers : undefined,
+    targetStatuses:
+      targetStatuses.length > 0 ? targetStatuses : undefined,
+    aura,
     firstStrike: isAttack && firstStrike ? true : undefined,
     parry: isAttack && parry ? true : undefined,
     push: pushMatch ? Number(pushMatch[1]) : undefined,
@@ -1218,7 +1324,8 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
           ? { domain: 'torgvar', amount: 3 }
           : summon && summonFaith > 0
             ? { domain: summonFaithDomain, amount: summonFaith }
-            : undefined,
+            : genericFaith ?? undefined,
+    faithCosts,
     summon,
     targetNoStepRunUntilTurn: vineCall || undefined,
     poisonCloud: poisonCloudLevel,
@@ -1237,7 +1344,14 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
 export const cardCombatStats = (
   unit: Pick<
     RosterUnitOption,
-    'health' | 'defenseDice' | 'agilityDice' | 'moveStep' | 'moveRun' | 'size' | 'actions'
+    | 'health'
+    | 'defenseDice'
+    | 'agilityDice'
+    | 'moveStep'
+    | 'moveRun'
+    | 'size'
+    | 'actions'
+    | 'faith'
   >,
   derived: ReturnType<typeof deriveCombatStats>,
 ) => {
@@ -1268,7 +1382,12 @@ export const cardCombatStats = (
             agility: unit.agilityDice ?? 0,
           }
         : derived.defensePool,
-    attackTiles: actions.length > 0 ? actions.map(cardActionToTile) : derived.attackTiles,
+    attackTiles:
+      actions.length > 0
+        ? actions.map(action =>
+            cardActionToTile(action, { faith: unit.faith }),
+          )
+        : derived.attackTiles,
     cardActions: actions.length > 0,
   };
 };

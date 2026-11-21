@@ -161,18 +161,39 @@ export const unitProperties = (unit: Unit): UnitProperties => {
           ...(unit.keywords ?? []),
           ...(unit.abilities ?? []).map(ability => ability.name),
         ]);
+  const markerBlockSources = new Set<AttackSource>();
+  for (const ability of unit.abilities ?? []) {
+    const text = `${ability.name} ${ability.text ?? ''}`.toUpperCase();
+    if (!/НЕ ПОЛУЧАЕТ МАРКЕР/.test(text)) continue;
+    if (/ФИЗИЧЕСК/.test(text)) markerBlockSources.add('physical');
+    if (/БЛИЖН/.test(text)) markerBlockSources.add('melee');
+    if (/ДИСТАНЦ/.test(text)) markerBlockSources.add('ranged');
+    if (/ЭФИР/.test(text)) markerBlockSources.add('ether');
+    if (/ОГН/.test(text)) markerBlockSources.add('fire');
+    if (/ХОЛОД/.test(text)) markerBlockSources.add('cold');
+    if (/ЭЛЕКТР/.test(text)) markerBlockSources.add('electric');
+    if (/ЯД/.test(text)) markerBlockSources.add('poison');
+    if (/МЕНТАЛЬ/.test(text)) markerBlockSources.add('mental');
+  }
+  const withMarkerBlocks: UnitProperties =
+    markerBlockSources.size > 0
+      ? {
+          ...base,
+          blocksAllMarkerSources: [...markerBlockSources],
+        }
+      : base;
   const hasMachine =
     unit.technique ||
     (unit.abilities ?? []).some(ability =>
       ability.name.toUpperCase().includes('МЕХАНИЗМ'),
     );
-  if (!hasMachine) return base;
+  if (!hasMachine) return withMarkerBlocks;
   return {
-    ...base,
+    ...withMarkerBlocks,
     ...(unit.technique ? { technique: true } : {}),
-    immunities: base.immunities.includes('mental')
-      ? base.immunities
-      : [...base.immunities, 'mental'],
+    immunities: withMarkerBlocks.immunities.includes('mental')
+      ? withMarkerBlocks.immunities
+      : [...withMarkerBlocks.immunities, 'mental'],
   };
 };
 
@@ -245,6 +266,28 @@ export const isMarkerBlockedByDefense = (
   marker: StateMarker,
 ): boolean =>
   (properties?.defenses ?? []).some(defense => defense.blocksMarker === marker);
+
+/** Блокирует ли карта конкретный Маркер от указанных источников атаки. */
+export const isMarkerBlockedByAttack = (
+  properties: UnitProperties | undefined,
+  marker: StateMarker,
+  sources: AttackSource[],
+): boolean => {
+  if (!properties) return false;
+  if (isMarkerBlockedByDefense(properties, marker)) return true;
+  if (marker === 'panic' && properties.immunities.includes('mental')) {
+    return true;
+  }
+  if (
+    properties.immunities.includes('physical') &&
+    sources.includes('physical')
+  ) {
+    return true;
+  }
+  return (properties.blocksAllMarkerSources ?? []).some(source =>
+    sources.includes(source),
+  );
+};
 
 /** Краткое описание свойств для интерфейса и журнала. */
 export const describeUnitProperties = (properties: UnitProperties): string[] => {

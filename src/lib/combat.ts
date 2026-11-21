@@ -44,10 +44,9 @@ import {
 } from './dice';
 import {
   attackSources,
-  blocksEtherMarkers,
   defenseBonusFromProperties,
   isImmuneToSources,
-  isMarkerBlockedByDefense,
+  isMarkerBlockedByAttack,
   vulnerabilityMarker,
   vulnerabilityMasteryFromProperties,
 } from './effects';
@@ -102,6 +101,8 @@ export type AttackContext = {
   ignoreDefenseDice?: boolean;
   /** «Метка Солнца» и другие бонусы к урону. */
   damageBonus?: number;
+  /** Только изначальная цель получает Маркеры «Цель получает…». */
+  applyTargetMarkers?: boolean;
   /** «Контрудар»: Успехи Защиты считаются Критическими для ответного урона. */
   defenseSuccessesAsCriticals?: boolean;
   /** Атака совершена Картой Бога. */
@@ -112,6 +113,8 @@ export type AttackContext = {
   parry?: boolean;
   /** «Рассечение»: дополнительные Кубики Атаки за криты первичного броска. */
   cleave?: boolean;
+  /** «Кавалерийский натиск»: +1 Атака/Мастерство, успехи становятся критами. */
+  cavalryCharge?: boolean;
   /** «Перегрузка»: бонусы к урону, кубикам и Пробиванию. */
   overloadDamage?: number;
   overloadAttack?: number;
@@ -224,6 +227,8 @@ export type AttackResult = {
   remainingAttack: DieResult[];
   /** Был ли хотя бы один успешный Кубик Атаки (для эффектов без урона). */
   attackSucceeded: boolean;
+  /** Сколько успешных Кубиков Атаки осталось после Защиты. */
+  successes: number;
   /** Количество Мастерских Кубиков Атаки (удвоенный урон). */
   masteredDice: number;
   /** Урон, который получает защищающийся. */
@@ -495,6 +500,10 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   pool.mastery += effectPools.mastery;
   pool.agility +=
     effectPools.agility + (ctx.attackerBonuses?.equipmentAgility ?? 0);
+  if (ctx.cavalryCharge) {
+    pool.attack += 1;
+    pool.mastery += 1;
+  }
   if (ctx.suppressMasteryAgility) {
     pool.mastery = 0;
     pool.agility = 0;
@@ -670,6 +679,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       defenseDice: [],
       remainingAttack: attackDice.filter(die => die.type === 'attack' && die.face !== 'blank'),
       attackSucceeded: false,
+      successes: 0,
       masteredDice: 0,
       damageToDefender: 0,
       damageToAttacker: 0,
@@ -823,6 +833,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       defenseDice,
       remainingAttack: attackDice.filter(die => die.type === 'attack' && die.face !== 'blank'),
       attackSucceeded: false,
+      successes: 0,
       masteredDice: 0,
       damageToDefender: 0,
       damageToAttacker: 0,
@@ -841,7 +852,11 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   }
 
   // --- Шаг 10: Сравнение значений -------------------------------------------
-  const remaining = [...attackDice];
+  const remaining = attackDice.map(die =>
+    ctx.cavalryCharge && die.type === 'attack' && die.face === 'success'
+      ? { ...die, face: 'critical' as const }
+      : die,
+  );
   const fullEvasionSucceeded =
     Boolean(ctx.fullEvasion) && countAnySuccess(defenseDice) > 0;
   if (fullEvasionSucceeded) {
@@ -900,9 +915,11 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       continue;
     }
 
-    const critIndex = remaining.findIndex(
-      die => die.type === 'attack' && die.face === 'critical',
-    );
+    const critIndex = action.relic
+      ? -1
+      : remaining.findIndex(
+          die => die.type === 'attack' && die.face === 'critical',
+        );
     if (critIndex >= 0) {
       remaining.splice(critIndex, 1);
       canceledByDefense += 1;
@@ -969,22 +986,24 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   // На плитке может быть несколько значков состояний (например, Оглушение
   // и Отравление одновременно).
   const etherAttack = sources.includes('ether');
-  const etherMarkersBlocked = etherAttack && blocksEtherMarkers(defenderProperties);
+  const markerBlocked = (marker: StateMarker): boolean =>
+    isMarkerBlockedByAttack(defenderProperties, marker, sources);
   const markerTileEffects =
     action.effectsOnCritical ??
     (action.effectOnCritical ? [action.effectOnCritical] : []);
   const criticalMarkers =
     !ctx.noDefense && criticalSurvived
-      ? markerTileEffects.filter(
-          marker =>
-            !isMarkerBlockedByDefense(defenderProperties, marker) &&
-            !etherMarkersBlocked,
-        )
+      ? markerTileEffects.filter(marker => !markerBlocked(marker))
       : [];
-  const vulnerabilityStateMarkerBase = vulnerabilityMarker(
+  const vulnerabilityStateMarkerBaseRaw = vulnerabilityMarker(
     defenderProperties,
     sources,
   );
+  const vulnerabilityStateMarkerBase =
+    vulnerabilityStateMarkerBaseRaw &&
+    !markerBlocked(vulnerabilityStateMarkerBaseRaw)
+      ? vulnerabilityStateMarkerBaseRaw
+      : null;
   const damageApplied = !immune && damageToDefender > 0;
   // «Уязвимость к Эфирным Атакам»: при уроне получает Маркер Эффекта
   // Эфирной Атаки, даже если Критический Успех не выпал.
@@ -996,15 +1015,25 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
   const etherVulnerabilityMarker =
     damageApplied &&
     etherVulnerable &&
-    !etherMarkersBlocked &&
-    !vulnerabilityStateMarkerBase
-      ? (markerTileEffects[0] ?? null)
+    !vulnerabilityStateMarkerBase &&
+    markerTileEffects[0] &&
+    !markerBlocked(markerTileEffects[0])
+      ? markerTileEffects[0]
       : null;
-  const vulnerabilityStateMarker = etherMarkersBlocked
-    ? null
-    : vulnerabilityStateMarkerBase ?? etherVulnerabilityMarker;
+  const vulnerabilityStateMarker =
+    vulnerabilityStateMarkerBase ?? etherVulnerabilityMarker;
   const stateMarker = damageApplied ? criticalMarkers[0] ?? null : null;
   const vulnerabilityToApply = damageApplied ? vulnerabilityStateMarker : null;
+  // «Цель получает маркер…»: срабатывает в конце Шага 7 независимо от
+  // успеха атаки, но не при иммунитете к источнику.
+  const targetMarkers =
+    immune || ctx.applyTargetMarkers === false
+      ? []
+      : (action.targetMarkers ?? []).filter(marker => !markerBlocked(marker));
+  const targetStatuses =
+    immune || ctx.applyTargetMarkers === false
+      ? []
+      : (action.targetStatuses ?? []);
 
   const damageEffectOperations =
     damageToDefender > 0 && !immune
@@ -1021,35 +1050,33 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
       : [];
   const effectMarkers = [
     ...new Set([
-      ...(etherMarkersBlocked
-        ? []
-        : damageEffectOperations
-            .filter(
-              (operation): operation is Extract<EffectOperation, { op: 'stateMarker' }> =>
-                operation.op === 'stateMarker',
-            )
-            .map(operation => operation.marker)),
+      ...damageEffectOperations
+        .filter(
+          (operation): operation is Extract<EffectOperation, { op: 'stateMarker' }> =>
+            operation.op === 'stateMarker',
+        )
+        .map(operation => operation.marker)
+        .filter(marker => !markerBlocked(marker)),
       // Дополнительные Маркеры от значков на плитке: первый применяется
       // через stateMarker, остальные — здесь.
-      ...(damageApplied && !etherMarkersBlocked
-        ? criticalMarkers.slice(1)
-        : []),
+      ...(damageApplied ? criticalMarkers.slice(1) : []),
       // Уязвимость и эффект Критического Успеха — разные источники Маркеров;
       // при уроне применяются оба, если это разные Маркеры.
-      ...(!etherMarkersBlocked && vulnerabilityToApply
-        ? [vulnerabilityToApply]
-        : []),
+      ...(vulnerabilityToApply ? [vulnerabilityToApply] : []),
+      // «Цель получает маркер…» — независимо от успеха атаки.
+      ...targetMarkers,
     ]),
   ];
   const effectStatuses = [
-    ...new Set(
-      damageEffectOperations
+    ...new Set([
+      ...damageEffectOperations
         .filter(
           (operation): operation is Extract<EffectOperation, { op: 'status' }> =>
             operation.op === 'status',
         )
         .map(operation => operation.status),
-    ),
+      ...targetStatuses,
+    ]),
   ];
 
   const faithToAttacker = ctx.suppressAttackerFaith
@@ -1092,6 +1119,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     defenseDice,
     remainingAttack: survivingAttacks,
     attackSucceeded,
+    successes: survivingAttacks.length,
     masteredDice,
     damageToDefender,
     damageToAttacker: counterDamage,
@@ -1468,6 +1496,7 @@ export const stagedAttackPreview = (state: StagedAttack): AttackResult => {
       die => die.type === 'attack' && die.face !== 'blank',
     ),
     attackSucceeded: false,
+    successes: 0,
     masteredDice: 0,
     damageToDefender: 0,
     damageToAttacker: 0,

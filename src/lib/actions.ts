@@ -377,6 +377,12 @@ export const checkActionLegality = (
   if (usage.actionIds.includes(tile.id)) {
     return { allowed: false, reason: `Действие «${tile.name}» уже использовано в этой Активации.` };
   }
+  if (tile.oneShot && unit.stateMarkers.includes('discharged')) {
+    return {
+      allowed: false,
+      reason: `«${tile.name}»: свойство «Однозарядный» — миниатюра «Разряжена».`,
+    };
+  }
   if (
     tile.ethermation &&
     usage.actionIds.some(id =>

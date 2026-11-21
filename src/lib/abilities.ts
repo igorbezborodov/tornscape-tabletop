@@ -76,11 +76,12 @@ export const officerKeywords = (
     .filter(Boolean);
 };
 
-/** «Фанатик», «Бесстрашие» и «Техника»: Маркер «Паника» не применяется. */
+/** «Фанатик», «Бесстрашие», «Техника» и ментальный иммунитет. */
 export const isPanicImmune = (unit: Unit): boolean =>
   hasAbility(unit, 'ФАНАТИК') ||
   hasAbility(unit, 'БЕССТРАШИЕ') ||
-  hasAbility(unit, 'ТЕХНИКА');
+  hasAbility(unit, 'ТЕХНИКА') ||
+  unitProperties(unit).immunities.includes('mental');
 
 const withinHexsons = (
   a: Unit,
@@ -609,11 +610,33 @@ export const defendReactionBonus = (
 };
 
 /** «Страх»/«Ужас»: враг не может применять Концентрацию против такой цели. */
-export const blocksConcentration = (target: Unit, attacker: Unit): boolean => {
+export const blocksConcentration = (
+  target: Unit,
+  attacker: Unit,
+  units?: Unit[],
+  hexsonCenters?: Set<string>,
+): boolean => {
   const targetHasFear = hasAbility(target, 'СТРАХ') || hasAbility(target, 'УЖАС');
   if (!targetHasFear) return false;
   if (hasAbility(attacker, 'СТРАХ') || hasAbility(attacker, 'УЖАС')) return false;
-  return !unitProperties(attacker).immunities.includes('mental');
+  if (unitProperties(attacker).immunities.includes('mental')) return false;
+  // «Аура Храбрости»: союзники в 1 Гексоне от носителя игнорируют Страх.
+  if (
+    units &&
+    hexsonCenters &&
+    units.some(
+      other =>
+        other.id !== attacker.id &&
+        other.player === attacker.player &&
+        other.hp > 0 &&
+        !other.dead &&
+        hasAbility(other, 'АУРА ХРАБРОСТИ') &&
+        unitDistance(attacker, other, hexsonCenters) <= 1,
+    )
+  ) {
+    return false;
+  }
+  return true;
 };
 
 /**

@@ -576,6 +576,7 @@ const etherProtected = resolveAttack(
       defenses: [{ source: 'ether', level: 2, blocksMarker: null }],
       vulnerabilities: [],
       immunities: [],
+      blocksAllMarkerSources: ['ether'],
     },
     [die('attack', 'critical', 1)],
   ),

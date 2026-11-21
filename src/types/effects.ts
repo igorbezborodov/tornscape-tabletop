@@ -22,6 +22,8 @@ export type UnitProperties = {
   defenses: DamageDefense[];
   vulnerabilities: DamageVulnerability[];
   immunities: AttackSource[];
+  /** Источники, от которых карта запрещает любые Маркеры Эффекта. */
+  blocksAllMarkerSources?: AttackSource[];
   /** «Техника»: машина с особыми защитными правилами. */
   technique?: boolean;
   /** «Регенерация» — уровень 1–2. */
