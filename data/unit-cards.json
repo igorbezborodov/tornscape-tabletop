@@ -40138,6 +40138,154 @@
         "Small red gems set into the movement medallion frames (one by ШАГ, two by БЕГ) were treated as decoration, not time markers.",
         "No «Линейная Пехота» keyword, so size is null."
       ]
+    },
+    {
+      "slug": "tos_batar",
+      "catalogName": "Тос-Батар",
+      "name": "Тос-Батар",
+      "health": 17,
+      "defenseDice": 1,
+      "agilityDice": null,
+      "moveStep": 1,
+      "moveRun": 2,
+      "size": "big",
+      "faith": [
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР ПИЛОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [
+            "Кровотечение"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 2,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ПОДНЯТЬ НА ПЛАТФОРМУ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Выберите одного Пехотного (не Крупного) союзника в пределах 1 Гексона или находящегося на платформе. Поместите его на платформу или с платформы на игровое поле в пределах дистанции 1 Гексон."
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ПЕРЕГРУЗКА",
+          "text": "Может заявить Перегрузку перед Действием Удар Пилой: эта атака получает правило Рассечение. За каждый итоговый выпавший критический успех в первичном броске теряет 2 жизни."
+        },
+        {
+          "name": "ЖИВАЯ СТЕНА",
+          "text": "Миниатюра со способностью Живая Стена дает Укрытие пехотным союзным Миниатюрам в смежных от себя Гексах, подобно элементам Ландшафта, дающим укрытие."
+        },
+        {
+          "name": "ПРОЖОРЛИВОЕ БРЮХО",
+          "text": "Начиная со второго хода, в начале хода получает статус Голод, даже если в прошлом ходу имел статус Разгул."
+        },
+        {
+          "name": "ВЫСОКАЯ ПЛАТФОРМА (I)",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Хограм",
+        "Брумгар",
+        "Воин",
+        "Пила"
+      ],
+      "notes": [
+        "Faith emblem is the red flame disc, read as destruction.",
+        "The top shield shows one white defense die and no green agility die; agilityDice is null.",
+        "УДАР ПИЛОЙ: range 1, damage 3, dice 3 red / 1 black; the red blood-drop arrow is read as Кровотечение.",
+        "ПОДНЯТЬ НА ПЛАТФОРМУ: one infantry (not large) ally within 1 hexson or on the platform; the left hexagon prints no range value.",
+        "ВЫСОКАЯ ПЛАТФОРМА (I) is banner-only; level I carries one infantry ally.",
+        "No size keyword printed; big follows from the howdah platform and the 17-HP / 1-2 movement profile."
+      ]
     }
   ]
 }

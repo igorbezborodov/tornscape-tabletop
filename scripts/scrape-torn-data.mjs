@@ -25,6 +25,21 @@ await page.waitForTimeout(1200);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * Каталог иногда переименовывает технические слаги. Карточки и эффекты
+ * в репозитории привязаны к старым именам, поэтому при синхронизации
+ * сохраняем канонический локальный слаг.
+ */
+const TECH_ALIASES = {
+  stingray_seeman_two: "stingray_seeman_2",
+  keld_assassin_two: "keld_assassin_2",
+  stosskrieger_two: "stosskrieger_2",
+  stormtrooper_two: "stormtrooper_2",
+  blackthorn_assassin_two: "blackthorn_assassin_2",
+  "enchant weapon": "enchant_weapon",
+};
+const techName = (value) => TECH_ALIASES[value] ?? value;
+
 async function getJson(url) {
   const result = await page.evaluate(async (u) => {
     const response = await fetch(u, { headers: { Accept: "application/json" } });
@@ -76,7 +91,7 @@ for (const domain of domains) {
         // а не порядком элементов в массиве — сохраняем его для сортировки.
         units: (details.available_units ?? []).map((unit) => ({
             id: unit.id,
-            techName: unit.tech_name,
+            techName: techName(unit.tech_name),
             name: unit.name,
             limit: unit.quantity,
             pointCost: unit.point_cost,
@@ -85,7 +100,7 @@ for (const domain of domains) {
             // есть и своя стоимость, и обе стороны карты — сохраняем их тоже.
             requires: (unit.available_units ?? []).map((nested) => ({
               id: nested.id,
-              techName: nested.tech_name,
+              techName: techName(nested.tech_name),
               name: nested.name,
               limit: nested.quantity,
               pointCost: nested.point_cost ?? 0,
@@ -102,7 +117,7 @@ for (const domain of domains) {
           })),
         spells: (details.available_spells ?? []).map((spell) => ({
           id: spell.id,
-          techName: spell.tech_name,
+          techName: techName(spell.tech_name),
           name: spell.name,
           limit: spell.quantity,
           domains: spell.domain_names ?? [],
@@ -111,7 +126,7 @@ for (const domain of domains) {
         })),
         equipment: (details.available_equipment ?? []).map((item) => ({
           id: item.id,
-          techName: item.tech_name,
+          techName: techName(item.tech_name),
           name: item.name,
           limit: item.quantity,
           pointCost: item.point_cost,

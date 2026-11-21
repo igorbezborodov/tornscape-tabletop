@@ -15,9 +15,55 @@ export const summonTemplates: Record<
   | 'heraldOfPrelats'
   | 'valafar'
   | 'kellantra'
-  | 'thicketGuardian',
+  | 'thicketGuardian'
+  | 'veprRazgula',
   RosterUnitInput
 > = {
+  // Обратная сторона карты даёт 3 Жизни, 2 Ловкости, иммунитет к
+  // физическому урону, уязвимость к Эфиру и «Призрачный». У Вепря нет
+  // плиток атак: он проходит сквозь врагов и наносит 2 Жизни броском
+  // 1 красного кубика.
+  veprRazgula: {
+    id: 'summon-vepr-razgula',
+    name: 'Вепрь Разгула',
+    factionSlug: 'broomgar_horde',
+    domain: 'otraaks',
+    faithDomains: ['otraaks'],
+    imageUrl: '/summons/vepr-razgula.png',
+    cardImageUrl: '/summons/vepr-razgula-card.png',
+    size: 'infantry',
+    maxHp: 3,
+    movement: 3,
+    runMovement: 6,
+    defensePool: { defense: 0, agility: 2 },
+    attackTiles: [],
+    keywords: ['Эфирный', 'Зверь'],
+    abilities: [
+      {
+        name: 'РАЗРУШИТЕЛЬНАЯ СУЩНОСТЬ',
+        text: 'Может проходить через врагов. Когда проходит через миниатюру, совершите бросок 1 [красный кубик]; при успехе миниатюра теряет 2 Жизни.',
+      },
+      {
+        name: 'СОВМЕСТНАЯ АКТИВАЦИЯ',
+        text: 'Миниатюры Харгала и Вепря Разгула активируются вместе.',
+      },
+      {
+        name: 'УЯЗВИМОСТЬ К ЭФИРНЫМ АТАКАМ @ УР.1',
+        text: 'Эфирные Атаки @ по нему получают +1 [чёрный кубик]. При получении урона от Эфирной Атаки получает соответствующий Маркер Эффекта.',
+      },
+      {
+        name: 'ИММУНИТЕТ К ФИЗИЧЕСКОМУ УРОНУ',
+        text: 'Миниатюра не получает Урон и игнорирует любые эффекты от физических источников. Не получает Маркер Кровотечение.',
+      },
+      {
+        name: 'ПРИЗРАЧНЫЙ',
+        text: 'Не получает Маркеры Состояния.',
+      },
+    ],
+    canInvestigate: false,
+    canTakeItem: false,
+    points: 0,
+  },
   alraune: {
     id: 'summon-alraune',
     name: 'Альраун, Семя Аэнта',

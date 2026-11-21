@@ -5216,6 +5216,179 @@
         "АТАКА Т'РАГЛА: «Быстрая атака» подписана, но значок — красный круг с рогатым черепом, а не молния.",
         "ЗАЩИТА даёт +1 белый и +1 зелёный кубик."
       ]
+    },
+    {
+      "slug": "khargal",
+      "catalogName": "Харгал",
+      "name": "Харгал Брум'дахан Голос Варгама",
+      "health": 13,
+      "defenseDice": 1,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 6,
+      "size": "largeInfantry",
+      "faith": [
+        "destruction"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР ПИЛОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [
+            "Кровотечение"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ЭФИРНЫЙ ПРИЗЫВ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Призвать миниатюру Вепрь Разгула. Предел: 2"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ПЕРЕГРУЗКА",
+          "text": "Может заявить Перегрузку перед Действием Удар Пилой: эта атака получает правило Рассечение. За каждый итоговый выпавший критический успех в первичном броске теряет 2 жизни."
+        },
+        {
+          "name": "ЗАЩИТА ОТ ЭФИРА @ УРОВЕНЬ 2",
+          "text": "+2 белый кубик при Бросках Защиты от Эфирных Атак @. Не получает Маркер Эффекта от Эфирных Атак."
+        },
+        {
+          "name": "СЛУЧАЙНЫЕ ЭФИРНАЦИИ",
+          "text": "Ярость, Прикосновение Хаоса, Великий Пир, Разжигание Голода, Эфирный Топот."
+        },
+        {
+          "name": "ЛЮТЫЙ ГОЛОД",
+          "text": ""
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": ""
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Хограм",
+        "Брумгар",
+        "Персонаж",
+        "Проводник Эфира",
+        "Пила"
+      ],
+      "notes": [
+        "Faith emblem is the red flame disc, read as destruction.",
+        "УДАР ПИЛОЙ: range 3, damage 2, dice 3 red / 1 black / 1 green; the red blood-drop arrow is read as Кровотечение.",
+        "ЭФИРНЫЙ ПРИЗЫВ: summons Вепрь Разгула, limit 2; the summon has its own card and is not a roster unit.",
+        "СЛУЧАЙНЫЕ ЭФИРНАЦИИ: пять карт (Ярость, Прикосновение Хаоса, Великий Пир, Разжигание Голода, Эфирный Топот); в начале Хода открывается верхняя карта, её действия добавляются к действиям Харгала, в конце Хода карта возвращается в колоду.",
+        "ЛЮТЫЙ ГОЛОД and ВЕТЕРАН are banner-only abilities with no printed rules text.",
+        "No size keyword printed; size set to largeInfantry from the Хограм family (Курош, Гар-Дайчин).",
+        "Faction chips ОТРАКС/ВАРГАТ at the bottom are not keywords."
+      ]
     }
   ]
 }

@@ -984,6 +984,7 @@ const standardKindOf = (name: string): ActionKind | null => {
   }
   if (lower.includes('уйти под землю')) return 'burrow';
   if (lower.includes('выйти на поверхность')) return 'surface';
+  if (lower.includes('эфирный призыв')) return 'summon';
   if (lower.includes('открыть') && lower.includes('врата')) return 'summon';
   // «ПРИЗЫВ» Великого Аэнта и «ПРИЗЫВ АЛЬРАУНА» Брам'мна.
   if (lower === 'призыв' || lower.includes('призыв альрауна')) return 'summon';
@@ -1110,10 +1111,12 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
       ? 'succubus'
       : /альраун|семя аэнта/i.test(summonName ?? '')
         ? 'alraune'
-        : null;
+        : /вепрь\s+разгула/i.test(summonName ?? '')
+          ? 'veprRazgula'
+          : null;
   const summonLimit = Number(
-    description.match(/Лимит\s*:\s*(\d+)/i)?.[1] ??
-      (summonKind === 'alraune' ? 2 : 1),
+    description.match(/(?:Лимит|Предел)\s*:\s*(\d+)/i)?.[1] ??
+      (summonKind === 'alraune' || summonKind === 'veprRazgula' ? 2 : 1),
   );
   const summonFaithRed = Number(
     description.match(/Стоимость\s*:\s*(\d+)\s*красн/i)?.[1] ?? 0,
@@ -1148,9 +1151,11 @@ export const cardActionToTile = (action: RosterUnitAction): ActionTile => {
               ? 'Мародер'
               : summonKind === 'succubus'
                 ? 'Суккуб'
-                : 'Альраун, Семя Аэнта',
+                : summonKind === 'veprRazgula'
+                  ? 'Вепрь Разгула'
+                  : 'Альраун, Семя Аэнта',
           limit: Number.isFinite(summonLimit) ? summonLimit : 1,
-          ...(summonKind === 'alraune'
+          ...(summonKind === 'alraune' || summonKind === 'veprRazgula'
             ? {
                 dependsOnSource: false,
                 upkeepAmount: 0,

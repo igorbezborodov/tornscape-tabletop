@@ -34,7 +34,7 @@ const main = async () => {
     "каталог загружен",
     catalog.payload?.domains === 4 &&
       catalog.payload?.factions === 9 &&
-      catalog.payload?.heroes === 28,
+      catalog.payload?.heroes === 29,
     `${catalog.payload?.units} юнитов, ${catalog.payload?.spells} заклинаний`,
   );
   check(

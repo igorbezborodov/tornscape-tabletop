@@ -11,7 +11,7 @@ import {
   unitFootprint,
 } from './footprint';
 import { deployedUnits } from './unitFactory';
-import { hasAbility } from './abilities';
+import { hasAbility, hasKeyword } from './abilities';
 
 /** Поля состояния, нужные особым Действиям. */
 type SpecialActionState = {
@@ -42,11 +42,14 @@ export type SpecialActionCategory =
   /** «Вдохновение»: +1 красный кубик союзникам до конца Хода. */
   | 'inspire'
   /** «Восстановление»: лечение себя за X Веры и X красных кубиков. */
-  | 'restore';
+  | 'restore'
+  /** «Случайные Эфирнации»: действия открытой карты Харгала. */
+  | 'ethermation';
 
 export const specialActionCategory = (
   tile: ActionTile,
 ): SpecialActionCategory | null => {
+  if (tile.ethermation) return 'ethermation';
   const name = tile.name.toUpperCase();
   if (/ИСЦЕЛЕНИЕ|ИСЦЕЛЯЮЩИЙ СВЕТ|ПЕРЕВЯЗКА|ЛЕЧЕНИЕ НЕ-ЖИЗНИ|РЕМОНТ МАШИН/i.test(name)) {
     return 'heal';
@@ -172,6 +175,32 @@ export const specialActionTargets = (
       !target.dead &&
       target.hp > 0,
   );
+  if (category === 'ethermation' && tile.ethermation) {
+    const meta = tile.ethermation;
+    const range = Math.max(1, specialActionRange(tile));
+    if (meta.target === 'enemy') {
+      return enemies.filter(
+        enemy => unitDistance(unit, enemy, state.hexsonCenters) <= range,
+      );
+    }
+    if (meta.target === 'vepr') {
+      return allies.filter(
+        ally =>
+          /ВЕПРЬ РАЗГУЛА/i.test(ally.name) &&
+          ally.reactivations < 1 &&
+          unitDistance(unit, ally, state.hexsonCenters) <= range,
+      );
+    }
+    return allies.filter(
+      ally =>
+        ally.id !== unit.id &&
+        hasKeyword(ally, 'БРУМГАР') &&
+        unitDistance(unit, ally, state.hexsonCenters) <= range &&
+        (meta.card !== 'fury' ||
+          meta.tier === 1 ||
+          ally.attackTiles.some(tile2 => tile2.kind === 'meleeAttack')),
+    );
+  }
   if (category === 'damage') {
     const range = specialActionRange(tile);
     return enemies.filter(

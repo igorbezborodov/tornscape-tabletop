@@ -11,6 +11,7 @@ const summonKindByTemplate: Record<string, string> = {
   'summon-thornling': 'thornling',
   'summon-marauder': 'marauder',
   'summon-succubus': 'succubus',
+  'summon-vepr-razgula': 'veprRazgula',
 };
 
 export const makeSummonedUnit = (

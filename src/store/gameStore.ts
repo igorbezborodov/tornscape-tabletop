@@ -179,6 +179,7 @@ import {
   hasUnwieldy,
   hasVisionsOfEther,
   hasWalkingArmor,
+  highPlatformLevel,
   etherActionBlockedByAura,
   inspiringBalladBonus,
   isPanicImmuneWithAura,
@@ -212,6 +213,12 @@ import {
   criticalStateKey,
 } from '../lib/criticalStateEffects';
 import { EQUIPMENT_CATALOG } from '../lib/equipmentCatalog';
+import {
+  ETHERMATION_CARDS,
+  ETHERMATION_SLUGS,
+  ethermationActionTiles,
+  isEthermationTile,
+} from '../lib/ethermations';
 import {
   effectOperationsFor,
   healAmountFromOperations,
@@ -2600,7 +2607,7 @@ const abilityCoverHexsonsFor = (state: GameState, target: Unit): Set<string> => 
       (target.size === 'infantry' || target.size === 'largeInfantry');
     const giant = hasAbility(other, 'ИСПОЛИН');
     const highPlatform =
-      hasAbility(other, 'ВЫСОКАЯ ПЛАТФОРМА (3)') &&
+      highPlatformLevel(other) > 0 &&
       (target.size === 'infantry' || target.size === 'largeInfantry');
     if (!livingWall && !giant && !highPlatform) continue;
     for (const center of unitFootprint(other, state.hexsonCenters).hexsons) {
@@ -4968,6 +4975,14 @@ const autoActivationCompanionsFor = (
       !other.dead,
   );
   const near = (other: Unit) => unitDistance(unit, other, state.hexsonCenters) <= 1;
+  // «Совместная Активация» Харгала и Вепря Разгула: без ограничения
+  // дистанции, они всегда активируются вместе.
+  if (/ВЕПРЬ РАЗГУЛА/i.test(unit.name)) {
+    return ready.filter(other => /ХАРГАЛ/i.test(other.name));
+  }
+  if (/ХАРГАЛ/i.test(unit.name)) {
+    return ready.filter(other => /ВЕПРЬ РАЗГУЛА/i.test(other.name));
+  }
   if (hasAbility(unit, 'БОЕВОЙ ВОЖАК')) {
     return ready
       .filter(other => hasKeyword(other, 'ЗУРБАГ') && near(other))
@@ -11091,6 +11106,18 @@ export const useGameStore = create<GameState>((set, get) => ({
             : unit,
         );
       }
+      // «Случайные Эфирнации»: колода перемешивается перед началом игры.
+      result = result.map(unit => {
+        if (!hasAbility(unit, 'СЛУЧАЙНЫЕ ЭФИРНАЦИИ')) return unit;
+        return {
+          ...unit,
+          ethermationDeck: shuffleCards([...ETHERMATION_SLUGS]),
+          ethermationCard: undefined,
+          temporaryActionTiles: (unit.temporaryActionTiles ?? []).filter(
+            tile => !isEthermationTile(tile),
+          ),
+        };
+      });
       return result;
     };
     activationStartSnapshot = null;
@@ -19627,11 +19654,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           let next = unit;
           // «Лютый Голод»: по правилам Фазы I сначала выдаём Голод тем,
           // кто не был в Разгуле, и только затем снимаем Разгул.
+          // «Прожорливое Брюхо» сильнее: Голод выдаётся даже поверх Разгула.
+          const ravenous = hasAbility(next, 'ПРОЖОРЛИВОЕ БРЮХО');
+          const voracious = hasAbility(next, 'ЛЮТЫЙ ГОЛОД');
           if (
             state.turn >= 2 &&
-            hasAbility(next, 'ЛЮТЫЙ ГОЛОД') &&
-            !next.statuses.includes('rampage') &&
-            !next.statuses.includes('hunger')
+            (ravenous || voracious) &&
+            !next.statuses.includes('hunger') &&
+            (ravenous || !next.statuses.includes('rampage'))
           ) {
             const gained = gainStatus(next, 'hunger');
             next = gained.unit;
@@ -19640,6 +19670,38 @@ export const useGameStore = create<GameState>((set, get) => ({
           const expired = expireStatusesAtStartOfTurn(next);
           next = expired.unit;
           logs.push(...expired.logs);
+
+          // «Случайные Эфирнации»: в начале Хода открываем верхнюю карту
+          // колоды; её действия остаются у миниатюры до конца Хода.
+          if (hasAbility(next, 'СЛУЧАЙНЫЕ ЭФИРНАЦИИ')) {
+            let deck = [...(next.ethermationDeck ?? [])];
+            if (next.ethermationCard) {
+              deck.push(next.ethermationCard);
+            }
+            if (deck.length === 0) deck = shuffleCards([...ETHERMATION_SLUGS]);
+            const card = deck.shift() as
+              | keyof typeof ETHERMATION_CARDS
+              | undefined;
+            const data = card ? ETHERMATION_CARDS[card] : undefined;
+            if (card && data) {
+              const tiles = ethermationActionTiles(card);
+              next = {
+                ...next,
+                ethermationDeck: deck,
+                ethermationCard: card,
+                temporaryActionTiles: [
+                  ...(next.temporaryActionTiles ?? []).filter(
+                    tile => !isEthermationTile(tile),
+                  ),
+                  ...tiles,
+                ],
+              };
+              logs.push(
+                `«Случайные Эфирнации»: «${next.name}» открывает «${data.name}».`,
+              );
+            }
+          }
+
           return {
             ...next,
             activated: false,
@@ -19825,6 +19887,37 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
 
         let unitsNext = scenarioResult.units;
+        const returnedCards: string[] = [];
+        unitsNext = unitsNext.map(unit => {
+          const card = unit.ethermationCard;
+          if (!card) return unit;
+          returnedCards.push(`«${unit.name}» возвращает «${ETHERMATION_CARDS[card as keyof typeof ETHERMATION_CARDS]?.name ?? card}» в колоду Эфирнаций.`);
+          return {
+            ...unit,
+            ethermationDeck: shuffleCards([
+              ...(unit.ethermationDeck ?? []),
+              card,
+            ]),
+            ethermationCard: undefined,
+            temporaryActionTiles: (unit.temporaryActionTiles ?? []).filter(
+              tile => !isEthermationTile(tile),
+            ),
+            coActivationGroupId: unit.coActivationGroupId?.startsWith('ether:')
+              ? undefined
+              : unit.coActivationGroupId,
+          };
+        });
+        if (returnedCards.length > 0) addLogs(returnedCards);
+        unitsNext = unitsNext.map(unit =>
+          unit.temporaryActionTiles
+            ? {
+                ...unit,
+                temporaryActionTiles: unit.temporaryActionTiles.filter(
+                  tile => !tile.id.startsWith('ether:'),
+                ),
+              }
+            : unit,
+        );
         let statsNext = scenarioResult.stats;
         if (state.turn === 3 || state.turn >= MAX_TURNS) {
           const flightLosses = applyHighFlightLosses(
@@ -21978,6 +22071,33 @@ export const useGameStore = create<GameState>((set, get) => ({
         )
       );
     };
+    if (choice.payload?.stage === 'etherHungerDestination') {
+      const allyId = String(choice.payload?.allyId ?? '');
+      const ally = state.units.find(item => item.id === allyId);
+      const [q, r] = optionId.split(',').map(Number);
+      if (
+        !ally ||
+        !Number.isFinite(q) ||
+        !Number.isFinite(r) ||
+        !choice.options.some(option => option.id === optionId) ||
+        !chosenHexIsFree(q!, r!)
+      ) {
+        set({ pendingAbilityChoice: null });
+        log('«Разжигание Голода»: выбранный Гекс больше не доступен.', 'Шаг 6');
+        return;
+      }
+      set({
+        units: state.units.map(item =>
+          item.id === ally.id ? { ...item, position: { q: q!, r: r! } } : item,
+        ),
+        pendingAbilityChoice: null,
+      });
+      log(
+        `«Разжигание Голода»: «${ally.name}» перемещается в ${q},${r}.`,
+        'Шаг 6',
+      );
+      return;
+    }
     if (choice.id === 'relicPlacement') {
       const marker = choice.payload?.marker as ScenarioMarker | undefined;
       const [q, r] = optionId.split(',').map(Number);
@@ -22353,6 +22473,215 @@ export const useGameStore = create<GameState>((set, get) => ({
       const category = tile ? specialActionCategory(tile) : null;
       if (!tile || !category) {
         set({ pendingAbilityChoice: null });
+        return;
+      }
+      if (category === 'ethermation' && tile.ethermation) {
+        const meta = tile.ethermation;
+        const target = state.units.find(item => item.id === optionId);
+        if (!target) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        let units = state.units;
+        const entries: string[] = [];
+        let pending: GameState['pendingAbilityChoice'] = null;
+        let pendingReactivation: GameState['pendingReactivation'] = null;
+
+        if (meta.card === 'fury') {
+          const groupId = `ether:fury:${unit.id}:${state.turn}`;
+          units = units.map(item =>
+            item.id === unit.id || item.id === target.id
+              ? { ...item, coActivationGroupId: groupId }
+              : item,
+          );
+          entries.push(
+            `«Ярость»: «${unit.name}» и «${target.name}» будут активироваться вместе до конца Хода.`,
+          );
+          if (meta.tier >= 2) {
+            const meleeNames = target.attackTiles
+              .filter(item => item.kind === 'meleeAttack')
+              .map(item => item.name);
+            if (meleeNames.length > 0) {
+              const rushTile: ActionTile = {
+                id: `ether:fury-rush:${target.id}`,
+                name: 'ЯРОСТЬ: РЫВОК',
+                kind: 'rush',
+                timeCost: 1,
+                range: 7,
+                pool: { attack: 0, mastery: 0, agility: 0 },
+                rushAttackNames: meleeNames,
+                description:
+                  'Движение на 7 Гексов, затем Атака Ближнего Боя.',
+              };
+              units = units.map(item =>
+                item.id === target.id
+                  ? {
+                      ...item,
+                      temporaryActionTiles: [
+                        ...(item.temporaryActionTiles ?? []).filter(
+                          candidate => candidate.id !== rushTile.id,
+                        ),
+                        rushTile,
+                      ],
+                    }
+                  : item,
+              );
+              entries.push(
+                `«Ярость»: «${target.name}» получает рывок на 7 Гексов и Атаку Ближнего Боя.`,
+              );
+            }
+          }
+          if (meta.tier >= 3) {
+            units = units.map(item =>
+              item.id === target.id
+                ? {
+                    ...item,
+                    meleeAttackBonus: (item.meleeAttackBonus ?? 0) + 1,
+                  }
+                : item,
+            );
+            entries.push(
+              `«Ярость»: «${target.name}» получает +1 красный кубик к Атакам Ближнего Боя до конца Хода.`,
+            );
+          }
+        } else if (meta.card === 'chaos') {
+          let current = target;
+          const dice = Math.max(1, meta.stateDice ?? 1);
+          for (let index = 0; index < dice; index += 1) {
+            const roll = rollStateDie();
+            const applied = addStateMarker(current, roll.marker);
+            current = applied.unit;
+            units = units.map(item =>
+              item.id === target.id ? current : item,
+            );
+            entries.push(
+              applied.applied
+                ? `«Хаос»: Кубик ${roll.face}; «${target.name}» получает «${STATE_MARKER_LABEL[roll.marker]}».`
+                : applied.reason ??
+                    `«Хаос»: Маркер «${STATE_MARKER_LABEL[roll.marker]}» не применён.`,
+            );
+          }
+        } else if (meta.card === 'ether_stomp') {
+          const activatedNow = target.activated;
+          units = units.map(item =>
+            item.id === target.id
+              ? {
+                  ...item,
+                  activated: false,
+                  reactivations: activatedNow
+                    ? item.reactivations + 1
+                    : item.reactivations,
+                }
+              : item,
+          );
+          pendingReactivation = {
+            unitId: target.id,
+            player: target.player,
+          };
+          entries.push(
+            `«Эфирный Топот»: «${target.name}» реактивируется после текущей Активации.`,
+          );
+        } else if (meta.card === 'hunger_kindling') {
+          const gained = gainStatus(target, 'hunger');
+          units = units.map(item =>
+            item.id === target.id ? gained.unit : item,
+          );
+          entries.push(gained.log);
+          const moveRange = Math.max(1, meta.moveRange ?? 2);
+          const profile = movementProfile(
+            { ...state, units },
+            gained.unit,
+          );
+          const destinations = reachableAnchors(
+            gained.unit.position,
+            moveRange,
+            profile.step,
+            profile.isAnchor,
+            profile.canPass,
+            profile.canStop,
+          ).filter(hex => hexKey(hex) !== hexKey(gained.unit.position));
+          if (destinations.length > 0) {
+            pending = {
+              id: 'specialAction',
+              unitId: unit.id,
+              player: unit.player,
+              title: `${tile.name}: Гекс для «${target.name}»`,
+              description:
+                'Выберите, куда переместить союзника после получения статуса Голод.',
+              options: destinations.map(hex => ({
+                id: hexKey(hex),
+                label: `${hex.q},${hex.r}`,
+              })),
+              payload: {
+                stage: 'etherHungerDestination',
+                allyId: target.id,
+                actionId: tile.id,
+              },
+            };
+          } else {
+            entries.push(
+              `«Разжигание Голода»: у «${target.name}» нет доступного места для движения.`,
+            );
+          }
+        } else if (meta.card === 'great_feast') {
+          const count = Math.max(1, meta.targets ?? 1);
+          const candidates = specialActionTargets(state, unit, tile)
+            .filter(item => item.id !== target.id)
+            .sort((a, b) => {
+              const aRampage = a.statuses.includes('rampage') ? 1 : 0;
+              const bRampage = b.statuses.includes('rampage') ? 1 : 0;
+              if (aRampage !== bRampage) return aRampage - bRampage;
+              return b.stateMarkers.length - a.stateMarkers.length;
+            });
+          const affected = [target, ...candidates].slice(0, count);
+          for (const ally of affected) {
+            const current = units.find(item => item.id === ally.id);
+            if (!current) continue;
+            const gained = gainStatus(current, 'rampage');
+            let next = gained.unit;
+            const marker = next.stateMarkers[0];
+            if (marker) next = removeStateMarker(next, marker);
+            units = units.map(item =>
+              item.id === ally.id ? next : item,
+            );
+            entries.push(
+              `«Великий Пир»: «${ally.name}» получает «Разгул»${
+                marker ? ` и теряет Маркер «${STATE_MARKER_LABEL[marker]}»` : ''
+              }.`,
+            );
+          }
+        }
+
+        const actor = units.find(item => item.id === unit.id) ?? unit;
+        units = units.map(item =>
+          item.id === unit.id
+            ? {
+                ...actor,
+                timeMarkers: Math.max(0, actor.timeMarkers - tile.timeCost),
+              }
+            : item,
+        );
+        set({
+          units,
+          pendingAbilityChoice: pending,
+          ...(pendingReactivation ? { pendingReactivation } : {}),
+          activation: state.activation
+            ? {
+                ...state.activation,
+                usage: {
+                  actionIds: [...state.activation.usage.actionIds, tile.id],
+                  attackUsed: state.activation.usage.attackUsed,
+                  timeSpent: state.activation.usage.timeSpent + tile.timeCost,
+                },
+                selectedActionId: null,
+                selectedTargetId: null,
+                targetIds: [],
+                reachable: [],
+              }
+            : null,
+          reachable: [],
+        });
+        addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
         return;
       }
       if (category === 'restore') {
@@ -23354,7 +23683,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             `«${target.name}» поднимается на платформу «${unit.name}».`,
           );
         }
-        if (choice.payload?.stage !== 'platformSecond') {
+        if (
+          choice.payload?.stage !== 'platformSecond' &&
+          highPlatformLevel(unit) !== 1
+        ) {
           const remaining = specialActionTargets(
             { ...state, units },
             unit,
@@ -24221,7 +24553,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
       if (
         targets.length > 0 &&
-        ['heal', 'damage', 'swap', 'reactivate', 'moveAlly', 'cleanse', 'sacrifice', 'platform'].includes(
+        ['heal', 'damage', 'swap', 'reactivate', 'moveAlly', 'cleanse', 'sacrifice', 'platform', 'ethermation'].includes(
           category ?? '',
         ) &&
         !payCost()
@@ -27361,6 +27693,64 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     units = pushed.units;
     entries.push(...pushed.logs.map(text => ({ text, step: 'Шаг 7' })));
+
+    // «Разрушительная Сущность» Вепря Разгула: при проходе сквозь врага
+    // бросается 1 красный кубик; при успехе враг теряет 2 Жизни.
+    if (
+      hasAbility(unit, 'РАЗРУШИТЕЛЬНАЯ СУЩНОСТЬ') &&
+      tile.kind !== 'leap'
+    ) {
+      const passed = new Set<string>();
+      for (const anchor of path.slice(1)) {
+        const footprint = footprintAt(unit, anchor, state.hexsonCenters);
+        for (const enemy of deployedUnits(units)) {
+          if (
+            enemy.player === unit.player ||
+            enemy.dead ||
+            enemy.hp <= 0 ||
+            passed.has(enemy.id)
+          ) {
+            continue;
+          }
+          if (
+            !footprintsOverlap(
+              footprint,
+              unitFootprint(enemy, state.hexsonCenters),
+            )
+          ) {
+            continue;
+          }
+          passed.add(enemy.id);
+          const roll = rollPool({ attack: 1, agility: 0, mastery: 0 });
+          if (countAnySuccess(roll) > 0) {
+            const applied = damageUnit(
+              { ...state, units, stats },
+              enemy.id,
+              2,
+              {
+                sourceName: 'Разрушительная Сущность',
+                deferToWindow: false,
+                fromAttack: false,
+              },
+            );
+            units = applied.units;
+            stats = applied.stats;
+            entries.push(
+              ...applied.logs.map(text => ({ text, step: 'Шаг 7' })),
+            );
+            entries.push({
+              text: `«Разрушительная Сущность»: «${unit.name}» проходит сквозь «${enemy.name}», ${describeDice(roll)} — цель теряет 2 Жизни.`,
+              step: 'Шаг 7',
+            });
+          } else {
+            entries.push({
+              text: `«Разрушительная Сущность»: «${unit.name}» проходит сквозь «${enemy.name}», ${describeDice(roll)} — успехов нет.`,
+              step: 'Шаг 7',
+            });
+          }
+        }
+      }
+    }
 
     const destinationFootprint = footprintAt(
       moved,

@@ -333,6 +333,19 @@ export type ActionTile = {
   cleave?: boolean;
   /** «Крылья Ветра»: рассеять все дымовые и ядовитые облака. */
   dispelClouds?: boolean;
+  /** Карта Случайной Эфирнации: слаг карты и уровень действия. */
+  ethermation?: {
+    card: string;
+    tier: number;
+    /** Тип цели: союзник-Брумгар, враг или Вепрь Разгула. */
+    target: 'broomgarAlly' | 'enemy' | 'vepr';
+    /** Сколько союзников затронуть (Великий Пир). */
+    targets?: number;
+    /** Дальность перемещения союзника (Разжигание Голода). */
+    moveRange?: number;
+    /** Сколько Кубиков Состояний бросить (Хаос). */
+    stateDice?: number;
+  };
   description?: string;
 };
 
@@ -578,6 +591,10 @@ export type Unit = {
   pendingDeathSave?: PendingDeathSave;
   /** Временные Плитки Действий, добавленные Картой Бога. */
   temporaryActionTiles?: ActionTile[];
+  /** «Случайные Эфирнации»: оставшаяся колода карт. */
+  ethermationDeck?: string[];
+  /** «Случайные Эфирнации»: карта, открытая в текущем Ходу. */
+  ethermationCard?: string;
   /** «Воля Света»/«Укрепить Доспех»: бонус Защиты против видов урона. */
   defenseBonusVsType?: Partial<Record<DamageType, number>>;
   /** Иммунитет к видам урона от Карт Богов до конца Активации. */

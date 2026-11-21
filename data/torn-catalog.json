@@ -1,6 +1,6 @@
 {
   "source": "https://armybuilder.torn-world.com",
-  "scrapedAt": "2026-10-27T11:12:19.287Z",
+  "scrapedAt": "2026-11-21T05:47:14.567Z",
   "formats": [
     {
       "id": 3,
@@ -3849,19 +3849,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/gerrilyas_musketeer.webp"
                 },
                 {
-                  "id": 101,
-                  "techName": "stingray_seeman_2",
-                  "name": "Матрос \"Ската\" с пистолем",
-                  "limit": 4,
-                  "pointCost": 14,
-                  "weight": 140,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/stingray_seeman_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/stingray_seeman_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stingray_seeman_2.webp"
-                },
-                {
                   "id": 102,
                   "techName": "stingray_seeman_1",
                   "name": "Матрос \"Ската\" с гарпуном",
@@ -4133,6 +4120,19 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 281,
+                  "techName": "stingray_seeman_2",
+                  "name": "Матрос \"Ската\" с пистолем",
+                  "limit": 4,
+                  "pointCost": 14,
+                  "weight": 140,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/stingray_seeman_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/stingray_seeman_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stingray_seeman_two.webp"
                 }
               ],
               "spells": [
@@ -4743,19 +4743,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/gerrilyas_musketeer.webp"
                 },
                 {
-                  "id": 101,
-                  "techName": "stingray_seeman_2",
-                  "name": "Матрос \"Ската\" с пистолем",
-                  "limit": 2,
-                  "pointCost": 14,
-                  "weight": 140,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/stingray_seeman_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/stingray_seeman_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stingray_seeman_2.webp"
-                },
-                {
                   "id": 102,
                   "techName": "stingray_seeman_1",
                   "name": "Матрос \"Ската\" с гарпуном",
@@ -5027,6 +5014,19 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 281,
+                  "techName": "stingray_seeman_2",
+                  "name": "Матрос \"Ската\" с пистолем",
+                  "limit": 2,
+                  "pointCost": 14,
+                  "weight": 140,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/stingray_seeman_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/stingray_seeman_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stingray_seeman_two.webp"
                 }
               ],
               "spells": [
@@ -5637,19 +5637,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/gerrilyas_musketeer.webp"
                 },
                 {
-                  "id": 101,
-                  "techName": "stingray_seeman_2",
-                  "name": "Матрос \"Ската\" с пистолем",
-                  "limit": 2,
-                  "pointCost": 14,
-                  "weight": 140,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/stingray_seeman_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/stingray_seeman_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stingray_seeman_2.webp"
-                },
-                {
                   "id": 102,
                   "techName": "stingray_seeman_1",
                   "name": "Матрос \"Ската\" с гарпуном",
@@ -5921,6 +5908,19 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 281,
+                  "techName": "stingray_seeman_2",
+                  "name": "Матрос \"Ската\" с пистолем",
+                  "limit": 2,
+                  "pointCost": 14,
+                  "weight": 140,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/stingray_seeman_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/stingray_seeman_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stingray_seeman_two.webp"
                 }
               ],
               "spells": [
@@ -6574,7 +6574,7 @@
                   "pointCost": 22,
                   "weight": 10220,
                   "requires": [],
-                  "uniqKey": "rob",
+                  "uniqKey": "",
                   "image": "https://assets.torn-world.com/images/units/arrag_nalk.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/arrag_nalk.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/arrag_nalk.webp"
@@ -7246,7 +7246,7 @@
                   "pointCost": 22,
                   "weight": 10220,
                   "requires": [],
-                  "uniqKey": "rob",
+                  "uniqKey": "",
                   "image": "https://assets.torn-world.com/images/units/arrag_nalk.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/arrag_nalk.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/arrag_nalk.webp"
@@ -14941,7 +14941,7 @@
                   "pointCost": 22,
                   "weight": 10220,
                   "requires": [],
-                  "uniqKey": "rob",
+                  "uniqKey": "",
                   "image": "https://assets.torn-world.com/images/units/arrag_nalk.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/arrag_nalk.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/arrag_nalk.webp"
@@ -15023,6 +15023,19 @@
                   "image": "https://assets.torn-world.com/images/units/zurbag_wing_swords.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_wing_swords.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_wing_swords.webp"
+                },
+                {
+                  "id": 284,
+                  "techName": "tos_batar",
+                  "name": "Тос-Батар",
+                  "limit": 2,
+                  "pointCost": 43,
+                  "weight": 43,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/tos_batar.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/tos_batar.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/tos_batar.webp"
                 }
               ],
               "spells": [
@@ -15621,7 +15634,7 @@
                   "pointCost": 22,
                   "weight": 10220,
                   "requires": [],
-                  "uniqKey": "rob",
+                  "uniqKey": "",
                   "image": "https://assets.torn-world.com/images/units/arrag_nalk.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/arrag_nalk.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/arrag_nalk.webp"
@@ -15768,6 +15781,19 @@
                   "image": "https://assets.torn-world.com/images/units/hronk_hrumm.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/hronk_hrumm.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hronk_hrumm.webp"
+                },
+                {
+                  "id": 284,
+                  "techName": "tos_batar",
+                  "name": "Тос-Батар",
+                  "limit": 1,
+                  "pointCost": 43,
+                  "weight": 43,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/tos_batar.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/tos_batar.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/tos_batar.webp"
                 }
               ],
               "spells": [
@@ -16176,6 +16202,1015 @@
                   "image": "https://assets.torn-world.com/images/equipment/ring_of_resistance.webp"
                 }
               ]
+            },
+            {
+              "id": 36,
+              "techName": "khargal",
+              "name": "Харгал",
+              "nameEn": "Khargal",
+              "pointCost": 30,
+              "image": "https://assets.torn-world.com/images/heroes/khargal.webp",
+              "cardImage": "https://assets.torn-world.com/images/cards/heroes/khargal.webp",
+              "cardBackImage": "https://assets.torn-world.com/images/cards/heroes/back_images/khargal.webp",
+              "weight": 11,
+              "units": [
+                {
+                  "id": 263,
+                  "techName": "hrumm",
+                  "name": "Хрумм Старый Налетчик",
+                  "limit": 1,
+                  "pointCost": 24,
+                  "weight": 24,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hrumm.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hrumm.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hrumm.webp"
+                },
+                {
+                  "id": 45,
+                  "techName": "taorgas_blades",
+                  "name": "Таоргас с Клинками",
+                  "limit": 1,
+                  "pointCost": 39,
+                  "weight": 10390,
+                  "requires": [],
+                  "uniqKey": "taorgas",
+                  "image": "https://assets.torn-world.com/images/units/taorgas_blades.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/taorgas_blades.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/taorgas_blades.webp"
+                },
+                {
+                  "id": 46,
+                  "techName": "taorgas_hammer",
+                  "name": "Таоргас с Молотом",
+                  "limit": 1,
+                  "pointCost": 45,
+                  "weight": 10450,
+                  "requires": [],
+                  "uniqKey": "taorgas",
+                  "image": "https://assets.torn-world.com/images/units/taorgas_hammer.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/taorgas_hammer.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/taorgas_hammer.webp"
+                },
+                {
+                  "id": 43,
+                  "techName": "gatarkhin_blades",
+                  "name": "Гатархин, убийца",
+                  "limit": 1,
+                  "pointCost": 33,
+                  "weight": 10330,
+                  "requires": [],
+                  "uniqKey": "gatarkhin",
+                  "image": "https://assets.torn-world.com/images/units/gatarkhin_blades.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/gatarkhin_blades.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/gatarkhin_blades.webp"
+                },
+                {
+                  "id": 44,
+                  "techName": "gatarkhin_glaive",
+                  "name": "Гатархин, дуэлянт",
+                  "limit": 1,
+                  "pointCost": 35,
+                  "weight": 10350,
+                  "requires": [],
+                  "uniqKey": "gatarkhin",
+                  "image": "https://assets.torn-world.com/images/units/gatarkhin_glaive.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/gatarkhin_glaive.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/gatarkhin_glaive.webp"
+                },
+                {
+                  "id": 108,
+                  "techName": "boiler_soup",
+                  "name": "Котел с Супом из Бул-Рагвы, Трав и мяса Виверны",
+                  "limit": 2,
+                  "pointCost": 3,
+                  "weight": 3,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/boiler_soup.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/boiler_soup.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/boiler_soup.webp"
+                },
+                {
+                  "id": 109,
+                  "techName": "boiler_fish",
+                  "name": "Котел с Рыбой, Лосось-Огневик с Мандрой",
+                  "limit": 2,
+                  "pointCost": 3,
+                  "weight": 5,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/boiler_fish.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/boiler_fish.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/boiler_fish.webp"
+                },
+                {
+                  "id": 110,
+                  "techName": "boiler_sausage",
+                  "name": "Котел с Колбасами из мяса Буртага под Жгун-перцем",
+                  "limit": 2,
+                  "pointCost": 3,
+                  "weight": 7,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/boiler_sausage.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/boiler_sausage.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/boiler_sausage.webp"
+                },
+                {
+                  "id": 111,
+                  "techName": "hogrim_shaktan_spear",
+                  "name": "Шактан с Трезубцем",
+                  "limit": 2,
+                  "pointCost": 55,
+                  "weight": 55,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hogrim_shaktan_spear.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hogrim_shaktan_spear.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hogrim_shaktan_spear.webp"
+                },
+                {
+                  "id": 112,
+                  "techName": "hogrim_shaktan_gun",
+                  "name": "Шактан с Ручницей",
+                  "limit": 2,
+                  "pointCost": 48,
+                  "weight": 48,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hogrim_shaktan_gun.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hogrim_shaktan_gun.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hogrim_shaktan_gun.webp"
+                },
+                {
+                  "id": 113,
+                  "techName": "hogrim_daichin_spear",
+                  "name": "Дайчин Знаменосец",
+                  "limit": 1,
+                  "pointCost": 27,
+                  "weight": 27,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hogrim_daichin_spear.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hogrim_daichin_spear.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hogrim_daichin_spear.webp"
+                },
+                {
+                  "id": 114,
+                  "techName": "hogrim_daichin_maul",
+                  "name": "Дайчин с Булавой",
+                  "limit": 2,
+                  "pointCost": 35,
+                  "weight": 35,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hogrim_daichin_maul.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hogrim_daichin_maul.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hogrim_daichin_maul.webp"
+                },
+                {
+                  "id": 115,
+                  "techName": "hogrim_daichin_cleavers",
+                  "name": "Дайчин с Тесаками",
+                  "limit": 3,
+                  "pointCost": 30,
+                  "weight": 30,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hogrim_daichin_cleavers.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hogrim_daichin_cleavers.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hogrim_daichin_cleavers.webp"
+                },
+                {
+                  "id": 117,
+                  "techName": "hogrim_yargochin_maul",
+                  "name": "Яргачин с Булавой",
+                  "limit": 2,
+                  "pointCost": 35,
+                  "weight": 35,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hogrim_yargochin_maul.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hogrim_yargochin_maul.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hogrim_yargochin_maul.webp"
+                },
+                {
+                  "id": 118,
+                  "techName": "hogrim_tsereg_axe",
+                  "name": "Церег с Тесаком",
+                  "limit": 2,
+                  "pointCost": 25,
+                  "weight": 25,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hogrim_tsereg_axe.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hogrim_tsereg_axe.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hogrim_tsereg_axe.webp"
+                },
+                {
+                  "id": 119,
+                  "techName": "hogrim_mutsereg_axe",
+                  "name": "Муцерег с Секирой",
+                  "limit": 2,
+                  "pointCost": 31,
+                  "weight": 31,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hogrim_mutsereg_axe.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hogrim_mutsereg_axe.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hogrim_mutsereg_axe.webp"
+                },
+                {
+                  "id": 120,
+                  "techName": "hogrim_mutsereg_cleavers",
+                  "name": "Муцерег с Топорами",
+                  "limit": 2,
+                  "pointCost": 30,
+                  "weight": 30,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hogrim_mutsereg_cleavers.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hogrim_mutsereg_cleavers.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hogrim_mutsereg_cleavers.webp"
+                },
+                {
+                  "id": 121,
+                  "techName": "gahai_spear",
+                  "name": "Гахай с Рогатиной",
+                  "limit": 3,
+                  "pointCost": 20,
+                  "weight": 20,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/gahai_spear.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/gahai_spear.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/gahai_spear.webp"
+                },
+                {
+                  "id": 122,
+                  "techName": "gahai_boomerang",
+                  "name": "Гахай с Бумерангом",
+                  "limit": 2,
+                  "pointCost": 22,
+                  "weight": 22,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/gahai_boomerang.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/gahai_boomerang.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/gahai_boomerang.webp"
+                },
+                {
+                  "id": 123,
+                  "techName": "zurbag_butcher",
+                  "name": "Зурбаг Мясник",
+                  "limit": 3,
+                  "pointCost": 11,
+                  "weight": 11,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zurbag_butcher.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_butcher.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_butcher.webp"
+                },
+                {
+                  "id": 124,
+                  "techName": "bibar_boptir_bombard",
+                  "name": "Бибар-Батыр с Бомбардой",
+                  "limit": 1,
+                  "pointCost": 45,
+                  "weight": 45,
+                  "requires": [],
+                  "uniqKey": "bibar",
+                  "image": "https://assets.torn-world.com/images/units/bibar_boptir_bombard.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/bibar_boptir_bombard.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/bibar_boptir_bombard.webp"
+                },
+                {
+                  "id": 125,
+                  "techName": "bibar_boptir_axe",
+                  "name": "Бибар-Батыр с Топорами",
+                  "limit": 1,
+                  "pointCost": 36,
+                  "weight": 36,
+                  "requires": [],
+                  "uniqKey": "bibar",
+                  "image": "https://assets.torn-world.com/images/units/bibar_boptir_axe.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/bibar_boptir_axe.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/bibar_boptir_axe.webp"
+                },
+                {
+                  "id": 126,
+                  "techName": "gahai_sling",
+                  "name": "Гахай с Пращей",
+                  "limit": 2,
+                  "pointCost": 22,
+                  "weight": 22,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/gahai_sling.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/gahai_sling.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/gahai_sling.webp"
+                },
+                {
+                  "id": 127,
+                  "techName": "hogrim_tsereg_maul",
+                  "name": "Церег с Булавой",
+                  "limit": 2,
+                  "pointCost": 26,
+                  "weight": 26,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hogrim_tsereg_maul.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hogrim_tsereg_maul.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hogrim_tsereg_maul.webp"
+                },
+                {
+                  "id": 116,
+                  "techName": "hogrim_yargochin_sword",
+                  "name": "Яргачин с Мечем",
+                  "limit": 2,
+                  "pointCost": 34,
+                  "weight": 34,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hogrim_yargochin_sword.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hogrim_yargochin_sword.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hogrim_yargochin_sword.webp"
+                },
+                {
+                  "id": 179,
+                  "techName": "boyd",
+                  "name": "Бойд Великолепный",
+                  "limit": 1,
+                  "pointCost": 18,
+                  "weight": 10180,
+                  "requires": [],
+                  "uniqKey": "",
+                  "image": "https://assets.torn-world.com/images/units/boyd.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/boyd.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/boyd.webp"
+                },
+                {
+                  "id": 180,
+                  "techName": "zurbag_devastator",
+                  "name": "Зурбаг Разоритель",
+                  "limit": 3,
+                  "pointCost": 15,
+                  "weight": 15,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zurbag_devastator.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_devastator.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_devastator.webp"
+                },
+                {
+                  "id": 181,
+                  "techName": "zurbag_conqueror",
+                  "name": "Зурбаг Покоритель",
+                  "limit": 3,
+                  "pointCost": 19,
+                  "weight": 19,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zurbag_conqueror.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_conqueror.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_conqueror.webp"
+                },
+                {
+                  "id": 182,
+                  "techName": "grrokh",
+                  "name": "Гррох, Тень Шактана",
+                  "limit": 1,
+                  "pointCost": 24,
+                  "weight": 24,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/grrokh.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/grrokh.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/grrokh.webp"
+                },
+                {
+                  "id": 183,
+                  "techName": "mul",
+                  "name": "Автоматон \"М.У.Л.\"",
+                  "limit": 1,
+                  "pointCost": 10,
+                  "weight": 10100,
+                  "requires": [],
+                  "uniqKey": "",
+                  "image": "https://assets.torn-world.com/images/units/mul.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/mul.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/mul.webp"
+                },
+                {
+                  "id": 228,
+                  "techName": "zurbag_cook",
+                  "name": "Зурбаг Кашевар",
+                  "limit": 2,
+                  "pointCost": 15,
+                  "weight": 15,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zurbag_cook.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_cook.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_cook.webp"
+                },
+                {
+                  "id": 230,
+                  "techName": "zur_tank",
+                  "name": "Зур-бак",
+                  "limit": 1,
+                  "pointCost": 30,
+                  "weight": 30,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zur_tank.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zur_tank.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zur_tank.webp"
+                },
+                {
+                  "id": 231,
+                  "techName": "zurbag_engineer_sniper",
+                  "name": "Зурбаг Мастер-стрелок",
+                  "limit": 1,
+                  "pointCost": 38,
+                  "weight": 38,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zurbag_engineer_sniper.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_engineer_sniper.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_engineer_sniper.webp"
+                },
+                {
+                  "id": 232,
+                  "techName": "zurbag_engineer",
+                  "name": "Зурбаг Мастер-инженер",
+                  "limit": 1,
+                  "pointCost": 22,
+                  "weight": 22,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zurbag_engineer.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_engineer.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_engineer.webp"
+                },
+                {
+                  "id": 234,
+                  "techName": "zurbag_shooter",
+                  "name": "Зурбаг Застрельщик",
+                  "limit": 3,
+                  "pointCost": 27,
+                  "weight": 27,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zurbag_shooter.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_shooter.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_shooter.webp"
+                },
+                {
+                  "id": 235,
+                  "techName": "hronk_unit",
+                  "name": "Хронк",
+                  "limit": 1,
+                  "pointCost": 28,
+                  "weight": 28,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/hronk_unit.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/hronk_unit.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hronk_unit.webp"
+                },
+                {
+                  "id": 245,
+                  "techName": "arrag_nalk",
+                  "name": "Арраг-Налк Проводник Пустоши",
+                  "limit": 1,
+                  "pointCost": 22,
+                  "weight": 10220,
+                  "requires": [],
+                  "uniqKey": "",
+                  "image": "https://assets.torn-world.com/images/units/arrag_nalk.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/arrag_nalk.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/arrag_nalk.webp"
+                },
+                {
+                  "id": 257,
+                  "techName": "zurbag_wing_bomb",
+                  "name": "Зурбаг Налетчик с бомбой",
+                  "limit": 2,
+                  "pointCost": 22,
+                  "weight": 22,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zurbag_wing_bomb.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_wing_bomb.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_wing_bomb.webp"
+                },
+                {
+                  "id": 229,
+                  "techName": "zurbag_conqueror_twohanded",
+                  "name": "Зурбаг Покоритель",
+                  "limit": 2,
+                  "pointCost": 22,
+                  "weight": 22,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zurbag_conqueror_twohanded.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_conqueror_twohanded.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_conqueror_twohanded.webp"
+                },
+                {
+                  "id": 247,
+                  "techName": "teon",
+                  "name": "Тэон Таинственный Торговец",
+                  "limit": 1,
+                  "pointCost": 23,
+                  "weight": 10230,
+                  "requires": [],
+                  "uniqKey": "",
+                  "image": "https://assets.torn-world.com/images/units/teon.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 233,
+                  "techName": "zurbag_engineer_grenade",
+                  "name": "Зурбаг Мастер-бомбардир",
+                  "limit": 1,
+                  "pointCost": 26,
+                  "weight": 26,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zurbag_engineer_grenade.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_engineer_grenade.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_engineer_grenade.webp"
+                },
+                {
+                  "id": 256,
+                  "techName": "gar_daychin_ripper",
+                  "name": "Гар-Дайчин",
+                  "limit": 2,
+                  "pointCost": 37,
+                  "weight": 37,
+                  "requires": [],
+                  "uniqKey": "",
+                  "image": "https://assets.torn-world.com/images/units/gar_daychin_ripper.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/gar_daychin_ripper.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/gar_daychin_ripper.webp"
+                },
+                {
+                  "id": 258,
+                  "techName": "zurbag_wing_swords",
+                  "name": "Зурбаг Налетчик с мечами",
+                  "limit": 2,
+                  "pointCost": 18,
+                  "weight": 18,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/zurbag_wing_swords.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/zurbag_wing_swords.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/zurbag_wing_swords.webp"
+                },
+                {
+                  "id": 284,
+                  "techName": "tos_batar",
+                  "name": "Тос-Батар",
+                  "limit": 2,
+                  "pointCost": 43,
+                  "weight": 43,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/tos_batar.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/tos_batar.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/tos_batar.webp"
+                }
+              ],
+              "spells": [
+                {
+                  "id": 98,
+                  "techName": "feast_of_zurbags",
+                  "name": "feast_of_zurbags",
+                  "limit": 1,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 0,
+                  "image": "https://assets.torn-world.com/images/spells/feast_of_zurbags.webp"
+                },
+                {
+                  "id": 99,
+                  "techName": "revelry_breakthrough",
+                  "name": "revelry_breakthrough",
+                  "limit": 1,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 0,
+                  "image": "https://assets.torn-world.com/images/spells/revelry_breakthrough.webp"
+                },
+                {
+                  "id": 100,
+                  "techName": "power_of_hooves",
+                  "name": "power_of_hooves",
+                  "limit": 2,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 0,
+                  "image": "https://assets.torn-world.com/images/spells/power_of_hooves.webp"
+                },
+                {
+                  "id": 102,
+                  "techName": "thick_skin",
+                  "name": "thick_skin",
+                  "limit": 3,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 0,
+                  "image": "https://assets.torn-world.com/images/spells/thick_skin.webp"
+                },
+                {
+                  "id": 101,
+                  "techName": "roasting_ritual",
+                  "name": "roasting_ritual",
+                  "limit": 3,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 0,
+                  "image": "https://assets.torn-world.com/images/spells/roasting_ritual.webp"
+                },
+                {
+                  "id": 77,
+                  "techName": "hungry_twin",
+                  "name": "Голодный Близнец",
+                  "limit": 1,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 30,
+                  "image": "https://assets.torn-world.com/images/spells/hungry_twin.webp"
+                },
+                {
+                  "id": 81,
+                  "techName": "spur",
+                  "name": "Подстегнуть",
+                  "limit": 1,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 31,
+                  "image": "https://assets.torn-world.com/images/spells/spur.webp"
+                },
+                {
+                  "id": 80,
+                  "techName": "feast",
+                  "name": "Пир",
+                  "limit": 2,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 32,
+                  "image": "https://assets.torn-world.com/images/spells/feast.webp"
+                },
+                {
+                  "id": 78,
+                  "techName": "vargat_gift",
+                  "name": "Дар Варгата",
+                  "limit": 3,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 33,
+                  "image": "https://assets.torn-world.com/images/spells/vargat_gift.webp"
+                },
+                {
+                  "id": 79,
+                  "techName": "belly_emptying",
+                  "name": "Опустошение Брюха",
+                  "limit": 3,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 34,
+                  "image": "https://assets.torn-world.com/images/spells/belly_emptying.webp"
+                },
+                {
+                  "id": 2,
+                  "techName": "hellfire",
+                  "name": "Адское Пламя",
+                  "limit": 1,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 170,
+                  "image": "https://assets.torn-world.com/images/spells/hellfire.webp"
+                },
+                {
+                  "id": 5,
+                  "techName": "sphere_of_fire",
+                  "name": "Сфера Огня",
+                  "limit": 1,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 180,
+                  "image": "https://assets.torn-world.com/images/spells/sphere_of_fire.webp"
+                },
+                {
+                  "id": 3,
+                  "techName": "fire_rain",
+                  "name": "Огненный Дождь",
+                  "limit": 1,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 210,
+                  "image": "https://assets.torn-world.com/images/spells/fire_rain.webp"
+                },
+                {
+                  "id": 7,
+                  "techName": "shield_of_fire",
+                  "name": "Щит Огня",
+                  "limit": 2,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 230,
+                  "image": "https://assets.torn-world.com/images/spells/shield_of_fire.webp"
+                },
+                {
+                  "id": 6,
+                  "techName": "blindness",
+                  "name": "Слепота",
+                  "limit": 2,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 240,
+                  "image": "https://assets.torn-world.com/images/spells/blindness.webp"
+                },
+                {
+                  "id": 9,
+                  "techName": "rift",
+                  "name": "Разлом",
+                  "limit": 2,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 250,
+                  "image": "https://assets.torn-world.com/images/spells/rift.webp"
+                },
+                {
+                  "id": 10,
+                  "techName": "flaming_earth",
+                  "name": "Пламенная Земля",
+                  "limit": 2,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 260,
+                  "image": "https://assets.torn-world.com/images/spells/flaming_earth.webp"
+                },
+                {
+                  "id": 16,
+                  "techName": "ignition",
+                  "name": "Возгорание",
+                  "limit": 3,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 280,
+                  "image": "https://assets.torn-world.com/images/spells/ignition.webp"
+                },
+                {
+                  "id": 12,
+                  "techName": "current_of_chaos",
+                  "name": "Течение Хаоса",
+                  "limit": 3,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 290,
+                  "image": "https://assets.torn-world.com/images/spells/current_of_chaos.webp"
+                },
+                {
+                  "id": 15,
+                  "techName": "blades_of_flame",
+                  "name": "Клинки Пламени",
+                  "limit": 3,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 300,
+                  "image": "https://assets.torn-world.com/images/spells/blades_of_flame.webp"
+                },
+                {
+                  "id": 11,
+                  "techName": "ray_of_chaos",
+                  "name": "Луч Хаоса",
+                  "limit": 3,
+                  "domains": [
+                    "destruction"
+                  ],
+                  "weight": 310,
+                  "image": "https://assets.torn-world.com/images/spells/ray_of_chaos.webp"
+                }
+              ],
+              "equipment": [
+                {
+                  "id": 5,
+                  "techName": "antidote",
+                  "name": "Противоядие",
+                  "limit": 1,
+                  "pointCost": 1,
+                  "weight": 160,
+                  "image": "https://assets.torn-world.com/images/equipment/antidote.webp"
+                },
+                {
+                  "id": 59,
+                  "techName": "black_lute",
+                  "name": "Черная Лютня",
+                  "limit": 1,
+                  "pointCost": 2,
+                  "weight": 280,
+                  "image": "https://assets.torn-world.com/images/equipment/black_lute.webp"
+                },
+                {
+                  "id": 31,
+                  "techName": "fate_cards",
+                  "name": "Карты Судьбы",
+                  "limit": 1,
+                  "pointCost": 2,
+                  "weight": 230,
+                  "image": "https://assets.torn-world.com/images/equipment/fate_cards.webp"
+                },
+                {
+                  "id": 28,
+                  "techName": "seal_faith",
+                  "name": "Печать Истовой Веры",
+                  "limit": 1,
+                  "pointCost": 2,
+                  "weight": 200,
+                  "image": "https://assets.torn-world.com/images/equipment/seal_faith.webp"
+                },
+                {
+                  "id": 30,
+                  "techName": "shroud_ring",
+                  "name": "Кольцо Покрова",
+                  "limit": 1,
+                  "pointCost": 4,
+                  "weight": 220,
+                  "image": "https://assets.torn-world.com/images/equipment/shroud_ring.webp"
+                },
+                {
+                  "id": 26,
+                  "techName": "will_potion",
+                  "name": "Зелье Воли",
+                  "limit": 1,
+                  "pointCost": 1,
+                  "weight": 180,
+                  "image": "https://assets.torn-world.com/images/equipment/will_potion.webp"
+                },
+                {
+                  "id": 6,
+                  "techName": "frost_potion",
+                  "name": "Зелье Мороза",
+                  "limit": 1,
+                  "pointCost": 1,
+                  "weight": 150,
+                  "image": "https://assets.torn-world.com/images/equipment/frost_potion.webp"
+                },
+                {
+                  "id": 33,
+                  "techName": "belt_strength",
+                  "name": "Пояс Силы",
+                  "limit": 1,
+                  "pointCost": 4,
+                  "weight": 250,
+                  "image": "https://assets.torn-world.com/images/equipment/belt_strength.webp"
+                },
+                {
+                  "id": 34,
+                  "techName": "chaos_grenade",
+                  "name": "Граната Хаоса",
+                  "limit": 1,
+                  "pointCost": 2,
+                  "weight": 260,
+                  "image": "https://assets.torn-world.com/images/equipment/chaos_grenade.webp"
+                },
+                {
+                  "id": 29,
+                  "techName": "aether_compass",
+                  "name": "Эфирный Компас Экспедитора",
+                  "limit": 1,
+                  "pointCost": 2,
+                  "weight": 210,
+                  "image": "https://assets.torn-world.com/images/equipment/aether_compass.webp"
+                },
+                {
+                  "id": 27,
+                  "techName": "clarity_potion",
+                  "name": "Зелье Ясности",
+                  "limit": 1,
+                  "pointCost": 1,
+                  "weight": 190,
+                  "image": "https://assets.torn-world.com/images/equipment/clarity_potion.webp"
+                },
+                {
+                  "id": 2,
+                  "techName": "healing_potion",
+                  "name": "Зелье Исцеления Ран",
+                  "limit": 1,
+                  "pointCost": 2,
+                  "weight": 140,
+                  "image": "https://assets.torn-world.com/images/equipment/healing_potion.webp"
+                },
+                {
+                  "id": 51,
+                  "techName": "planned_ambush",
+                  "name": "Спланированная Засада",
+                  "limit": 1,
+                  "pointCost": 3,
+                  "weight": 121,
+                  "image": "https://assets.torn-world.com/images/equipment/planned_ambush.webp"
+                },
+                {
+                  "id": 62,
+                  "techName": "stasis_pendant",
+                  "name": "Кулон Эфирного Стасиса",
+                  "limit": 1,
+                  "pointCost": 2,
+                  "weight": 197,
+                  "image": "https://assets.torn-world.com/images/equipment/stasis_pendant.webp"
+                },
+                {
+                  "id": 25,
+                  "techName": "warming_potion",
+                  "name": "Согревающее Зелье",
+                  "limit": 1,
+                  "pointCost": 1,
+                  "weight": 170,
+                  "image": "https://assets.torn-world.com/images/equipment/warming_potion.webp"
+                },
+                {
+                  "id": 52,
+                  "techName": "champions_glove",
+                  "name": "Перчатка Чемпиона",
+                  "limit": 1,
+                  "pointCost": 3,
+                  "weight": 122,
+                  "image": "https://assets.torn-world.com/images/equipment/champions_glove.webp"
+                },
+                {
+                  "id": 60,
+                  "techName": "potion_of_purity",
+                  "name": "Зелье Чистоты",
+                  "limit": 1,
+                  "pointCost": 2,
+                  "weight": 195,
+                  "image": "https://assets.torn-world.com/images/equipment/potion_of_purity.webp"
+                },
+                {
+                  "id": 56,
+                  "techName": "assassins_pendant",
+                  "name": "Кулон Убийцы",
+                  "limit": 1,
+                  "pointCost": 3,
+                  "weight": 270,
+                  "image": "https://assets.torn-world.com/images/equipment/assassins_pendant.webp"
+                },
+                {
+                  "id": 32,
+                  "techName": "amulet_divine_gaze",
+                  "name": "Амулет Божественного Взора",
+                  "limit": 1,
+                  "pointCost": 1,
+                  "weight": 240,
+                  "image": "https://assets.torn-world.com/images/equipment/amulet_divine_gaze.webp"
+                },
+                {
+                  "id": 61,
+                  "techName": "ring_of_resistance",
+                  "name": "Кольцо Сопротивления",
+                  "limit": 1,
+                  "pointCost": 2,
+                  "weight": 196,
+                  "image": "https://assets.torn-world.com/images/equipment/ring_of_resistance.webp"
+                },
+                {
+                  "id": 57,
+                  "techName": "wild_force_pendant",
+                  "name": "Кулон Дикой Силы",
+                  "limit": 1,
+                  "pointCost": 3,
+                  "weight": 275,
+                  "image": "https://assets.torn-world.com/images/equipment/wild_force_pendant.webp"
+                }
+              ]
             }
           ]
         }
@@ -16467,19 +17502,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_1.webp"
                 },
                 {
-                  "id": 61,
-                  "techName": "keld_assassin_2",
-                  "name": "Тихий Клинок Кельда",
-                  "limit": 1,
-                  "pointCost": 28,
-                  "weight": 280,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/keld_assassin_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/keld_assassin_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_2.webp"
-                },
-                {
                   "id": 62,
                   "techName": "keld_hunter_claw",
                   "name": "Охотник Кельда",
@@ -16633,6 +17655,19 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 282,
+                  "techName": "keld_assassin_2",
+                  "name": "Тихий Клинок Кельда",
+                  "limit": 1,
+                  "pointCost": 28,
+                  "weight": 280,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/keld_assassin_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/keld_assassin_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_two.webp"
                 }
               ],
               "spells": [
@@ -17456,19 +18491,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_1.webp"
                 },
                 {
-                  "id": 61,
-                  "techName": "keld_assassin_2",
-                  "name": "Тихий Клинок Кельда",
-                  "limit": 1,
-                  "pointCost": 28,
-                  "weight": 280,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/keld_assassin_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/keld_assassin_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_2.webp"
-                },
-                {
                   "id": 62,
                   "techName": "keld_hunter_claw",
                   "name": "Охотник Кельда",
@@ -17674,6 +18696,19 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 282,
+                  "techName": "keld_assassin_2",
+                  "name": "Тихий Клинок Кельда",
+                  "limit": 1,
+                  "pointCost": 28,
+                  "weight": 280,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/keld_assassin_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/keld_assassin_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_two.webp"
                 }
               ],
               "spells": [
@@ -18506,19 +19541,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_1.webp"
                 },
                 {
-                  "id": 61,
-                  "techName": "keld_assassin_2",
-                  "name": "Тихий Клинок Кельда",
-                  "limit": 2,
-                  "pointCost": 28,
-                  "weight": 280,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/keld_assassin_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/keld_assassin_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_2.webp"
-                },
-                {
                   "id": 62,
                   "techName": "keld_hunter_claw",
                   "name": "Охотник Кельда",
@@ -18711,6 +19733,19 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 282,
+                  "techName": "keld_assassin_2",
+                  "name": "Тихий Клинок Кельда",
+                  "limit": 2,
+                  "pointCost": 28,
+                  "weight": 280,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/keld_assassin_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/keld_assassin_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_two.webp"
                 }
               ],
               "spells": [
@@ -19292,19 +20327,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_1.webp"
                 },
                 {
-                  "id": 61,
-                  "techName": "keld_assassin_2",
-                  "name": "Тихий Клинок Кельда",
-                  "limit": 3,
-                  "pointCost": 28,
-                  "weight": 280,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/keld_assassin_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/keld_assassin_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_2.webp"
-                },
-                {
                   "id": 62,
                   "techName": "keld_hunter_claw",
                   "name": "Охотник Кельда",
@@ -19420,6 +20442,19 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 282,
+                  "techName": "keld_assassin_2",
+                  "name": "Тихий Клинок Кельда",
+                  "limit": 3,
+                  "pointCost": 28,
+                  "weight": 280,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/keld_assassin_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/keld_assassin_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/keld_assassin_two.webp"
                 }
               ],
               "spells": [
@@ -20075,19 +21110,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stosskrieger_1.webp"
                 },
                 {
-                  "id": 53,
-                  "techName": "stosskrieger_2",
-                  "name": "Штосскригер с пусковым стрелометом",
-                  "limit": 2,
-                  "pointCost": 43,
-                  "weight": 430,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/stosskrieger_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/stosskrieger_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stosskrieger_2.webp"
-                },
-                {
                   "id": 54,
                   "techName": "stosskrieger_3",
                   "name": "Штосскригер со стрелометом",
@@ -20172,19 +21194,6 @@
                   "image": "https://assets.torn-world.com/images/units/jagdzombie.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/jagdzombie.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/jagdzombie.webp"
-                },
-                {
-                  "id": 104,
-                  "techName": "stormtrooper_2",
-                  "name": "Штурмтрупер с \"Губителем\"",
-                  "limit": 4,
-                  "pointCost": 26,
-                  "weight": 260,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/stormtrooper_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/stormtrooper_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stormtrooper_2.webp"
                 },
                 {
                   "id": 105,
@@ -20340,6 +21349,32 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 285,
+                  "techName": "stosskrieger_2",
+                  "name": "Штосскригер с пусковым стрелометом",
+                  "limit": 2,
+                  "pointCost": 43,
+                  "weight": 430,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/stosskrieger_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/stosskrieger_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stosskrieger_two.webp"
+                },
+                {
+                  "id": 286,
+                  "techName": "stormtrooper_2",
+                  "name": "Штурмтрупер с \"Губителем\"",
+                  "limit": 4,
+                  "pointCost": 26,
+                  "weight": 260,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/stormtrooper_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/stormtrooper_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stormtrooper_two.webp"
                 }
               ],
               "spells": [
@@ -21233,19 +22268,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stosskrieger_1.webp"
                 },
                 {
-                  "id": 53,
-                  "techName": "stosskrieger_2",
-                  "name": "Штосскригер с пусковым стрелометом",
-                  "limit": 2,
-                  "pointCost": 43,
-                  "weight": 430,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/stosskrieger_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/stosskrieger_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stosskrieger_2.webp"
-                },
-                {
                   "id": 54,
                   "techName": "stosskrieger_3",
                   "name": "Штосскригер со стрелометом",
@@ -21330,19 +22352,6 @@
                   "image": "https://assets.torn-world.com/images/units/jagdzombie.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/jagdzombie.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/jagdzombie.webp"
-                },
-                {
-                  "id": 104,
-                  "techName": "stormtrooper_2",
-                  "name": "Штурмтрупер с \"Губителем\"",
-                  "limit": 2,
-                  "pointCost": 26,
-                  "weight": 260,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/stormtrooper_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/stormtrooper_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stormtrooper_2.webp"
                 },
                 {
                   "id": 105,
@@ -21498,6 +22507,32 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 285,
+                  "techName": "stosskrieger_2",
+                  "name": "Штосскригер с пусковым стрелометом",
+                  "limit": 2,
+                  "pointCost": 43,
+                  "weight": 430,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/stosskrieger_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/stosskrieger_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stosskrieger_two.webp"
+                },
+                {
+                  "id": 286,
+                  "techName": "stormtrooper_2",
+                  "name": "Штурмтрупер с \"Губителем\"",
+                  "limit": 2,
+                  "pointCost": 26,
+                  "weight": 260,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/stormtrooper_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/stormtrooper_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stormtrooper_two.webp"
                 }
               ],
               "spells": [
@@ -22352,19 +23387,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/gatarkhin_glaive.webp"
                 },
                 {
-                  "id": 53,
-                  "techName": "stosskrieger_2",
-                  "name": "Штосскригер с пусковым стрелометом",
-                  "limit": 2,
-                  "pointCost": 43,
-                  "weight": 430,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/stosskrieger_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/stosskrieger_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stosskrieger_2.webp"
-                },
-                {
                   "id": 54,
                   "techName": "stosskrieger_3",
                   "name": "Штосскригер со стрелометом",
@@ -22441,19 +23463,6 @@
                   "image": "https://assets.torn-world.com/images/units/kefer_modification_b.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/kefer_modification_b.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/kefer_modification_b.webp"
-                },
-                {
-                  "id": 104,
-                  "techName": "stormtrooper_2",
-                  "name": "Штурмтрупер с \"Губителем\"",
-                  "limit": 2,
-                  "pointCost": 26,
-                  "weight": 260,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/stormtrooper_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/stormtrooper_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stormtrooper_2.webp"
                 },
                 {
                   "id": 105,
@@ -22609,6 +23618,32 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 285,
+                  "techName": "stosskrieger_2",
+                  "name": "Штосскригер с пусковым стрелометом",
+                  "limit": 2,
+                  "pointCost": 43,
+                  "weight": 430,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/stosskrieger_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/stosskrieger_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stosskrieger_two.webp"
+                },
+                {
+                  "id": 286,
+                  "techName": "stormtrooper_2",
+                  "name": "Штурмтрупер с \"Губителем\"",
+                  "limit": 2,
+                  "pointCost": 26,
+                  "weight": 260,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/stormtrooper_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/stormtrooper_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/stormtrooper_two.webp"
                 }
               ],
               "spells": [
@@ -23097,19 +24132,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/defender_seedlings_blackthorn.webp"
                 },
                 {
-                  "id": 156,
-                  "techName": "blackthorn_assassin_2",
-                  "name": "Тихий Клинок Терновника",
-                  "limit": 2,
-                  "pointCost": 26,
-                  "weight": 260,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/blackthorn_assassin_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/blackthorn_assassin_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/blackthorn_assassin_2.webp"
-                },
-                {
                   "id": 157,
                   "techName": "blackthorn_hunter_claw",
                   "name": "Охотник Терновника",
@@ -23368,6 +24390,19 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 283,
+                  "techName": "blackthorn_assassin_2",
+                  "name": "Тихий Клинок Терновника",
+                  "limit": 2,
+                  "pointCost": 26,
+                  "weight": 260,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/blackthorn_assassin_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/blackthorn_assassin_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/blackthorn_assassin_two.webp"
                 }
               ],
               "spells": [
@@ -23991,19 +25026,6 @@
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/defender_seedlings_blackthorn.webp"
                 },
                 {
-                  "id": 156,
-                  "techName": "blackthorn_assassin_2",
-                  "name": "Тихий Клинок Терновника",
-                  "limit": 3,
-                  "pointCost": 26,
-                  "weight": 260,
-                  "requires": [],
-                  "uniqKey": null,
-                  "image": "https://assets.torn-world.com/images/units/blackthorn_assassin_2.webp",
-                  "cardImage": "https://assets.torn-world.com/images/cards/units/blackthorn_assassin_2.webp",
-                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/blackthorn_assassin_2.webp"
-                },
-                {
                   "id": 157,
                   "techName": "blackthorn_hunter_claw",
                   "name": "Охотник Терновника",
@@ -24262,6 +25284,19 @@
                   "image": "https://assets.torn-world.com/images/units/teon.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/teon.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/teon.webp"
+                },
+                {
+                  "id": 283,
+                  "techName": "blackthorn_assassin_2",
+                  "name": "Тихий Клинок Терновника",
+                  "limit": 3,
+                  "pointCost": 26,
+                  "weight": 260,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/blackthorn_assassin_two.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/blackthorn_assassin_two.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/blackthorn_assassin_two.webp"
                 }
               ],
               "spells": [

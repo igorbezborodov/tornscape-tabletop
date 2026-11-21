@@ -85,6 +85,13 @@ export const addStateMarker = (
       reason: `«${unit.name}» — Походное Снаряжение: не получает Маркеры Состояний.`,
     };
   }
+  if (hasAbility(unit, 'ПРИЗРАЧНЫЙ')) {
+    return {
+      unit,
+      applied: false,
+      reason: `«${unit.name}» — «Призрачный»: не получает Маркеры Состояний.`,
+    };
+  }
   if (!canReceiveStateMarker(unit, sourceIsHuge)) {
     return {
       unit,

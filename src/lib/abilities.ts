@@ -31,6 +31,25 @@ export const hasAbility = (unit: Unit, name: string): boolean => {
   return (unit.abilities ?? []).some(ability => normalize(ability.name) === target);
 };
 
+/**
+ * «Высокая Платформа»: уровень в скобках задаёт число пехотных пассажиров.
+ * Карты печатают и арабские цифры (3), и римские (I).
+ */
+export const highPlatformLevel = (unit: Unit): number => {
+  const ability = (unit.abilities ?? []).find(candidate =>
+    normalize(candidate.name).startsWith('ВЫСОКАЯ ПЛАТФОРМА'),
+  );
+  if (!ability) return 0;
+  const value = ability.name.match(/\(([^)]+)\)/)?.[1]?.trim().toUpperCase();
+  if (!value) return 1;
+  const roman = ({ I: 1, II: 2, III: 3, IV: 4, V: 5 } as Record<string, number>)[
+    value
+  ];
+  if (roman) return roman;
+  const numeric = Number.parseInt(value, 10);
+  return Number.isFinite(numeric) && numeric > 0 ? numeric : 1;
+};
+
 /** Есть ли ключевое слово (без учёта регистра и тире). */
 export const hasKeyword = (unit: Unit, keyword: string): boolean => {
   const target = normalize(keyword);

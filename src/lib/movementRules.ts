@@ -87,9 +87,13 @@ export const movementProfile = (
     if (flightLevel(unit) >= 2) return true;
     if (coverAt(footprint) && unit.size !== 'huge' && flightLevel(unit) === 0) return false;
 
+    const ruinous = hasAbility(unit, 'РАЗРУШИТЕЛЬНАЯ СУЩНОСТЬ');
     for (const other of overlapsAt(footprint)) {
-      // Вражеская Миниатюра останавливает проход для всех размеров.
-      if (other.player !== unit.player) return false;
+      // «Разрушительная Сущность» проходит сквозь врагов, нанося им урон.
+      if (other.player !== unit.player) {
+        if (ruinous) continue;
+        return false;
+      }
 
       if (unit.size === 'infantry') continue;
       if (unit.size === 'largeInfantry') {
