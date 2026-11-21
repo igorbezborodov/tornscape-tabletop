@@ -391,6 +391,9 @@ export type DeathSaveAbility = 'zombie' | 'serum';
 export type PendingDeathSave = {
   ability: DeathSaveAbility;
   roll: DieResult[];
+  /** Кто нанёс смертельный удар и был ли он в Ближнем Бою (для «Мародера»). */
+  killerId?: string;
+  killerMelee?: boolean;
 };
 
 export type EquipmentBonuses = {

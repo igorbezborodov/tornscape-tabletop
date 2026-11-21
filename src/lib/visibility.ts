@@ -122,6 +122,8 @@ export type VisibilityResult = {
   hidden: boolean;
   /** Цель в Слепой Зоне атакующего. */
   inBlindZone: boolean;
+  /** Атакующий находится в Слепой Зоне цели. */
+  inDefenderBlindZone: boolean;
 };
 
 /**
@@ -232,7 +234,12 @@ export const canSee = (
   const targetCenter = hexsonOf(target.position, hexsonCenters);
   if (hexKey(attackerCenter) === hexKey(targetCenter)) {
     // В одном Гексоне укрытие между миниатюрами невозможно.
-    return { visible: true, hidden: false, inBlindZone: false };
+    return {
+      visible: true,
+      hidden: false,
+      inBlindZone: false,
+      inDefenderBlindZone: false,
+    };
   }
 
   // Видимость взаимна: Слепая Зона как цели, так и самого стрелка
@@ -256,6 +263,7 @@ export const canSee = (
     visible: !inBlind,
     hidden: attackerHidden,
     inBlindZone: inBlind,
+    inDefenderBlindZone: targetHidden,
   };
 };
 

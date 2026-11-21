@@ -8,6 +8,7 @@ import { isPanicImmune } from '../src/lib/abilities';
 import { resolveAttack, type AttackContext } from '../src/lib/combat';
 import { isMarkerBlockedByAttack, unitProperties } from '../src/lib/effects';
 import { cardActionToTile, type RosterUnitAction } from '../src/lib/rosterRules';
+import { specialActionCost } from '../src/lib/specialActions';
 import { unitFromRoster } from '../src/lib/unitFactory';
 import type {
   ActionTile,
@@ -82,6 +83,29 @@ expect(
 expect(
   tile('torquemad_zealot_unit', 'СТОЛП ОГНЯ').attackWithoutVisibility === true,
   'У «Столпа Огня» не распознана Атака без видимости',
+);
+expect(
+  tile('servidim_shooter', 'ЗАЛП МОЛНИЙ').chain === 'small' &&
+    tile('thunder_guardian_sword', 'УДАР МОЛНИИ').chain === 'small' &&
+    tile('breylon', 'РАЗРЯД МОЛНИИ').chain === 'small' &&
+    tile('exonaut_sword_breylon', 'УДАР МОЛНИИ').chain === 'small' &&
+    tile('exonaut_spear_breylon', 'УДАР МОЛНИИ').chain === 'small' &&
+    tile('ayris', 'ЗАЛП МОЛНИИ').chain === 'small',
+  '«Атака по цепи» с отдельной строкой «Малая» не распознана',
+);
+expect(
+  tile('sharifa', 'КОПЬЁ СВЕТА').cleave === true,
+  'Свойство «Луч» не даёт дополнительные Кубики Атаки за криты',
+);
+const naPristupAction = card('hoakin_de_esperando_rebel').actions!.find(
+  action => action.name === 'НА ПРИСТУП!',
+)!;
+const naPristupCost = specialActionCost(
+  cardActionToTile({ ...naPristupAction, id: 'hoakin:na-pristup' }),
+);
+expect(
+  naPristupCost?.amount === 2 && naPristupCost.domain === 'torgvar',
+  'Стоимость «2 золотой ромб» у «НА ПРИСТУП!» не распознана',
 );
 
 const mentalUnit = unitFromRoster(

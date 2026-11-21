@@ -5773,41 +5773,97 @@ const applyAdvanceAfterAttack = (
   };
 };
 
+/**
+ * «Мародер»: победитель в ближнем бою забирает Маркер, который несла цель.
+ * Возвращает только добавленные записи журнала.
+ */
+const transferCarriedMarkersToMarauder = (
+  state: GameState,
+  victim: Unit,
+  killer: Unit,
+): string[] => {
+  const carried = state.scenarioMarkers.filter(
+    marker => marker.carrierUnitId === victim.id,
+  );
+  if (carried.length === 0) return [];
+  const ids = new Set(carried.map(marker => marker.id));
+  const current = useGameStore.getState();
+  useGameStore.setState({
+    scenarioMarkers: current.scenarioMarkers.map(marker =>
+      ids.has(marker.id)
+        ? {
+            ...marker,
+            carrierUnitId: killer.id,
+            owner: killer.player,
+            position: killer.position,
+          }
+        : marker,
+    ),
+  });
+  return [
+    `«Мародер»: «${killer.name}» забирает Маркер(ы) «${victim.name}»: ${carried
+      .map(marker => marker.artifactId ?? marker.kind)
+      .join(', ')}.`,
+  ];
+};
+
+/**
+ * «Мародер» против трансформации: контролирующий игрок бросает Кубик
+ * Атаки. Успех — Маркер остаётся с новой Миниатюрой; провал — переходит
+ * к Мародеру, убившему цель в ближнем бою.
+ */
+const resolveMarauderTransformation = (
+  state: GameState,
+  victim: Unit,
+  transformed: Unit,
+  killer: Unit | undefined,
+  killerMelee: boolean,
+): string[] => {
+  if (!killer || !killerMelee || !hasAbility(killer, 'МАРОДЕР')) return [];
+  const carried = state.scenarioMarkers.filter(
+    marker => marker.carrierUnitId === victim.id,
+  );
+  if (carried.length === 0) return [];
+  const roll = rollPool({ attack: 1, agility: 0, mastery: 0 });
+  if (countAnySuccess(roll) > 0) {
+    const ids = new Set(carried.map(marker => marker.id));
+    const current = useGameStore.getState();
+    useGameStore.setState({
+      scenarioMarkers: current.scenarioMarkers.map(marker =>
+        ids.has(marker.id)
+          ? {
+              ...marker,
+              carrierUnitId: transformed.id,
+              owner: transformed.player,
+              position: transformed.position,
+            }
+          : marker,
+      ),
+    });
+    return [
+      `«Мародер»: ${describeDice(roll)} — Маркер остаётся с «${transformed.name}».`,
+    ];
+  }
+  return [
+    `«Мародер»: ${describeDice(roll)} — провал, Маркер переходит к Мародеру.`,
+    ...transferCarriedMarkersToMarauder(state, victim, killer),
+  ];
+};
+
 /** Стоимость потерь погибшей миниатюры и её влияние на сценарий. */
 const onUnitDeath = (
   state: GameState,
   unit: Unit,
   killer?: Unit,
+  killerMelee = false,
 ): { units: Unit[]; stats: Record<PlayerId, PlayerScenarioStats>; logs: string[] } => {
   const opponent = otherPlayer(unit.player);
   const logs: string[] = [`«${unit.name}» уничтожена.`];
 
-  // «Мародер»: победитель забирает Маркер, который несла цель.
-  if (killer && hasAbility(killer, 'МАРОДЕР')) {
-    const carried = state.scenarioMarkers.filter(
-      marker => marker.carrierUnitId === unit.id,
-    );
-    if (carried.length > 0) {
-      const ids = new Set(carried.map(marker => marker.id));
-      const current = useGameStore.getState();
-      useGameStore.setState({
-        scenarioMarkers: current.scenarioMarkers.map(marker =>
-          ids.has(marker.id)
-            ? {
-                ...marker,
-                carrierUnitId: killer.id,
-                owner: killer.player,
-                position: killer.position,
-              }
-            : marker,
-        ),
-      });
-      logs.push(
-        `«Мародер»: «${killer.name}» забирает Маркер(ы) «${unit.name}»: ${carried
-          .map(marker => marker.artifactId ?? marker.kind)
-          .join(', ')}.`,
-      );
-    }
+  // «Мародер»: победитель забирает Маркер, который несла цель, только если
+  // убийство совершено в Ближнем Бою.
+  if (killer && killerMelee && hasAbility(killer, 'МАРОДЕР')) {
+    logs.push(...transferCarriedMarkersToMarauder(state, unit, killer));
   }
 
   // «Составная Миниатюра»: Хвост убирается вместе с телом Линдвурма.
@@ -6421,6 +6477,7 @@ const resolveDeathSave = (
   logs: string[],
   suppressDeathSave = false,
   killer?: Unit,
+  killerMelee = false,
 ): {
   units: Unit[];
   stats: Record<PlayerId, PlayerScenarioStats>;
@@ -6435,7 +6492,12 @@ const resolveDeathSave = (
     ? null
     : deathSaveAbilityFor(unit, state.turn);
   if (!ability) {
-    const death = onUnitDeath({ ...state, units, stats }, unit, killer);
+    const death = onUnitDeath(
+      { ...state, units, stats },
+      unit,
+      killer,
+      killerMelee,
+    );
     return {
       units: death.units,
       stats: death.stats,
@@ -6485,6 +6547,8 @@ const resolveDeathSave = (
     const death = onUnitDeath(
       { ...state, units, stats },
       { ...unit, ...turnField },
+      killer,
+      killerMelee,
     );
     return {
       units: death.units,
@@ -6498,7 +6562,11 @@ const resolveDeathSave = (
     hp: 0,
     dead: false,
     ...turnField,
-    pendingDeathSave: { ability, roll },
+    pendingDeathSave: {
+      ability,
+      roll,
+      ...(killer ? { killerId: killer.id, killerMelee } : {}),
+    },
   };
   return {
     units: units.map(item => (item.id === unitId ? pending : item)),
@@ -6587,6 +6655,10 @@ const damageUnit = (
     return { units: state.units, stats: state.stats, logs: [] };
   }
 
+  const killerMelee =
+    Boolean(options.killer) &&
+    options.fromAttack === true &&
+    options.attackKind === 'melee';
   if (
     options.damageType &&
     isImmuneToSources(unitProperties(target), [options.damageType])
@@ -6933,6 +7005,13 @@ const damageUnit = (
       logs: [
         ...logs,
         `«${target.name}» убит критическим уроном и трансформируется в «Альраун, Семя Терновника» под контролем ${playerLabel(options.killer.player)}.`,
+        ...resolveMarauderTransformation(
+          state,
+          target,
+          transformed,
+          options.killer,
+          killerMelee,
+        ),
       ],
     };
   }
@@ -6956,6 +7035,11 @@ const damageUnit = (
         logs: [
           ...logs,
           `«Пилотируемый»: «${target.name}» уничтожен; ${describeDice(roll)} — ${hits} успехов, «${template.name}» погибает.`,
+          ...(options.killer &&
+          killerMelee &&
+          hasAbility(options.killer, 'МАРОДЕР')
+            ? transferCarriedMarkersToMarauder(state, target, options.killer)
+            : []),
         ],
       };
     }
@@ -6971,6 +7055,13 @@ const damageUnit = (
       logs: [
         ...logs,
         `«Пилотируемый»: «${target.name}» уничтожен; ${describeDice(roll)} — «${template.name}» появляется с ${transformedHp} Жизнями.`,
+        ...resolveMarauderTransformation(
+          state,
+          target,
+          pilot,
+          options.killer,
+          killerMelee,
+        ),
       ],
     };
   }
@@ -6993,6 +7084,13 @@ const damageUnit = (
       logs: [
         ...logs,
         `«Трансформация»: «${target.name}» становится Келлантрой, Яростью Леса.`,
+        ...resolveMarauderTransformation(
+          state,
+          target,
+          kellantra,
+          options.killer,
+          killerMelee,
+        ),
       ],
     };
   }
@@ -7029,6 +7127,13 @@ const damageUnit = (
       logs: [
         ...logs,
         `«Несущий Жизнь»: «${target.name}» становится Альрауном под контролем ${playerLabel(options.killer.player)}.`,
+        ...resolveMarauderTransformation(
+          state,
+          target,
+          alraune,
+          options.killer,
+          killerMelee,
+        ),
       ],
     };
   }
@@ -7051,6 +7156,7 @@ const damageUnit = (
     logs,
     Boolean(options.killer && hasAbility(options.killer, 'КРЕПКИЕ ЧЕЛЮСТИ')),
     options.killer,
+    killerMelee,
   );
 };
 
@@ -7933,19 +8039,26 @@ const buildAttackContextFor = (
       hex => state.terrain.get(hexKey(hex))?.type === 'etherCrystals',
     );
   const rangedTarget = tile.kind === 'rangedAttack';
-  const targetVisible = canSeeInState(state, attacker, target).visible;
+  const visibility = canSeeInState(state, attacker, target);
+  const targetVisible = visibility.visible;
+  // «Атака без видимости»: цель в Слепой Зоне не получает «Преимущество
+  // Больших Миниатюр», даже если атакующий находится в защитной зоне.
+  const bigMiniatureBonus =
+    tile.attackWithoutVisibility && visibility.inDefenderBlindZone
+      ? 0
+      : bigMiniatureDefenseBonus(
+          target,
+          attacker,
+          state.terrain,
+          state.hexsonCenters,
+          smokeCoverHexsons(state),
+        );
   const defenseBonus =
     target.defenseBonus +
     statusDefenseBonus(target) +
     typedDefenseBonus(target, tile.damageType) +
     (tile.attackWithoutVisibility && !targetVisible ? 1 : 0) +
-    bigMiniatureDefenseBonus(
-      target,
-      attacker,
-      state.terrain,
-      state.hexsonCenters,
-      smokeCoverHexsons(state),
-    ) +
+    bigMiniatureBonus +
     (rangedTarget
       ? defensiveLinkBonus(target, state.units, state.hexsonCenters) +
         (hasDustShield(target) ? 2 : 0)
@@ -29117,6 +29230,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           stats,
           [],
           Boolean(attacker && hasAbility(attacker, 'КРЕПКИЕ ЧЕЛЮСТИ')),
+          attacker,
+          pending.attackKind === 'melee',
         );
         units = resolved.units;
         stats = resolved.stats;
@@ -31944,6 +32059,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         stats,
         [],
         hasAbility(attacker, 'КРЕПКИЕ ЧЕЛЮСТИ'),
+        attacker,
+        isMeleeAttack,
       );
       units = resolved.units;
       stats = resolved.stats;
@@ -33459,6 +33576,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             ),
         ),
         units.find(item => item.id === pending.attackerId),
+        pending.kind === 'melee',
       );
       units = resolved.units;
       stats = resolved.stats;
@@ -33730,6 +33848,9 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     if (choice === 'death') {
       const dying: Unit = { ...unit, pendingDeathSave: undefined };
+      const killer = unit.pendingDeathSave.killerId
+        ? state.units.find(item => item.id === unit.pendingDeathSave?.killerId)
+        : undefined;
       const death = onUnitDeath(
         {
           ...state,
@@ -33738,6 +33859,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           ),
         },
         dying,
+        killer,
+        Boolean(unit.pendingDeathSave.killerMelee),
       );
       set({
         units: death.units,

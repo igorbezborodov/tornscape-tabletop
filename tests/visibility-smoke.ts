@@ -72,6 +72,9 @@ const insideResult = canSee(inside, target, terrain, hexsonCenters);
 if (insideResult.visible || !insideResult.inBlindZone) {
   throw new Error('Цель за укрытием внутри Слепой Зоны должна быть скрыта');
 }
+if (!insideResult.inDefenderBlindZone) {
+  throw new Error('Атакующий внутри Слепой Зоны цели должен быть отмечен отдельно');
+}
 
 // Снаружи угла — видит.
 const outside = unit('outside', {
@@ -83,8 +86,12 @@ if (!canSee(outside, target, terrain, hexsonCenters).visible) {
 }
 
 // Видимость взаимна: из точки внутри Слепой Зоны цель тоже не видит.
-if (canSee(target, inside, terrain, hexsonCenters).visible) {
+const reverseVisibility = canSee(target, inside, terrain, hexsonCenters);
+if (reverseVisibility.visible) {
   throw new Error('Стрелок не должен видеть Миниатюру в своей Слепой Зоне');
+}
+if (reverseVisibility.inDefenderBlindZone) {
+  throw new Error('Обратная проверка не должна помечать атакующего в Слепой Зоне цели');
 }
 
 const vortex = createWhirlwind({ q: 0, r: 0 });

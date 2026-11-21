@@ -127,8 +127,11 @@ export const specialActionCost = (
       ? { amount: 0, variable: true }
       : { amount: Number(faith[1]) };
   }
-  // «Золотой ромб» — Маркер Веры Торгвара.
-  const gold = /Стоимость:\s*(\d+)\s+золот/i.exec(text);
+  // «Золотой ромб» — Маркер Веры Торгвара. На «НА ПРИСТУП!» стоимость
+  // напечатана без слова «Стоимость:», поэтому допускаем и короткую запись.
+  const gold =
+    /Стоимость:\s*(\d+)\s+золот/i.exec(text) ??
+    /(\d+)\s+золот[а-яё]*\s+ромб/i.exec(text);
   if (gold) return { amount: Number(gold[1]), domain: 'torgvar' };
   return null;
 };

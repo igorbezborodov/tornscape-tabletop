@@ -1098,7 +1098,7 @@ export const cardActionToTile = (
         : 'field'
     : undefined;
   const chainMatch = description.match(
-    /Атака\s+по\s+цепи\s+(малая|большая)/i,
+    /Атака\s+по\s+цепи[\s·,]+(малая|большая)/i,
   );
   const chain = chainMatch
     ? chainMatch[1].toLowerCase().startsWith('мал')
@@ -1143,7 +1143,13 @@ export const cardActionToTile = (
     : undefined;
   const smokeCharge = kind !== 'dispel' && /Дымовой\s+заряд/i.test(description);
   const entangle = /Опутывание/i.test(description) ? 1 : undefined;
-  const cleave = /Рассечение/i.test(description) ? true : undefined;
+  // «Луч» по правилам совпадает с «Рассечением»: за каждый крит — доп.
+  // Кубик Атаки, без повторного срабатывания и модификаторов.
+  const beam = (action.properties ?? []).some(property =>
+    /^Луч$/i.test(property.trim()),
+  );
+  const cleave =
+    /Рассечение/i.test(description) || beam ? true : undefined;
   const dispelClouds = kind === 'dispel';
   const summon =
     kind === 'summon' && summonKind
