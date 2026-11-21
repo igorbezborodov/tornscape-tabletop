@@ -15,6 +15,9 @@ const build = (tag: string): RosterSelection => {
     cardImageUrl: null, cardBackImageUrl: null, requires: [], quantity: 1,
     optionId: `o-${tag}`, health: 10, defenseDice: 0, moveStep: 3, moveRun: 6,
     size: 'infantry',
+    abilities: [
+      { name: 'ГЕНЕРАТОР МОЛНИЙ', text: 'Может быть выбран целью способностей с Генератором Молний.' },
+    ],
   });
   selection.units.push({
     unitId: `${tag}-condenser`, slug: 'condesator_of_lightning',

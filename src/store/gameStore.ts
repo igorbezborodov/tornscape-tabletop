@@ -296,6 +296,7 @@ import {
   isUnitInDeathFog,
 } from '../lib/deathFog';
 import {
+  hasLightningGenerator,
   isCondenserItem,
   itemRoleFit,
 } from '../lib/itemUtility';
@@ -5269,7 +5270,11 @@ const itemActionTilesFor = (state: GameState, unit: Unit): ActionTile[] => {
         description: `${item.name} · получить Разгул и бросить 1 красный кубик.`,
       });
     }
-    if (isCondenserItem(item) && item.boundToUnitId === unit.id) {
+    if (
+      isCondenserItem(item) &&
+      item.boundToUnitId === unit.id &&
+      hasLightningGenerator(unit)
+    ) {
       const lightning = item.attackTiles.find(tile =>
         /УДАР МОЛНИИ/i.test(tile.name),
       );
@@ -5307,8 +5312,9 @@ const bellyEmptyingDestinations = (
 };
 
 /**
- * «Заряженное оружие»: после Атаки союзника рядом с Конденсатором Молний
- * враг становится целью дополнительной электрической атаки.
+ * «Заряженное оружие»: после Атаки союзника с меткой «Генератор Молний»
+ * в пределах 1 Гексона от Конденсатора враг становится целью дополнительной
+ * электрической атаки.
  */
 const resolveChargedWeapon = (
   state: GameState,
@@ -5329,9 +5335,11 @@ const resolveChargedWeapon = (
     attacker.isItem ||
     attacker.dead ||
     attacker.hp <= 0 ||
+    !hasLightningGenerator(attacker) ||
     !target ||
     target.dead ||
     target.hp <= 0 ||
+    target.player === attacker.player ||
     !activation ||
     activation.unitId !== attacker.id ||
     activation.owner !== attacker.player
@@ -5348,9 +5356,8 @@ const resolveChargedWeapon = (
     ) {
       return false;
     }
-    if (item.boundToUnitId === attacker.id) return true;
     return (
-      minHexDistanceBetween(
+      minHexsonDistanceBetween(
         unitFootprint(attacker, state.hexsonCenters),
         unitFootprint(item, state.hexsonCenters),
       ) <= 1
@@ -24748,6 +24755,18 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(`Действие «${actionId}» недоступно этой миниатюре.`, 'Шаг 5');
       return;
     }
+    // «Удар молнии» живёт в temporaryActionTiles после взятия Конденсатора.
+    // Если предмет больше не связан с миниатюрой, действие недоступно.
+    if (
+      tile.id.startsWith('item-lightning:') &&
+      !itemActionTilesFor(state, unit).some(itemTile => itemTile.id === tile.id)
+    ) {
+      log(
+        `«${tile.name}»: Конденсатор Молний больше не связан с этой миниатюрой.`,
+        'Шаг 5',
+      );
+      return;
+    }
     if (tile.kind === 'untangle') {
       if (unit.timeMarkers < tile.timeCost) {
         log('«Распутаться»: не хватает Маркеров Времени.', 'Шаг 5');
@@ -38926,7 +38945,10 @@ export const activeActions = (state: GameState): ActionTile[] => {
     ...special,
   ].filter(
     tile =>
-      (tile.kind !== 'itemAction' || availableItemActions.has(tile.id)) &&
+      (tile.kind !== 'itemAction' ||
+        availableItemActions.has(tile.id)) &&
+      (!tile.id.startsWith('item-lightning:') ||
+        availableItemActions.has(tile.id)) &&
       !(
         unit.noStepRunUntilActivation &&
         (tile.kind === 'step' || tile.kind === 'run')

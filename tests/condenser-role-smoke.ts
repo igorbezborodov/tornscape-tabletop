@@ -59,7 +59,11 @@ const condenser = unit('condenser', 'Конденсатор Молний', [], {
 const store = useGameStore;
 store.getState().startGameWithRosters(
   [
-    unit('melee', 'Мечник', [meleeTile]),
+    unit('melee', 'Мечник', [meleeTile], {
+      abilities: [
+        { name: 'ГЕНЕРАТОР МОЛНИЙ', text: 'Может быть выбран целью способностей с Генератором Молний.' },
+      ],
+    }),
     unit('shooter', 'Стрелок', [chainTile]),
     condenser,
   ],

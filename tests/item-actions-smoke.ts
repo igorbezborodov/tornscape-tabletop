@@ -18,6 +18,9 @@ const build = (tag: string): RosterSelection => {
     cardImageUrl: null, cardBackImageUrl: null, requires: [], quantity: 1,
     optionId: `o-${tag}`, health: 8, defenseDice: 2, moveStep: 3, moveRun: 6,
     size: 'infantry', keywords: ['Брумгар', 'Живой'],
+    abilities: [
+      { name: 'ГЕНЕРАТОР МОЛНИЙ', text: 'Может быть выбран целью способностей с Генератором Молний.' },
+    ],
   });
   selection.units.push({
     unitId: `${tag}-soup`, slug: 'boiler_soup', name: 'Котел с Супом',
