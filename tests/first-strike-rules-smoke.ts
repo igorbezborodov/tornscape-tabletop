@@ -45,8 +45,11 @@ type Scenario = {
   attackerAbilities?: Array<{ name: string; text: string }>;
   attackerSaveUsed?: boolean;
   attackerCarriesMarker?: boolean;
+  player2NoktiisFaith?: number;
+  player2FaithMarkers?: number;
   primary: {
     hp: number;
+    name?: string;
     counter?: ActionTile;
     abilities?: Array<{ name: string; text: string }>;
   };
@@ -98,6 +101,7 @@ const runScenario = (scenario: Scenario) => {
   };
   const primary: Unit = {
     ...p2Base,
+    ...(scenario.primary.name ? { name: scenario.primary.name } : {}),
     position: primaryHex,
     deployed: true,
     reserve: false,
@@ -162,6 +166,25 @@ const runScenario = (scenario: Scenario) => {
           },
         ]
       : [],
+    ...(scenario.player2NoktiisFaith !== undefined
+      ? {
+          faithByDomain: {
+            ...base.faithByDomain,
+            player2: {
+              ...base.faithByDomain.player2,
+              noktiis: scenario.player2NoktiisFaith,
+            },
+          },
+        }
+      : {}),
+    ...(scenario.player2FaithMarkers !== undefined
+      ? {
+          faithMarkers: {
+            ...base.faithMarkers,
+            player2: scenario.player2FaithMarkers,
+          },
+        }
+      : {}),
     terrain: new Map(),
     whirlwinds: [],
     setupStage: 'complete',
@@ -217,6 +240,9 @@ const runScenario = (scenario: Scenario) => {
       : undefined,
     logs: after.logs,
     scenarioMarkers: after.scenarioMarkers,
+    pendingAbilityChoice: after.pendingAbilityChoice,
+    faithByDomain: after.faithByDomain,
+    faithMarkers: after.faithMarkers,
     attackerHpBeforeArea,
     pendingBefore,
     pendingAfter: after.pendingAreaTargets.length,
@@ -663,6 +689,97 @@ const marauderMarker = marauderKill.scenarioMarkers.find(
 assert(
   marauderMarker?.carrierUnitId === marauderKill.primary.id,
   `Маркер должен перейти к Мародеру: носитель ${marauderMarker?.carrierUnitId}`,
+);
+
+const mineScenario = (tag: string, faith: number, withDalmar: boolean) =>
+  runScenario({
+    tag,
+    attackerHp: 20,
+    main: strike('Первый удар', 5, { firstStrike: true }),
+    primary: {
+      hp: 2,
+      name: 'Кёфер Модификация С',
+      abilities: [{ name: 'СМЕРТЕЛЬНЫЙ ФИНАЛ', text: '' }],
+    },
+    third: withDalmar
+      ? {
+          hp: 20,
+          abilities: [{ name: 'ПОДРЫВ МИНЫ', text: '' }],
+        }
+      : undefined,
+    player2NoktiisFaith: faith,
+    player2FaithMarkers: faith,
+  });
+
+// 16. «Подрыв Мины»: при гибели Кёфера открывается окно оплаты 2 Веры
+//     Смерти; оплата выполняет «Взрыв» и тратит Веру.
+const minePay = mineScenario('mine-pay', 2, true);
+assert(
+  minePay.pendingAbilityChoice?.id === 'mineExplosion',
+  'Окно «Подрыва Мины» не открылось',
+);
+const minePayAttackerHp = minePay.attacker.hp;
+const mineRandom = Math.random;
+Math.random = () => 0;
+useGameStore.getState().resolveAbilityChoice('pay');
+Math.random = mineRandom;
+const minePaid = useGameStore.getState();
+assert(
+  minePaid.pendingAbilityChoice === null,
+  'Окно «Подрыва Мины» не закрылось после оплаты',
+);
+assert(
+  minePaid.faithByDomain.player2.noktiis === 0 &&
+    minePaid.faithMarkers.player2 === 0,
+  'Оплата «Подрыва Мины» не списала 2 Веры Смерти',
+);
+assert(
+  minePaid.logs.some(entry => /«Взрыв»/.test(entry.text)),
+  '«Взрыв» не отыгран после оплаты',
+);
+const minePaidAttacker = minePaid.units.find(
+  unit => unit.id === minePay.attacker.id,
+)!;
+assert(
+  minePaidAttacker.hp < minePayAttackerHp,
+  'Второй «Взрыв» не нанёс урон',
+);
+
+// 17. Отказ от «Подрыва Мины» не тратит Веру и не взрывает поле.
+const mineDecline = mineScenario('mine-decline', 2, true);
+assert(
+  mineDecline.pendingAbilityChoice?.id === 'mineExplosion',
+  'Окно «Подрыва Мины» не открылось для отказа',
+);
+useGameStore.getState().resolveAbilityChoice('decline');
+const mineDeclined = useGameStore.getState();
+assert(
+  mineDeclined.faithByDomain.player2.noktiis === 2 &&
+    mineDeclined.faithMarkers.player2 === 2,
+  'Отказ от «Подрыва Мины» списал Веру',
+);
+assert(
+  mineDeclined.pendingAbilityChoice === null,
+  'Окно «Подрыва Мины» не закрылось после отказа',
+);
+const mineDeclinedAttacker = mineDeclined.units.find(
+  unit => unit.id === mineDecline.attacker.id,
+)!;
+assert(
+  mineDeclinedAttacker.hp === mineDecline.attacker.hp,
+  '«Взрыв» отыгран несмотря на отказ',
+);
+
+// 18. Без Дальмара или без 2 Веры Смерти окно «Подрыва Мины» не открывается.
+const noMineEngineer = mineScenario('mine-no-engineer', 2, false);
+assert(
+  noMineEngineer.pendingAbilityChoice === null,
+  '«Подрыв Мины» открылся без Дальмара',
+);
+const noMineFaith = mineScenario('mine-no-faith', 0, true);
+assert(
+  noMineFaith.pendingAbilityChoice === null,
+  '«Подрыв Мины» открылся без 2 Веры Смерти',
 );
 
 console.log('first-strike-rules-smoke: ok');

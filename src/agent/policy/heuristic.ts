@@ -2173,6 +2173,12 @@ const scoreSpecialChoice = (
   if (optionId === 'skip') return 0;
   const category = String(payload.category ?? '');
   const stage = String(payload.stage ?? '');
+  if (category === 'mineExplosion') {
+    if (optionId !== 'pay') return 0.5;
+    const enemyCount = Number(payload.enemyCount ?? 0);
+    const allyCount = Number(payload.allyCount ?? 0);
+    return 2 + enemyCount * 2 - allyCount * 1.5;
+  }
   const unit = unitById(state, String(payload.unitId ?? ''));
   if (category === 'itemPlacement') {
     const [q, r] = optionId.split(',').map(Number);

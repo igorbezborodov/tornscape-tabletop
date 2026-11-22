@@ -3799,7 +3799,8 @@ export type GameState = {
       | 'markerPush'
       | 'sabotageCharges'
       | 'markerGuard'
-      | 'specialAction';
+      | 'specialAction'
+      | 'mineExplosion';
     unitId: string;
     player: PlayerId;
     title: string;
@@ -5852,6 +5853,159 @@ const resolveMarauderTransformation = (
   ];
 };
 
+/**
+ * Взрывная атака погибшей миниатюры: «Смертельный Финал» или платный
+ * «Взрыв» Дальмара. Профиль берётся с карточки: 2 Кубика Атаки, 3 урона,
+ * «Отравление» при критическом успехе; у Фламмальеро/Разрушителя Бездны —
+ * огненный вариант.
+ */
+const resolveFinaleAttack = (
+  state: GameState,
+  units: Unit[],
+  stats: Record<PlayerId, PlayerScenarioStats>,
+  unit: Unit,
+  options: {
+    actionName?: string;
+    markResolved?: boolean;
+  } = {},
+): {
+  units: Unit[];
+  stats: Record<PlayerId, PlayerScenarioStats>;
+  logs: string[];
+} => {
+  const fireFinale =
+    /Фламмальеро|Разрушитель Бездны/i.test(unit.name) ||
+    /flammalero_|void_walker_/i.test(unit.id);
+  const finaleTile: ActionTile = {
+    id: `${unit.id}-death-finale`,
+    name: options.actionName ?? 'Смертельный Финал',
+    kind: fireFinale ? 'rangedAttack' : 'meleeAttack',
+    timeCost: 0,
+    range: 1,
+    damage: fireFinale ? 2 : 3,
+    damageType: fireFinale ? 'fire' : 'physical',
+    effectOnCritical: fireFinale ? 'burning' : 'poisoned',
+    pool: { attack: 2, agility: 0, mastery: 0 },
+  };
+  let nextUnits = units;
+  let currentStats = stats;
+  const logs: string[] = [];
+  const finaleAttacker: Unit = {
+    ...unit,
+    hp: 0,
+    dead: false,
+    ...(options.markResolved ? { deathFinaleResolved: true } : {}),
+  };
+  if (options.markResolved) {
+    nextUnits = nextUnits.map(item =>
+      item.id === unit.id ? finaleAttacker : item,
+    );
+  }
+  const targets = deployedUnits(nextUnits).filter(
+    target =>
+      target.id !== unit.id &&
+      minHexDistanceBetween(
+        unitFootprint(unit, state.hexsonCenters),
+        unitFootprint(target, state.hexsonCenters),
+      ) <= 1,
+  );
+  logs.push(
+    `«${unit.name}» срабатывает «${finaleTile.name}»: цель — все в пределах 1 Гекса.`,
+  );
+  for (const target of targets) {
+    const defenseArc = defenseArcFor(
+      target,
+      finaleAttacker,
+      state.hexsonCenters,
+    );
+    const result = resolveAttack(
+      {
+        action: finaleTile,
+        kind: fireFinale ? 'ranged' : 'melee',
+        attackerEffects: unit.effects,
+        defenderEffects: target.effects,
+        defenderKeywords: target.keywords,
+        defenderWounded: target.hp < target.maxHp,
+        defenderStatuses: target.statuses,
+        defenseBonus:
+          target.defenseBonus +
+          statusDefenseBonus(target) +
+          typedDefenseBonus(target, finaleTile.damageType) +
+          bigMiniatureDefenseBonus(
+            target,
+            finaleAttacker,
+            state.terrain,
+            state.hexsonCenters,
+            smokeCoverHexsons(state),
+          ),
+        defender: {
+          name: target.name,
+          stateMarkers: target.stateMarkers,
+          size: target.size,
+          defensePool: scenarioDefensePool(target, defenseArc),
+          meleeAction: target.attackTiles.find(
+            tile => tile.kind === 'meleeAttack',
+          ),
+          maxHp: target.maxHp,
+          properties: unitProperties(target),
+          ignoreArmorRules: target.ignoreArmorRules,
+          ignoreArmorPiercing: target.ignoreArmorPiercing,
+          equipmentBonuses: target.equipmentBonuses,
+          technique: target.technique,
+          frontArc: defenseArc === 'front',
+        },
+      },
+      target.name,
+    );
+    if (result.damageToDefender > 0) {
+      const applied = damageUnit(
+        { ...state, units: nextUnits, stats: currentStats },
+        target.id,
+        result.damageToDefender,
+        {
+          killer: unit,
+          attackCritical: dealtCriticalDamage(result),
+          fromAttack: true,
+          attackKind: fireFinale ? 'ranged' : 'melee',
+        },
+      );
+      nextUnits = applied.units;
+      currentStats = applied.stats;
+      logs.push(
+        `«${finaleTile.name}»: «${target.name}» получает ${result.damageToDefender} урона.`,
+        ...applied.logs,
+      );
+      if (result.stateMarker) {
+        const targetNow = nextUnits.find(item => item.id === target.id);
+        if (targetNow && targetNow.hp > 0) {
+          const marker = addStateMarker(
+            targetNow,
+            result.stateMarker,
+            unit.size === 'huge',
+          );
+          if (marker.applied) {
+            nextUnits = nextUnits.map(item =>
+              item.id === target.id ? marker.unit : item,
+            );
+            logs.push(
+              `«${finaleTile.name}»: «${target.name}» получает Маркер «${STATE_MARKER_LABEL[result.stateMarker]}».`,
+            );
+          }
+        }
+      }
+    } else {
+      logs.push(
+        `«${finaleTile.name}»: «${target.name}» не получает урон.`,
+      );
+    }
+  }
+  return { units: nextUnits, stats: currentStats, logs };
+};
+
+const isKoeferModificationC = (unit: Unit): boolean =>
+  /kefer_modification_c/i.test(unit.id) ||
+  /Кёфер[,\s]+Модификация\s*С/i.test(unit.name);
+
 /** Стоимость потерь погибшей миниатюры и её влияние на сценарий. */
 const onUnitDeath = (
   state: GameState,
@@ -5879,12 +6033,6 @@ const onUnitDeath = (
       ),
     }));
   }
-
-  // «Подрыв Мины» Дальмара — опциональная платная реакция на гибель
-  // Кёфера, Модификация С. Автоматическая взрывная атака Кёфера уже
-  // приходит из его «Смертельного Финала»; отдельного окна оплаты нет.
-  // Старая проверка `ПОДРЫВ МИНЫ` на самой погибшей миниатюре ошибочно
-  // взрывала Дальмара вместо Кёфера, поэтому удалена.
 
   // «Возвратить к Не-Жизни»: союзный пехотинец может восстать Возвратившимся.
   if (hasKeyword(unit, 'ЖИВОЙ') && unit.size === 'infantry') {
@@ -6110,129 +6258,69 @@ const onUnitDeath = (
     );
   }
 
-  // «Смертельный Финал»: погибшая миниатюра атакует всех в пределах
-  // 1 Гекса профилем из своей карточки — 3 Яда, 2 Кубика Атаки.
   if (hasAbility(unit, 'СМЕРТЕЛЬНЫЙ ФИНАЛ') && !unit.deathFinaleResolved) {
-    const fireFinale =
-      /Фламмальеро|Разрушитель Бездны/i.test(unit.name) ||
-      /flammalero_|void_walker_/i.test(unit.id);
-    const finaleTile: ActionTile = {
-      id: `${unit.id}-death-finale`,
-      name: 'Смертельный Финал',
-      kind: fireFinale ? 'rangedAttack' : 'meleeAttack',
-      timeCost: 0,
-      range: 1,
-      damage: fireFinale ? 2 : 3,
-      damageType: fireFinale ? 'fire' : 'physical',
-      effectOnCritical: fireFinale ? 'burning' : 'poisoned',
-      pool: { attack: 2, agility: 0, mastery: 0 },
-    };
-    const finaleAttacker: Unit = {
-      ...unit,
-      hp: 0,
-      dead: false,
-      deathFinaleResolved: true,
-    };
-    units = units.map(item =>
-      item.id === unit.id ? finaleAttacker : item,
+    const finale = resolveFinaleAttack(state, units, currentStats, unit, {
+      markResolved: true,
+    });
+    units = finale.units;
+    currentStats = finale.stats;
+    logs.push(...finale.logs);
+  }
+
+  // «Подрыв Мины»: Дальмар может заплатить 2 Веры Смерти и провести
+  // «Взрыв» погибшим Кёфером, Модификацией С.
+  if (isKoeferModificationC(unit)) {
+    const engineer = deployedUnits(units).find(
+      ally =>
+        ally.player === unit.player &&
+        ally.id !== unit.id &&
+        ally.hp > 0 &&
+        !ally.dead &&
+        hasAbility(ally, 'ПОДРЫВ МИНЫ'),
     );
-    const targets = deployedUnits(units).filter(
-      target =>
-        target.id !== unit.id &&
-        minHexDistanceBetween(
-          unitFootprint(unit, state.hexsonCenters),
-          unitFootprint(target, state.hexsonCenters),
-        ) <= 1,
-    );
-    logs.push(
-      `«${unit.name}» срабатывает «Смертельный Финал»: цель — все в пределах 1 Гекса.`,
-    );
-    for (const target of targets) {
-      const defenseArc = defenseArcFor(
-        target,
-        finaleAttacker,
-        state.hexsonCenters,
+    const current = useGameStore.getState();
+    const canPay =
+      engineer &&
+      canPayDomainCost(unit.player, { noktiis: 2 }, current.faithByDomain);
+    if (engineer && canPay && !current.pendingAbilityChoice) {
+      const nearby = deployedUnits(units).filter(
+        target =>
+          target.id !== unit.id &&
+          minHexDistanceBetween(
+            unitFootprint(unit, state.hexsonCenters),
+            unitFootprint(target, state.hexsonCenters),
+          ) <= 1,
       );
-      const result = resolveAttack(
-        {
-          action: finaleTile,
-          kind: fireFinale ? 'ranged' : 'melee',
-          attackerEffects: unit.effects,
-          defenderEffects: target.effects,
-          defenderKeywords: target.keywords,
-          defenderWounded: target.hp < target.maxHp,
-          defenderStatuses: target.statuses,
-          defenseBonus:
-            target.defenseBonus +
-            statusDefenseBonus(target) +
-            typedDefenseBonus(target, finaleTile.damageType) +
-            bigMiniatureDefenseBonus(
-              target,
-              finaleAttacker,
-              state.terrain,
-              state.hexsonCenters,
-              smokeCoverHexsons(state),
-            ),
-          defender: {
-            name: target.name,
-            stateMarkers: target.stateMarkers,
-            size: target.size,
-            defensePool: scenarioDefensePool(target, defenseArc),
-            meleeAction: target.attackTiles.find(
-              tile => tile.kind === 'meleeAttack',
-            ),
-            maxHp: target.maxHp,
-            properties: unitProperties(target),
-            ignoreArmorRules: target.ignoreArmorRules,
-            ignoreArmorPiercing: target.ignoreArmorPiercing,
-            equipmentBonuses: target.equipmentBonuses,
-            technique: target.technique,
-            frontArc: defenseArc === 'front',
+      const enemyCount = nearby.filter(
+        target => target.player !== unit.player,
+      ).length;
+      const allyCount = nearby.length - enemyCount;
+      useGameStore.setState({
+        pendingAbilityChoice: {
+          id: 'mineExplosion',
+          unitId: engineer.id,
+          player: unit.player,
+          title: '«Подрыв Мины»',
+          description: `«${unit.name}» погиб. Потратить 2 Веры Смерти и выполнить «Взрыв»?`,
+          options: [
+            {
+              id: 'pay',
+              label: 'Потратить 2 Веры Смерти и взорвать',
+              detail: `В зоне: врагов ${enemyCount}, союзников ${allyCount}`,
+            },
+            { id: 'decline', label: 'Не взрывать' },
+          ],
+          payload: {
+            category: 'mineExplosion',
+            koeferId: unit.id,
+            koeferName: unit.name,
+            position: { ...unit.position },
+            enemyCount,
+            allyCount,
+            cost: 2,
           },
         },
-        target.name,
-      );
-      if (result.damageToDefender > 0) {
-        const applied = damageUnit(
-          { ...state, units, stats: currentStats },
-          target.id,
-          result.damageToDefender,
-          {
-            killer: unit,
-            attackCritical: dealtCriticalDamage(result),
-            fromAttack: true,
-            attackKind: fireFinale ? 'ranged' : 'melee',
-          },
-        );
-        units = applied.units;
-        currentStats = applied.stats;
-        logs.push(
-          `«Смертельный Финал»: «${target.name}» получает ${result.damageToDefender} урона.`,
-          ...applied.logs,
-        );
-        if (result.stateMarker) {
-          const targetNow = units.find(item => item.id === target.id);
-          if (targetNow && targetNow.hp > 0) {
-            const marker = addStateMarker(
-              targetNow,
-              result.stateMarker,
-              unit.size === 'huge',
-            );
-            if (marker.applied) {
-              units = units.map(item =>
-                item.id === target.id ? marker.unit : item,
-              );
-              logs.push(
-                `«Смертельный Финал»: «${target.name}» получает Маркер «${STATE_MARKER_LABEL[result.stateMarker]}».`,
-              );
-            }
-          }
-        }
-      } else {
-        logs.push(
-          `«Смертельный Финал»: «${target.name}» не получает урон.`,
-        );
-      }
+      });
     }
   }
 
@@ -22476,6 +22564,74 @@ export const useGameStore = create<GameState>((set, get) => ({
     const unit = state.units.find(item => item.id === choice.unitId);
     if (!unit) {
       set({ pendingAbilityChoice: null });
+      return;
+    }
+    if (choice.id === 'mineExplosion') {
+      if (!choice.options.some(option => option.id === optionId)) {
+        log('«Подрыв Мины»: неизвестный вариант выбора.', 'Смерть');
+        return;
+      }
+      if (optionId === 'decline') {
+        set({ pendingAbilityChoice: null });
+        log('«Подрыв Мины»: «Взрыв» отменён.', 'Смерть');
+        return;
+      }
+      const koeferId = String(choice.payload?.koeferId ?? '');
+      const koefer = state.units.find(item => item.id === koeferId);
+      const cost = { noktiis: 2 };
+      if (!koefer) {
+        set({ pendingAbilityChoice: null });
+        log('«Подрыв Мины»: погибший Кёфер уже недоступен.', 'Смерть');
+        return;
+      }
+      if (!canPayDomainCost(choice.player, cost, state.faithByDomain)) {
+        set({ pendingAbilityChoice: null });
+        log('«Подрыв Мины»: не хватает 2 Веры Смерти.', 'Смерть');
+        return;
+      }
+      const faithByDomain = payDomainCost(
+        choice.player,
+        cost,
+        state.faithByDomain,
+      );
+      const faithMarkers = {
+        ...state.faithMarkers,
+        [choice.player]: Math.max(0, state.faithMarkers[choice.player] - 2),
+      };
+      // Снимаем своё окно до взрыва: смерть от него может открыть
+      // собственное окно способности, и его нельзя потерять.
+      set({ pendingAbilityChoice: null });
+      const finale = resolveFinaleAttack(
+        { ...state, faithByDomain, faithMarkers },
+        state.units,
+        state.stats,
+        koefer,
+        { actionName: 'Взрыв' },
+      );
+      set({
+        units: finale.units,
+        stats: finale.stats,
+        faithByDomain,
+        faithMarkers,
+      });
+      addLogs([
+        {
+          text: `«Подрыв Мины»: ${playerTitle(choice.player)} тратит 2 Веры Смерти — «${koefer.name}» производит «Взрыв».`,
+          step: 'Смерть',
+        },
+        ...finale.logs.map(text => ({ text, step: 'Смерть' })),
+      ]);
+      if (isSideWiped(finale.units)) {
+        get().finishMatch();
+        return;
+      }
+      const activeId = state.activation?.unitId;
+      const active = activeId
+        ? finale.units.find(item => item.id === activeId)
+        : undefined;
+      if (activeId && (!active || active.hp <= 0 || active.dead)) {
+        get().finishActivation();
+      }
       return;
     }
     const chosenHexIsFree = (
