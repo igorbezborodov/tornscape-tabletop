@@ -198,6 +198,14 @@ const factions = [
 ];
 const heroSummaries = [
   heroSummary('hero-bright', 'Светлый Лидер', 'bright', 'Светлые', 'life', 100),
+  heroSummary(
+    'hero-bright-2',
+    'Второй Светлый Лидер',
+    'bright',
+    'Светлые',
+    'life',
+    100,
+  ),
   {
     ...heroSummary('hero-weak', 'Слабый Лидер', 'weak', 'Слабые', 'life', 60),
     unitCount: 1,
@@ -280,6 +288,101 @@ if (domainOnly.selection.factionSlug !== 'bright') {
   throw new Error(
     `При заданном домене выбрана не лучшая фракция: ${domainOnly.selection.factionSlug}`,
   );
+}
+
+// Без явной фракции кандидаты-лидеры собираются по всем фракциям домена.
+const heroListCalls = new Map<string, number>();
+const countingCatalog: AutoRosterCatalog = {
+  ...catalog,
+  listHeroes: async factionSlug => {
+    if (factionSlug) {
+      heroListCalls.set(
+        factionSlug,
+        (heroListCalls.get(factionSlug) ?? 0) + 1,
+      );
+    }
+    return catalog.listHeroes(factionSlug);
+  },
+};
+const crossFaction = await autoBuildRoster({
+  mode: 'auto',
+  formatPoints: 300,
+  catalog: countingCatalog,
+  domainSlug: 'life',
+});
+if (crossFaction.problems.length > 0) {
+  throw new Error(
+    `Кросс-фракционный подбор некорректен: ${crossFaction.problems.join(' ')}`,
+  );
+}
+if ((heroListCalls.get('weak') ?? 0) < 2) {
+  throw new Error('Автоподбор не рассматривал лидеров всех фракций домена');
+}
+
+// Приор лидера влияет и на кандидатов, и на итоговый выбор.
+const heroPriors = emptyAgentPriors();
+heroPriors.heroes = {
+  'bright:hero-bright-2': {
+    ...emptyRatePrior(),
+    name: 'Второй Светлый Лидер',
+    factionSlug: 'bright',
+    slug: 'hero-bright-2',
+    battles: 50,
+    wins: 45,
+    winRate: 0.9,
+    shrunkWinRate: 0.87,
+    confidence: 1,
+  },
+};
+const priorHero = await autoBuildRoster({
+  mode: 'auto',
+  formatPoints: 300,
+  catalog,
+  domainSlug: 'life',
+  factionSlug: 'bright',
+  priors: heroPriors,
+  seed: 1,
+});
+if (
+  priorHero.problems.length > 0 ||
+  priorHero.selection.heroSlug !== 'hero-bright-2'
+) {
+  throw new Error(
+    `Приор лидера не учтён: выбран ${priorHero.selection.heroSlug}`,
+  );
+}
+
+// Приор Карты Богов помогает выбрать конкретную карту в колоду.
+const spellPriors = emptyAgentPriors();
+spellPriors.spells = {
+  'hero-bright-spell-11': {
+    ...emptyRatePrior(),
+    name: 'Карта 12',
+    slug: 'hero-bright-spell-11',
+    battles: 50,
+    wins: 48,
+    winRate: 0.96,
+    shrunkWinRate: 0.93,
+    confidence: 1,
+  },
+};
+const priorSpell = await autoBuildRoster({
+  mode: 'auto',
+  formatPoints: 300,
+  catalog,
+  domainSlug: 'life',
+  factionSlug: 'bright',
+  heroSlug: 'hero-bright',
+  priors: spellPriors,
+  seed: 1,
+});
+if (
+  priorSpell.problems.length > 0 ||
+  !priorSpell.selection.spells.some(
+    spell => spell.slug === 'hero-bright-spell-11',
+  )
+) {
+  throw new Error('Приор Карты Богов не повлиял на колоду');
 }
 
 const lockedUnit = auto.selection.units[0]!;

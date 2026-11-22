@@ -43,10 +43,17 @@ type Scenario = {
   attackerHp: number;
   main: ActionTile;
   attackerAbilities?: Array<{ name: string; text: string }>;
-  primary: { hp: number; counter?: ActionTile };
+  attackerSaveUsed?: boolean;
+  attackerCarriesMarker?: boolean;
+  primary: {
+    hp: number;
+    counter?: ActionTile;
+    abilities?: Array<{ name: string; text: string }>;
+  };
   third?: {
     hp: number;
     counter?: ActionTile;
+    abilities?: Array<{ name: string; text: string }>;
     sameHexAsPrimary?: boolean;
   };
   resolveArea?: boolean;
@@ -83,6 +90,7 @@ const runScenario = (scenario: Scenario) => {
     dead: false,
     attackTiles: [scenario.main],
     abilities: scenario.attackerAbilities ?? p1Base.abilities,
+    ...(scenario.attackerSaveUsed ? { zombieSaveTurn: base.turn } : {}),
     stateMarkers: [],
     statuses: [],
     defensePool: { defense: 0, agility: 0 },
@@ -97,6 +105,7 @@ const runScenario = (scenario: Scenario) => {
     maxHp: scenario.primary.hp,
     dead: false,
     attackTiles: scenario.primary.counter ? [scenario.primary.counter] : [],
+    abilities: scenario.primary.abilities ?? p2Base.abilities,
     stateMarkers: [],
     statuses: [],
     defensePool: { defense: 0, agility: 0 },
@@ -116,6 +125,7 @@ const runScenario = (scenario: Scenario) => {
         attackTiles: scenario.third.counter
           ? [scenario.third.counter]
           : [],
+        abilities: scenario.third.abilities ?? p2Base.abilities,
         stateMarkers: [],
         statuses: [],
         defensePool: { defense: 0, agility: 0 },
@@ -140,6 +150,18 @@ const runScenario = (scenario: Scenario) => {
   store.setState({
     ...base,
     units: third ? [attacker, primary, third] : [attacker, primary],
+    scenarioMarkers: scenario.attackerCarriesMarker
+      ? [
+          {
+            id: 'test-marker',
+            kind: 'portable',
+            position: center,
+            owner: 'player1',
+            carrierUnitId: attacker.id,
+            revealed: true,
+          },
+        ]
+      : [],
     terrain: new Map(),
     whirlwinds: [],
     setupStage: 'complete',
@@ -194,6 +216,7 @@ const runScenario = (scenario: Scenario) => {
       ? after.units.find(unit => unit.id === third.id)
       : undefined,
     logs: after.logs,
+    scenarioMarkers: after.scenarioMarkers,
     attackerHpBeforeArea,
     pendingBefore,
     pendingAfter: after.pendingAreaTargets.length,
@@ -514,6 +537,132 @@ assert(
 assert(
   (deathFinale.third?.hp ?? 10) < 10,
   `«Смертельный Финал» не задел третью миниатюру: ${deathFinale.third?.hp} Жизней`,
+);
+
+// 11. У атакующего есть шанс спасения «Зомби»: убийство не считается
+//     подтверждённым, основная атака совершается.
+const zombieAttacker = runScenario({
+  tag: 'fs-zombie-attacker',
+  attackerHp: 2,
+  main: strike('Основная атака', 5),
+  attackerAbilities: [{ name: 'ЗОМБИ', text: '' }],
+  primary: {
+    hp: 10,
+    counter: strike('Встречная атака', 5, { firstStrike: true }),
+  },
+});
+assert(
+  zombieAttacker.primary.hp === 5,
+  `Основная атака не должна отменяться при доступном спасении: у цели ${zombieAttacker.primary.hp} Жизней`,
+);
+assert(
+  zombieAttacker.logs.some(entry =>
+    /Первый Удар.*может спастись.*основная Атака совершается/i.test(
+      entry.text,
+    ),
+  ),
+  'В журнале нет пометки о возможном спасении атакующего',
+);
+
+// 12. У контратакующего есть шанс спасения «Зомби»: его Встречная Атака
+//     совершается, даже если основной удар оставил 0 Жизней.
+const zombieCounter = runScenario({
+  tag: 'fs-zombie-counter',
+  attackerHp: 10,
+  main: strike('Первый удар', 5, { firstStrike: true }),
+  primary: {
+    hp: 2,
+    counter: strike('Встречная атака', 5),
+    abilities: [{ name: 'ЗОМБИ', text: '' }],
+  },
+});
+assert(
+  zombieCounter.attacker.hp === 5,
+  `Встречная Атака не должна отменяться при доступном спасении: у атакующего ${zombieCounter.attacker.hp} Жизней`,
+);
+assert(
+  zombieCounter.logs.some(entry =>
+    /Первый Удар.*может спастись.*Встречная Атака совершается/i.test(
+      entry.text,
+    ),
+  ),
+  'В журнале нет пометки о возможном спасении контратакующего',
+);
+
+// 13. Спасение «Зомби» уже использовано в этом Ходу: смерть считается
+//     подтверждённой, основная атака отменяется.
+const usedSave = runScenario({
+  tag: 'fs-zombie-used',
+  attackerHp: 2,
+  main: strike('Основная атака', 5),
+  attackerAbilities: [{ name: 'ЗОМБИ', text: '' }],
+  attackerSaveUsed: true,
+  primary: {
+    hp: 10,
+    counter: strike('Встречная атака', 5, { firstStrike: true }),
+  },
+});
+assert(
+  usedSave.primary.hp === 10,
+  `Основная атака должна быть отменена при использованном спасении: у цели ${usedSave.primary.hp} Жизней`,
+);
+assert(
+  usedSave.logs.some(entry =>
+    /Первый Удар.*основная Атака не совершается/i.test(entry.text),
+  ),
+  'В журнале нет отмены основной атаки после использованного спасения',
+);
+
+// 14. «Подрыв Мины» — способность Дальмара, а не погибшей миниатюры:
+//     смерть самой миниатюры с этой способностью не взрывает соседей.
+const mineOwnerDies = runScenario({
+  tag: 'fs-mine-owner',
+  attackerHp: 2,
+  main: strike('Основная атака', 5),
+  attackerAbilities: [
+    {
+      name: 'ПОДРЫВ МИНЫ',
+      text: 'Когда Кёфер, Модификация С умирает, можно выполнить Взрыв.',
+    },
+  ],
+  primary: {
+    hp: 10,
+    counter: strike('Встречная атака', 5, { firstStrike: true }),
+  },
+  third: { hp: 10 },
+});
+assert(
+  mineOwnerDies.attacker.hp <= 0 && mineOwnerDies.attacker.dead,
+  'Атакующий должен погибнуть от Первого Удара',
+);
+assert(
+  mineOwnerDies.third?.hp === 10,
+  `Смерть носителя «Подрыва Мины» не должна взрывать соседей: ${mineOwnerDies.third?.hp} Жизней`,
+);
+
+// 15. «Мародер» на контратакующем: убив атакующего с Первым Ударом,
+//     он забирает Маркер, который несла погибшая миниатюра.
+const marauderKill = runScenario({
+  tag: 'fs-marauder',
+  attackerHp: 2,
+  main: strike('Основная атака', 5),
+  attackerCarriesMarker: true,
+  primary: {
+    hp: 20,
+    counter: strike('Встречная атака', 5, { firstStrike: true }),
+    abilities: [{ name: 'МАРОДЕР', text: '' }],
+  },
+});
+assert(
+  marauderKill.attacker.hp <= 0 && marauderKill.attacker.dead,
+  'Атакующий должен погибнуть от Первого Удара',
+);
+const marauderMarker = marauderKill.scenarioMarkers.find(
+  marker => marker.id === 'test-marker',
+);
+assert(
+  marauderMarker?.carrierUnitId === marauderKill.primary.id,
+  `Маркер должен перейти к Мародеру: носитель ${marauderMarker?.carrierUnitId}`,
 );
 
 console.log('first-strike-rules-smoke: ok');

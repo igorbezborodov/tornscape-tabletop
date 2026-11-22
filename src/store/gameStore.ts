@@ -5880,33 +5880,11 @@ const onUnitDeath = (
     }));
   }
 
-  // «Подрыв Мины»: гибель Кёфера взрывается по всем врагам в 1 Гексе.
-  if (hasAbility(unit, 'ПОДРЫВ МИНЫ')) {
-    const victims = deployedUnits(state.units).filter(
-      enemy =>
-        enemy.player !== unit.player &&
-        enemy.id !== unit.id &&
-        unitDistance(enemy, unit, state.hexsonCenters) <= 1,
-    );
-    if (victims.length > 0) {
-      const ids = new Set(victims.map(enemy => enemy.id));
-      state = {
-        ...state,
-        units: state.units.map(ally =>
-          ids.has(ally.id)
-            ? {
-                ...ally,
-                hp: Math.max(0, ally.hp - 3),
-                dead: ally.hp - 3 <= 0 ? true : ally.dead,
-              }
-            : ally,
-        ),
-      };
-      logs.push(
-        `«Подрыв Мины»: «${unit.name}» наносит 3 урона всем врагам в пределах 1 Гекса.`,
-      );
-    }
-  }
+  // «Подрыв Мины» Дальмара — опциональная платная реакция на гибель
+  // Кёфера, Модификация С. Автоматическая взрывная атака Кёфера уже
+  // приходит из его «Смертельного Финала»; отдельного окна оплаты нет.
+  // Старая проверка `ПОДРЫВ МИНЫ` на самой погибшей миниатюре ошибочно
+  // взрывала Дальмара вместо Кёфера, поэтому удалена.
 
   // «Возвратить к Не-Жизни»: союзный пехотинец может восстать Возвратившимся.
   if (hasKeyword(unit, 'ЖИВОЙ') && unit.size === 'infantry') {
@@ -6465,6 +6443,14 @@ export const canUseImprovedSerum = (unit: Unit): boolean =>
   Boolean(
     unit.pendingDeathSave?.ability === 'serum' && hasImprovedSerum(unit),
   );
+
+/**
+ * Есть ли у миниатюры шанс пережить смертельный урон: бросок «Зомби» или
+ * «Сыворотки Не-Жизни» (в том числе с реакцией «Не-Жизнь»). Для порядка
+ * Первого Удара такое убийство не считается подтверждённым.
+ */
+const maySurviveLethalDamage = (state: GameState, unit: Unit): boolean =>
+  deathSaveAbilityFor(unit, state.turn) !== null;
 
 /**
  * Бросок «Зомби»/«Сыворотки Не-Жизни» в момент смерти. Успех оставляет
@@ -9794,6 +9780,8 @@ type CounterAttackApplication = {
   faithMarkers: Record<PlayerId, number>;
   faithByDomain: Record<PlayerId, Record<DomainSlug, number>>;
   entries: BattleLog[];
+  /** Первая контратака, оставившая основного атакующего с 0 Жизней. */
+  lethalCounter?: { reactor: Unit; melee: boolean };
 };
 
 /**
@@ -9818,6 +9806,7 @@ const applyCounterAttackResults = (
   let faithByDomain = input.faithByDomain;
   const entries: BattleLog[] = [];
   const { attacker } = input;
+  let lethalCounter: { reactor: Unit; melee: boolean } | undefined;
 
   // Вера за броски Встречных Атак: реакционер — за Атаку, основная
   // миниатюра — за Броски Защиты от этих атак.
@@ -9865,6 +9854,10 @@ const applyCounterAttackResults = (
       );
       continue;
     }
+    const attackerBefore = units.find(unit => unit.id === attacker.id);
+    const attackerAliveBefore = Boolean(
+      attackerBefore && !attackerBefore.dead && attackerBefore.hp > 0,
+    );
     const applied = damageUnit(
       { ...state, units, stats },
       attacker.id,
@@ -9879,6 +9872,15 @@ const applyCounterAttackResults = (
     );
     units = applied.units;
     stats = applied.stats;
+    if (!lethalCounter && attackerAliveBefore) {
+      const attackerAfter = units.find(unit => unit.id === attacker.id);
+      if (attackerAfter && attackerAfter.hp <= 0) {
+        lethalCounter = {
+          reactor: counter.reactor,
+          melee: counter.tile.kind === 'meleeAttack',
+        };
+      }
+    }
     entries.push(
       ...applied.logs.map(text =>
         createNewLog(`Встречная Атака: ${text}`, 'Шаг 11'),
@@ -9989,7 +9991,14 @@ const applyCounterAttackResults = (
     );
   }
 
-  return { units, stats, faithMarkers, faithByDomain, entries };
+  return {
+    units,
+    stats,
+    faithMarkers,
+    faithByDomain,
+    entries,
+    lethalCounter,
+  };
 };
 
 export const godCardCost = (card: GodCardInput): number => {
@@ -29386,6 +29395,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push(...applied.logs);
     }
     const deferred = pending.deferredCounter;
+    let deferredKiller: { reactor: Unit; melee: boolean } | undefined;
     if (deferred) {
       const mainTile = pending.ctx.action;
       const firstReason =
@@ -29403,7 +29413,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       const reactorNow = units.find(unit => unit.id === deferred.reactor.id);
       const mainAttackerNow =
         units.find(unit => unit.id === pending.attackerId) ?? attacker;
-      if (!reactorNow || reactorNow.hp <= 0 || reactorNow.dead) {
+      const reactorLethal =
+        !reactorNow || reactorNow.hp <= 0 || reactorNow.dead;
+      const firstBlocks =
+        firstReason &&
+        (!reactorNow ||
+          reactorNow.dead ||
+          !maySurviveLethalDamage(state, reactorNow));
+      const lastBlocks = lastReason;
+      if (reactorLethal && (firstBlocks || lastBlocks)) {
         entries.push(
           `«${label}»: «${pending.targetName}» получает смертельный урон от «${pending.attackerName}» до своей атаки — Встречная Атака не совершается.`,
         );
@@ -29412,6 +29430,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           `«${label}»: у «${pending.targetName}» нет цели для Встречной Атаки.`,
         );
       } else {
+        if (reactorLethal && firstReason && !lastReason) {
+          entries.push(
+            `«Первый Удар»: «${pending.targetName}» получает смертельный урон от «${pending.attackerName}», но может спастись — Встречная Атака совершается.`,
+          );
+        }
         const appliedCounter = applyCounterAttackResults(state, {
           units,
           stats,
@@ -29424,6 +29447,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         stats = appliedCounter.stats;
         faithMarkers = appliedCounter.faithMarkers;
         faithByDomain = appliedCounter.faithByDomain;
+        if (appliedCounter.lethalCounter) {
+          deferredKiller = appliedCounter.lethalCounter;
+        }
         entries.push(
           `«${label}»: «${pending.targetName}» совершает Встречную Атаку после урона по вторичной цели.`,
           ...appliedCounter.entries.map(entry => entry.text),
@@ -29488,15 +29514,24 @@ export const useGameStore = create<GameState>((set, get) => ({
       for (const unitId of dyingIds) {
         const dying = units.find(item => item.id === unitId);
         if (!dying || dying.dead || dying.hp > 0) continue;
+        const killerForDying =
+          dying.id === pending.attackerId && deferredKiller
+            ? deferredKiller.reactor
+            : attacker;
+        const killerMeleeForDying =
+          dying.id === pending.attackerId && deferredKiller
+            ? deferredKiller.melee
+            : pending.attackKind === 'melee';
+        const killerUnit = killerForDying ?? attacker;
         const resolved = resolveDeathSave(
           { ...state, units, stats },
           units,
           dying.id,
           stats,
           [],
-          Boolean(attacker && hasAbility(attacker, 'КРЕПКИЕ ЧЕЛЮСТИ')),
-          attacker,
-          pending.attackKind === 'melee',
+          Boolean(killerUnit && hasAbility(killerUnit, 'КРЕПКИЕ ЧЕЛЮСТИ')),
+          killerForDying,
+          killerMeleeForDying,
         );
         units = resolved.units;
         stats = resolved.stats;
@@ -31015,6 +31050,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // атаки. Если такая атака убивает основного атакующего без Первого
     // Удара, основная атака не совершается.
     let firstStrikeMainBlocker: Unit | null = null;
+    let attackerKiller: { reactor: Unit; melee: boolean } | null = null;
     if (firstStrikeCounters.length > 0) {
       if (!mainStrikesFirst) {
         let hpLeft = attacker.hp;
@@ -31041,12 +31077,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       faithMarkers = appliedFirstStrike.faithMarkers;
       faithByDomain = appliedFirstStrike.faithByDomain;
       entries.push(...appliedFirstStrike.entries);
+      if (!attackerKiller && appliedFirstStrike.lethalCounter) {
+        attackerKiller = appliedFirstStrike.lethalCounter;
+      }
       const attackerNow = units.find(unit => unit.id === attacker.id);
+      const attackerLethal = Boolean(attackerNow) &&
+        (attackerNow!.hp <= 0 || attackerNow!.dead);
+      const attackerCanSurvive =
+        Boolean(attackerNow) &&
+        !attackerNow!.dead &&
+        maySurviveLethalDamage(state, attackerNow!);
       if (
         !mainAttackPrevented &&
         !mainStrikesFirst &&
-        attackerNow &&
-        (attackerNow.hp <= 0 || attackerNow.dead)
+        attackerLethal &&
+        !attackerCanSurvive
       ) {
         mainAttackPrevented = true;
         cancelMainAttackResult();
@@ -31057,6 +31102,22 @@ export const useGameStore = create<GameState>((set, get) => ({
                 ? ` от «${firstStrikeMainBlocker.name}»`
                 : ''
             } до своей атаки — основная Атака не совершается.`,
+            'Шаг 6',
+          ),
+        );
+      } else if (
+        !mainAttackPrevented &&
+        !mainStrikesFirst &&
+        attackerLethal &&
+        attackerCanSurvive
+      ) {
+        entries.push(
+          createNewLog(
+            `«Первый Удар»: «${attacker.name}» получает смертельный урон${
+              firstStrikeMainBlocker
+                ? ` от «${firstStrikeMainBlocker.name}»`
+                : ''
+            }, но может спастись — основная Атака совершается.`,
             'Шаг 6',
           ),
         );
@@ -31999,6 +32060,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // «Первый/Последний Удар»: если контратакующий получает смертельный
     // урон от миниатюры, которая бьёт раньше, до своей атаки — он не атакует.
     const cancelledCounters: Array<{ reactor: Unit; label: string }> = [];
+    const survivedCounters: Unit[] = [];
     const activeCounters = otherCounters.filter(counter => {
       if (deferredCounterIds.has(counter.reactor.id)) return false;
       if (!counterAttacksAfterMain(counter)) return true;
@@ -32006,21 +32068,41 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (reactorNow && reactorNow.hp > 0 && !reactorNow.dead) return true;
       const firstReason = mainStrikesFirst && !counterStrikesFirst(counter);
       const lastReason = !mainStrikesLast && strikesLast(counter.tile);
-      cancelledCounters.push({
-        reactor: counter.reactor,
-        label:
-          firstReason && lastReason
-            ? 'Первый и Последний удар'
-            : firstReason
-              ? 'Первый Удар'
-              : 'Последний удар',
-      });
-      return false;
+      const firstBlocks =
+        firstReason &&
+        (!reactorNow ||
+          reactorNow.dead ||
+          !maySurviveLethalDamage(state, reactorNow));
+      const lastBlocks = lastReason;
+      if (firstBlocks || lastBlocks) {
+        cancelledCounters.push({
+          reactor: counter.reactor,
+          label:
+            firstReason && lastReason
+              ? 'Первый и Последний удар'
+              : firstReason
+                ? 'Первый Удар'
+                : 'Последний удар',
+        });
+        return false;
+      }
+      if (firstReason && reactorNow) {
+        survivedCounters.push(reactorNow);
+      }
+      return true;
     });
     for (const cancelled of cancelledCounters) {
       entries.push(
         createNewLog(
           `«${cancelled.label}»: «${cancelled.reactor.name}» получает смертельный урон от «${attacker.name}» до своей атаки — Встречная Атака не совершается.`,
+          'Шаг 6',
+        ),
+      );
+    }
+    for (const survivor of survivedCounters) {
+      entries.push(
+        createNewLog(
+          `«Первый Удар»: «${survivor.name}» получает смертельный урон от «${attacker.name}», но может спастись — Встречная Атака совершается.`,
           'Шаг 6',
         ),
       );
@@ -32039,6 +32121,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     faithMarkers = counterApplication.faithMarkers;
     faithByDomain = counterApplication.faithByDomain;
     entries.push(...counterApplication.entries);
+    if (!attackerKiller && counterApplication.lethalCounter) {
+      attackerKiller = counterApplication.lethalCounter;
+    }
 
     // «Урон с эффектом»: Маркер Состояния при Критическом Уроне.
     if (result.stateMarker && result.damageToDefender > 0) {
@@ -32325,15 +32410,23 @@ export const useGameStore = create<GameState>((set, get) => ({
     for (const unitId of dyingIds) {
       const dying = units.find(item => item.id === unitId);
       if (!dying || dying.dead || dying.hp > 0) continue;
+      const killerForDying =
+        dying.id === attacker.id && attackerKiller
+          ? attackerKiller.reactor
+          : attacker;
+      const killerMeleeForDying =
+        dying.id === attacker.id && attackerKiller
+          ? attackerKiller.melee
+          : isMeleeAttack;
       const resolved = resolveDeathSave(
         { ...state, units, stats },
         units,
         dying.id,
         stats,
         [],
-        hasAbility(attacker, 'КРЕПКИЕ ЧЕЛЮСТИ'),
-        attacker,
-        isMeleeAttack,
+        hasAbility(killerForDying, 'КРЕПКИЕ ЧЕЛЮСТИ'),
+        killerForDying,
+        killerMeleeForDying,
       );
       units = resolved.units;
       stats = resolved.stats;

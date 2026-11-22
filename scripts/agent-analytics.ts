@@ -19,6 +19,7 @@ import {
   type BattleStats,
   type MatchupPrior,
   type RatePrior,
+  type RosterEntryPrior,
   type UnitPrior,
 } from '../src/lib/agentPriors';
 
@@ -28,6 +29,8 @@ type JournalUnit = {
   name?: string;
   factionSlug?: string;
   points?: number;
+  isLeader?: boolean;
+  equipment?: string[];
 };
 
 type JournalActor = {
@@ -53,6 +56,7 @@ export type JournalLike = {
     string,
     {
       units?: JournalUnit[];
+      godCards?: Array<{ slug?: string; name?: string }>;
     }
   >;
   events?: JournalEvent[];
@@ -161,6 +165,28 @@ const ensureFaction = (priors: AgentPriors, faction: string): RatePrior => {
   return created;
 };
 
+const ensureRosterEntry = (
+  record: Record<string, RosterEntryPrior>,
+  key: string,
+  meta: { name: string; factionSlug?: string | null; slug?: string },
+): RosterEntryPrior => {
+  const existing = record[key];
+  if (existing) {
+    existing.name = meta.name || existing.name;
+    existing.factionSlug = meta.factionSlug ?? existing.factionSlug;
+    existing.slug = meta.slug ?? existing.slug;
+    return existing;
+  }
+  const created: RosterEntryPrior = {
+    ...emptyRatePrior(),
+    name: meta.name,
+    factionSlug: meta.factionSlug ?? null,
+    slug: meta.slug,
+  };
+  record[key] = created;
+  return created;
+};
+
 const ensureBattleStats = (
   record: Record<string, BattleStats>,
   key: string,
@@ -208,6 +234,50 @@ const processBattle = (priors: AgentPriors, journal: JournalLike): void => {
     const prior = ensureFaction(priors, faction);
     prior.battles += 1;
     if (won) prior.wins += 1;
+  }
+
+  // Лидер, Карты Богов и снаряжение: участие и результат партии.
+  for (const player of ['player1', 'player2'] as const) {
+    const roster = journal.players?.[player];
+    if (!roster) continue;
+    const won = score.winner === player;
+    const leader = roster.units?.find(unit => unit.isLeader);
+    if (leader?.name) {
+      const heroes = (priors.heroes ??= {});
+      const key = unitKey(leader.slug ?? leader.name, leader.factionSlug);
+      const prior = ensureRosterEntry(heroes, key, {
+        name: leader.name,
+        factionSlug: leader.factionSlug,
+        slug: leader.slug,
+      });
+      prior.battles += 1;
+      if (won) prior.wins += 1;
+    }
+    const equipment = (priors.equipment ??= {});
+    const equipmentSeen = new Set<string>();
+    for (const unit of roster.units ?? []) {
+      for (const rawName of unit.equipment ?? []) {
+        const name = rawName.trim();
+        if (!name || equipmentSeen.has(name)) continue;
+        equipmentSeen.add(name);
+        const prior = ensureRosterEntry(equipment, name, { name });
+        prior.battles += 1;
+        if (won) prior.wins += 1;
+      }
+    }
+    const spells = (priors.spells ??= {});
+    const spellSeen = new Set<string>();
+    for (const card of roster.godCards ?? []) {
+      const identifier = card.slug ?? card.name;
+      if (!identifier || spellSeen.has(identifier)) continue;
+      spellSeen.add(identifier);
+      const prior = ensureRosterEntry(spells, identifier, {
+        name: card.name ?? identifier,
+        slug: card.slug,
+      });
+      prior.battles += 1;
+      if (won) prior.wins += 1;
+    }
   }
 
   const matchupKey = `${faction1} vs ${faction2}`;
@@ -369,6 +439,15 @@ export const analyzeJournals = (
     if (prior.pointsSamples > 0) {
       prior.points = prior.points / prior.pointsSamples;
     }
+    finalizeRate(prior);
+  }
+  for (const prior of Object.values(priors.heroes ?? {})) {
+    finalizeRate(prior);
+  }
+  for (const prior of Object.values(priors.spells ?? {})) {
+    finalizeRate(prior);
+  }
+  for (const prior of Object.values(priors.equipment ?? {})) {
     finalizeRate(prior);
   }
   const priceEntries = Object.entries(priors.units)

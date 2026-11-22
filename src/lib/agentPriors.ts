@@ -38,6 +38,13 @@ export type MatchupPrior = BattleStats & {
   faction2: string;
 };
 
+/** Приор лидера, Карты Богов или снаряжения: участие и победы. */
+export type RosterEntryPrior = RatePrior & {
+  name: string;
+  factionSlug?: string | null;
+  slug?: string;
+};
+
 export type AgentPriors = {
   version: 2;
   generatedAt: string;
@@ -55,6 +62,10 @@ export type AgentPriors = {
   hazards: Record<string, BattleStats>;
   factions: Record<string, RatePrior>;
   units: Record<string, UnitPrior>;
+  /** Лидеры, Карты Богов и снаряжение; в старых файлах могут отсутствовать. */
+  heroes?: Record<string, RosterEntryPrior>;
+  spells?: Record<string, RosterEntryPrior>;
+  equipment?: Record<string, RosterEntryPrior>;
   matchups: Record<string, MatchupPrior>;
   firstPlayer: {
     knownBattles: number;
@@ -103,6 +114,9 @@ export const emptyAgentPriors = (): AgentPriors => ({
   hazards: {},
   factions: {},
   units: {},
+  heroes: {},
+  spells: {},
+  equipment: {},
   matchups: {},
   firstPlayer: {
     knownBattles: 0,
@@ -170,13 +184,64 @@ export const factionPriorFor = (
   return priors.factions[factionSlug] ?? null;
 };
 
-export const unitPriorBonus = (
-  prior: UnitPrior | null,
+const rosterEntryPriorFor = (
+  record: Record<string, RosterEntryPrior> | undefined,
+  identifiers: Array<string | null | undefined>,
+  factionSlug?: string | null,
+): RosterEntryPrior | null => {
+  if (!record) return null;
+  const values = identifiers.filter(
+    (value): value is string => Boolean(value),
+  );
+  for (const identifier of values) {
+    if (factionSlug) {
+      const scoped = record[`${factionSlug}:${identifier}`];
+      if (scoped) return scoped;
+    }
+    const direct = record[identifier];
+    if (direct) return direct;
+    const suffix = Object.entries(record).find(([key]) =>
+      key.endsWith(`:${identifier}`),
+    )?.[1];
+    if (suffix) return suffix;
+  }
+  return null;
+};
+
+export const heroPriorFor = (
+  priors: AgentPriors | null | undefined,
+  name: string,
+  factionSlug?: string | null,
+  slug?: string | null,
+): RosterEntryPrior | null =>
+  rosterEntryPriorFor(priors?.heroes, [slug, name], factionSlug);
+
+export const spellPriorFor = (
+  priors: AgentPriors | null | undefined,
+  name: string,
+  slug?: string | null,
+): RosterEntryPrior | null =>
+  rosterEntryPriorFor(priors?.spells, [slug, name]);
+
+export const equipmentPriorFor = (
+  priors: AgentPriors | null | undefined,
+  name: string,
+): RosterEntryPrior | null =>
+  rosterEntryPriorFor(priors?.equipment, [name]);
+
+/** Бонус к оценке по винрейту записи ростера (лидер, карта, снаряжение). */
+export const ratePriorBonus = (
+  prior: RatePrior | null,
   weight = 10,
 ): number =>
   prior
     ? (prior.shrunkWinRate - 0.5) * weight * prior.confidence
     : 0;
+
+export const unitPriorBonus = (
+  prior: UnitPrior | null,
+  weight = 10,
+): number => ratePriorBonus(prior, weight);
 
 /**
  * Бонус с поправкой на ребаланс: если юнит подорожал относительно средней

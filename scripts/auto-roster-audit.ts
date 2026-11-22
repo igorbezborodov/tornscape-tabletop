@@ -1,4 +1,8 @@
-import { autoBuildRoster, type AutoRosterCatalog } from '../src/lib/autoRoster';
+import {
+  autoBuildRoster,
+  rosterStrengthScore,
+  type AutoRosterCatalog,
+} from '../src/lib/autoRoster';
 import { SCENARIO_LIST } from '../src/lib/scenarios';
 import type { HazardTerrainChoice } from '../src/lib/setup';
 import type { HeroDetailDto } from '../src/lib/api';
@@ -26,6 +30,7 @@ const catalog: AutoRosterCatalog = {
 const heroes = await catalog.listHeroes();
 let failures = 0;
 let total = 0;
+const strengths: Array<{ label: string; score: number }> = [];
 const run = async (label: string, options: Parameters<typeof autoBuildRoster>[0]) => {
   total++;
   try {
@@ -33,7 +38,12 @@ const run = async (label: string, options: Parameters<typeof autoBuildRoster>[0]
     if (result.problems.length > 0) {
       failures++;
       console.log('FAIL', label, result.problems.join(' | '));
+      return;
     }
+    strengths.push({
+      label,
+      score: rosterStrengthScore(result.selection, options),
+    });
   } catch (error) {
     failures++;
     console.log('ERROR', label, error instanceof Error ? error.message : error);
@@ -66,4 +76,20 @@ if (scenarioHero) {
   }
 }
 console.log(`Audit: ${total - failures}/${total} rosters valid (${heroes.length} heroes, ${SCENARIO_LIST.length} scenarios).`);
+if (strengths.length > 0) {
+  const sorted = [...strengths].sort((a, b) => a.score - b.score);
+  const average =
+    strengths.reduce((sum, entry) => sum + entry.score, 0) / strengths.length;
+  const weakest = sorted[0]!;
+  const strongest = sorted[sorted.length - 1]!;
+  console.log(
+    `Strength: avg ${average.toFixed(1)}, min ${weakest.score.toFixed(1)} (${weakest.label}), max ${strongest.score.toFixed(1)} (${strongest.label}).`,
+  );
+  console.log(
+    `Weakest: ${sorted
+      .slice(0, 5)
+      .map(entry => `${entry.label}=${entry.score.toFixed(1)}`)
+      .join('; ')}.`,
+  );
+}
 if (failures > 0) process.exit(1);

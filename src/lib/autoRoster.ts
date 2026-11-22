@@ -34,8 +34,12 @@ import type { ScenarioId } from './scenarios';
 import { godCardTimingsFor } from './godCardWindowMatrix';
 import type { HazardTerrainChoice } from './setup';
 import {
+  equipmentPriorFor,
   factionPriorFor,
+  heroPriorFor,
   priceAdjustedUnitPriorBonus,
+  ratePriorBonus,
+  spellPriorFor,
   unitPriorFor,
   type AgentPriors,
 } from './agentPriors';
@@ -72,6 +76,12 @@ export type AutoRosterResult = {
   explanation: string[];
   problems: string[];
 };
+
+/** Минимальный набор опций, нужный оценке силы ростера. */
+export type RosterScoreOptions = Pick<
+  AutoRosterOptions,
+  'formatPoints' | 'scenario' | 'hazard' | 'priors'
+>;
 
 const seededTieBreak = (value: string, seed?: number): number => {
   let hash = (seed ?? 0) >>> 0;
@@ -146,7 +156,7 @@ const unitRole = (
 
 const unitSituationBonus = (
   unit: RosterUnitOption | RosterCompanionOption,
-  options: AutoRosterOptions,
+  options: RosterScoreOptions,
 ): number => {
   const text = [
     ...(unit.abilities ?? []).map(ability => `${ability.name} ${ability.text}`),
@@ -213,7 +223,7 @@ const unitSituationBonus = (
 
 const unitValue = (
   unit: RosterUnitOption | RosterCompanionOption,
-  options: AutoRosterOptions,
+  options: RosterScoreOptions,
 ): number => {
   const actions = unit.actions ?? [];
   const bestDamage = actions.reduce(
@@ -276,7 +286,7 @@ const roleCounts = (
  */
 const compositionScore = (
   selection: RosterSelection,
-  options: AutoRosterOptions,
+  options: RosterScoreOptions,
 ): number => {
   const total = selectionUnitCount(selection);
   if (total === 0) return 0;
@@ -316,7 +326,7 @@ const compositionScore = (
 
 const unitsValue = (
   selection: RosterSelection,
-  options: AutoRosterOptions,
+  options: RosterScoreOptions,
 ): number =>
   selection.units.reduce(
     (sum, unit) => sum + unitValue(unit, options) * unit.quantity,
@@ -329,13 +339,30 @@ const unitsValue = (
 
 const selectionScore = (
   selection: RosterSelection,
-  options: AutoRosterOptions,
-): number =>
-  selectionPoints(selection) * 0.2 +
-  unitsValue(selection, options) +
-  roleCoverage(selection) * 8 +
-  selectionUnitCount(selection) * 3 +
-  compositionScore(selection, options);
+  options: RosterScoreOptions,
+): number => {
+  const heroPrior = heroPriorFor(
+    options.priors,
+    selection.heroName ?? '',
+    selection.factionSlug,
+    selection.heroSlug,
+  );
+  const staleFactor = options.priors?.catalog.stale ? 0.5 : 1;
+  return (
+    selectionPoints(selection) * 0.2 +
+    unitsValue(selection, options) +
+    roleCoverage(selection) * 8 +
+    selectionUnitCount(selection) * 3 +
+    compositionScore(selection, options) +
+    ratePriorBonus(heroPrior, 8) * staleFactor
+  );
+};
+
+/** Оценка силы готового ростера без полного перебора. */
+export const rosterStrengthScore = (
+  selection: RosterSelection,
+  options: RosterScoreOptions,
+): number => selectionScore(selection, options);
 
 const signature = (selection: RosterSelection): string =>
   [
@@ -457,6 +484,7 @@ const spellFaithValue = (
 const spellValue = (
   spell: RosterSpellOption,
   sources: FaithSources = new Map(),
+  priors?: AgentPriors,
 ): number => {
   const text = `${spell.name} ${spell.effectText ?? ''} ${spell.conditionText ?? ''}`;
   let value = 1;
@@ -467,22 +495,33 @@ const spellValue = (
   if (spell.rarity === 'legendary') value += 2;
   else if (spell.rarity === 'epic') value += 1.5;
   else if (spell.rarity === 'rare') value += 1;
-  return value + spellFaithValue(spell, sources);
+  const prior = spellPriorFor(priors, spell.name, spell.slug);
+  const staleFactor = priors?.catalog.stale ? 0.5 : 1;
+  return (
+    value +
+    spellFaithValue(spell, sources) +
+    ratePriorBonus(prior, 6) * staleFactor
+  );
 };
 
-const equipmentValue = (item: RosterEquipmentOption): number => {
+const equipmentValue = (
+  item: RosterEquipmentOption,
+  priors?: AgentPriors,
+): number => {
   const text = `${item.name} ${item.effectText ?? ''}`;
   let value = Math.max(0.5, item.points * 0.08);
   if (/защит|кубик\S*\s*Защиты/i.test(text)) value += 2;
   if (/жизн|леч|исцел/i.test(text)) value += 2;
   if (/атак|урон|кубик\S*\s*Атаки/i.test(text)) value += 2;
   if (/движ|шаг|бег/i.test(text)) value += 1;
-  return value;
+  const prior = equipmentPriorFor(priors, item.name);
+  const staleFactor = priors?.catalog.stale ? 0.5 : 1;
+  return value + ratePriorBonus(prior, 6) * staleFactor;
 };
 
 const heroDetailScore = (
   detail: HeroDetailDto,
-  options: AutoRosterOptions,
+  options: RosterScoreOptions,
 ): number => {
   const affordable = detail.units.filter(
     unit => detail.hero.points + unit.points <= options.formatPoints,
@@ -507,13 +546,21 @@ const heroDetailScore = (
       10 *
       factionPrior.confidence
     : 0;
+  const heroPrior = heroPriorFor(
+    options.priors,
+    detail.hero.name,
+    detail.hero.factionSlug,
+    detail.hero.slug,
+  );
+  const staleFactor = options.priors?.catalog.stale ? 0.5 : 1;
   return (
     heroSummaryScore(detail.hero) +
     unitQuality +
     roles * 4 +
     spellBonus +
     equipmentBonus +
-    factionBonus * (options.priors?.catalog.stale ? 0.5 : 1)
+    factionBonus * staleFactor +
+    ratePriorBonus(heroPrior, 8) * staleFactor
   );
 };
 
@@ -760,6 +807,7 @@ const spellWindowGroup = (spell: RosterSpellOption): string => {
 const fillSpells = (
   selection: RosterSelection,
   detail: HeroDetailDto,
+  priors?: AgentPriors,
 ): RosterSelection => {
   let next = selection;
   const sources = faithSourcesOf(selection);
@@ -774,7 +822,7 @@ const fillSpells = (
       if (!canAddSpell(next, spell).allowed) continue;
       const group = spellWindowGroup(spell);
       const score =
-        spellValue(spell, sources) +
+        spellValue(spell, sources, priors) +
         (covered.has(group) ? 0 : 2.4) +
         (spell.weight ?? 0) * 0.01;
       if (
@@ -837,11 +885,12 @@ const equipmentBearerFit = (
 const fillEquipment = (
   selection: RosterSelection,
   detail: HeroDetailDto,
+  priors?: AgentPriors,
 ): RosterSelection => {
   let next = selection;
   const candidates = [...detail.equipment].sort(
     (a, b) =>
-      equipmentValue(b) - equipmentValue(a) ||
+      equipmentValue(b, priors) - equipmentValue(a, priors) ||
       b.points - a.points ||
       a.slug.localeCompare(b.slug),
   );
@@ -863,9 +912,43 @@ const fillEquipment = (
 
 type HeroChoice = Awaited<ReturnType<typeof chooseHero>>;
 
+type RankedHero = {
+  detail: HeroDetailDto;
+  score: number;
+  faction: FactionDto;
+};
+
+const rankHeroes = async (
+  summaries: HeroSummaryDto[],
+  faction: FactionDto,
+  options: AutoRosterOptions,
+): Promise<RankedHero[]> =>
+  Promise.all(
+    summaries.map(async summary => {
+      const detail = await options.catalog.loadHero(summary.slug);
+      return {
+        detail,
+        score: heroDetailScore(detail, options),
+        faction,
+      };
+    }),
+  );
+
+const sortRankedHeroes = (
+  ranked: RankedHero[],
+  options: AutoRosterOptions,
+): RankedHero[] =>
+  ranked.sort(
+    (a, b) =>
+      b.score - a.score ||
+      seededTieBreak(a.detail.hero.slug, options.seed) -
+        seededTieBreak(b.detail.hero.slug, options.seed) ||
+      a.detail.hero.slug.localeCompare(b.detail.hero.slug),
+  );
+
 /**
- * Top-N лидеров выбранной фракции. Итоговый ростер собирается для каждого
- * кандидата: сильная карточка лидера не всегда даёт лучший отряд.
+ * Top-N лидеров. Без явно выбранной фракции рассматриваются все фракции
+ * домена: сильная карточка лидера не всегда даёт лучший полный отряд.
  */
 const chooseHeroCandidates = async (
   options: AutoRosterOptions,
@@ -874,25 +957,52 @@ const chooseHeroCandidates = async (
   const first = await chooseHero(options);
   const lockedHero = options.heroSlug ?? options.base?.heroSlug;
   if (lockedHero || !first.faction) return [first];
+
+  const lockedFactionSlug =
+    options.factionSlug ?? options.base?.factionSlug ?? null;
+  if (lockedFactionSlug) {
+    const summaries = await options.catalog.listHeroes(first.faction.slug);
+    if (summaries.length <= 1) return [first];
+    const ranked = sortRankedHeroes(
+      await rankHeroes(summaries, first.faction, options),
+      options,
+    );
+    return ranked.slice(0, Math.max(1, limit)).map(entry => ({
+      detail: entry.detail,
+      domain: first.domain,
+      faction: entry.faction,
+    }));
+  }
+
+  if (first.domain) {
+    const factions = await options.catalog.listFactions(first.domain.slug);
+    const perFaction = await Promise.all(
+      factions.map(async faction => {
+        const summaries = await options.catalog.listHeroes(faction.slug);
+        if (summaries.length === 0) return [];
+        return rankHeroes(summaries, faction, options);
+      }),
+    );
+    const ranked = sortRankedHeroes(perFaction.flat(), options);
+    if (ranked.length > 0) {
+      return ranked.slice(0, Math.max(1, limit)).map(entry => ({
+        detail: entry.detail,
+        domain: first.domain,
+        faction: entry.faction,
+      }));
+    }
+  }
+
   const summaries = await options.catalog.listHeroes(first.faction.slug);
   if (summaries.length <= 1) return [first];
-  const ranked = await Promise.all(
-    summaries.map(async summary => {
-      const detail = await options.catalog.loadHero(summary.slug);
-      return { detail, score: heroDetailScore(detail, options) };
-    }),
-  );
-  ranked.sort(
-    (a, b) =>
-      b.score - a.score ||
-      seededTieBreak(a.detail.hero.slug, options.seed) -
-        seededTieBreak(b.detail.hero.slug, options.seed) ||
-      a.detail.hero.slug.localeCompare(b.detail.hero.slug),
+  const ranked = sortRankedHeroes(
+    await rankHeroes(summaries, first.faction, options),
+    options,
   );
   return ranked.slice(0, Math.max(1, limit)).map(entry => ({
     detail: entry.detail,
     domain: first.domain,
-    faction: first.faction,
+    faction: entry.faction,
   }));
 };
 
@@ -934,8 +1044,8 @@ export const autoBuildRoster = async (
           chosen.faction,
         );
     selection = fillUnits(selection, chosen.detail, fillOptions);
-    selection = fillSpells(selection, chosen.detail);
-    selection = fillEquipment(selection, chosen.detail);
+    selection = fillSpells(selection, chosen.detail, options.priors);
+    selection = fillEquipment(selection, chosen.detail, options.priors);
     const problems = selectionProblems(selection);
     const score =
       selectionScore(selection, fillOptions) - problems.length * 100;
