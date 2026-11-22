@@ -3664,6 +3664,34 @@ export type GodReactionWindow = {
   resumeSkipAgility?: boolean;
 };
 
+/** Общее окно выбора для необязательных способностей. */
+export type AbilityChoice = {
+  id:
+    | 'breath'
+    | 'hadir'
+    | 'delivery'
+    | 'breakthrough'
+    | 'cover'
+    | 'itemPlacement'
+    | 'relicPlacement'
+    | 'markerPush'
+    | 'sabotageCharges'
+    | 'markerGuard'
+    | 'specialAction'
+    | 'mineExplosion';
+  unitId: string;
+  player: PlayerId;
+  title: string;
+  description: string;
+  options: Array<{
+    id: string;
+    label: string;
+    detail?: string;
+    disabled?: boolean;
+  }>;
+  payload?: Record<string, unknown>;
+};
+
 export type GameState = {
   grid: HexCoord[];
   hexsonCenters: Set<string>;
@@ -3787,32 +3815,9 @@ export type GameState = {
   hunterMarksReady: boolean;
   chooseHunterMark: (targetId: string | 'none') => void;
   /** Общее окно выбора для необязательных способностей. */
-  pendingAbilityChoice?: {
-    id:
-      | 'breath'
-      | 'hadir'
-      | 'delivery'
-      | 'breakthrough'
-      | 'cover'
-      | 'itemPlacement'
-      | 'relicPlacement'
-      | 'markerPush'
-      | 'sabotageCharges'
-      | 'markerGuard'
-      | 'specialAction'
-      | 'mineExplosion';
-    unitId: string;
-    player: PlayerId;
-    title: string;
-    description: string;
-    options: Array<{
-      id: string;
-      label: string;
-      detail?: string;
-      disabled?: boolean;
-    }>;
-    payload?: Record<string, unknown>;
-  } | null;
+  pendingAbilityChoice?: AbilityChoice | null;
+  /** Очередь опциональных окон, если текущее уже открыто. */
+  pendingAbilityChoiceQueue?: AbilityChoice[];
   /** Фаза V: активный игрок, оставшиеся Вихри и ожидаемый поворот. */
   whirlwindMovement: WhirlwindMovementState | null;
   /** Зарегистрированные отложенные эффекты Карт Богов. */
@@ -6282,7 +6287,7 @@ const onUnitDeath = (
     const canPay =
       engineer &&
       canPayDomainCost(unit.player, { noktiis: 2 }, current.faithByDomain);
-    if (engineer && canPay && !current.pendingAbilityChoice) {
+    if (engineer && canPay) {
       const nearby = deployedUnits(units).filter(
         target =>
           target.id !== unit.id &&
@@ -6295,32 +6300,40 @@ const onUnitDeath = (
         target => target.player !== unit.player,
       ).length;
       const allyCount = nearby.length - enemyCount;
-      useGameStore.setState({
-        pendingAbilityChoice: {
-          id: 'mineExplosion',
-          unitId: engineer.id,
-          player: unit.player,
-          title: '«Подрыв Мины»',
-          description: `«${unit.name}» погиб. Потратить 2 Веры Смерти и выполнить «Взрыв»?`,
-          options: [
-            {
-              id: 'pay',
-              label: 'Потратить 2 Веры Смерти и взорвать',
-              detail: `В зоне: врагов ${enemyCount}, союзников ${allyCount}`,
-            },
-            { id: 'decline', label: 'Не взрывать' },
-          ],
-          payload: {
-            category: 'mineExplosion',
-            koeferId: unit.id,
-            koeferName: unit.name,
-            position: { ...unit.position },
-            enemyCount,
-            allyCount,
-            cost: 2,
+      const mineChoice: AbilityChoice = {
+        id: 'mineExplosion',
+        unitId: engineer.id,
+        player: unit.player,
+        title: '«Подрыв Мины»',
+        description: `«${unit.name}» погиб. Потратить 2 Веры Смерти и выполнить «Взрыв»?`,
+        options: [
+          {
+            id: 'pay',
+            label: 'Потратить 2 Веры Смерти и взорвать',
+            detail: `В зоне: врагов ${enemyCount}, союзников ${allyCount}`,
           },
+          { id: 'decline', label: 'Не взрывать' },
+        ],
+        payload: {
+          category: 'mineExplosion',
+          koeferId: unit.id,
+          koeferName: unit.name,
+          position: { ...unit.position },
+          enemyCount,
+          allyCount,
+          cost: 2,
         },
-      });
+      };
+      if (current.pendingAbilityChoice) {
+        useGameStore.setState({
+          pendingAbilityChoiceQueue: [
+            ...(current.pendingAbilityChoiceQueue ?? []),
+            mineChoice,
+          ],
+        });
+      } else {
+        useGameStore.setState({ pendingAbilityChoice: mineChoice });
+      }
     }
   }
 
@@ -11525,6 +11538,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   pendingRampageCancel: null,
   pendingBellyEmptying: null,
   pendingAbilityChoice: null,
+  pendingAbilityChoiceQueue: [],
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -11758,6 +11772,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingRampageCancel: null,
       pendingBellyEmptying: null,
       pendingAbilityChoice: null,
+      pendingAbilityChoiceQueue: [],
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -17529,6 +17544,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingRampageCancel: null,
       pendingBellyEmptying: null,
       pendingAbilityChoice: null,
+      pendingAbilityChoiceQueue: [],
   pendingFaithAction: null,
   sealResumeKey: null,
   pendingSurface: null,
@@ -26166,7 +26182,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       log(legality.reason ?? 'Действие недоступно.', 'Шаг 5');
       return;
     }
-    if (tile.oneShot) {
+    // Атаки с «Однозарядным» тратят заряд при подтверждении атаки:
+    // иначе маркер «Разряжена» блокирует собственный confirmAttack.
+    if (
+      tile.oneShot &&
+      tile.kind !== 'meleeAttack' &&
+      tile.kind !== 'rangedAttack'
+    ) {
       const applied = addStateMarker(unit, 'discharged');
       if (applied.applied) {
         set({
@@ -30353,6 +30375,29 @@ export const useGameStore = create<GameState>((set, get) => ({
         'Шаг 6',
       );
       return;
+    }
+
+    // «Однозарядный»: заряд тратится, когда цель подтверждена и атака
+    // действительно начинается. Ставить маркер раньше нельзя — он
+    // блокирует собственный confirmAttack.
+    if (tile.oneShot) {
+      const currentUnits = get().units;
+      const currentAttacker = currentUnits.find(
+        item => item.id === attacker.id,
+      );
+      if (
+        currentAttacker &&
+        !currentAttacker.stateMarkers.includes('discharged')
+      ) {
+        const applied = addStateMarker(currentAttacker, 'discharged');
+        if (applied.applied) {
+          set({
+            units: currentUnits.map(item =>
+              item.id === attacker.id ? applied.unit : item,
+            ),
+          });
+        }
+      }
     }
 
     if (markerTarget) {
@@ -39569,6 +39614,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     archiveBattleJournal(get().battleJournal);
   },
 }));
+
+/** Закрытое опциональное окно уступает место следующему из очереди. */
+useGameStore.subscribe((state, prev) => {
+  if (state.pendingAbilityChoice || !prev.pendingAbilityChoice) return;
+  const queue = state.pendingAbilityChoiceQueue ?? [];
+  if (queue.length === 0) return;
+  const [next, ...rest] = queue;
+  useGameStore.setState({
+    pendingAbilityChoice: next,
+    pendingAbilityChoiceQueue: rest,
+  });
+});
 
 /** Текущий набор действий активной миниатюры — удобно для интерфейса. */
 export const activeActions = (state: GameState): ActionTile[] => {

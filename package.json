@@ -14,6 +14,7 @@
     "test:smoke": "node scripts/run-tests.mjs",
     "rules:sim": "tsx scripts/rules-sim.ts",
     "roster:audit": "tsx scripts/auto-roster-audit.ts",
+    "roster:bench": "tsx scripts/auto-roster-bench.ts",
     "agent:selfplay": "tsx scripts/agent-selfplay.ts",
     "agent:analytics": "tsx scripts/agent-analytics.ts",
     "agent:regression": "tsx scripts/agent-regression.ts",
