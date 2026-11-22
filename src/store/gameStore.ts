@@ -8716,6 +8716,10 @@ const spearWallFirstStrikeFor = (reactor: Unit, attacker: Unit): boolean =>
     attacker.size === 'big' ||
     attacker.size === 'huge');
 
+/** «Последний Удар» действует при Атаке Ближнего Боя. */
+const strikesLast = (tile: ActionTile): boolean =>
+  tile.kind === 'meleeAttack' && Boolean(tile.lastStrike);
+
 /** Объявленные Встречные Атаки, которые ещё легальны на момент броска. */
 const counterPlanEntriesFor = (
   state: GameState,
@@ -30422,7 +30426,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         } => entry !== null,
       );
 
-    const counterResults = state.pendingCounterPlan
+    let counterResults = state.pendingCounterPlan
       ? state.pendingCounterPlan.results.filter((_counter, index) => {
           const counterFirstStrike =
             state.pendingCounterPlan?.entries[index]?.firstStrike ?? false;
@@ -30562,13 +30566,58 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     });
 
-    // «Последний удар»: такие Встречные Атаки разрешаются после атак без
-    // этого правила.
+    // «Последний удар»: участники Встречной Атаки без этого правила бьют
+    // раньше. Если миниатюра с Последним Ударом получает смертельный урон
+    // от миниатюры без него до своей атаки, она атаку не совершает.
     counterResults.sort(
-      (a, b) =>
-        Number(Boolean(a.tile.lastStrike)) -
-        Number(Boolean(b.tile.lastStrike)),
+      (a, b) => Number(strikesLast(a.tile)) - Number(strikesLast(b.tile)),
     );
+
+    const mainStrikesLast = strikesLast(tile);
+    const mainIsMelee = tile.kind === 'meleeAttack';
+    let lastStrikeMainBlocker: Unit | null = null;
+    if (mainStrikesLast) {
+      let hpLeft = attacker.hp;
+      for (const counter of counterResults) {
+        if (strikesLast(counter.tile)) continue;
+        const damage = Math.max(0, counter.result.damageToDefender);
+        if (damage <= 0) continue;
+        hpLeft -= damage;
+        if (hpLeft <= 0) {
+          lastStrikeMainBlocker = counter.reactor;
+          break;
+        }
+      }
+    }
+    const lastStrikeMainCancelled = lastStrikeMainBlocker !== null;
+    if (lastStrikeMainCancelled) {
+      result.damageToDefender = 0;
+      result.damageToAttacker = 0;
+      result.attackSucceeded = false;
+      result.stateMarker = null;
+      result.effectMarkers = [];
+      result.effectStatuses = [];
+      result.faithToAttacker = 0;
+      result.faithToDefender = 0;
+    }
+
+    const lastStrikeCountersCancelled: Unit[] = [];
+    if (mainIsMelee && !mainStrikesLast) {
+      counterResults = counterResults.filter(counter => {
+        if (!strikesLast(counter.tile)) return true;
+        if (counter.reactor.id !== target.id) return true;
+        if (
+          result.immune ||
+          target.damageImmunities?.includes(result.damageType) ||
+          (isMeleeAttack && refreshedStaged.ctx.redirectDamageToAttacker) ||
+          result.damageToDefender < target.hp
+        ) {
+          return true;
+        }
+        lastStrikeCountersCancelled.push(counter.reactor);
+        return false;
+      });
+    }
 
     // «Стена Копий»: Первый Удар Встречной Атаки отменяет основную атаку,
     // если защищающийся убивает Крупную, Большую или Огромную миниатюру.
@@ -30595,6 +30644,20 @@ export const useGameStore = create<GameState>((set, get) => ({
             ),
           ]
         : []),
+      ...(lastStrikeMainCancelled
+        ? [
+            createNewLog(
+              `«Последний удар»: «${attacker.name}» получает смертельный урон от «${lastStrikeMainBlocker!.name}» до своей атаки — основная Атака не совершается.`,
+              'Шаг 6',
+            ),
+          ]
+        : []),
+      ...lastStrikeCountersCancelled.map(reactor =>
+        createNewLog(
+          `«Последний удар»: «${reactor.name}» получает смертельный урон от «${attacker.name}» до своей атаки — Встречная Атака не совершается.`,
+          'Шаг 6',
+        ),
+      ),
       createNewLog(
         `Шаг 6: «${attacker.name}» атакует «${target.name}» действием «${tile.name}».` +
           (poorVisibility ? ' Зона Плохой Видимости: успехи Атаки перебрасываются.' : '') +
@@ -30820,14 +30883,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats = counterDefenderFaith.stats;
     }
 
-    const circularTargets = tile.circular
-      ? deployedUnits(units).filter(
-          unit =>
-            unit.player !== attacker.player &&
-            unit.id !== target.id &&
-            unitDistance(attacker, unit, state.hexsonCenters) <= tile.range,
-        )
-      : [];
+    const circularTargets =
+      !lastStrikeMainCancelled && tile.circular
+        ? deployedUnits(units).filter(
+            unit =>
+              unit.player !== attacker.player &&
+              unit.id !== target.id &&
+              unitDistance(attacker, unit, state.hexsonCenters) <= tile.range,
+          )
+        : [];
 
     // Иммунитет от Карт Богов и перенаправление «Кары» проверяются до урона.
     const damageTargetNow = units.find(item => item.id === target.id);
@@ -30973,6 +31037,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // «2 Успеха: цель атаки умирает».
     if (
+      !lastStrikeMainCancelled &&
       tile.executeSuccesses &&
       result.attackDice.filter(
         die =>
@@ -31196,7 +31261,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // «Атака по Площади/Региону/Полю»: бросок атаки общий, каждая
     // попавшая в зону миниатюра отдельно бросает Защиту.
     let areaCounterDamage = 0;
-    if (tile.area) {
+    if (tile.area && !lastStrikeMainCancelled) {
       const primaryHexson = hexKey(
         (tile.area === 'area' ? activation.areaHexson : undefined) ??
           hexsonOf(target.position, state.hexsonCenters),
@@ -31386,7 +31451,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // «Мультиатака: N»: тот же бросок Атаки, но каждая дополнительная цель
     // отдельно бросает Защиту. Цели фиксируются до броска; при отсутствии
     // явного выбора берутся ближайшие враги в дистанции.
-    if (tile.multi && tile.multi > 1) {
+    if (tile.multi && tile.multi > 1 && !lastStrikeMainCancelled) {
       const requestedMulti =
         options.secondaryMultiTargets ?? activation.multiTargetIds;
       const requestedSet =
@@ -31604,7 +31669,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
-    if (overload && overload.selfDamage > 0) {
+    if (!lastStrikeMainCancelled && overload && overload.selfDamage > 0) {
       const criticals = countCriticals(result.attackDice);
       const selfDamage = hasEquipmentSlug(attacker, 'flame_stabilizer')
         ? 0
@@ -31891,14 +31956,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // «Наступление»: после ближней атаки можно занять место цели.
-    const advance = applyAdvanceAfterAttack(
-      state,
-      units,
-      attacker.id,
-      target.id,
-      isMeleeAttack,
-      tile,
-    );
+    const advance = lastStrikeMainCancelled
+      ? { units, logs: [] }
+      : applyAdvanceAfterAttack(
+          state,
+          units,
+          attacker.id,
+          target.id,
+          isMeleeAttack,
+          tile,
+        );
     units = advance.units;
     entries.push(
       ...advance.logs.map(text => createNewLog(text, 'Шаг 11')),
