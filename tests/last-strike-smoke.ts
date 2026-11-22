@@ -2,7 +2,9 @@
  * «Последний удар» во время Встречной Атаки:
  * – миниатюры с правилом бьют после миниатюр без него;
  * – если миниатюра с Последним Ударом получает смертельный урон от
- *   миниатюры без него до своей атаки, она не совершает атаку.
+ *   миниатюры без него до своей атаки, она не совершает атаку;
+ * – вторичный урон (Круговая Атака, цепь, отложенные окна Атаки по
+ *   Площади/Мультиатаки) учитывается так же.
  */
 import {
   createEmptySelection,
@@ -295,6 +297,334 @@ assert(
 assert(
   immuneTarget.attackerAfter.hp === 5,
   `Встречная Атака отменена иммунитетом цели: у атакующего ${immuneTarget.attackerAfter.hp} Жизней`,
+);
+
+const setupThree = (tag: string) => {
+  const store = useGameStore;
+  store.getState().startGameWithRosters(
+    expandUnitsForBattle(build(`p1-${tag}`)),
+    expandUnitsForBattle(build(`p2-${tag}`)),
+    { scenario: 'meetingEngagement' },
+  );
+  const base = store.getState();
+  const p1Base = base.units.find(unit => unit.player === 'player1')!;
+  const p2Base = base.units.find(unit => unit.player === 'player2')!;
+  const plain = base.grid.filter(hex => !base.terrain.has(hexKey(hex)));
+  const center = plain[0]!;
+  const neighbors = hexNeighbors(center).filter(hex =>
+    plain.some(cell => hexKey(cell) === hexKey(hex)),
+  );
+  if (neighbors.length < 2) {
+    throw new Error('Недостаточно свободных гексов для теста');
+  }
+  return { store, base, p1Base, p2Base, center, first: neighbors[0]!, second: neighbors[1]! };
+};
+
+const runCircular = (reactorHp: number) => {
+  const { store, base, p1Base, p2Base, center, first, second } =
+    setupThree(`circular-${reactorHp}`);
+  const main: ActionTile = {
+    id: 'main',
+    name: 'Круговая атака',
+    kind: 'meleeAttack',
+    timeCost: 1,
+    range: 1,
+    damage: 5,
+    damageType: 'physical',
+    pool: { attack: 1, mastery: 0, agility: 0 },
+    circular: true,
+  };
+  const counter: ActionTile = {
+    id: 'counter',
+    name: 'Встречная атака',
+    kind: 'meleeAttack',
+    timeCost: 0,
+    range: 1,
+    damage: 5,
+    damageType: 'physical',
+    pool: { attack: 1, mastery: 0, agility: 0 },
+    lastStrike: true,
+  };
+  const attacker: Unit = {
+    ...p1Base,
+    position: center,
+    deployed: true,
+    reserve: false,
+    hp: 10,
+    maxHp: 10,
+    dead: false,
+    attackTiles: [main],
+    stateMarkers: [],
+    statuses: [],
+    defensePool: { defense: 0, agility: 0 },
+    timeMarkers: 2,
+  };
+  const target: Unit = {
+    ...p2Base,
+    position: first,
+    deployed: true,
+    reserve: false,
+    hp: 10,
+    maxHp: 10,
+    dead: false,
+    attackTiles: [],
+    stateMarkers: [],
+    statuses: [],
+    defensePool: { defense: 0, agility: 0 },
+    timeMarkers: 2,
+  };
+  const reactor: Unit = {
+    ...p2Base,
+    id: `${p2Base.id}-reactor`,
+    name: 'Реактор',
+    position: second,
+    deployed: true,
+    reserve: false,
+    hp: reactorHp,
+    maxHp: reactorHp,
+    dead: false,
+    attackTiles: [counter],
+    stateMarkers: [],
+    statuses: [],
+    defensePool: { defense: 0, agility: 0 },
+    timeMarkers: 2,
+  };
+  store.setState({
+    ...base,
+    units: [attacker, target, reactor],
+    terrain: new Map(),
+    whirlwinds: [],
+    setupStage: 'complete',
+    phase: 'activation',
+    currentPlayer: 'player1',
+    activeUnitId: attacker.id,
+    activation: {
+      unitId: attacker.id,
+      owner: 'player1',
+      controller: 'player1',
+      usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
+      selectedActionId: main.id,
+      selectedTargetId: target.id,
+      targetConfirmed: true,
+      reachable: [],
+      targetIds: [target.id],
+      hazardsTriggered: [],
+      counterOptions: [],
+      pendingCounters: [{ unitId: reactor.id, tileId: counter.id }],
+      startPosition: center,
+    },
+    pendingCounterPlan: null,
+    pendingAttackStage: null,
+    pendingStep11: null,
+    matchFinished: false,
+  } as never);
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  store.getState().confirmAttack(target.id, { skipReactions: true });
+  for (
+    let step = 0;
+    step < 80 && store.getState().pendingAttackStage;
+    step += 1
+  ) {
+    store.getState().continueAttack(true);
+  }
+  Math.random = originalRandom;
+  const after = store.getState();
+  return {
+    attacker: after.units.find(unit => unit.id === attacker.id)!,
+    target: after.units.find(unit => unit.id === target.id)!,
+    reactor: after.units.find(unit => unit.id === reactor.id)!,
+    logs: after.logs,
+  };
+};
+
+const runArea = (reactorHp: number) => {
+  const { store, base, p1Base, p2Base, center, first } =
+    setupThree(`area-${reactorHp}`);
+  const main: ActionTile = {
+    id: 'main',
+    name: 'Атака по площади',
+    kind: 'meleeAttack',
+    timeCost: 1,
+    range: 1,
+    damage: 5,
+    damageType: 'physical',
+    pool: { attack: 1, mastery: 0, agility: 0 },
+    area: 'area',
+  };
+  const counter: ActionTile = {
+    id: 'counter',
+    name: 'Встречная атака',
+    kind: 'meleeAttack',
+    timeCost: 0,
+    range: 1,
+    damage: 5,
+    damageType: 'physical',
+    pool: { attack: 1, mastery: 0, agility: 0 },
+    lastStrike: true,
+  };
+  const attacker: Unit = {
+    ...p1Base,
+    position: center,
+    deployed: true,
+    reserve: false,
+    hp: 10,
+    maxHp: 10,
+    dead: false,
+    attackTiles: [main],
+    stateMarkers: [],
+    statuses: [],
+    defensePool: { defense: 0, agility: 0 },
+    timeMarkers: 2,
+  };
+  const target: Unit = {
+    ...p2Base,
+    position: first,
+    deployed: true,
+    reserve: false,
+    hp: 10,
+    maxHp: 10,
+    dead: false,
+    attackTiles: [],
+    stateMarkers: [],
+    statuses: [],
+    defensePool: { defense: 0, agility: 0 },
+    timeMarkers: 2,
+  };
+  const reactor: Unit = {
+    ...p2Base,
+    id: `${p2Base.id}-reactor`,
+    name: 'Реактор',
+    position: first,
+    deployed: true,
+    reserve: false,
+    hp: reactorHp,
+    maxHp: reactorHp,
+    dead: false,
+    attackTiles: [counter],
+    stateMarkers: [],
+    statuses: [],
+    defensePool: { defense: 0, agility: 0 },
+    timeMarkers: 2,
+  };
+  store.setState({
+    ...base,
+    units: [attacker, target, reactor],
+    terrain: new Map(),
+    whirlwinds: [],
+    setupStage: 'complete',
+    phase: 'activation',
+    currentPlayer: 'player1',
+    activeUnitId: attacker.id,
+    activation: {
+      unitId: attacker.id,
+      owner: 'player1',
+      controller: 'player1',
+      usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
+      selectedActionId: main.id,
+      selectedTargetId: target.id,
+      targetConfirmed: true,
+      reachable: [],
+      targetIds: [target.id],
+      hazardsTriggered: [],
+      counterOptions: [],
+      pendingCounters: [{ unitId: reactor.id, tileId: counter.id }],
+      startPosition: center,
+    },
+    pendingCounterPlan: null,
+    pendingAttackStage: null,
+    pendingStep11: null,
+    matchFinished: false,
+  } as never);
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  store.getState().confirmAttack(target.id, { skipReactions: true });
+  for (
+    let step = 0;
+    step < 80 && store.getState().pendingAttackStage;
+    step += 1
+  ) {
+    store.getState().continueAttack(true);
+  }
+  const beforeArea = store.getState();
+  const attackerHpBeforeArea = beforeArea.units.find(
+    unit => unit.id === attacker.id,
+  )!.hp;
+  const pendingBefore = beforeArea.pendingAreaTargets.length;
+  store.getState().confirmAreaTarget();
+  Math.random = originalRandom;
+  const after = store.getState();
+  return {
+    attacker: after.units.find(unit => unit.id === attacker.id)!,
+    target: after.units.find(unit => unit.id === target.id)!,
+    reactor: after.units.find(unit => unit.id === reactor.id)!,
+    attackerHpBeforeArea,
+    pendingBefore,
+    pendingAfter: after.pendingAreaTargets.length,
+    logs: after.logs,
+  };
+};
+
+// 7. Вторичная цель с Последним Ударом погибает от Круговой Атаки:
+//    её Встречная Атака не совершается.
+const circularKill = runCircular(2);
+assert(
+  circularKill.reactor.hp <= 0 && circularKill.reactor.dead,
+  'Реактор должен погибнуть от Круговой Атаки',
+);
+assert(
+  circularKill.attacker.hp === 10,
+  `Встречная Атака не отменена после Круговой Атаки: у атакующего ${circularKill.attacker.hp} Жизней`,
+);
+assert(
+  circularKill.target.hp === 5,
+  `Основная цель не получила урон: ${circularKill.target.hp} Жизней`,
+);
+assert(
+  circularKill.logs.some(entry =>
+    /Последний удар.*Встречная Атака не совершается/i.test(entry.text),
+  ),
+  'В журнале нет отмены Встречной Атаки после Круговой Атаки',
+);
+
+// 8. Вторичная цель с Последним Ударом попадает под отложенное окно
+//    Атаки по Площади и погибает: контратака отменяется.
+const areaKill = runArea(2);
+assert(
+  areaKill.pendingBefore === 1,
+  `Ожидалось окно урона по вторичной цели, получено ${areaKill.pendingBefore}`,
+);
+assert(
+  areaKill.attackerHpBeforeArea === 10,
+  `Встречная Атака применилась до окна площади: у атакующего ${areaKill.attackerHpBeforeArea} Жизней`,
+);
+assert(
+  areaKill.reactor.hp <= 0 && areaKill.reactor.dead,
+  'Реактор должен погибнуть от Атаки по Площади',
+);
+assert(
+  areaKill.attacker.hp === 10,
+  `Встречная Атака не отменена после Атаки по Площади: у атакующего ${areaKill.attacker.hp} Жизней`,
+);
+assert(
+  areaKill.pendingAfter === 0,
+  'Окно урона по вторичной цели не закрылось',
+);
+
+// 9. Вторичная цель выживает после Атаки по Площади: её отложенная
+//    Встречная Атака совершается после окна урона.
+const areaSurvives = runArea(8);
+assert(
+  areaSurvives.attackerHpBeforeArea === 10,
+  `Встречная Атака применилась до окна площади: у атакующего ${areaSurvives.attackerHpBeforeArea} Жизней`,
+);
+assert(
+  areaSurvives.reactor.hp === 3,
+  `Реактор должен выжить с 3 Жизнями, получено ${areaSurvives.reactor.hp}`,
+);
+assert(
+  areaSurvives.attacker.hp === 5,
+  `Отложенная Встречная Атака не прошла: у атакующего ${areaSurvives.attacker.hp} Жизней`,
 );
 
 console.log('last-strike-smoke: ok');

@@ -3643,6 +3643,8 @@ export type PendingAreaTarget = {
   defenseDice: DieResult[];
   agilityUsed?: boolean;
   crystalUsed?: boolean;
+  /** «Последний Удар»: Встречная Атака разрешается после этого урона. */
+  deferredLastStrike?: PendingCounterPlan['results'][number];
 };
 
 /** Окно Карт Богов, открытое для ответа игрока. */
@@ -9774,6 +9776,181 @@ const creditFaithMarkers = (
       },
     },
   };
+};
+
+type CounterAttackApplication = {
+  units: Unit[];
+  stats: Record<PlayerId, PlayerScenarioStats>;
+  faithMarkers: Record<PlayerId, number>;
+  faithByDomain: Record<PlayerId, Record<DomainSlug, number>>;
+  entries: BattleLog[];
+};
+
+/**
+ * Урон и эффекты Встречных Атак по основному атакующему.
+ * Вынесено отдельно: Встречная Атака с «Последним Ударом» может
+ * разрешаться после окон урона по площади или мультиатаки.
+ */
+const applyCounterAttackResults = (
+  state: GameState,
+  input: {
+    units: Unit[];
+    stats: Record<PlayerId, PlayerScenarioStats>;
+    faithMarkers: Record<PlayerId, number>;
+    faithByDomain: Record<PlayerId, Record<DomainSlug, number>>;
+    attacker: Unit;
+    counters: PendingCounterPlan['results'];
+  },
+): CounterAttackApplication => {
+  let units = input.units;
+  let stats = input.stats;
+  let faithMarkers = input.faithMarkers;
+  let faithByDomain = input.faithByDomain;
+  const entries: BattleLog[] = [];
+  const { attacker } = input;
+
+  // Вера за броски Встречных Атак: реакционер — за Атаку, основная
+  // миниатюра — за Броски Защиты от этих атак.
+  for (const counter of input.counters) {
+    const counterAttackerFaith = creditFaithMarkers(
+      faithMarkers,
+      faithByDomain,
+      stats,
+      counter.reactor.player,
+      counter.result.faithToAttacker,
+      counter.reactor.domain,
+      counter.reactor,
+    );
+    faithMarkers = counterAttackerFaith.faithMarkers;
+    faithByDomain = counterAttackerFaith.faithByDomain;
+    stats = counterAttackerFaith.stats;
+
+    const counterDefenderFaith = creditFaithMarkers(
+      faithMarkers,
+      faithByDomain,
+      stats,
+      attacker.player,
+      counter.result.faithToDefender,
+      attacker.domain,
+      attacker,
+    );
+    faithMarkers = counterDefenderFaith.faithMarkers;
+    faithByDomain = counterDefenderFaith.faithByDomain;
+    stats = counterDefenderFaith.stats;
+  }
+
+  // Урон каждой Встречной Атаки применяется отдельно: так срабатывают
+  // Проводник Смерти и другие триггеры «получив урон от атаки».
+  for (const counter of input.counters) {
+    if (counter.result.damageToDefender <= 0) continue;
+    const applied = damageUnit(
+      { ...state, units, stats },
+      attacker.id,
+      counter.result.damageToDefender,
+      {
+        deferDeath: true,
+        killer: counter.reactor,
+        fromAttack: true,
+        attackKind:
+          counter.tile.kind === 'rangedAttack' ? 'ranged' : 'melee',
+      },
+    );
+    units = applied.units;
+    stats = applied.stats;
+    entries.push(
+      ...applied.logs.map(text =>
+        createNewLog(`Встречная Атака: ${text}`, 'Шаг 11'),
+      ),
+    );
+    const markReward = applyHunterMarkKill(counter.reactor, attacker, {
+      units,
+      stats,
+      faithMarkers,
+      faithByDomain,
+    });
+    if (markReward) {
+      units = markReward.units;
+      stats = markReward.stats;
+      faithMarkers = markReward.faithMarkers;
+      faithByDomain = markReward.faithByDomain;
+      entries.push(
+        ...markReward.logs.map(text => createNewLog(text, 'Шаг 11')),
+      );
+    }
+  }
+
+  // Урон, который получают заявившие Встречную Атаку от своей защиты.
+  for (const counter of input.counters) {
+    if (counter.result.damageToAttacker <= 0) continue;
+    const applied = damageUnit(
+      { ...state, units, stats },
+      counter.reactor.id,
+      counter.result.damageToAttacker,
+      {
+        deferDeath: true,
+        damageType: counter.result.damageToAttackerType,
+      },
+    );
+    units = applied.units;
+    stats = applied.stats;
+    entries.push(
+      ...applied.logs.map(text =>
+        createNewLog(`Встречная Атака: ${text}`, 'Шаг 11'),
+      ),
+    );
+  }
+
+  // «Урон с эффектом» от Встречных Атак: Маркеры Состояний атакующему.
+  for (const counter of input.counters) {
+    if (!counter.result.stateMarker || counter.result.damageToDefender <= 0) {
+      continue;
+    }
+    const attackerNow = units.find(item => item.id === attacker.id);
+    if (!attackerNow || attackerNow.hp <= 0) continue;
+    const applied = addStateMarker(
+      attackerNow,
+      counter.result.stateMarker,
+      counter.reactor.size === 'huge',
+    );
+    if (applied.applied) {
+      units = units.map(item =>
+        item.id === attacker.id ? applied.unit : item,
+      );
+      entries.push(
+        createNewLog(
+          `«${attacker.name}» получает Маркер Состояния «${counter.result.stateMarker}» от Встречной Атаки.`,
+          'Шаг 11',
+        ),
+      );
+    } else if (applied.reason) {
+      entries.push(createNewLog(applied.reason, 'Шаг 11'));
+    }
+  }
+
+  // Маркеры и Статусы из EffectDefinition Встречных Атак.
+  for (const counter of input.counters) {
+    if (
+      counter.result.effectMarkers.length === 0 &&
+      counter.result.effectStatuses.length === 0
+    ) {
+      continue;
+    }
+    const applied = applyCombatEffectConditions(
+      units,
+      attacker.id,
+      counter.result.effectMarkers,
+      counter.result.effectStatuses,
+      counter.tile.name,
+    );
+    units = applied.units;
+    entries.push(
+      ...applied.logs.map(text =>
+        createNewLog(`Встречная Атака: ${text}`, 'Шаг 11'),
+      ),
+    );
+  }
+
+  return { units, stats, faithMarkers, faithByDomain, entries };
 };
 
 export const godCardCost = (card: GodCardInput): number => {
@@ -29169,6 +29346,38 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats = applied.stats;
       entries.push(...applied.logs);
     }
+    const deferred = pending.deferredLastStrike;
+    if (deferred) {
+      const reactorNow = units.find(unit => unit.id === deferred.reactor.id);
+      const mainAttackerNow =
+        units.find(unit => unit.id === pending.attackerId) ?? attacker;
+      if (!reactorNow || reactorNow.hp <= 0 || reactorNow.dead) {
+        entries.push(
+          `«Последний удар»: «${pending.targetName}» получает смертельный урон от «${pending.attackerName}» до своей атаки — Встречная Атака не совершается.`,
+        );
+      } else if (!mainAttackerNow) {
+        entries.push(
+          `«Последний удар»: у «${pending.targetName}» нет цели для Встречной Атаки.`,
+        );
+      } else {
+        const appliedCounter = applyCounterAttackResults(state, {
+          units,
+          stats,
+          faithMarkers,
+          faithByDomain,
+          attacker: mainAttackerNow,
+          counters: [deferred],
+        });
+        units = appliedCounter.units;
+        stats = appliedCounter.stats;
+        faithMarkers = appliedCounter.faithMarkers;
+        faithByDomain = appliedCounter.faithByDomain;
+        entries.push(
+          `«Последний удар»: «${pending.targetName}» совершает Встречную Атаку после урона по вторичной цели.`,
+          ...appliedCounter.entries.map(entry => entry.text),
+        );
+      }
+    }
     let activeUnitDied = false;
     if (state.activation) {
       const active = units.find(
@@ -30602,22 +30811,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const lastStrikeCountersCancelled: Unit[] = [];
-    if (mainIsMelee && !mainStrikesLast) {
-      counterResults = counterResults.filter(counter => {
-        if (!strikesLast(counter.tile)) return true;
-        if (counter.reactor.id !== target.id) return true;
-        if (
-          result.immune ||
-          target.damageImmunities?.includes(result.damageType) ||
-          (isMeleeAttack && refreshedStaged.ctx.redirectDamageToAttacker) ||
-          result.damageToDefender < target.hp
-        ) {
-          return true;
-        }
-        lastStrikeCountersCancelled.push(counter.reactor);
-        return false;
-      });
-    }
 
     // «Стена Копий»: Первый Удар Встречной Атаки отменяет основную атаку,
     // если защищающийся убивает Крупную, Большую или Огромную миниатюру.
@@ -30652,12 +30845,6 @@ export const useGameStore = create<GameState>((set, get) => ({
             ),
           ]
         : []),
-      ...lastStrikeCountersCancelled.map(reactor =>
-        createNewLog(
-          `«Последний удар»: «${reactor.name}» получает смертельный урон от «${attacker.name}» до своей атаки — Встречная Атака не совершается.`,
-          'Шаг 6',
-        ),
-      ),
       createNewLog(
         `Шаг 6: «${attacker.name}» атакует «${target.name}» действием «${tile.name}».` +
           (poorVisibility ? ' Зона Плохой Видимости: успехи Атаки перебрасываются.' : '') +
@@ -30853,36 +31040,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     faithByDomain = defenderFaith.faithByDomain;
     stats = defenderFaith.stats;
 
-    // Вера за броски Встречных Атак: реакционер — за Атаку, основная
-    // миниатюра — за Броски Защиты от этих атак.
-    for (const counter of counterResults) {
-      const counterAttackerFaith = creditFaithMarkers(
-        faithMarkers,
-        faithByDomain,
-        stats,
-        counter.reactor.player,
-        counter.result.faithToAttacker,
-        counter.reactor.domain,
-        counter.reactor,
-      );
-      faithMarkers = counterAttackerFaith.faithMarkers;
-      faithByDomain = counterAttackerFaith.faithByDomain;
-      stats = counterAttackerFaith.stats;
-
-      const counterDefenderFaith = creditFaithMarkers(
-        faithMarkers,
-        faithByDomain,
-        stats,
-        attacker.player,
-        counter.result.faithToDefender,
-        attacker.domain,
-        attacker,
-      );
-      faithMarkers = counterDefenderFaith.faithMarkers;
-      faithByDomain = counterDefenderFaith.faithByDomain;
-      stats = counterDefenderFaith.stats;
-    }
-
     const circularTargets =
       !lastStrikeMainCancelled && tile.circular
         ? deployedUnits(units).filter(
@@ -30892,6 +31049,11 @@ export const useGameStore = create<GameState>((set, get) => ({
               unitDistance(attacker, unit, state.hexsonCenters) <= tile.range,
           )
         : [];
+
+    // «Последний Удар» контратакующих, которые попадают под отложенный
+    // урон по площади или мультиатаку: их Встречная Атака разрешится
+    // после окна урона, если миниатюра выживет.
+    const deferredLastStrikeIds = new Set<string>();
 
     // Иммунитет от Карт Богов и перенаправление «Кары» проверяются до урона.
     const damageTargetNow = units.find(item => item.id === target.id);
@@ -31336,6 +31498,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           },
           current.name,
         );
+        const deferredCounter =
+          mainIsMelee && !mainStrikesLast
+            ? counterResults.find(
+                counter =>
+                  counter.reactor.id === current.id &&
+                  strikesLast(counter.tile),
+              )
+            : undefined;
+        if (deferredCounter) deferredLastStrikeIds.add(current.id);
         pendingArea.push({
           attackerId: attacker.id,
           attackerName: attacker.name,
@@ -31347,6 +31518,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           ctx: areaContext.context,
           attackDice: [...result.attackDice],
           defenseDice: [...(areaResult.defenseDice ?? [])],
+          deferredLastStrike: deferredCounter,
         });
         entries.push(
           createNewLog(
@@ -31500,6 +31672,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           },
           current.name,
         );
+        const deferredCounter =
+          mainIsMelee && !mainStrikesLast
+            ? counterResults.find(
+                counter =>
+                  counter.reactor.id === current.id &&
+                  strikesLast(counter.tile),
+              )
+            : undefined;
+        if (deferredCounter) deferredLastStrikeIds.add(current.id);
         pendingMulti.push({
           attackerId: attacker.id,
           attackerName: attacker.name,
@@ -31511,6 +31692,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           ctx: multiContext.context,
           attackDice: [...result.attackDice],
           defenseDice: [...(multiResult.defenseDice ?? [])],
+          deferredLastStrike: deferredCounter,
         });
         entries.push(
           createNewLog(
@@ -31718,45 +31900,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       stats = applied.stats;
       entries.push(...applied.logs.map(text => createNewLog(text, 'Шаг 11')));
     }
-    // Урон каждой Встречной Атаки применяется отдельно: так срабатывают
-    // Проводник Смерти и другие триггеры «получив урон от атаки».
-    for (const counter of counterResults) {
-      if (counter.result.damageToDefender <= 0) continue;
-      const applied = damageUnit(
-        { ...state, units, stats },
-        attacker.id,
-        counter.result.damageToDefender,
-        {
-          deferDeath: true,
-          killer: counter.reactor,
-          fromAttack: true,
-          attackKind:
-            counter.tile.kind === 'rangedAttack' ? 'ranged' : 'melee',
-        },
-      );
-      units = applied.units;
-      stats = applied.stats;
-      entries.push(
-        ...applied.logs.map(text =>
-          createNewLog(`Встречная Атака: ${text}`, 'Шаг 11'),
-        ),
-      );
-      const markReward = applyHunterMarkKill(counter.reactor, attacker, {
-        units,
-        stats,
-        faithMarkers,
-        faithByDomain,
-      });
-      if (markReward) {
-        units = markReward.units;
-        stats = markReward.stats;
-        faithMarkers = markReward.faithMarkers;
-        faithByDomain = markReward.faithByDomain;
-        entries.push(
-          ...markReward.logs.map(text => createNewLog(text, 'Шаг 11')),
-        );
-      }
-    }
     const secondaryCounterDamage = areaCounterDamage + chainCounterDamage;
     if (secondaryCounterDamage > 0) {
       const applied = damageUnit(
@@ -31770,26 +31913,40 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push(...applied.logs.map(text => createNewLog(text, 'Шаг 11')));
     }
 
-    // Урон, который получают заявившие Встречную Атаку от своей защиты.
-    for (const counter of counterResults) {
-      if (counter.result.damageToAttacker <= 0) continue;
-      const applied = damageUnit(
-        { ...state, units, stats },
-        counter.reactor.id,
-        counter.result.damageToAttacker,
-        {
-          deferDeath: true,
-          damageType: counter.result.damageToAttackerType,
-        },
-      );
-      units = applied.units;
-      stats = applied.stats;
+    // «Последний Удар»: если контратакующий получает смертельный урон от
+    // миниатюры без этого правила до своей атаки, он не атакует.
+    const activeCounters = counterResults.filter(counter => {
+      if (deferredLastStrikeIds.has(counter.reactor.id)) return false;
+      if (!(mainIsMelee && !mainStrikesLast && strikesLast(counter.tile))) {
+        return true;
+      }
+      const reactorNow = units.find(unit => unit.id === counter.reactor.id);
+      if (reactorNow && reactorNow.hp > 0 && !reactorNow.dead) return true;
+      lastStrikeCountersCancelled.push(counter.reactor);
+      return false;
+    });
+    for (const reactor of lastStrikeCountersCancelled) {
       entries.push(
-        ...applied.logs.map(text =>
-          createNewLog(`Встречная Атака: ${text}`, 'Шаг 11'),
+        createNewLog(
+          `«Последний удар»: «${reactor.name}» получает смертельный урон от «${attacker.name}» до своей атаки — Встречная Атака не совершается.`,
+          'Шаг 6',
         ),
       );
     }
+
+    const counterApplication = applyCounterAttackResults(state, {
+      units,
+      stats,
+      faithMarkers,
+      faithByDomain,
+      attacker,
+      counters: activeCounters,
+    });
+    units = counterApplication.units;
+    stats = counterApplication.stats;
+    faithMarkers = counterApplication.faithMarkers;
+    faithByDomain = counterApplication.faithByDomain;
+    entries.push(...counterApplication.entries);
 
     // «Урон с эффектом»: Маркер Состояния при Критическом Уроне.
     if (result.stateMarker && result.damageToDefender > 0) {
@@ -31863,49 +32020,6 @@ export const useGameStore = create<GameState>((set, get) => ({
           ),
         );
       }
-    }
-
-    // «Урон с эффектом» от Встречных Атак: Маркеры Состояний атакующему.
-    for (const counter of counterResults) {
-      if (!counter.result.stateMarker || counter.result.damageToDefender <= 0) continue;
-      const attackerNow = units.find(item => item.id === attacker.id);
-      if (!attackerNow || attackerNow.hp <= 0) continue;
-      const applied = addStateMarker(
-        attackerNow,
-        counter.result.stateMarker,
-        counter.reactor.size === 'huge',
-      );
-      if (applied.applied) {
-        units = units.map(item => (item.id === attacker.id ? applied.unit : item));
-        entries.push(
-          createNewLog(
-            `«${attacker.name}» получает Маркер Состояния «${counter.result.stateMarker}» от Встречной Атаки.`,
-            'Шаг 11',
-          ),
-        );
-      } else if (applied.reason) {
-        entries.push(createNewLog(applied.reason, 'Шаг 11'));
-      }
-    }
-
-    // Маркеры и Статусы из EffectDefinition Встречных Атак.
-    for (const counter of counterResults) {
-      if (counter.result.effectMarkers.length === 0 && counter.result.effectStatuses.length === 0) {
-        continue;
-      }
-      const applied = applyCombatEffectConditions(
-        units,
-        attacker.id,
-        counter.result.effectMarkers,
-        counter.result.effectStatuses,
-        counter.tile.name,
-      );
-      units = applied.units;
-      entries.push(
-        ...applied.logs.map(text =>
-          createNewLog(`Встречная Атака: ${text}`, 'Шаг 11'),
-        ),
-      );
     }
 
     // Свойство «Притянуть»: цель смещается к атакующему после урона.
