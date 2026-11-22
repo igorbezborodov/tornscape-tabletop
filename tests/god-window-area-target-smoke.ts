@@ -311,22 +311,35 @@ useGameStore.getState().playGodCard(target.id);
 useGameStore.getState().passGodPriority();
 useGameStore.getState().passGodPriority();
 state = useGameStore.getState();
-const transformed = state.units.find(item => item.id === target.id);
+const transformed = state.units.find(item => item.transformed);
 if (
   !transformed ||
   transformed.name !== 'Возвратившийся Мод.1' ||
   transformed.hp !== 1 ||
+  transformed.maxHp !== 6 ||
+  transformed.size !== 'infantry' ||
+  transformed.player !== 'player2' ||
   transformed.dead ||
-  !transformed.transformed
+  !transformed.keywords?.includes('Нежить') ||
+  transformed.attackTiles?.[0]?.name !== 'Атака Зомби' ||
+  transformed.movement !== 2
 ) {
   throw new Error(
-    `«Неупокоение» не трансформировало цель: ${JSON.stringify({
+    `«Неупокоение» не трансформировало цель по шаблону: ${JSON.stringify({
       name: transformed?.name,
       hp: transformed?.hp,
+      maxHp: transformed?.maxHp,
+      size: transformed?.size,
+      keywords: transformed?.keywords,
+      attack: transformed?.attackTiles?.[0]?.name,
+      movement: transformed?.movement,
       dead: transformed?.dead,
       transformed: transformed?.transformed,
     })}`,
   );
+}
+if (state.units.some(item => item.id === target.id)) {
+  throw new Error('«Неупокоение» оставило старую миниатюру на поле');
 }
 if (state.pendingStep11?.dyingIds.includes(target.id)) {
   throw new Error('«Неупокоение» не убрало цель из списка погибающих');

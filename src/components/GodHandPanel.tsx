@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { canReturnUnit, playerTitle, useGameStore } from '../store/gameStore';
+import {
+  canReturnUnit,
+  godCardTargetAllowed,
+  playerTitle,
+  useGameStore,
+} from '../store/gameStore';
 import { useAgentConfigStore } from '../agent/configStore';
 import { hasAbility } from '../lib/abilities';
 import { DOMAIN_LABEL } from '../types/game';
@@ -183,7 +188,15 @@ const GodHandPanel = () => {
         ) {
           return false;
         }
-        return ally ? unit.player === cardOwner : unit.player !== cardOwner;
+        if (ally ? unit.player !== cardOwner : unit.player === cardOwner) {
+          return false;
+        }
+        return godCardTargetAllowed(
+          useGameStore.getState(),
+          pendingGodCard,
+          unit,
+          cardOwner,
+        );
       })
       .map(unit => ({
         id: unit.id,

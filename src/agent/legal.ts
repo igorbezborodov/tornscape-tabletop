@@ -1391,7 +1391,9 @@ const applyPromptOption = (optionId: string): boolean => {
       return true;
     case 'godCard':
       if (optionId === 'pass') {
-        if (state.godReactionWindow) {
+        if (prompt.payload?.stage === 'deathWindow') {
+          state.passStep11GodWindow();
+        } else if (state.godReactionWindow) {
           state.passGodReactionWindow();
         } else {
           state.passGodPriority();

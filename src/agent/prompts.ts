@@ -106,6 +106,83 @@ const regionAttackPrompt = (
 };
 
 /**
+ * Ожидающая/разрешающаяся Карта Бога. Вынесено отдельно: во время окна
+ * «в момент смерти» уже разыгранная карта должна получить выбор цели или
+ * ответ оппонента раньше, чем закроется Шаг 11.
+ */
+const godCardPromptFor = (state: GameState): AgentPrompt | null => {
+  if (state.godStack.length === 0 && !state.pendingGodCard) return null;
+  const player =
+    state.resolvingGodCardPlayer ??
+    state.pendingGodCardPlayer ??
+    state.godPriority ??
+    state.currentPlayer;
+  const pending = state.pendingGodCard;
+  if (pending && godCardNeedsTarget(pending)) {
+    const targets = godCardTargetCandidates(state, pending, player);
+    return makePrompt(state, {
+      kind: 'godCard',
+      player,
+      title: `Карта «${pending.name}»: выберите цель`,
+      required: true,
+      options: [
+        ...targets.map(unit => ({
+          id: `target:${unit.id}`,
+          label: `${unit.name} (${unit.hp}/${unit.maxHp})`,
+        })),
+        { id: 'cancelGodCard', label: 'Отменить карту' },
+      ],
+      payload: {
+        stage: 'chooseTarget',
+        stackSize: state.godStack.length,
+        pendingSlug: pending.slug,
+        priority: state.godPriority,
+      },
+    });
+  }
+  if (pending) {
+    return makePrompt(state, {
+      kind: 'godCard',
+      player,
+      title: `Карта «${pending.name}»: подтвердите применение`,
+      required: true,
+      options: [
+        { id: 'confirmGodCard', label: 'Применить' },
+        { id: 'cancelGodCard', label: 'Отменить карту' },
+        { id: 'pass', label: 'Передать приоритет' },
+      ],
+      payload: {
+        stage: 'confirm',
+        stackSize: state.godStack.length,
+        pendingSlug: pending.slug,
+        priority: state.godPriority,
+      },
+    });
+  }
+  return makePrompt(state, {
+    kind: 'godCard',
+    player,
+    title: 'Окно Карт Богов: сыграть карту или передать приоритет',
+    required: false,
+    options: [
+      ...state.godHand[player]
+        .filter(card => state.godCardStatus(card.slug).allowed)
+        .map(card => ({
+          id: `card:${card.slug}`,
+          label: card.name,
+          detail: card.effectText ?? card.conditionText ?? undefined,
+        })),
+      { id: 'pass', label: 'Передать приоритет' },
+    ],
+    payload: {
+      stackSize: state.godStack.length,
+      pendingSlug: null,
+      priority: state.godPriority,
+    },
+  });
+};
+
+/**
  * Определяет, какой ввод сейчас ждёт движок и кому он принадлежит.
  *
  * Порядок важен: сначала окна, которые блокируют остальные действия, затем
@@ -371,6 +448,49 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
   }
 
   if (state.pendingStep11) {
+    const pending = state.pendingStep11;
+    // Уже разыгранная карта смерти важнее закрытия Шага 11: сначала её
+    // цель/ответ оппонента, и только потом окно смерти.
+    const activeGodPrompt = godCardPromptFor(state);
+    if (activeGodPrompt) return activeGodPrompt;
+    // Окно «в момент смерти» принадлежит игроку с приоритетом, а не
+    // текущему игроку. Иначе бот-атакующий сразу закрывает окно, и
+    // защищающийся человек не успевает разыграть «Неупокоение».
+    // Старые сохранения могли открыть окно без godPlayer: приоритет
+    // восстанавливаем из godPriority, чтобы человек не потерял карту.
+    const deathPlayer = pending.godPlayer ?? state.godPriority ?? undefined;
+    if (deathPlayer && !pending.godPassed) {
+      const deathCards = state.godHand[deathPlayer].filter(
+        card =>
+          /в момент смерти|в конце Шага 11/i.test(card.conditionText ?? '') &&
+          state.godCardStatus(card.slug).allowed,
+      );
+      if (deathCards.length > 0) {
+        return makePrompt(state, {
+          kind: 'godCard',
+          player: deathPlayer,
+          title: `Шаг 11: ${playerLabel(deathPlayer)} — Карты Богов «в момент смерти»`,
+          required: false,
+          options: [
+            ...deathCards.map(card => ({
+              id: `card:${card.slug}`,
+              label: card.name,
+              detail: card.effectText ?? card.conditionText ?? undefined,
+            })),
+            { id: 'pass', label: 'Завершить Шаг 11 без карты' },
+          ],
+          payload: {
+            stage: 'deathWindow',
+            dyingIds: pending.dyingIds,
+            godPlayer: deathPlayer,
+            priority: state.godPriority,
+          },
+          suffix: `death:${pending.dyingIds.join(',')}:${deathCards
+            .map(card => card.slug)
+            .join(',')}`,
+        });
+      }
+    }
     return makePrompt(state, {
       kind: 'step11',
       player: state.currentPlayer,
@@ -378,11 +498,11 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
       required: true,
       options: [{ id: 'finish', label: 'Завершить Шаг 11' }],
       payload: {
-        attackerId: state.pendingStep11.attackerId,
-        targetId: state.pendingStep11.targetId,
-        dyingIds: state.pendingStep11.dyingIds,
+        attackerId: pending.attackerId,
+        targetId: pending.targetId,
+        dyingIds: pending.dyingIds,
       },
-      suffix: `${state.pendingStep11.attackerId}:${state.pendingStep11.targetId}:${state.pendingStep11.dyingIds.join(',')}`,
+      suffix: `${pending.attackerId}:${pending.targetId}:${pending.dyingIds.join(',')}`,
     });
   }
 
@@ -1003,75 +1123,9 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
 
-  if (state.godStack.length > 0 || state.pendingGodCard) {
-    const player =
-      state.resolvingGodCardPlayer ??
-      state.pendingGodCardPlayer ??
-      state.godPriority ??
-      state.currentPlayer;
-    const pending = state.pendingGodCard;
-    if (pending && godCardNeedsTarget(pending)) {
-      const targets = godCardTargetCandidates(state, pending, player);
-      return makePrompt(state, {
-        kind: 'godCard',
-        player,
-        title: `Карта «${pending.name}»: выберите цель`,
-        required: true,
-        options: [
-          ...targets.map(unit => ({
-            id: `target:${unit.id}`,
-            label: `${unit.name} (${unit.hp}/${unit.maxHp})`,
-          })),
-          { id: 'cancelGodCard', label: 'Отменить карту' },
-        ],
-        payload: {
-          stage: 'chooseTarget',
-          stackSize: state.godStack.length,
-          pendingSlug: pending.slug,
-          priority: state.godPriority,
-        },
-      });
-    }
-    if (pending) {
-      return makePrompt(state, {
-        kind: 'godCard',
-        player,
-        title: `Карта «${pending.name}»: подтвердите применение`,
-        required: true,
-        options: [
-          { id: 'confirmGodCard', label: 'Применить' },
-          { id: 'cancelGodCard', label: 'Отменить карту' },
-          { id: 'pass', label: 'Передать приоритет' },
-        ],
-        payload: {
-          stage: 'confirm',
-          stackSize: state.godStack.length,
-          pendingSlug: pending.slug,
-          priority: state.godPriority,
-        },
-      });
-    }
-    return makePrompt(state, {
-      kind: 'godCard',
-      player,
-      title: 'Окно Карт Богов: сыграть карту или передать приоритет',
-      required: false,
-      options: [
-        ...state.godHand[player]
-          .filter(card => state.godCardStatus(card.slug).allowed)
-          .map(card => ({
-            id: `card:${card.slug}`,
-            label: card.name,
-            detail: card.effectText ?? card.conditionText ?? undefined,
-          })),
-        { id: 'pass', label: 'Передать приоритет' },
-      ],
-      payload: {
-        stackSize: state.godStack.length,
-        pendingSlug: null,
-        priority: state.godPriority,
-      },
-    });
+  {
+    const godPrompt = godCardPromptFor(state);
+    if (godPrompt) return godPrompt;
   }
 
   if (state.setupStage === 'initiative') {

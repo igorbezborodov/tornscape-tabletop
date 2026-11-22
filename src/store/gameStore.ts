@@ -3898,6 +3898,12 @@ export type GameState = {
     dyingIds: string[];
     /** Окно открыто вторичной целью Атаки по Площади/Региону. */
     area?: boolean;
+    /** Смерть пришла не от Атаки: после окна не продолжаем атаку. */
+    external?: boolean;
+    /** Игрок с приоритетом «в момент смерти»: окно принадлежит ему. */
+    godPlayer?: PlayerId;
+    /** Этот игрок уже передал приоритет; окно можно закрывать. */
+    godPassed?: boolean;
   } | null;
   /** Урон вне Атаки, ожидающий окна выбора (в т.ч. Печати Запретного Имени). */
   pendingExternalDamage: ExternalDamageWindow | null;
@@ -4331,6 +4337,8 @@ export type GameState = {
   finishActivation: () => void;
   /** Завершить окно Шага 11: обработать смерти и закрыть Активацию. */
   finishStep11: () => void;
+  /** Передать приоритет Карт Богов в окне «в момент смерти». */
+  passStep11GodWindow: () => void;
   /** Разрешить проваленный бросок «Зомби»/«Сыворотки Не-Жизни». */
   resolvePendingDeathSave: (
     unitId: string,
@@ -6554,6 +6562,48 @@ const maySurviveLethalDamage = (state: GameState, unit: Unit): boolean =>
   deathSaveAbilityFor(unit, state.turn) !== null;
 
 /**
+ * Владелец окна «в момент смерти» для смерти вне Атаки. Окно нужно только
+ * если карта действительно может спасти именно эту миниатюру: союзная
+ * Пехота [Живой] для «Неупокоения» или погибшая от Ближнего Боя для
+ * «Мести Шипов». Иначе каждая смерть от Карты Бога останавливала бы игру.
+ */
+const deathWindowOwnerFor = (
+  state: GameState,
+  unit: Unit,
+  killer: Unit | undefined,
+  killerMelee: boolean,
+): PlayerId | undefined => {
+  if (unit.size !== 'infantry' || !hasKeyword(unit, 'ЖИВОЙ')) {
+    return undefined;
+  }
+  const reduction = hasEquipmentSlug(unit, 'amulet_divine_gaze') ? 1 : 0;
+  const canPlay = state.godHand[unit.player].some(card => {
+    if (card.slug === 'restlessness') {
+      return canPayGodCard(
+        unit.player,
+        card,
+        state.faithByDomain,
+        reduction,
+      );
+    }
+    if (card.slug === 'vengeance_of_thorns') {
+      return (
+        killerMelee &&
+        Boolean(killer) &&
+        canPayGodCard(
+          unit.player,
+          card,
+          state.faithByDomain,
+          reduction,
+        )
+      );
+    }
+    return false;
+  });
+  return canPlay ? unit.player : undefined;
+};
+
+/**
  * Бросок «Зомби»/«Сыворотки Не-Жизни» в момент смерти. Успех оставляет
  * миниатюру с 1 Жизнью; провал открывает окно реакции, если у игрока есть
  * «Не-Жизнь» или «Усиленная Сыворотка». Иначе смерть применяется сразу.
@@ -6567,6 +6617,7 @@ const resolveDeathSave = (
   suppressDeathSave = false,
   killer?: Unit,
   killerMelee = false,
+  skipDeathWindow = false,
 ): {
   units: Unit[];
   stats: Record<PlayerId, PlayerScenarioStats>;
@@ -6575,6 +6626,72 @@ const resolveDeathSave = (
   const unit = units.find(item => item.id === unitId);
   if (!unit || unit.dead || unit.pendingDeathSave) {
     return { units, stats, logs };
+  }
+
+  // Смерть вне Атаки тоже проходит через окно «в момент смерти»: иначе
+  // «Неупокоение» нельзя разыграть после эффекта Карты Бога, Вихря или
+  // способности. Смерть откладывается до finishStep11, а эффекты гибели
+  // (Мародёр, Проводник Смерти и т.п.) не срабатывают раньше карты.
+  const inAttackWindow =
+    Boolean(state.pendingAttackStage) ||
+    Boolean(state.pendingAttack) ||
+    state.pendingAreaTargets.length > 0;
+  if (
+    !skipDeathWindow &&
+    !inAttackWindow &&
+    unit.hp <= 0 &&
+    !unit.transformed
+  ) {
+    const activeWindow = useGameStore.getState().pendingStep11;
+    if (activeWindow?.external) {
+      if (!activeWindow.dyingIds.includes(unit.id)) {
+        useGameStore.setState({
+          pendingStep11: {
+            ...activeWindow,
+            dyingIds: [...activeWindow.dyingIds, unit.id],
+          },
+        });
+      }
+      return {
+        units: units.map(item =>
+          item.id === unitId ? { ...item, hp: 0, dead: false } : item,
+        ),
+        stats,
+        logs: [
+          ...logs,
+          `«${unit.name}»: смерть отложена до окна Шага 11.`,
+        ],
+      };
+    }
+    if (!activeWindow) {
+      const owner = deathWindowOwnerFor(state, unit, killer, killerMelee);
+      if (owner) {
+        useGameStore.setState({
+          pendingStep11: {
+            attackerId: killer?.id ?? unit.id,
+            targetId: unit.id,
+            kind: killerMelee ? 'melee' : 'ranged',
+            damageType: 'physical',
+            attackSuccesses: 0,
+            dyingIds: [unit.id],
+            external: true,
+            godPlayer: owner,
+            godPassed: false,
+          },
+          godPriority: owner,
+        });
+        return {
+          units: units.map(item =>
+            item.id === unitId ? { ...item, hp: 0, dead: false } : item,
+          ),
+          stats,
+          logs: [
+            ...logs,
+            `«${unit.name}»: смерть отложена до окна Карт Богов «в момент смерти».`,
+          ],
+        };
+      }
+    }
   }
 
   const ability = suppressDeathSave
@@ -11043,6 +11160,38 @@ const GOD_CARD_PLAY_GUARD_RULES: Partial<
       if (!brugmar || target.statuses.includes('rampage')) {
         return '«Пир»: целью должен быть союзник [Брумгар], не имеющий статуса «Разгул».';
       }
+    }
+    return null;
+  },
+  restlessness: (state, _card, target, player) => {
+    if (!target) return null;
+    if (target.player !== player) {
+      return '«Неупокоение»: целью должен быть союзный Пехотный [Живой].';
+    }
+    if (target.size !== 'infantry') {
+      return '«Неупокоение»: целью должна быть Пехотная миниатюра.';
+    }
+    if (!target.keywords?.some(keyword => /Живой/i.test(keyword))) {
+      return '«Неупокоение»: у цели должно быть ключевое слово [Живой].';
+    }
+    if (!state.pendingStep11?.dyingIds.includes(target.id)) {
+      return '«Неупокоение»: целью должна быть союзная миниатюра, погибающая в этом окне.';
+    }
+    return null;
+  },
+  vengeance_of_thorns: (state, _card, target, player) => {
+    if (!target) return null;
+    if (target.player !== player) {
+      return '«Месть Шипов»: целью должен быть союзный Пехотный.';
+    }
+    if (target.size !== 'infantry') {
+      return '«Месть Шипов»: целью должна быть Пехотная миниатюра.';
+    }
+    if (!state.pendingStep11?.dyingIds.includes(target.id)) {
+      return '«Месть Шипов»: целью должна быть союзная миниатюра, погибающая в этом окне.';
+    }
+    if (state.pendingStep11.kind !== 'melee') {
+      return '«Месть Шипов»: карта срабатывает только от Атаки Ближнего Боя.';
     }
     return null;
   },
@@ -15780,19 +15929,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           continue;
         }
         if (operation.op === 'restlessness') {
+          const returned = makeTransformedUnit(
+            summonTemplates.untoten,
+            target,
+            target.position,
+            { hp: 1 },
+          );
           units = units.map(item =>
-            item.id === target.id
-              ? {
-                  ...item,
-                  name: 'Возвратившийся Мод.1',
-                  hp: 1,
-                  dead: false,
-                  diedTurn: undefined,
-                  transformed: true,
-                  timeMarkers: 0,
-                  activated: true,
-                }
-              : item,
+            item.id === target.id ? returned : item,
           );
           if (state.pendingStep11) {
             set({
@@ -29678,6 +29822,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           ),
           dyingIds,
           area: true,
+          godPlayer: deathCardPlayer,
+          godPassed: false,
         },
         godPriority: deathCardPlayer,
       });
@@ -32590,6 +32736,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             result.attackDice.filter(die => die.type === 'attack'),
           ),
           dyingIds,
+          godPlayer: deathCardPlayer,
+          godPassed: false,
         },
         pendingCounterPlan: null,
         godPriority: deathCardPlayer,
@@ -34120,6 +34268,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     const pending = state.pendingStep11;
     const activation = state.activation;
     if (!pending) return;
+    if (
+      state.pendingGodCard ||
+      state.godStack.length > 0 ||
+      state.resolvingGodCardPlayer
+    ) {
+      log(
+        'Сначала разрешите Карту Бога, разыгранную в окне смерти.',
+        'Шаг 11',
+      );
+      return;
+    }
 
     let units = state.units;
     let stats = state.stats;
@@ -34129,25 +34288,96 @@ export const useGameStore = create<GameState>((set, get) => ({
     for (const unitId of pending.dyingIds) {
       const dying = units.find(item => item.id === unitId);
       if (!dying || dying.dead || dying.hp > 0) continue;
+      const pendingAttacker = units.find(
+        item => item.id === pending.attackerId,
+      );
+      // Вне Атаки без убийцы attackerId указывает на саму погибающую
+      // миниатюру: её «Крепкие Челюсти» не должны подавлять её спасение.
+      const deathKiller =
+        pending.external && pendingAttacker?.id === dying.id
+          ? undefined
+          : pendingAttacker;
       const resolved = resolveDeathSave(
         { ...state, units, stats },
         units,
         dying.id,
         stats,
         [],
-        Boolean(
-          units.find(item => item.id === pending.attackerId) &&
-            hasAbility(
-              units.find(item => item.id === pending.attackerId)!,
-              'КРЕПКИЕ ЧЕЛЮСТИ',
-            ),
-        ),
-        units.find(item => item.id === pending.attackerId),
+        Boolean(deathKiller && hasAbility(deathKiller, 'КРЕПКИЕ ЧЕЛЮСТИ')),
+        deathKiller,
         pending.kind === 'melee',
+        true,
       );
       units = resolved.units;
       stats = resolved.stats;
       deathLogs.push(...resolved.logs);
+    }
+
+    if (pending.external) {
+      set({
+        units,
+        stats,
+        faithMarkers,
+        faithByDomain,
+        pendingStep11: null,
+        godPriority: null,
+      });
+      addLogs(deathLogs.map(text => ({ text, step: 'Шаг 11' })));
+      const externalKiller = units.find(
+        item => item.id === pending.attackerId,
+      );
+      for (const unitId of pending.dyingIds) {
+        const dead = units.find(item => item.id === unitId);
+        if (!dead || !isUnitDead(dead) || dead.deathJournalRecorded) {
+          continue;
+        }
+        recordJournalEvent({
+          type: 'death',
+          step: 'Шаг 11',
+          player: dead.player,
+          actor:
+            externalKiller && externalKiller.id !== dead.id
+              ? journalUnitRef(externalKiller)
+              : undefined,
+          target: journalUnitRef(dead),
+          data: {
+            kind: pending.kind,
+            damageType: pending.damageType,
+            attackSuccesses: pending.attackSuccesses,
+          },
+        });
+        useGameStore.setState(current => ({
+          units: current.units.map(unit =>
+            unit.id === dead.id
+              ? { ...unit, deathJournalRecorded: true }
+              : unit,
+          ),
+        }));
+      }
+      if (
+        !get().matchFinished &&
+        isSideWiped(units) &&
+        !get().pendingDeathConduit
+      ) {
+        get().finishMatch();
+        return;
+      }
+      const activeAfterExternal = activation
+        ? units.find(item => item.id === activation.unitId)
+        : undefined;
+      const activeDiedExternal = Boolean(
+        activation &&
+          (!activeAfterExternal ||
+            activeAfterExternal.hp <= 0 ||
+            activeAfterExternal.dead),
+      );
+      if (activeDiedExternal) {
+        useGameStore.setState({ godWindowSuspended: [] });
+        get().finishActivation();
+      } else {
+        restoreSuspendedGodWindow();
+      }
+      return;
     }
 
     const attacker = units.find(item => item.id === pending.attackerId);
@@ -34404,6 +34634,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     } else {
       restoreSuspendedGodWindow();
     }
+  },
+
+  passStep11GodWindow: () => {
+    const state = get();
+    const pending = state.pendingStep11;
+    if (!pending || pending.godPassed) return;
+    set({
+      pendingStep11: { ...pending, godPassed: true },
+      godPriority: null,
+    });
+    log(
+      'Шаг 11: приоритет Карт Богов передан; окно смерти ждёт подтверждения.',
+      'Шаг 11',
+    );
   },
 
   resolvePendingDeathSave: (unitId, choice) => {

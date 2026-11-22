@@ -167,14 +167,15 @@ try {
   // «Месть Шипов» выполняет атаку погибающей Пехоты по убийце.
   setup(
     [
-      baseUnit('a', 'player1'),
-      baseUnit('b', 'player2', {
+      baseUnit('a', 'player2'),
+      baseUnit('b', 'player1', {
         hp: 1,
         attackTiles: [attackTile],
       }),
     ],
     card('vengeance_of_thorns', 'Месть Шипов', {
-      effectText: 'Погибающая Пехота совершает атаку по убийце.',
+      effectText:
+        'Погибающий союзный Пехотинец совершает атаку по убийце.',
     }),
     {
       pendingStep11: {
