@@ -350,7 +350,13 @@ if (!logs.some(text => text.includes('«Стена Копий»: +1'))) {
 if (!logs.some(text => text.includes('«Град Ударов»'))) {
   throw new Error('Град Ударов не подавил кубики Встречной Атаки');
 }
-if (!logs.some(text => text.includes('Первый Удар «Стены Копий»'))) {
+if (
+  !logs.some(
+    text =>
+      text.includes('Первый Удар') &&
+      text.includes('основная Атака не совершается'),
+  )
+) {
   throw new Error('Первый Удар Стены Копий не сработал');
 }
 if (reactorAfter.hp !== 20) {
