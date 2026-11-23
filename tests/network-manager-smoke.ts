@@ -1,0 +1,151 @@
+/**
+ * Менеджер нескольких комнат: каждая комната запускается отдельным
+ * процессом со своим useGameStore, а основной сервер проксирует WS.
+ */
+import { createServer } from 'node:http';
+import { rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import WebSocket from 'ws';
+import { attachRoomManager } from '../server/network/manager';
+import {
+  NETWORK_PROTOCOL_VERSION,
+  type NetworkServerMessage,
+} from '../src/network/protocol';
+
+const roomsDir = path.resolve('tmp', 'network-manager-rooms');
+rmSync(roomsDir, { recursive: true, force: true });
+
+type Client = {
+  ws: WebSocket;
+  waitFor: <T extends NetworkServerMessage['type']>(
+    type: T,
+  ) => Promise<Extract<NetworkServerMessage, { type: T }>>;
+};
+
+const open = async (port: number): Promise<Client> => {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  await new Promise<void>((resolve, reject) => {
+    ws.once('open', () => resolve());
+    ws.once('error', reject);
+  });
+  const inbox: NetworkServerMessage[] = [];
+  const waiters: Array<{
+    type: string;
+    resolve: (message: NetworkServerMessage) => void;
+  }> = [];
+  ws.on('message', raw => {
+    const message = JSON.parse(raw.toString()) as NetworkServerMessage;
+    const index = waiters.findIndex(item => item.type === message.type);
+    if (index >= 0) {
+      const [waiter] = waiters.splice(index, 1);
+      waiter!.resolve(message);
+      return;
+    }
+    inbox.push(message);
+  });
+  const waitFor = async <T extends NetworkServerMessage['type']>(
+    type: T,
+  ): Promise<Extract<NetworkServerMessage, { type: T }>> => {
+    const index = inbox.findIndex(item => item.type === type);
+    if (index >= 0) {
+      return inbox.splice(index, 1)[0] as Extract<
+        NetworkServerMessage,
+        { type: T }
+      >;
+    }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`Не дождались ${type}`)),
+        15_000,
+      );
+      waiters.push({
+        type,
+        resolve: message => {
+          clearTimeout(timer);
+          resolve(message as Extract<NetworkServerMessage, { type: T }>);
+        },
+      });
+    });
+  };
+  return { ws, waitFor };
+};
+
+const httpServer = createServer((_req, res) => res.end('ok'));
+const manager = attachRoomManager(httpServer, {
+  urls: () => ['http://127.0.0.1:test'],
+  roomsDir,
+});
+await new Promise<void>(resolve =>
+  httpServer.listen(0, '127.0.0.1', resolve),
+);
+const port = (httpServer.address() as AddressInfo).port;
+let a: Client | null = null;
+let b: Client | null = null;
+let c: Client | null = null;
+try {
+  a = await open(port);
+  a.ws.send(
+    JSON.stringify({
+      type: 'createLobby',
+      protocol: NETWORK_PROTOCOL_VERSION,
+      scenario: 'meetingEngagement',
+      hazard: 'none',
+      formatPoints: 200,
+    }),
+  );
+  const first = await a.waitFor('joined');
+  if (first.mode !== 'lobby' || !first.lobby) {
+    throw new Error('Первая комната не создалась');
+  }
+
+  b = await open(port);
+  b.ws.send(
+    JSON.stringify({
+      type: 'createLobby',
+      protocol: NETWORK_PROTOCOL_VERSION,
+      scenario: 'meetingEngagement',
+      hazard: 'none',
+      formatPoints: 200,
+    }),
+  );
+  const second = await b.waitFor('joined');
+  if (second.mode !== 'lobby' || !second.lobby) {
+    throw new Error('Вторая комната не создалась');
+  }
+  if (first.roomCode === second.roomCode) {
+    throw new Error('Две комнаты получили один код');
+  }
+
+  c = await open(port);
+  c.ws.send(
+    JSON.stringify({
+      type: 'join',
+      protocol: NETWORK_PROTOCOL_VERSION,
+      roomCode: first.roomCode,
+    }),
+  );
+  const joined = await c.waitFor('joined');
+  if (joined.seat !== 'player2' || joined.roomCode !== first.roomCode) {
+    throw new Error('Гость попал не в ту комнату');
+  }
+  await c.waitFor('lobby');
+
+  if (!manager.info().hosted) {
+    throw new Error('Менеджер не видит активные комнаты');
+  }
+  const saved = manager.savedRooms();
+  if (!saved.includes(first.roomCode) || !saved.includes(second.roomCode)) {
+    throw new Error(`Сохранённые комнаты не найдены: ${saved.join(', ')}`);
+  }
+  console.log(
+    `network-manager-smoke: комнаты ${first.roomCode} и ${second.roomCode}`,
+  );
+} finally {
+  a?.ws.close();
+  b?.ws.close();
+  c?.ws.close();
+  manager.close();
+  await new Promise<void>(resolve => httpServer.close(() => resolve()));
+  rmSync(roomsDir, { recursive: true, force: true });
+}

@@ -68,6 +68,8 @@ type NetworkRoomOptions = {
   urls?: () => string[];
   /** JSON-файл для восстановления партии после перезапуска сервера. */
   persistPath?: string;
+  /** Код комнаты; задаётся менеджером нескольких комнат. */
+  roomCode?: string;
 };
 
 type LobbySeat = {
@@ -119,7 +121,7 @@ const normalizeRoomCode = (value: unknown): string =>
  * получают отфильтрованные снимки и отправляют команды.
  */
 export class NetworkRoom {
-  roomCode = makeRoomCode();
+  roomCode: string;
   private readonly options: NetworkRoomOptions;
   private readonly clients = new Map<Seat, ClientRecord>();
   private readonly tokens = new Map<string, Seat>();
@@ -132,6 +134,7 @@ export class NetworkRoom {
 
   constructor(options: NetworkRoomOptions = {}) {
     this.options = options;
+    this.roomCode = options.roomCode ?? makeRoomCode();
     this.loadPersisted();
   }
 

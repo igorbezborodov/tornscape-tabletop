@@ -977,7 +977,7 @@ server.once("listening", () => {
   console.log(`Сервер запущен на ${url}`);
   if (NETWORK_MODE) {
     console.log(
-      `Сетевой режим: ws://${openHost}:${actualPort}/ws, код комнаты ${networkRoom?.info().roomCode ?? "—"}`,
+      `Сетевой режим: ws://${openHost}:${actualPort}/ws, менеджер нескольких комнат`,
     );
     for (const lanUrl of lanUrls(actualPort)) {
       console.log(`  для гостя: ${lanUrl}`);
@@ -990,12 +990,11 @@ server.once("listening", () => {
 
 const startServer = async (): Promise<void> => {
   if (NETWORK_MODE) {
-    const { attachNetworkServer } = await import("./network/ws.js");
-    const attached = attachNetworkServer(server, {
+    const { attachRoomManager } = await import("./network/manager.js");
+    networkRoom = attachRoomManager(server, {
       urls: () => lanUrls(PORT),
-      persistPath: path.join(process.cwd(), 'data', 'network-room.json'),
+      roomsDir: path.join(process.cwd(), 'data', 'network-rooms'),
     });
-    networkRoom = attached.room;
   }
   if (HOST) {
     server.listen(PORT, HOST);

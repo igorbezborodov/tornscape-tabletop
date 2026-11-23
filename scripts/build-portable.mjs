@@ -231,6 +231,21 @@ run(process.execPath, [
   '--log-level=warning',
 ]);
 
+if (network) {
+  log('Собираю процесс отдельной сетевой комнаты');
+  run(process.execPath, [
+    path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild'),
+    'server/network/room-worker.ts',
+    '--bundle',
+    '--platform=node',
+    '--target=node22',
+    '--format=esm',
+    '--packages=external',
+    `--outfile=${path.join(appDir, 'room-worker.mjs')}`,
+    '--log-level=warning',
+  ]);
+}
+
 log('Ставлю только production-зависимости сервера');
 await rm(stageDir, { recursive: true, force: true });
 await mkdir(stageDir, { recursive: true });
