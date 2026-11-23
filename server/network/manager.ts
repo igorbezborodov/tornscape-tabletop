@@ -256,13 +256,15 @@ export class RoomManager {
         upstream.once('open', () => {
           if (closed) return;
           forwarded = true;
-          for (const item of pending) upstream?.send(item);
-          queued.length = 0;
+          // Сначала подписываемся на ответы воркера, потом отправляем
+          // createLobby/join: joined может прийти мгновенно и потеряться.
           upstream?.on('message', incoming => {
             if (client.readyState === WebSocket.OPEN) client.send(incoming);
           });
           upstream?.on('close', cleanup);
           upstream?.on('error', cleanup);
+          for (const item of pending) upstream?.send(item);
+          queued.length = 0;
         });
         upstream.once('error', () => {
           client.send(
