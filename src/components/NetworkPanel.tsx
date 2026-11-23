@@ -1,5 +1,4 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { useGameStore } from '../store/gameStore';
 import {
   fetchNetworkInfo,
   savedSessionInfo,
@@ -7,6 +6,19 @@ import {
   type SavedSessionInfo,
 } from '../network/client';
 import type { PlayerId } from '../types/game';
+import type { ScenarioId } from '../lib/scenarios';
+import type { HazardTerrainChoice } from '../lib/setup';
+import { SCENARIO_LIST } from '../lib/scenarios';
+
+const HAZARD_OPTIONS: Array<{
+  id: HazardTerrainChoice;
+  label: string;
+}> = [
+  { id: 'none', label: 'Без Опасного Ландшафта' },
+  { id: 'flame', label: 'Пламенная Земля' },
+  { id: 'swamp', label: 'Губительная Топь' },
+  { id: 'quicksand', label: 'Зыбучие Пески' },
+];
 
 const panelStyle: CSSProperties = {
   position: 'fixed',
@@ -60,7 +72,6 @@ const infoStyle: CSSProperties = {
 };
 
 const NetworkPanel = () => {
-  const state = useGameStore();
   const {
     status,
     role,
@@ -71,7 +82,7 @@ const NetworkPanel = () => {
     lastActionError,
     peers,
     urls,
-    hostGame,
+    createLobby,
     joinGame,
     restoreSession,
     leaveGame,
@@ -79,6 +90,8 @@ const NetworkPanel = () => {
   } = useNetworkStore();
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
+  const [scenario, setScenario] = useState<ScenarioId>('meetingEngagement');
+  const [hazard, setHazard] = useState<HazardTerrainChoice>('none');
   const [collapsed, setCollapsed] = useState(false);
   const [info, setInfo] = useState<{
     hosted: boolean;
@@ -109,10 +122,6 @@ const NetworkPanel = () => {
     return () => clearTimeout(timer);
   }, [lastActionError, clearError]);
 
-  const localReady =
-    state.setupStage === 'complete' &&
-    state.units.length > 0 &&
-    !state.matchFinished;
   const shownCode = roomCode || info?.roomCode || '';
   const shownUrls = urls.length > 0 ? urls : info?.urls ?? [];
   const guestUrls = shownUrls.filter(url => !url.includes('127.0.0.1'));
@@ -178,28 +187,53 @@ const NetworkPanel = () => {
       {status === 'idle' && (
         <>
           <div style={{ opacity: 0.8, marginBottom: 8 }}>
-            Хост загружает готовую партию на этот сервер. Гость открывает
-            адрес хоста и вводит код.
+            Хост создаёт лобби, каждый игрок собирает свой ростер, затем
+            оба нажимают «Готов». Гость открывает адрес хоста и вводит код.
           </div>
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>Хост</div>
+          <select
+            value={scenario}
+            onChange={event => setScenario(event.target.value as ScenarioId)}
+            style={inputStyle}
+          >
+            {SCENARIO_LIST.map(item => (
+              <option key={item.id} value={item.id}>
+                {item.number}. {item.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={hazard}
+            onChange={event =>
+              setHazard(event.target.value as HazardTerrainChoice)
+            }
+            style={inputStyle}
+          >
+            {HAZARD_OPTIONS.map(item => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
-            onClick={hostGame}
-            disabled={!localReady}
+            onClick={() =>
+              createLobby({
+                scenario,
+                hazard,
+                formatPoints: 200,
+              })
+            }
             style={{
               ...buttonStyle(true),
               width: '100%',
-              opacity: localReady ? 1 : 0.5,
-              cursor: localReady ? 'pointer' : 'not-allowed',
             }}
           >
-            Создать комнату из текущей партии
+            Создать комнату
           </button>
-          {!localReady && (
-            <div style={{ opacity: 0.65, margin: '6px 0 10px', fontSize: 12 }}>
-              Сначала соберите ростеры и завершите подготовку локальной
-              партии — её состояние станет стартовым для сети.
-            </div>
-          )}
+          <div style={{ opacity: 0.6, margin: '6px 0 10px', fontSize: 11 }}>
+            Формат лобби — 200 очков. Ростеры собираются уже внутри комнаты.
+          </div>
 
           {saved && (
             <button

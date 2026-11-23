@@ -15,6 +15,7 @@ import {
   actionAllowedForWindow,
   isAuthoritativeAction,
 } from '../../src/network/actions.js';
+import { validateActionArgs } from '../../src/network/actionArgs.js';
 import {
   NETWORK_PROTOCOL_VERSION,
   type NetworkClientMessage,
@@ -29,6 +30,25 @@ import {
   serializeState,
 } from '../../src/network/snapshot.js';
 import type { PlayerId } from '../../src/types/game.js';
+import type {
+  GodCardInput,
+} from '../../src/types/game.js';
+import type { DomainSlug } from '../../src/types/game.js';
+import {
+  expandUnitsForBattle,
+  rosterReadyForStart,
+  selectionPoints,
+  selectionProblems,
+  selectionSpellCount,
+  selectionUnitCount,
+  type RosterSelection,
+} from '../../src/lib/rosterRules.js';
+import { SCENARIOS, type ScenarioId } from '../../src/lib/scenarios.js';
+import type { HazardTerrainChoice } from '../../src/lib/setup.js';
+import type {
+  NetworkLobbySeatView,
+  NetworkLobbyView,
+} from '../../src/network/protocol.js';
 
 type Seat = PlayerId;
 
@@ -46,11 +66,26 @@ type NetworkRoomOptions = {
   persistPath?: string;
 };
 
+type LobbySeat = {
+  ready: boolean;
+  roster?: RosterSelection;
+};
+
+type LobbyState = {
+  hostSeat: Seat;
+  scenario: ScenarioId;
+  hazard: HazardTerrainChoice;
+  formatPoints: number;
+  seats: Record<Seat, LobbySeat>;
+};
+
 type PersistedRoom = {
   version: 1;
   roomCode: string;
   hostSeat: Seat;
   revision: number;
+  gameStarted: boolean;
+  lobby: LobbyState | null;
   state: Record<string, unknown>;
   tokens: Array<[string, Seat]>;
   savedAt: number;
@@ -86,6 +121,8 @@ export class NetworkRoom {
   private readonly tokens = new Map<string, Seat>();
   private hostSeat: Seat = 'player1';
   private hosted = false;
+  private gameStarted = false;
+  private lobby: LobbyState | null = null;
   private revision = 0;
   private closed = false;
 
@@ -104,22 +141,59 @@ export class NetworkRoom {
       if (
         parsed.version !== 1 ||
         typeof parsed.roomCode !== 'string' ||
-        !parsed.state ||
-        typeof parsed.state !== 'object' ||
         !Array.isArray(parsed.tokens)
       ) {
         return;
       }
-      useAgentConfigStore.getState().resetControllers();
-      useGameStore
-        .getState()
-        .hydrateGame(reviveSnapshot(parsed.state as Record<string, unknown>));
+      const gameStarted =
+        parsed.gameStarted === true ||
+        (parsed.gameStarted === undefined &&
+          Boolean(parsed.state) &&
+          !parsed.lobby);
+      if (gameStarted) {
+        if (!parsed.state || typeof parsed.state !== 'object') return;
+        useAgentConfigStore.getState().resetControllers();
+        useGameStore
+          .getState()
+          .hydrateGame(reviveSnapshot(parsed.state));
+      } else if (parsed.lobby) {
+        const lobby = parsed.lobby;
+        if (
+          !(lobby.scenario in SCENARIOS) ||
+          !Number.isFinite(lobby.formatPoints) ||
+          !lobby.seats
+        ) {
+          return;
+        }
+        this.lobby = {
+          hostSeat: lobby.hostSeat === 'player2' ? 'player2' : 'player1',
+          scenario: lobby.scenario,
+          hazard: lobby.hazard,
+          formatPoints: lobby.formatPoints,
+          seats: {
+            player1: {
+              ready: Boolean(lobby.seats.player1?.ready),
+              roster: lobby.seats.player1?.roster,
+            },
+            player2: {
+              ready: Boolean(lobby.seats.player2?.ready),
+              roster: lobby.seats.player2?.roster,
+            },
+          },
+        };
+      } else {
+        return;
+      }
       this.roomCode = parsed.roomCode;
-      this.hostSeat =
-        parsed.hostSeat === 'player2' ? 'player2' : 'player1';
+      this.hostSeat = this.lobby
+        ? this.lobby.hostSeat
+        : parsed.hostSeat === 'player2'
+          ? 'player2'
+          : 'player1';
       this.revision =
         typeof parsed.revision === 'number' ? parsed.revision : 0;
       this.hosted = true;
+      this.gameStarted = gameStarted;
       this.tokens.clear();
       for (const entry of parsed.tokens) {
         if (!Array.isArray(entry) || entry.length !== 2) continue;
@@ -131,8 +205,19 @@ export class NetworkRoom {
           this.tokens.set(token, seat);
         }
       }
+      if (
+        !this.gameStarted &&
+        this.lobby?.seats.player1.ready &&
+        this.lobby.seats.player2.ready
+      ) {
+        // Оба ростера были готовы до падения сервера: завершаем старт,
+        // чтобы клиенты после resume получили уже игровое состояние.
+        this.startLobbyGame();
+      }
       console.log(
-        `[network] Восстановлена комната ${this.roomCode} (ход ${useGameStore.getState().turn}).`,
+        this.gameStarted
+          ? `[network] Восстановлена комната ${this.roomCode} (ход ${useGameStore.getState().turn}).`
+          : `[network] Восстановлено лобби ${this.roomCode}.`,
       );
     } catch (error) {
       console.error(
@@ -151,9 +236,13 @@ export class NetworkRoom {
         roomCode: this.roomCode,
         hostSeat: this.hostSeat,
         revision: this.revision,
-        state: serializeState(
-          useGameStore.getState() as unknown as Record<string, unknown>,
-        ),
+        gameStarted: this.gameStarted,
+        lobby: this.lobby,
+        state: this.gameStarted
+          ? serializeState(
+              useGameStore.getState() as unknown as Record<string, unknown>,
+            )
+          : {},
         tokens: [...this.tokens.entries()],
         savedAt: Date.now(),
       };
@@ -173,6 +262,11 @@ export class NetworkRoom {
     return {
       network: true,
       hosted: this.hosted,
+      phase: !this.hosted
+        ? 'empty'
+        : this.gameStarted
+          ? 'game'
+          : 'lobby',
       roomCode: this.roomCode,
       seats: {
         player1: this.clients.has('player1'),
@@ -256,6 +350,12 @@ export class NetworkRoom {
       case 'join':
         this.onJoin(socket, message);
         return;
+      case 'createLobby':
+        this.onCreateLobby(socket, message);
+        return;
+      case 'readyRoster':
+        this.onReadyRoster(socket, message);
+        return;
       case 'resume':
         this.onResume(socket, message);
         return;
@@ -323,6 +423,8 @@ export class NetworkRoom {
       return;
     }
     this.hosted = true;
+    this.gameStarted = true;
+    this.lobby = null;
     this.hostSeat = seat;
     const token = this.attachSeat(socket, seat);
     this.revision += 1;
@@ -360,6 +462,7 @@ export class NetworkRoom {
         this.attachSeat(socket, seat, message.name, message.token);
         this.sendJoined(socket, seat, message.token);
         this.broadcastPeers();
+        if (!this.gameStarted) this.broadcastLobby();
         return;
       }
     }
@@ -371,6 +474,7 @@ export class NetworkRoom {
     const token = this.attachSeat(socket, guestSeat, message.name);
     this.sendJoined(socket, guestSeat, token);
     this.broadcastPeers();
+    if (!this.gameStarted) this.broadcastLobby();
     console.log(`[network] Гость подключился: ${guestSeat}.`);
   }
 
@@ -395,6 +499,7 @@ export class NetworkRoom {
     this.attachSeat(socket, seat, undefined, token);
     this.sendJoined(socket, seat, token);
     this.broadcastPeers();
+    if (!this.gameStarted) this.broadcastLobby();
   }
 
   private attachSeat(
@@ -437,9 +542,258 @@ export class NetworkRoom {
       roomCode: this.roomCode,
       seat,
       token,
-      snapshot: this.snapshotFor(seat),
+      mode: this.gameStarted ? 'game' : 'lobby',
+      snapshot: this.gameStarted ? this.snapshotFor(seat) : null,
+      lobby: this.gameStarted ? null : this.lobbyView(seat),
       urls: this.options.urls?.() ?? [],
     });
+  }
+
+  private onCreateLobby(
+    socket: WebSocket,
+    message: {
+      scenario?: unknown;
+      hazard?: unknown;
+      formatPoints?: unknown;
+      seat?: unknown;
+    },
+  ): void {
+    if (this.hosted) {
+      this.error(
+        socket,
+        'already-hosted',
+        'В этой комнате уже есть партия или лобби.',
+      );
+      return;
+    }
+    const scenario: ScenarioId =
+      typeof message.scenario === 'string' &&
+      message.scenario in SCENARIOS
+        ? (message.scenario as ScenarioId)
+        : 'meetingEngagement';
+    const hazard: HazardTerrainChoice =
+      message.hazard === 'flame' ||
+      message.hazard === 'swamp' ||
+      message.hazard === 'quicksand'
+        ? message.hazard
+        : 'none';
+    const requestedFormat =
+      typeof message.formatPoints === 'number'
+        ? Math.floor(message.formatPoints)
+        : 200;
+    const formatPoints = Math.min(
+      600,
+      Math.max(50, Number.isFinite(requestedFormat) ? requestedFormat : 200),
+    );
+    const hostSeat: Seat =
+      message.seat === 'player2' ? 'player2' : 'player1';
+    this.hosted = true;
+    this.gameStarted = false;
+    this.hostSeat = hostSeat;
+    this.lobby = {
+      hostSeat,
+      scenario,
+      hazard,
+      formatPoints,
+      seats: {
+        player1: { ready: false },
+        player2: { ready: false },
+      },
+    };
+    const token = this.attachSeat(socket, hostSeat);
+    this.revision += 1;
+    this.persist();
+    this.sendJoined(socket, hostSeat, token);
+    this.broadcastPeers();
+    this.broadcastLobby();
+    console.log(
+      `[network] Создано лобби ${this.roomCode} (${scenario}, ${hazard}, ${formatPoints} очков).`,
+    );
+  }
+
+  private onReadyRoster(
+    socket: WebSocket,
+    message: { roster?: unknown },
+  ): void {
+    const client = [...this.clients.values()].find(
+      item => item.socket === socket,
+    );
+    if (!client) {
+      this.error(socket, 'not-seated', 'Сначала присоединитесь к комнате.');
+      return;
+    }
+    if (!this.lobby || this.gameStarted) {
+      this.error(socket, 'bad-action', 'Сейчас нет открытого лобби.');
+      return;
+    }
+    const seatState = this.lobby.seats[client.seat];
+    if (seatState.ready) {
+      this.error(socket, 'bad-action', 'Ростер уже принят.');
+      return;
+    }
+    const roster = message.roster as RosterSelection | undefined;
+    if (
+      !roster ||
+      typeof roster !== 'object' ||
+      !Array.isArray(roster.units) ||
+      !Array.isArray(roster.companions) ||
+      !Array.isArray(roster.spells) ||
+      !Array.isArray(roster.equipment)
+    ) {
+      this.error(socket, 'bad-action', 'Ростер имеет неверный формат.');
+      return;
+    }
+    if (roster.formatPoints !== this.lobby.formatPoints) {
+      this.error(
+        socket,
+        'bad-action',
+        `Ростер должен быть на ${this.lobby.formatPoints} очков.`,
+      );
+      return;
+    }
+    try {
+      const problems = selectionProblems(roster);
+      if (
+        problems.length > 0 ||
+        !rosterReadyForStart(roster, 'manual')
+      ) {
+        this.error(
+          socket,
+          'bad-action',
+          `Ростер не готов: ${
+            problems.slice(0, 4).join(' ') || 'выберите лидера и юнитов.'
+          }`,
+        );
+        return;
+      }
+    } catch (error) {
+      this.error(
+        socket,
+        'bad-action',
+        `Не удалось проверить ростер: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return;
+    }
+    this.lobby.seats[client.seat] = { ready: true, roster };
+    this.revision += 1;
+    this.persist();
+    this.broadcastLobby();
+    if (
+      this.lobby.seats.player1.ready &&
+      this.lobby.seats.player2.ready
+    ) {
+      this.startLobbyGame();
+    }
+  }
+
+  private lobbySeatView(seat: Seat): NetworkLobbySeatView {
+    const state = this.lobby?.seats[seat];
+    const roster = state?.roster;
+    return {
+      connected: this.clients.has(seat),
+      ready: Boolean(state?.ready),
+      heroName: roster?.heroName ?? null,
+      factionName: roster?.factionName ?? null,
+      points: roster ? selectionPoints(roster) : 0,
+      units: roster ? selectionUnitCount(roster) : 0,
+      spells: roster ? selectionSpellCount(roster) : 0,
+    };
+  }
+
+  private lobbyView(viewer?: Seat): NetworkLobbyView | null {
+    if (!this.lobby) return null;
+    return {
+      hostSeat: this.lobby.hostSeat,
+      scenario: this.lobby.scenario,
+      hazard: this.lobby.hazard,
+      formatPoints: this.lobby.formatPoints,
+      seats: {
+        player1: this.lobbySeatView('player1'),
+        player2: this.lobbySeatView('player2'),
+      },
+      ownRoster: viewer
+        ? this.lobby.seats[viewer].roster ?? null
+        : null,
+      started: this.gameStarted,
+    };
+  }
+
+  private broadcastLobby(): void {
+    if (!this.lobby) return;
+    for (const client of this.clients.values()) {
+      this.send(client.socket, {
+        type: 'lobby',
+        protocol: NETWORK_PROTOCOL_VERSION,
+        roomCode: this.roomCode,
+        lobby: this.lobbyView(client.seat)!,
+      });
+    }
+  }
+
+  private godCardsFor(roster: RosterSelection): GodCardInput[] {
+    return roster.spells.flatMap(spell =>
+      Array.from({ length: spell.quantity }, () => ({
+        slug: spell.slug,
+        name: spell.name,
+        faithCost: spell.faithCost ?? null,
+        domains: spell.domainSlug
+          ? [spell.domainSlug as DomainSlug]
+          : [],
+        tags: spell.tags ?? [],
+        conditionText: spell.conditionText ?? null,
+        effectText: spell.effectText ?? null,
+        imageUrl: spell.imageUrl ?? null,
+      })),
+    );
+  }
+
+  private startLobbyGame(): void {
+    const lobby = this.lobby;
+    if (!lobby || this.gameStarted) return;
+    const p1 = lobby.seats.player1.roster;
+    const p2 = lobby.seats.player2.roster;
+    if (!p1 || !p2) return;
+    try {
+      useAgentConfigStore.getState().resetControllers();
+      useGameStore.getState().startGameWithRosters(
+        expandUnitsForBattle(p1),
+        expandUnitsForBattle(p2),
+        {
+          scenario: lobby.scenario,
+          hazard: lobby.hazard,
+          godCards: {
+            player1: this.godCardsFor(p1),
+            player2: this.godCardsFor(p2),
+          },
+        },
+      );
+      this.gameStarted = true;
+      lobby.seats.player1.ready = true;
+      lobby.seats.player2.ready = true;
+      this.revision += 1;
+      this.persist();
+      this.broadcastLobby();
+      this.broadcastSnapshot();
+      console.log(
+        `[network] Партия ${this.roomCode} началась: ${lobby.scenario}.`,
+      );
+    } catch (error) {
+      lobby.seats.player1.ready = false;
+      lobby.seats.player2.ready = false;
+      this.persist();
+      for (const client of this.clients.values()) {
+        this.error(
+          client.socket,
+          'server-error',
+          `Не удалось начать партию: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+      this.broadcastLobby();
+    }
   }
 
   private onCommand(
@@ -465,6 +819,7 @@ export class NetworkRoom {
       : [];
     if (
       !this.hosted ||
+      !this.gameStarted ||
       !isAuthoritativeAction(actionName) ||
       args.length > 64
     ) {
@@ -490,6 +845,17 @@ export class NetworkRoom {
         seq,
         ok: false,
         error: 'Сейчас очередь другого игрока.',
+      });
+      return;
+    }
+    const argumentError = validateActionArgs(actionName, args);
+    if (argumentError) {
+      this.send(socket, {
+        type: 'commandResult',
+        protocol: NETWORK_PROTOCOL_VERSION,
+        seq,
+        ok: false,
+        error: argumentError,
       });
       return;
     }
@@ -547,6 +913,7 @@ export class NetworkRoom {
         connected: false,
       });
     }
+    if (!this.gameStarted) this.broadcastLobby();
     console.log(`[network] Отключился ${seat}.`);
   }
 

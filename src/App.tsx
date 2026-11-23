@@ -12,6 +12,9 @@ const NetworkPanel = IS_NETWORK_BUILD
 const NetworkTurnGuard = IS_NETWORK_BUILD
   ? lazy(() => import('./components/NetworkTurnGuard'))
   : null;
+const NetworkLobby = IS_NETWORK_BUILD
+  ? lazy(() => import('./components/NetworkLobby'))
+  : null;
 import GodHandPanel from './components/GodHandPanel';
 import FaithChoicePanel from './components/FaithChoicePanel';
 import EtherealPanel from './components/EtherealPanel';
@@ -186,6 +189,7 @@ function App() {
   const [secondaryStep, setSecondaryStep] = useState(0);
   const logScrollRef = useRef<HTMLDivElement | null>(null);
   const networkSeat = useNetworkUi(store => store.seat);
+  const networkPhase = useNetworkUi(store => store.phase);
 
   useEffect(() => {
     // До входа в сетевую комнату локальная партия ещё принадлежит хосту:
@@ -976,6 +980,20 @@ function App() {
     );
   };
 
+  if (IS_NETWORK_BUILD && networkPhase === 'lobby' && NetworkLobby) {
+    return (
+      <Suspense
+        fallback={
+          <div style={{ padding: 24, color: '#fff', background: '#0a1220', minHeight: '100vh' }}>
+            Загрузка сетевого лобби…
+          </div>
+        }
+      >
+        <NetworkLobby />
+      </Suspense>
+    );
+  }
+
   if (!isGameStarted && !networkSeat) {
     return (
       <>
@@ -1042,7 +1060,7 @@ function App() {
             }}
           />
         </Suspense>
-        {IS_NETWORK_BUILD && NetworkPanel && !savedSummary && (
+        {IS_NETWORK_BUILD && NetworkPanel && (
           <Suspense fallback={null}>
             <NetworkPanel />
           </Suspense>

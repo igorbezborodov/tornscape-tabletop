@@ -2,14 +2,19 @@ import { create } from 'zustand';
 import { useGameStore } from '../store/gameStore';
 import { useAgentConfigStore } from '../agent/configStore';
 import type { PlayerId } from '../types/game';
+import type { RosterSelection } from '../lib/rosterRules';
+import type { ScenarioId } from '../lib/scenarios';
+import type { HazardTerrainChoice } from '../lib/setup';
 import {
   BLOCKED_ACTIONS,
   LOCAL_ONLY_ACTIONS,
   isAuthoritativeAction,
 } from './actions';
+import { validateActionArgs } from './actionArgs';
 import {
   NETWORK_PROTOCOL_VERSION,
   type NetworkClientMessage,
+  type NetworkLobbyView,
   type NetworkServerMessage,
   type NetworkStateSnapshot,
 } from './protocol';
@@ -28,8 +33,15 @@ type SavedNetworkSession = {
   token: string;
 };
 
+export type NetworkLobbyOptions = {
+  scenario: ScenarioId;
+  hazard: HazardTerrainChoice;
+  formatPoints: number;
+};
+
 type NetworkStore = {
   status: NetworkStatus;
+  phase: 'lobby' | 'game' | null;
   role: NetworkRole | null;
   seat: PlayerId | null;
   roomCode: string;
@@ -40,9 +52,14 @@ type NetworkStore = {
   revision: number;
   promptPlayer: PlayerId | null;
   promptKind: string | null;
+  lobby: NetworkLobbyView | null;
   peers: Record<PlayerId, boolean>;
   urls: string[];
-  /** Создать комнату из текущей локальной партии. */
+  /** Создать лобби, в котором каждый игрок собирает свой ростер. */
+  createLobby: (options: NetworkLobbyOptions) => void;
+  /** Отправить серверу свой готовый ростер. */
+  submitRoster: (roster: RosterSelection) => void;
+  /** Создать комнату из текущей локальной партии (legacy-режим). */
   hostGame: () => void;
   /** Присоединиться к комнате по адресу (IP:порт или ws://...) и коду. */
   joinGame: (address: string, roomCode: string) => void;
@@ -123,11 +140,45 @@ const clearSession = (): void => {
 };
 
 const send = (message: NetworkClientMessage): void => {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return;
-  socket.send(JSON.stringify(message));
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    useNetworkStore.setState({
+      lastActionError: 'Нет соединения с сервером.',
+    });
+    return;
+  }
+  try {
+    socket.send(JSON.stringify(message));
+  } catch (error) {
+    useNetworkStore.setState({
+      lastActionError:
+        error instanceof Error
+          ? `Не удалось отправить команду: ${error.message}`
+          : 'Не удалось отправить команду.',
+    });
+  }
 };
 
-const sendCommand = (action: string, args: unknown[]): void => {
+const isDomEventLike = (value: unknown): boolean => {
+  if (!value || typeof value !== 'object') return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.preventDefault === 'function' ||
+    typeof record.stopPropagation === 'function' ||
+    'nativeEvent' in record ||
+    ('target' in record && 'currentTarget' in record)
+  );
+};
+
+const sendCommand = (action: string, rawArgs: unknown[]): boolean => {
+  // `onClick={rollSetupInitiative}` передаёт React-событие первым
+  // аргументом. У события циклические ссылки — в JSON его отправлять
+  // нельзя, а движок всё равно не ждёт аргументов.
+  const args = rawArgs.filter(arg => !isDomEventLike(arg));
+  const error = validateActionArgs(action, args);
+  if (error) {
+    useNetworkStore.setState({ lastActionError: error });
+    return false;
+  }
   commandSeq += 1;
   send({
     type: 'command',
@@ -136,6 +187,7 @@ const sendCommand = (action: string, args: unknown[]): void => {
     action,
     args,
   });
+  return true;
 };
 
 const applySnapshot = (
@@ -144,13 +196,19 @@ const applySnapshot = (
   originalHydrate(reviveSnapshot(snapshot.state));
   useNetworkStore.setState({
     status: 'joined',
+    phase: 'game',
     seat: snapshot.viewer,
     revision: snapshot.revision,
+    lobby: null,
     promptPlayer: snapshot.prompt?.player ?? null,
     promptKind: snapshot.prompt?.kind ?? null,
     error: null,
   });
-  setNetworkUi({ status: 'joined', seat: snapshot.viewer });
+  setNetworkUi({
+    status: 'joined',
+    seat: snapshot.viewer,
+    phase: 'game',
+  });
 };
 
 const installActionProxy = (): void => {
@@ -170,9 +228,9 @@ const installActionProxy = (): void => {
       // getter, он должен остаться локальным, а не превратиться в дыру.
       if (!isAuthoritativeAction(name)) continue;
       next[name] = (...args: unknown[]) => {
-        sendCommand(name, args);
         // UI местами использует синхронный boolean. На LAN снимок придёт
         // сразу после команды; сервер всё равно останется авторитетом.
+        sendCommand(name, args);
         return true;
       };
     }
@@ -202,6 +260,7 @@ type ConnectOptions = {
   roomCode?: string;
   token?: string;
   hostState?: Record<string, unknown> | null;
+  lobbyOptions?: NetworkLobbyOptions;
 };
 
 const connect = (options: ConnectOptions): void => {
@@ -235,6 +294,17 @@ const connect = (options: ConnectOptions): void => {
   socket = ws;
   ws.onopen = () => {
     reconnectAttempts = 0;
+    if (options.role === 'host' && options.lobbyOptions) {
+      send({
+        type: 'createLobby',
+        protocol: NETWORK_PROTOCOL_VERSION,
+        scenario: options.lobbyOptions.scenario,
+        hazard: options.lobbyOptions.hazard,
+        formatPoints: options.lobbyOptions.formatPoints,
+        seat: 'player1',
+      });
+      return;
+    }
     if (options.role === 'host' && options.hostState) {
       send({
         type: 'host',
@@ -324,17 +394,24 @@ const handleServerMessage = (raw: unknown): void => {
       useAgentConfigStore.getState().resetControllers();
       useNetworkStore.setState({
         status: 'joined',
+        phase: message.mode === 'game' ? 'game' : 'lobby',
         seat: message.seat,
         roomCode: message.roomCode,
         token: message.token,
         urls: message.urls ?? [],
-        promptPlayer: message.snapshot.prompt?.player ?? null,
-        promptKind: message.snapshot.prompt?.kind ?? null,
+        lobby: message.lobby ?? null,
+        promptPlayer: message.snapshot?.prompt?.player ?? null,
+        promptKind: message.snapshot?.prompt?.kind ?? null,
         error: null,
         peers: {
           player1: message.seat === 'player1',
           player2: message.seat === 'player2',
         },
+      });
+      setNetworkUi({
+        status: 'joined',
+        seat: message.seat,
+        phase: message.mode === 'game' ? 'game' : 'lobby',
       });
       saveSession({
         role: currentRole,
@@ -342,12 +419,26 @@ const handleServerMessage = (raw: unknown): void => {
         roomCode: message.roomCode,
         token: message.token,
       });
-      applySnapshot(message.snapshot);
-      installActionProxy();
+      if (message.mode === 'game' && message.snapshot) {
+        applySnapshot(message.snapshot);
+        installActionProxy();
+      }
       return;
     }
+    case 'lobby':
+      // Даже при started=true ждём snapshot: до него в gameStore ещё нет
+      // партии, и переключение на игровое поле показало бы пустую сцену.
+      useNetworkStore.setState({
+        lobby: message.lobby,
+        phase: 'lobby',
+      });
+      setNetworkUi({ status: 'joined', phase: 'lobby' });
+      return;
     case 'snapshot':
       applySnapshot(message.snapshot);
+      // Первый игровой снимок приходит после лобби; именно здесь клиент
+      // переключается с локального конструктора на сетевые команды.
+      installActionProxy();
       return;
     case 'commandResult':
       useNetworkStore.setState({
@@ -385,6 +476,7 @@ const handleServerMessage = (raw: unknown): void => {
 
 export const useNetworkStore = create<NetworkStore>(set => ({
   status: 'idle',
+  phase: null,
   role: null,
   seat: null,
   roomCode: '',
@@ -395,8 +487,31 @@ export const useNetworkStore = create<NetworkStore>(set => ({
   revision: 0,
   promptPlayer: null,
   promptKind: null,
+  lobby: null,
   peers: { player1: false, player2: false },
   urls: [],
+  createLobby: options => {
+    set({ lobby: null, phase: null });
+    connect({
+      role: 'host',
+      serverUrl: wsUrlFor(''),
+      lobbyOptions: options,
+    });
+  },
+  submitRoster: roster => {
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      set({
+        lastActionError: 'Нет соединения с сервером.',
+      });
+      return;
+    }
+    send({
+      type: 'readyRoster',
+      protocol: NETWORK_PROTOCOL_VERSION,
+      roster,
+    });
+    set({ lastActionError: null });
+  },
   hostGame: () => {
     const state = useGameStore.getState();
     if (state.units.length === 0 || state.setupStage !== 'complete') {
@@ -422,6 +537,7 @@ export const useNetworkStore = create<NetworkStore>(set => ({
       set({ status: 'error', error: 'Введите код комнаты.' });
       return;
     }
+    set({ lobby: null, phase: null });
     const session = loadSession();
     const serverUrl = wsUrlFor(address);
     const token =
@@ -453,6 +569,7 @@ export const useNetworkStore = create<NetworkStore>(set => ({
     clearSession();
     set({
       status: 'idle',
+      phase: null,
       role: null,
       seat: null,
       roomCode: '',
@@ -461,9 +578,10 @@ export const useNetworkStore = create<NetworkStore>(set => ({
       lastActionError: null,
       promptPlayer: null,
       promptKind: null,
+      lobby: null,
       peers: { player1: false, player2: false },
     });
-    setNetworkUi({ status: 'idle', seat: null });
+    setNetworkUi({ status: 'idle', seat: null, phase: null });
     if (typeof window !== 'undefined') {
       window.location.reload();
     }

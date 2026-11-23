@@ -1,11 +1,36 @@
 import type { PlayerId } from '../types/game';
+import type { ScenarioId } from '../lib/scenarios';
+import type { HazardTerrainChoice } from '../lib/setup';
+import type { RosterSelection } from '../lib/rosterRules';
 
 /** Версия протокола: хост и гость должны совпадать. */
-export const NETWORK_PROTOCOL_VERSION = 2;
+export const NETWORK_PROTOCOL_VERSION = 3;
 
 export type NetworkPromptInfo = {
   player: PlayerId;
   kind: string;
+};
+
+/** Публичная карточка места в лобби: полный ростер соперника не раскрывается. */
+export type NetworkLobbySeatView = {
+  connected: boolean;
+  ready: boolean;
+  heroName: string | null;
+  factionName: string | null;
+  points: number;
+  units: number;
+  spells: number;
+};
+
+export type NetworkLobbyView = {
+  hostSeat: PlayerId;
+  scenario: ScenarioId;
+  hazard: HazardTerrainChoice;
+  formatPoints: number;
+  seats: Record<PlayerId, NetworkLobbySeatView>;
+  /** Полный ростер только для зрителя; сопернику он не отправляется. */
+  ownRoster?: RosterSelection | null;
+  started: boolean;
 };
 
 /**
@@ -38,6 +63,21 @@ export type NetworkJoinMessage = {
   token?: string;
 };
 
+export type NetworkCreateLobbyMessage = {
+  type: 'createLobby';
+  protocol: number;
+  scenario: ScenarioId;
+  hazard: HazardTerrainChoice;
+  formatPoints: number;
+  seat?: PlayerId;
+};
+
+export type NetworkReadyRosterMessage = {
+  type: 'readyRoster';
+  protocol: number;
+  roster: RosterSelection;
+};
+
 export type NetworkResumeMessage = {
   type: 'resume';
   protocol: number;
@@ -62,6 +102,8 @@ export type NetworkPingMessage = {
 export type NetworkClientMessage =
   | NetworkHostMessage
   | NetworkJoinMessage
+  | NetworkCreateLobbyMessage
+  | NetworkReadyRosterMessage
   | NetworkResumeMessage
   | NetworkCommandMessage
   | NetworkPingMessage;
@@ -72,9 +114,18 @@ export type NetworkJoinedMessage = {
   roomCode: string;
   seat: PlayerId;
   token: string;
-  snapshot: NetworkStateSnapshot;
+  mode: 'lobby' | 'game';
+  snapshot?: NetworkStateSnapshot | null;
+  lobby?: NetworkLobbyView | null;
   /** LAN-адреса, по которым гость может открыть этот сервер. */
   urls?: string[];
+};
+
+export type NetworkLobbyMessage = {
+  type: 'lobby';
+  protocol: number;
+  roomCode: string;
+  lobby: NetworkLobbyView;
 };
 
 export type NetworkSnapshotMessage = {
@@ -114,6 +165,7 @@ export type NetworkPongMessage = {
 
 export type NetworkServerMessage =
   | NetworkJoinedMessage
+  | NetworkLobbyMessage
   | NetworkSnapshotMessage
   | NetworkCommandResultMessage
   | NetworkErrorMessage
@@ -138,6 +190,7 @@ export type NetworkErrorCode =
 export type NetworkRoomInfo = {
   network: boolean;
   hosted: boolean;
+  phase: 'empty' | 'lobby' | 'game';
   roomCode: string;
   seats: Record<PlayerId, boolean>;
   urls: string[];

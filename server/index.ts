@@ -62,6 +62,7 @@ app.get("/api/network/info", (_req, res) => {
     networkRoom?.info() ?? {
       network: NETWORK_MODE,
       hosted: false,
+      phase: "empty",
       roomCode: "",
       seats: { player1: false, player2: false },
       urls: NETWORK_MODE ? lanUrls(PORT) : [],

@@ -147,6 +147,20 @@ type ArmyBuilderProps = {
   initialRosters?: RosterMap;
   /** Сценарий, выбранный до начала партии. */
   initialScenario?: ScenarioId;
+  /** Опасный ландшафт, выбранный в сетевом лобби. */
+  initialHazard?: HazardTerrainChoice;
+  /** Сетевой режим: собирается ростер только этой стороны. */
+  singlePlayer?: PlayerId;
+  /** Ростер стороны уже отправлен на сервер. */
+  networkReady?: boolean;
+  /** Сервер начал партию. */
+  networkStarting?: boolean;
+  /** Отправить ростер в сетевое лобби вместо запуска локальной партии. */
+  onNetworkReady?: (
+    selection: RosterSelection,
+    scenario: ScenarioId,
+    hazard: HazardTerrainChoice,
+  ) => void;
 };
 
 /**
@@ -167,12 +181,25 @@ type PreviewTarget = {
   add: () => void;
 };
 
-const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderProps) => {
-  const [activePlayer, setActivePlayer] = useState<PlayerId>('player1');
+const ArmyBuilder = ({
+  onStart,
+  initialRosters,
+  initialScenario,
+  initialHazard,
+  singlePlayer,
+  networkReady = false,
+  networkStarting = false,
+  onNetworkReady,
+}: ArmyBuilderProps) => {
+  const [internalActivePlayer, setInternalActivePlayer] =
+    useState<PlayerId>('player1');
+  const activePlayer = singlePlayer ?? internalActivePlayer;
   const [scenario, setScenario] = useState<ScenarioId>(
     () => initialScenario ?? useGameStore.getState().scenario,
   );
-  const [hazardField, setHazardField] = useState<HazardTerrainChoice>('none');
+  const [hazardField, setHazardField] = useState<HazardTerrainChoice>(
+    () => initialHazard ?? 'none',
+  );
   const [formats, setFormats] = useState<RosterFormatDto[]>([]);
   const [domains, setDomains] = useState<DomainDto[]>([]);
   const [factions, setFactions] = useState<FactionDto[]>([]);
@@ -253,10 +280,10 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
   };
 
   const changePlayer = (player: PlayerId) => {
-    if (player === activePlayer) return;
+    if (singlePlayer || player === activePlayer) return;
     resetDependentLists();
     setSearch('');
-    setActivePlayer(player);
+    setInternalActivePlayer(player);
   };
 
   const patchSelection = useCallback(
@@ -593,9 +620,10 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
     return rows;
   }, [availableUnits, availableCompanions]);
 
-  const canStart =
-    rosterReadyForStart(rosters.player1, rosterModes.player1) &&
-    rosterReadyForStart(rosters.player2, rosterModes.player2);
+  const canStart = singlePlayer
+    ? rosterReadyForStart(rosters[singlePlayer], rosterModes[singlePlayer])
+    : rosterReadyForStart(rosters.player1, rosterModes.player1) &&
+      rosterReadyForStart(rosters.player2, rosterModes.player2);
 
   const rosterPoints = selectionPoints(selection);
   const problems = selectionProblems(selection);
@@ -828,6 +856,49 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
 
     try {
       const priors = await fetchAgentPriors().catch(() => undefined);
+      if (singlePlayer) {
+        let finalSelection = rosters[singlePlayer];
+        const mode = rosterModes[singlePlayer];
+        if (mode !== 'manual') {
+          const result = await autoBuildRoster({
+            mode,
+            formatPoints: finalSelection.formatPoints,
+            catalog: AUTO_ROSTER_CATALOG,
+            base: finalSelection,
+            domainSlug: finalSelection.domainSlug,
+            factionSlug: finalSelection.factionSlug,
+            heroSlug: finalSelection.heroSlug,
+            scenario,
+            hazard: hazardField,
+            priors,
+          });
+          if (result.problems.length > 0) {
+            throw new Error(
+              `Ростер не собран: ${result.problems.join(' ')}`,
+            );
+          }
+          finalSelection = result.selection;
+        }
+        const problems = selectionProblems(finalSelection);
+        if (
+          problems.length > 0 ||
+          !rosterReadyForStart(finalSelection, 'manual')
+        ) {
+          throw new Error(
+            problems.slice(0, 4).join(' ') ||
+              'Выберите лидера и хотя бы одного юнита в пределах бюджета.',
+          );
+        }
+        if (!onNetworkReady) {
+          throw new Error('Сетевое лобби недоступно.');
+        }
+        setRosters(previous => ({
+          ...previous,
+          [singlePlayer]: finalSelection,
+        }));
+        onNetworkReady(finalSelection, scenario, hazardField);
+        return;
+      }
       const finalRosters: RosterMap = { ...rosters };
       for (const player of ['player1', 'player2'] as const) {
         const mode = rosterModes[player];
@@ -876,7 +947,31 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
     }
   };
 
-  const renderPlayerTabs = () => (
+  const renderPlayerTabs = () => {
+    if (singlePlayer) {
+      const meta = PLAYER_META[singlePlayer];
+      return (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'baseline',
+            gap: 12,
+            padding: '10px 14px',
+            borderRadius: 8,
+            border: `1px solid ${meta.accent}`,
+            background: meta.accent,
+            fontWeight: 'bold',
+          }}
+        >
+          <span>Ваш ростер · {meta.title} ({meta.side})</span>
+          <span style={{ fontWeight: 'normal', opacity: 0.85 }}>
+            {selectionPoints(rosters[singlePlayer])} очк.
+          </span>
+        </div>
+      );
+    }
+    return (
     <div style={{ display: 'flex', gap: 8 }}>
       {(['player1', 'player2'] as const).map(player => {
         const meta = PLAYER_META[player];
@@ -904,7 +999,8 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
         );
       })}
     </div>
-  );
+    );
+  };
 
   const renderHeroPicker = () => (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1791,7 +1887,14 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
       <div style={{ marginTop: 16, maxWidth: 520 }}>
         {renderPlayerTabs()}
 
-        <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div
+          style={{
+            marginTop: 10,
+            display: singlePlayer ? 'none' : 'flex',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
           <span style={{ fontSize: 14, opacity: 0.8 }}>Формат:</span>
           {formats.map(format => {
             const isActive = format.points === formatPoints;
@@ -1831,7 +1934,7 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
           <div
             style={{
               flex: '2 1 600px',
-              display: 'flex',
+              display: singlePlayer ? 'none' : 'flex',
               flexDirection: 'column',
               gap: 7,
               padding: 10,
@@ -2190,13 +2293,21 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
               opacity: 0.75,
             }}
           >
-            <span>Синие: {selectionPoints(rosters.player1)} очк.</span>
-            <span>Красные: {selectionPoints(rosters.player2)} очк.</span>
+            {singlePlayer ? (
+              <span>
+                Ваш ростер: {selectionPoints(rosters[singlePlayer])} очк.
+              </span>
+            ) : (
+              <>
+                <span>Синие: {selectionPoints(rosters.player1)} очк.</span>
+                <span>Красные: {selectionPoints(rosters.player2)} очк.</span>
+              </>
+            )}
           </div>
 
           <div
             style={{
-              display: 'flex',
+              display: singlePlayer ? 'none' : 'flex',
               flexDirection: 'column',
               gap: 6,
               padding: 12,
@@ -2313,11 +2424,22 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
             onClick={() => {
               void startGame();
             }}
-            disabled={!canStart || starting}
+            disabled={
+              !canStart ||
+              starting ||
+              networkReady ||
+              networkStarting
+            }
             title={
-              canStart
-                ? 'Перейти на игровое поле'
-                : 'У каждого игрока должен быть лидер и хотя бы один юнит в пределах бюджета'
+              !canStart
+                ? singlePlayer
+                  ? 'Выберите лидера и хотя бы один юнит в пределах бюджета'
+                  : 'У каждого игрока должен быть лидер и хотя бы один юнит в пределах бюджета'
+                : networkReady
+                  ? 'Ростер уже отправлен на сервер'
+                  : singlePlayer
+                    ? 'Отправить ростер и ждать соперника'
+                    : 'Перейти на игровое поле'
             }
             style={{
               padding: 15,
@@ -2326,12 +2448,23 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
               color: canStart ? '#000' : '#bdbdbd',
               border: 'none',
               borderRadius: 8,
-              cursor: canStart && !starting ? 'pointer' : 'not-allowed',
+              cursor:
+                canStart && !starting && !networkReady && !networkStarting
+                  ? 'pointer'
+                  : 'not-allowed',
               fontWeight: 'bold',
-              opacity: starting ? 0.65 : 1,
+              opacity: starting || networkStarting ? 0.65 : 1,
             }}
           >
-            {starting ? 'Подбираю ростеры…' : 'Начать игру'}
+            {networkStarting
+              ? 'Начинаем партию…'
+              : networkReady
+                ? 'Готовность отправлена'
+                : starting
+                  ? 'Подбираю ростер…'
+                  : singlePlayer
+                    ? 'Готов'
+                    : 'Начать игру'}
           </button>
 
           {startError && (
@@ -2342,8 +2475,9 @@ const ArmyBuilder = ({ onStart, initialRosters, initialScenario }: ArmyBuilderPr
 
           {!canStart && (
             <div style={{ fontSize: 13, opacity: 0.6, textAlign: 'center', marginTop: -6 }}>
-              Оба игрока должны выбрать лидера и юнитов в пределах бюджета
-              либо включить автоподбор ростера.
+              {singlePlayer
+                ? 'Выберите лидера и юнитов в пределах бюджета.'
+                : 'Оба игрока должны выбрать лидера и юнитов в пределах бюджета либо включить автоподбор ростера.'}
             </div>
           )}
 

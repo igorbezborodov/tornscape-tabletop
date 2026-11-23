@@ -6,6 +6,7 @@ export type NetworkUiStatus = 'idle' | 'connecting' | 'joined' | 'error';
 type NetworkUiState = {
   status: NetworkUiStatus;
   seat: PlayerId | null;
+  phase: 'lobby' | 'game' | null;
 };
 
 /**
@@ -15,6 +16,7 @@ type NetworkUiState = {
 export const useNetworkUi = create<NetworkUiState>(() => ({
   status: 'idle',
   seat: null,
+  phase: null,
 }));
 
 export const setNetworkUi = (patch: Partial<NetworkUiState>): void => {
