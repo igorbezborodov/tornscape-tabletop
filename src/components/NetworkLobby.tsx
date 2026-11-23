@@ -5,7 +5,8 @@ import ArmyBuilder, {
 } from './ArmyBuilder';
 import { useNetworkStore } from '../network/client';
 import { createEmptySelection } from '../lib/rosterRules';
-import { SCENARIOS } from '../lib/scenarios';
+import { SCENARIO_LIST, SCENARIOS, type ScenarioId } from '../lib/scenarios';
+import type { HazardTerrainChoice } from '../lib/setup';
 
 const HAZARD_LABEL: Record<string, string> = {
   none: 'Без Опасного Ландшафта',
@@ -25,6 +26,8 @@ const NetworkLobby = () => {
     error,
     lastActionError,
     submitRoster,
+    updateLobbyOptions,
+    unready,
     leaveGame,
   } = useNetworkStore();
   const seatId = seat;
@@ -144,6 +147,77 @@ const NetworkLobby = () => {
         </button>
       </div>
 
+      {seatId === lobby.hostSeat && (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 10,
+            padding: '8px 10px',
+            borderRadius: 8,
+            border: '1px solid #3a5068',
+            background: '#162534',
+          }}
+        >
+          <b style={{ fontSize: 13 }}>Настройки лобби:</b>
+          <select
+            value={lobby.scenario}
+            disabled={ownReady || Boolean(opponentView?.ready)}
+            onChange={event =>
+              updateLobbyOptions({
+                scenario: event.target.value as ScenarioId,
+              })
+            }
+            style={{ padding: '5px 8px', borderRadius: 5 }}
+          >
+            {SCENARIO_LIST.map(item => (
+              <option key={item.id} value={item.id}>
+                {item.number}. {item.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={lobby.hazard}
+            disabled={ownReady || Boolean(opponentView?.ready)}
+            onChange={event =>
+              updateLobbyOptions({
+                hazard: event.target.value as HazardTerrainChoice,
+              })
+            }
+            style={{ padding: '5px 8px', borderRadius: 5 }}
+          >
+            {Object.entries(HAZARD_LABEL).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={lobby.formatPoints}
+            disabled={ownReady || Boolean(opponentView?.ready)}
+            onChange={event =>
+              updateLobbyOptions({
+                formatPoints: Number(event.target.value),
+              })
+            }
+            style={{ padding: '5px 8px', borderRadius: 5 }}
+          >
+            {[100, 200, 300, 400].map(points => (
+              <option key={points} value={points}>
+                {points} очков
+              </option>
+            ))}
+          </select>
+          {(ownReady || opponentView?.ready) && (
+            <span style={{ fontSize: 12, opacity: 0.7 }}>
+              Изменения доступны после отмены готовности.
+            </span>
+          )}
+        </div>
+      )}
+
       {(error || lastActionError) && (
         <div style={{ color: '#ffb0b0', marginBottom: 10 }}>
           {error ?? lastActionError}
@@ -191,6 +265,22 @@ const NetworkLobby = () => {
               {ownView && !opponentView?.connected
                 ? ' Соперник ещё не подключился.'
                 : ''}
+              <button
+                type="button"
+                onClick={unready}
+                style={{
+                  display: 'block',
+                  margin: '10px auto 0',
+                  padding: '6px 12px',
+                  borderRadius: 6,
+                  border: '1px solid #55708a',
+                  background: '#33506d',
+                  color: '#fff',
+                  cursor: 'pointer',
+                }}
+              >
+                Изменить ростер
+              </button>
             </div>
           </div>
         )}

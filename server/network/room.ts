@@ -12,6 +12,10 @@ import { useGameStore } from '../../src/store/gameStore.js';
 import { useAgentConfigStore } from '../../src/agent/configStore.js';
 import { promptFor } from '../../src/agent/prompts.js';
 import {
+  applyAgentCommand,
+  legalCommandsFor,
+} from '../../src/agent/legal.js';
+import {
   actionAllowedForWindow,
   isAuthoritativeAction,
 } from '../../src/network/actions.js';
@@ -356,11 +360,20 @@ export class NetworkRoom {
       case 'readyRoster':
         this.onReadyRoster(socket, message);
         return;
+      case 'lobbyOptions':
+        this.onLobbyOptions(socket, message);
+        return;
+      case 'unready':
+        this.onUnready(socket);
+        return;
       case 'resume':
         this.onResume(socket, message);
         return;
       case 'command':
         this.onCommand(socket, message);
+        return;
+      case 'agentCommand':
+        this.onAgentCommand(socket, message);
         return;
       case 'ping':
         this.send(socket, {
@@ -611,6 +624,80 @@ export class NetworkRoom {
     );
   }
 
+  private onLobbyOptions(
+    socket: WebSocket,
+    message: {
+      scenario?: unknown;
+      hazard?: unknown;
+      formatPoints?: unknown;
+    },
+  ): void {
+    const client = [...this.clients.values()].find(
+      item => item.socket === socket,
+    );
+    if (!client || !this.lobby || this.gameStarted) {
+      this.error(socket, 'bad-action', 'Лобби сейчас недоступно.');
+      return;
+    }
+    if (client.seat !== this.lobby.hostSeat) {
+      this.error(socket, 'bad-action', 'Настройки лобби меняет только хост.');
+      return;
+    }
+    if (
+      this.lobby.seats.player1.ready ||
+      this.lobby.seats.player2.ready
+    ) {
+      this.error(
+        socket,
+        'bad-action',
+        'Сначала отмените готовность обоих игроков.',
+      );
+      return;
+    }
+    if (
+      typeof message.scenario === 'string' &&
+      message.scenario in SCENARIOS
+    ) {
+      this.lobby.scenario = message.scenario as ScenarioId;
+    }
+    if (
+      message.hazard === 'none' ||
+      message.hazard === 'flame' ||
+      message.hazard === 'swamp' ||
+      message.hazard === 'quicksand'
+    ) {
+      this.lobby.hazard = message.hazard;
+    }
+    if (typeof message.formatPoints === 'number') {
+      const format = Math.floor(message.formatPoints);
+      if (Number.isFinite(format)) {
+        this.lobby.formatPoints = Math.min(600, Math.max(50, format));
+        // Ростеры при смене формата больше не соответствуют бюджету.
+        this.lobby.seats.player1 = { ready: false };
+        this.lobby.seats.player2 = { ready: false };
+      }
+    }
+    this.revision += 1;
+    this.persist();
+    this.broadcastLobby();
+  }
+
+  private onUnready(socket: WebSocket): void {
+    const client = [...this.clients.values()].find(
+      item => item.socket === socket,
+    );
+    if (!client || !this.lobby || this.gameStarted) return;
+    const seat = this.lobby.seats[client.seat];
+    if (!seat.ready) return;
+    this.lobby.seats[client.seat] = {
+      ready: false,
+      roster: seat.roster,
+    };
+    this.revision += 1;
+    this.persist();
+    this.broadcastLobby();
+  }
+
   private onReadyRoster(
     socket: WebSocket,
     message: { roster?: unknown },
@@ -793,6 +880,73 @@ export class NetworkRoom {
         );
       }
       this.broadcastLobby();
+    }
+  }
+
+  private onAgentCommand(
+    socket: WebSocket,
+    message: {
+      seq?: unknown;
+      command?: unknown;
+    },
+  ): void {
+    const client = [...this.clients.values()].find(
+      item => item.socket === socket,
+    );
+    if (!client) {
+      this.error(socket, 'not-seated', 'Сначала присоединитесь к комнате.');
+      return;
+    }
+    const seq = typeof message.seq === 'number' ? message.seq : 0;
+    if (
+      !this.gameStarted ||
+      !message.command ||
+      typeof message.command !== 'object'
+    ) {
+      this.send(socket, {
+        type: 'commandResult',
+        protocol: NETWORK_PROTOCOL_VERSION,
+        seq,
+        ok: false,
+        error: 'Партия ещё не началась или команда пуста.',
+      });
+      return;
+    }
+    const command = message.command as Parameters<typeof applyAgentCommand>[0];
+    const legal = legalCommandsFor(useGameStore.getState(), client.seat);
+    const key = JSON.stringify(command);
+    if (!legal.some(candidate => JSON.stringify(candidate) === key)) {
+      this.send(socket, {
+        type: 'commandResult',
+        protocol: NETWORK_PROTOCOL_VERSION,
+        seq,
+        ok: false,
+        error: 'Команда не входит в законные действия текущего окна.',
+      });
+      return;
+    }
+    try {
+      const applied = applyAgentCommand(command);
+      this.revision += 1;
+      this.persist();
+      this.broadcastSnapshot();
+      this.send(socket, {
+        type: 'commandResult',
+        protocol: NETWORK_PROTOCOL_VERSION,
+        seq,
+        ok: applied,
+        ...(applied ? {} : { error: 'Движок отклонил команду.' }),
+      });
+    } catch (error) {
+      this.revision += 1;
+      this.persist();
+      this.broadcastSnapshot();
+      this.error(
+        socket,
+        'server-error',
+        'Ошибка команды агента: ' +
+          (error instanceof Error ? error.message : String(error)),
+      );
     }
   }
 

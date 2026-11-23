@@ -21,8 +21,12 @@ import {
 const persistPath = path.resolve('tmp', 'network-lobby-test.json');
 rmSync(persistPath, { force: true });
 
-const roster = (tag: string, points = 50): RosterSelection => {
-  const selection = createEmptySelection(200);
+const roster = (
+  tag: string,
+  formatPoints = 200,
+  points = 50,
+): RosterSelection => {
+  const selection = createEmptySelection(formatPoints);
   selection.domainSlug = 'torgvar';
   selection.domainName = 'Торгвар';
   selection.factionSlug = `faction-${tag}`;
@@ -159,8 +163,19 @@ try {
       protocol: NETWORK_PROTOCOL_VERSION,
       scenario: 'meetingEngagement',
       hazard: 'none',
-      formatPoints: 200,
+      formatPoints: 300,
     }),
+  );
+  host.ws.send(
+    JSON.stringify({
+      type: 'lobbyOptions',
+      protocol: NETWORK_PROTOCOL_VERSION,
+      hazard: 'flame',
+      formatPoints: 300,
+    }),
+  );
+  await host.waitLobby(
+    lobby => lobby.formatPoints === 300 && lobby.hazard === 'flame',
   );
   const hostJoined = await host.waitFor('joined');
   if (hostJoined.mode !== 'lobby' || !hostJoined.lobby) {
@@ -188,7 +203,7 @@ try {
     JSON.stringify({
       type: 'readyRoster',
       protocol: NETWORK_PROTOCOL_VERSION,
-      roster: createEmptySelection(200),
+      roster: createEmptySelection(300),
     }),
   );
   const error = await guest.waitFor('error');
@@ -200,7 +215,7 @@ try {
     JSON.stringify({
       type: 'readyRoster',
       protocol: NETWORK_PROTOCOL_VERSION,
-      roster: roster('host'),
+      roster: roster('host', 300),
     }),
   );
   const hostLobby = await host.waitLobby(
@@ -225,11 +240,27 @@ try {
     throw new Error('Хост увидел полный ростер гостя');
   }
 
+  host.ws.send(
+    JSON.stringify({
+      type: 'unready',
+      protocol: NETWORK_PROTOCOL_VERSION,
+    }),
+  );
+  await host.waitLobby(lobby => !lobby.seats.player1.ready);
+  host.ws.send(
+    JSON.stringify({
+      type: 'readyRoster',
+      protocol: NETWORK_PROTOCOL_VERSION,
+      roster: roster('host', 300),
+    }),
+  );
+  await host.waitLobby(lobby => lobby.seats.player1.ready);
+
   guest.ws.send(
     JSON.stringify({
       type: 'readyRoster',
       protocol: NETWORK_PROTOCOL_VERSION,
-      roster: roster('guest'),
+      roster: roster('guest', 300),
     }),
   );
   const guestLobby = await guest.waitLobby(

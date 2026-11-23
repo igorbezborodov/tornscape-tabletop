@@ -59,6 +59,10 @@ type NetworkStore = {
   createLobby: (options: NetworkLobbyOptions) => void;
   /** Отправить серверу свой готовый ростер. */
   submitRoster: (roster: RosterSelection) => void;
+  /** Хост меняет сценарий/ландшафт/формат до готовности игроков. */
+  updateLobbyOptions: (options: Partial<NetworkLobbyOptions>) => void;
+  /** Отменить свою готовность и снова редактировать ростер. */
+  unready: () => void;
   /** Создать комнату из текущей локальной партии (legacy-режим). */
   hostGame: () => void;
   /** Присоединиться к комнате по адресу (IP:порт или ws://...) и коду. */
@@ -511,6 +515,21 @@ export const useNetworkStore = create<NetworkStore>(set => ({
       roster,
     });
     set({ lastActionError: null });
+  },
+  updateLobbyOptions: options => {
+    send({
+      type: 'lobbyOptions',
+      protocol: NETWORK_PROTOCOL_VERSION,
+      scenario: options.scenario,
+      hazard: options.hazard,
+      formatPoints: options.formatPoints,
+    });
+  },
+  unready: () => {
+    send({
+      type: 'unready',
+      protocol: NETWORK_PROTOCOL_VERSION,
+    });
   },
   hostGame: () => {
     const state = useGameStore.getState();

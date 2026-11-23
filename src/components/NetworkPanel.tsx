@@ -92,6 +92,7 @@ const NetworkPanel = () => {
   const [code, setCode] = useState('');
   const [scenario, setScenario] = useState<ScenarioId>('meetingEngagement');
   const [hazard, setHazard] = useState<HazardTerrainChoice>('none');
+  const [formatPoints, setFormatPoints] = useState(200);
   const [collapsed, setCollapsed] = useState(false);
   const [info, setInfo] = useState<{
     hosted: boolean;
@@ -215,13 +216,24 @@ const NetworkPanel = () => {
               </option>
             ))}
           </select>
+          <select
+            value={formatPoints}
+            onChange={event => setFormatPoints(Number(event.target.value))}
+            style={inputStyle}
+          >
+            {[100, 200, 300, 400].map(points => (
+              <option key={points} value={points}>
+                {points} очков
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={() =>
               createLobby({
                 scenario,
                 hazard,
-                formatPoints: 200,
+                formatPoints,
               })
             }
             style={{
@@ -232,7 +244,7 @@ const NetworkPanel = () => {
             Создать комнату
           </button>
           <div style={{ opacity: 0.6, margin: '6px 0 10px', fontSize: 11 }}>
-            Формат лобби — 200 очков. Ростеры собираются уже внутри комнаты.
+            Ростеры собираются уже внутри комнаты.
           </div>
 
           {saved && (

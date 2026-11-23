@@ -2,9 +2,10 @@ import type { PlayerId } from '../types/game';
 import type { ScenarioId } from '../lib/scenarios';
 import type { HazardTerrainChoice } from '../lib/setup';
 import type { RosterSelection } from '../lib/rosterRules';
+import type { AgentCommand } from '../agent/types';
 
 /** Версия протокола: хост и гость должны совпадать. */
-export const NETWORK_PROTOCOL_VERSION = 3;
+export const NETWORK_PROTOCOL_VERSION = 5;
 
 export type NetworkPromptInfo = {
   player: PlayerId;
@@ -78,6 +79,19 @@ export type NetworkReadyRosterMessage = {
   roster: RosterSelection;
 };
 
+export type NetworkLobbyOptionsMessage = {
+  type: 'lobbyOptions';
+  protocol: number;
+  scenario?: ScenarioId;
+  hazard?: HazardTerrainChoice;
+  formatPoints?: number;
+};
+
+export type NetworkUnreadyMessage = {
+  type: 'unready';
+  protocol: number;
+};
+
 export type NetworkResumeMessage = {
   type: 'resume';
   protocol: number;
@@ -94,6 +108,13 @@ export type NetworkCommandMessage = {
   args: unknown[];
 };
 
+export type NetworkAgentCommandMessage = {
+  type: 'agentCommand';
+  protocol: number;
+  seq: number;
+  command: AgentCommand;
+};
+
 export type NetworkPingMessage = {
   type: 'ping';
   at: number;
@@ -104,8 +125,11 @@ export type NetworkClientMessage =
   | NetworkJoinMessage
   | NetworkCreateLobbyMessage
   | NetworkReadyRosterMessage
+  | NetworkLobbyOptionsMessage
+  | NetworkUnreadyMessage
   | NetworkResumeMessage
   | NetworkCommandMessage
+  | NetworkAgentCommandMessage
   | NetworkPingMessage;
 
 export type NetworkJoinedMessage = {
