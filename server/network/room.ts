@@ -25,6 +25,7 @@ import {
   sanitizeSnapshot,
   serializeState,
 } from '../../src/network/snapshot.js';
+import { diffSnapshots } from '../../src/network/snapshotPatch.js';
 import type { PlayerId } from '../../src/types/game.js';
 import type {
   GodCardInput,
@@ -54,6 +55,9 @@ type ClientRecord = {
   token: string;
   socket: WebSocket;
   name?: string;
+  /** Последний отправленный снимок — база для следующей дельты. */
+  lastSnapshot?: NetworkStateSnapshot;
+  lastResyncAt?: number;
 };
 
 type NetworkRoomOptions = {
@@ -104,6 +108,11 @@ const makeRoomCode = (): string => {
 };
 
 const makeToken = (): string => randomBytes(24).toString('hex');
+
+/** Не даём дельтам накапливать расхождение и ограничиваем размер патча. */
+const MAX_DELTA_OPS = 500;
+const KEYFRAME_EVERY = 20;
+const RESYNC_THROTTLE_MS = 1000;
 
 /** В памяти и в базе живут только хеши; клиент получает сырой токен. */
 const hashToken = (token: string): string =>
@@ -394,6 +403,9 @@ export class NetworkRoom {
       case 'agentCommand':
         this.onAgentCommand(socket, message);
         return;
+      case 'resync':
+        this.onResync(socket);
+        return;
       case 'ping':
         this.send(socket, {
           type: 'pong',
@@ -568,6 +580,11 @@ export class NetworkRoom {
     seat: Seat,
     token: string,
   ): void {
+    const snapshot = this.gameStarted ? this.snapshotFor(seat) : null;
+    if (snapshot) {
+      const client = this.clients.get(seat);
+      if (client) client.lastSnapshot = snapshot;
+    }
     this.send(socket, {
       type: 'joined',
       protocol: NETWORK_PROTOCOL_VERSION,
@@ -575,7 +592,7 @@ export class NetworkRoom {
       seat,
       token,
       mode: this.gameStarted ? 'game' : 'lobby',
-      snapshot: this.gameStarted ? this.snapshotFor(seat) : null,
+      snapshot,
       lobby: this.gameStarted ? null : this.lobbyView(seat),
       urls: this.options.urls?.() ?? [],
     });
@@ -1157,6 +1174,17 @@ export class NetworkRoom {
     }
   }
 
+  private onResync(socket: WebSocket): void {
+    const client = [...this.clients.values()].find(
+      item => item.socket === socket,
+    );
+    if (!client || !this.gameStarted) return;
+    const now = Date.now();
+    if (now - (client.lastResyncAt ?? 0) < RESYNC_THROTTLE_MS) return;
+    client.lastResyncAt = now;
+    this.sendSnapshotTo(client, true);
+  }
+
   private snapshotFor(viewer: Seat): NetworkStateSnapshot {
     const state = useGameStore.getState();
     const prompt = promptFor(state);
@@ -1171,14 +1199,44 @@ export class NetworkRoom {
     };
   }
 
+  private sendSnapshotTo(client: ClientRecord, forceFull = false): void {
+    if (!this.gameStarted) return;
+    const snapshot = this.snapshotFor(client.seat);
+    const last = client.lastSnapshot;
+    if (
+      !forceFull &&
+      last &&
+      this.revision >= last.revision &&
+      this.revision - last.revision <= KEYFRAME_EVERY
+    ) {
+      const patch = diffSnapshots(last.state, snapshot.state, MAX_DELTA_OPS);
+      if (patch) {
+        this.send(client.socket, {
+          type: 'snapshotDelta',
+          protocol: NETWORK_PROTOCOL_VERSION,
+          roomCode: this.roomCode,
+          viewer: client.seat,
+          baseRevision: last.revision,
+          revision: this.revision,
+          patch,
+          prompt: snapshot.prompt,
+        });
+        client.lastSnapshot = snapshot;
+        return;
+      }
+    }
+    this.send(client.socket, {
+      type: 'snapshot',
+      protocol: NETWORK_PROTOCOL_VERSION,
+      roomCode: this.roomCode,
+      snapshot,
+    });
+    client.lastSnapshot = snapshot;
+  }
+
   private broadcastSnapshot(): void {
     for (const client of this.clients.values()) {
-      this.send(client.socket, {
-        type: 'snapshot',
-        protocol: NETWORK_PROTOCOL_VERSION,
-        roomCode: this.roomCode,
-        snapshot: this.snapshotFor(client.seat),
-      });
+      this.sendSnapshotTo(client);
     }
   }
 }

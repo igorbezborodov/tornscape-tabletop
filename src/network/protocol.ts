@@ -3,9 +3,10 @@ import type { ScenarioId } from '../lib/scenarios';
 import type { HazardTerrainChoice } from '../lib/setup';
 import type { RosterSelection } from '../lib/rosterRules';
 import type { AgentCommand } from '../agent/types';
+import type { SnapshotPatchOp } from './snapshotPatch';
 
 /** Версия протокола: хост и гость должны совпадать. */
-export const NETWORK_PROTOCOL_VERSION = 5;
+export const NETWORK_PROTOCOL_VERSION = 6;
 
 export type NetworkPromptInfo = {
   player: PlayerId;
@@ -127,6 +128,11 @@ export type NetworkAgentCommandMessage = {
   command: AgentCommand;
 };
 
+export type NetworkResyncMessage = {
+  type: 'resync';
+  protocol: number;
+};
+
 export type NetworkPingMessage = {
   type: 'ping';
   at: number;
@@ -143,6 +149,7 @@ export type NetworkClientMessage =
   | NetworkResumeMessage
   | NetworkCommandMessage
   | NetworkAgentCommandMessage
+  | NetworkResyncMessage
   | NetworkPingMessage;
 
 export type NetworkJoinedMessage = {
@@ -170,6 +177,21 @@ export type NetworkSnapshotMessage = {
   protocol: number;
   roomCode: string;
   snapshot: NetworkStateSnapshot;
+};
+
+/**
+ * Изменение снимка относительно baseRevision. Клиент обязан применить
+ * патч к последнему состоянию; при несовпадении он просит `resync`.
+ */
+export type NetworkSnapshotDeltaMessage = {
+  type: 'snapshotDelta';
+  protocol: number;
+  roomCode: string;
+  viewer: PlayerId;
+  baseRevision: number;
+  revision: number;
+  patch: SnapshotPatchOp[];
+  prompt: NetworkPromptInfo | null;
 };
 
 export type NetworkCommandResultMessage = {
@@ -204,6 +226,7 @@ export type NetworkServerMessage =
   | NetworkJoinedMessage
   | NetworkLobbyMessage
   | NetworkSnapshotMessage
+  | NetworkSnapshotDeltaMessage
   | NetworkCommandResultMessage
   | NetworkErrorMessage
   | NetworkPeerMessage

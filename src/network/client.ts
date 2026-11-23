@@ -19,6 +19,7 @@ import {
   type NetworkStateSnapshot,
 } from './protocol';
 import { reviveSnapshot, serializeState } from './snapshot';
+import { applySnapshotPatch } from './snapshotPatch';
 import { setNetworkUi } from './status';
 
 const SESSION_KEY = 'tornscape:network:session';
@@ -94,6 +95,10 @@ let currentPassword = '';
 let currentName = '';
 let commandSeq = 0;
 let proxyInstalled = false;
+/** Последний полный/уже пропатченный снимок для применения дельт. */
+let lastSnapshotRaw: Record<string, unknown> | null = null;
+let lastSnapshotRevision = 0;
+let resyncRequested = false;
 
 const originalHydrate =
   useGameStore.getState().hydrateGame;
@@ -209,9 +214,21 @@ const sendCommand = (action: string, rawArgs: unknown[]): boolean => {
   return true;
 };
 
+const requestResync = (): void => {
+  if (resyncRequested) return;
+  resyncRequested = true;
+  send({
+    type: 'resync',
+    protocol: NETWORK_PROTOCOL_VERSION,
+  });
+};
+
 const applySnapshot = (
   snapshot: NetworkStateSnapshot,
 ): void => {
+  lastSnapshotRaw = snapshot.state;
+  lastSnapshotRevision = snapshot.revision;
+  resyncRequested = false;
   originalHydrate(reviveSnapshot(snapshot.state));
   useNetworkStore.setState({
     status: 'joined',
@@ -286,6 +303,9 @@ type ConnectOptions = {
 
 const connect = (options: ConnectOptions): void => {
   closeSocket();
+  lastSnapshotRaw = null;
+  lastSnapshotRevision = 0;
+  resyncRequested = false;
   socketIntentional = false;
   reconnectAttempts = 0;
   currentRole = options.role;
@@ -471,6 +491,35 @@ const handleServerMessage = (raw: unknown): void => {
       // переключается с локального конструктора на сетевые команды.
       installActionProxy();
       return;
+    case 'snapshotDelta': {
+      const viewer = useNetworkStore.getState().seat;
+      if (
+        !lastSnapshotRaw ||
+        !Array.isArray(message.patch) ||
+        (viewer !== null && message.viewer !== viewer) ||
+        message.baseRevision !== lastSnapshotRevision ||
+        message.revision < lastSnapshotRevision
+      ) {
+        requestResync();
+        return;
+      }
+      const patched = applySnapshotPatch(lastSnapshotRaw, message.patch);
+      if (!patched) {
+        // Патч мог испортить объект посередине; до полного снимка доверять
+        // ему нельзя.
+        lastSnapshotRaw = null;
+        requestResync();
+        return;
+      }
+      applySnapshot({
+        viewer: message.viewer,
+        revision: message.revision,
+        state: patched,
+        prompt: message.prompt,
+      });
+      installActionProxy();
+      return;
+    }
     case 'commandResult':
       useNetworkStore.setState({
         lastActionError: message.ok
@@ -624,6 +673,9 @@ export const useNetworkStore = create<NetworkStore>(set => ({
   leaveGame: () => {
     closeSocket();
     clearSession();
+    lastSnapshotRaw = null;
+    lastSnapshotRevision = 0;
+    resyncRequested = false;
     set({
       status: 'idle',
       phase: null,

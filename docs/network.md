@@ -78,6 +78,7 @@
 - `server/network/ws.ts` — WebSocket-сервер комнаты;
 - `src/network/protocol.ts` — типы сообщений;
 - `src/network/snapshot.ts` — сериализация Map/Set и фильтрация приватных данных;
+- `src/network/snapshotPatch.ts` — построение и применение дельт снимков;
 - `src/network/client.ts` — браузерный транспорт, снимки, переподключение;
 - `src/network/actions.ts` — статический реестр команд и правила их окон;
 - `src/network/actionArgs.ts` — строгая схема аргументов команд;
@@ -93,10 +94,12 @@
 ## Протокол
 
 Клиент отправляет `createLobby`, `join`, `resume`, `readyRoster`,
-`lobbyOptions`, `unready`, `command`, `agentCommand`, `ping`. В `createLobby`,
-`join` и `resume` можно передать `password`. (legacy `host` со снимком готовой партии тоже остаётся).
-Сервер отвечает `joined`, `lobby`, `snapshot`, `commandResult`, `peer`,
-`error`, `pong`. Текущая версия — `NETWORK_PROTOCOL_VERSION = 5`.
+`lobbyOptions`, `unready`, `command`, `agentCommand`, `resync`, `ping`. В
+`createLobby`, `join` и `resume` можно передать `password`. (legacy `host` со
+снимком готовой партии тоже остаётся).
+Сервер отвечает `joined`, `lobby`, `snapshot`, `snapshotDelta`,
+`commandResult`, `peer`, `error`, `pong`. Текущая версия —
+`NETWORK_PROTOCOL_VERSION = 6`.
 
 `joined` в лобби содержит `mode: 'lobby'` и публичный обзор мест; полный
 свой ростер приходит только зрителю в `lobby.ownRoster`. После старта
@@ -126,8 +129,13 @@
 
 Снимок содержит `{ viewer, revision, state, prompt }`; состояние — данные
 стора в формате сохранения. `Map`/`Set` кодируются тегами, методы не
-передаются. После каждой команды комната пишется в SQLite; сырые токены
-игроков в базе не хранятся.
+передаются. Вместо повторной отправки всего состояния сервер хранит
+последний снимок каждого зрителя и присылает `snapshotDelta` с JSON-патчем
+(`set`/`remove` по путям). Каждые 20 ревизий, а также при слишком большом
+патче или отсутствии базы отправляется полный `snapshot`. Если клиент
+потерял базу или патч не применился, он отправляет `resync`; сервер отвечает
+полным снимком (не чаще раза в секунду). После каждой команды комната
+пишется в SQLite; сырые токены игроков в базе не хранятся.
 
 ## Ограничения MVP
 
@@ -159,9 +167,13 @@ NETWORK_SERVER=http://127.0.0.1:3417 npm run network:ui:smoke
 `tests/network-lobby-smoke.ts` проходит лобби: два ростера, скрытие полного
 ростера соперника, старт партии после готовности обоих и строгие аргументы.
 `tests/network-persistence-smoke.ts` перезапускает сервер и восстанавливает
-хоста по токену; дополнительно проверяет, что в SQLite лежит только
-SHA-256 токена. `tests/network-storage-smoke.ts` проверяет CRUD SQLite и
-перенос старой JSON-комнаты с превращением сырого токена в хеш.
+хоста по токену; дополнительно проверяет дельту, применение патча, `resync`
+и то, что в SQLite лежит только SHA-256 токена.
+`tests/network-storage-smoke.ts` проверяет CRUD SQLite и перенос старой
+JSON-комнаты с превращением сырого токена в хеш.
+`tests/network-snapshot-delta-smoke.ts` проверяет прямой и обратный проход
+патча, массивы, удаление ключей, ограничение размера и отказ от опасных
+путей.
 `tests/network-manager-smoke.ts` создаёт две комнаты на одном сервере,
 проверяет разные коды, маршрутизацию гостя, сохранение в SQLite и отказ без
 пароля. `tests/network-lobby-kick-smoke.ts` проверяет имена и исключение

@@ -16,6 +16,7 @@ import {
   type NetworkServerMessage,
 } from '../src/network/protocol';
 import { serializeState } from '../src/network/snapshot';
+import { applySnapshotPatch } from '../src/network/snapshotPatch';
 import type { RosterUnitInput } from '../src/types/game';
 
 const persistPath = path.resolve('tmp', 'network-room-persistence-test.sqlite');
@@ -176,7 +177,40 @@ try {
   );
   const result = await host.waitFor('commandResult');
   if (!result.ok) throw new Error('Команда не применилась');
-  await host.waitFor('snapshot');
+  if (!joined.snapshot) throw new Error('Нет стартового снимка');
+  const delta = await host.waitFor('snapshotDelta');
+  if (delta.baseRevision !== joined.snapshot.revision) {
+    throw new Error(
+      `Дельта опирается на ревизию ${delta.baseRevision}, ожидали ${joined.snapshot.revision}`,
+    );
+  }
+  if (delta.revision <= delta.baseRevision) {
+    throw new Error('Дельта не увеличила ревизию');
+  }
+  const patched = applySnapshotPatch(
+    JSON.parse(JSON.stringify(joined.snapshot.state)) as Record<string, unknown>,
+    delta.patch,
+  );
+  if (!patched) throw new Error('Патч дельты не применился');
+  const patchedPolicy = (
+    patched.freeAttackPolicy as Record<string, string> | undefined
+  )?.player1;
+  if (patchedPolicy !== 'allow') {
+    throw new Error(`Дельта не содержит новую политику: ${patchedPolicy}`);
+  }
+  // Клиент может потерять базу дельты и попросить полный снимок.
+  host.ws.send(
+    JSON.stringify({
+      type: 'resync',
+      protocol: NETWORK_PROTOCOL_VERSION,
+    }),
+  );
+  const resynced = await host.waitFor('snapshot');
+  if (resynced.snapshot.revision !== delta.revision) {
+    throw new Error(
+      `Ресинхронизация вернула ревизию ${resynced.snapshot.revision}, ожидали ${delta.revision}`,
+    );
+  }
   host.ws.close();
   first.attached.close();
   await new Promise<void>(resolve => first!.httpServer.close(() => resolve()));

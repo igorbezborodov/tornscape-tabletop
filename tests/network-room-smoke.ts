@@ -12,6 +12,7 @@ import {
   type NetworkServerMessage,
 } from '../src/network/protocol';
 import { serializeState } from '../src/network/snapshot';
+import { applySnapshotPatch } from '../src/network/snapshotPatch';
 import type {
   GodCardInput,
   RosterUnitInput,
@@ -224,12 +225,21 @@ try {
   if (!guestResult.ok) {
     throw new Error(`Настройка гостя отклонена: ${guestResult.error ?? ''}`);
   }
-  const guestSnapshot = await guest.waitFor('snapshot');
+  const guestDelta = await guest.waitFor('snapshotDelta');
+  if (guestDelta.baseRevision !== guestJoined.snapshot.revision) {
+    throw new Error(
+      `Дельта гостя опирается на ${guestDelta.baseRevision}, ожидали ${guestJoined.snapshot.revision}`,
+    );
+  }
+  const guestState = applySnapshotPatch(
+    JSON.parse(JSON.stringify(guestJoined.snapshot.state)) as Record<string, unknown>,
+    guestDelta.patch,
+  );
+  if (!guestState) throw new Error('Дельта гостя не применилась');
   if (
-    (guestSnapshot.snapshot.state.freeAttackPolicy as Record<string, string>)
-      .player2 !== 'allow'
+    (guestState.freeAttackPolicy as Record<string, string>).player2 !== 'allow'
   ) {
-    throw new Error('Снимок не отразил настройку гостя');
+    throw new Error('Дельта не отразила настройку гостя');
   }
 
   // Гость не может завершить Активацию в окне хоста.

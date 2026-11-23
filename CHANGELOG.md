@@ -2,6 +2,13 @@
 
 ## 23.11.2026
 
+- Снимки сетевой партии теперь передаются дельтами: сервер хранит последний
+  снимок каждого зрителя и присылает JSON-патч `snapshotDelta`, а полный
+  `snapshot` используется как keyframe каждые 20 ревизий, при слишком
+  большом патче или после запроса `resync`. Клиент применяет патч к своей
+  копии и при несовпадении базы автоматически просит полный снимок.
+  Протокол обновлён до версии 6; добавлен
+  `tests/network-snapshot-delta-smoke.ts`.
 - Сетевые комнаты переведены с JSON-файлов на SQLite
   `data/network-rooms.sqlite` (WAL): менеджер и процессы комнат пишут в одну
   базу, а старые комнаты из `data/network-rooms/<код>.json` переносятся
@@ -44,8 +51,9 @@
   типизированными `AgentCommand` и проверкой `legalCommandsFor`.
   `tests/network-manager-smoke.ts` проверяет две одновременные комнаты.
   `tests/network-lobby-kick-smoke.ts` проверяет имена и кик,
-  `tests/network-storage-smoke.ts` — SQLite и миграцию JSON.
-  Всего 322/322 тестов.
+  `tests/network-storage-smoke.ts` — SQLite и миграцию JSON,
+  `tests/network-snapshot-delta-smoke.ts` — патчи снимков.
+  Всего 323/323 тестов.
 - Добавлен менеджер нескольких комнат: каждая комната работает в отдельном
   процессе со своим `useGameStore`, основной сервер проксирует WebSocket по
   коду комнаты. Сохранение перенесено в `data/network-rooms.sqlite`.
