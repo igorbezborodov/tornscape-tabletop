@@ -40,7 +40,13 @@ try {
       .fill(PASSWORD);
   }
   await host.getByRole('button', { name: 'Создать комнату' }).click();
-  await host.getByText('Сетевое лобби', { exact: false }).waitFor({ timeout: 15000 });
+  try {
+    await host.getByText('Сетевое лобби', { exact: false }).waitFor({ timeout: 15000 });
+  } catch (error) {
+    console.error('HOST ERRORS', errors);
+    console.error('HOST BODY', (await host.locator('body').innerText()).slice(-2500));
+    throw error;
+  }
   const hostText = await host.locator('body').innerText();
   const roomCode = /Сетевое лобби · ([A-Z0-9]+)/.exec(hostText)?.[1];
   if (!roomCode) throw new Error('Хост не получил код комнаты');

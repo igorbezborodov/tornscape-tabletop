@@ -158,7 +158,9 @@ export class RoomManager {
         queued.push(data);
         return;
       }
-      upstream.send(data);
+      upstream.send(
+        Buffer.isBuffer(data) ? data.toString('utf8') : data,
+      );
     };
 
     const onMessage = (raw: Buffer | ArrayBuffer | Buffer[]) => {
@@ -272,11 +274,22 @@ export class RoomManager {
           // createLobby/join: joined может прийти мгновенно и потеряться.
           upstream?.on('message', incoming => {
             if (record) record.lastActivity = Date.now();
-            if (client.readyState === WebSocket.OPEN) client.send(incoming);
+            if (client.readyState === WebSocket.OPEN) {
+              // Браузер должен получить текстовый JSON-фрейм, а не binary.
+              client.send(
+                Buffer.isBuffer(incoming)
+                  ? incoming.toString('utf8')
+                  : incoming,
+              );
+            }
           });
           upstream?.on('close', cleanup);
           upstream?.on('error', cleanup);
-          for (const item of pending) upstream?.send(item);
+          for (const item of pending) {
+            upstream?.send(
+              Buffer.isBuffer(item) ? item.toString('utf8') : item,
+            );
+          }
           queued.length = 0;
         });
         upstream.once('error', () => {
