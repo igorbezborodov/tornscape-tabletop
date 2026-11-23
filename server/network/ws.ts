@@ -14,7 +14,10 @@ export type AttachedNetworkServer = {
  */
 export const attachNetworkServer = (
   server: Server,
-  options: { urls?: () => string[] } = {},
+  options: {
+    urls?: () => string[];
+    persistPath?: string;
+  } = {},
 ): AttachedNetworkServer => {
   const room = new NetworkRoom(options);
   const wss = new WebSocketServer({

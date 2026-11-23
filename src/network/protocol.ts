@@ -1,7 +1,7 @@
 import type { PlayerId } from '../types/game';
 
 /** Версия протокола: хост и гость должны совпадать. */
-export const NETWORK_PROTOCOL_VERSION = 1;
+export const NETWORK_PROTOCOL_VERSION = 2;
 
 export type NetworkPromptInfo = {
   player: PlayerId;
@@ -49,8 +49,8 @@ export type NetworkCommandMessage = {
   type: 'command';
   protocol: number;
   seq: number;
-  /** Имя метода стора, например `selectAction`. */
-  method: string;
+  /** Имя зарегистрированной команды, например `selectAction`. */
+  action: string;
   args: unknown[];
 };
 

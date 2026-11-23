@@ -5,6 +5,7 @@ import type { PlayerId } from '../types/game';
 import {
   BLOCKED_ACTIONS,
   LOCAL_ONLY_ACTIONS,
+  isAuthoritativeAction,
 } from './actions';
 import {
   NETWORK_PROTOCOL_VERSION,
@@ -126,13 +127,13 @@ const send = (message: NetworkClientMessage): void => {
   socket.send(JSON.stringify(message));
 };
 
-const sendCommand = (method: string, args: unknown[]): void => {
+const sendCommand = (action: string, args: unknown[]): void => {
   commandSeq += 1;
   send({
     type: 'command',
     protocol: NETWORK_PROTOCOL_VERSION,
     seq: commandSeq,
-    method,
+    action,
     args,
   });
 };
@@ -165,6 +166,9 @@ const installActionProxy = (): void => {
         next[name] = () => undefined;
         continue;
       }
+      // Незарегистрированные методы не отправляем: если это чистый
+      // getter, он должен остаться локальным, а не превратиться в дыру.
+      if (!isAuthoritativeAction(name)) continue;
       next[name] = (...args: unknown[]) => {
         sendCommand(name, args);
         // UI местами использует синхронный boolean. На LAN снимок придёт

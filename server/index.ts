@@ -992,6 +992,7 @@ const startServer = async (): Promise<void> => {
     const { attachNetworkServer } = await import("./network/ws.js");
     const attached = attachNetworkServer(server, {
       urls: () => lanUrls(PORT),
+      persistPath: path.join(process.cwd(), 'data', 'network-room.json'),
     });
     networkRoom = attached.room;
   }

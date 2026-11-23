@@ -217,7 +217,7 @@ try {
     type: 'command',
     protocol: NETWORK_PROTOCOL_VERSION,
     seq: 1,
-    method: 'setFreeAttackPolicy',
+    action: 'setFreeAttackPolicy',
     args: ['player2', 'allow'],
   });
   const guestResult = await guest.waitFor('commandResult');
@@ -237,7 +237,7 @@ try {
     type: 'command',
     protocol: NETWORK_PROTOCOL_VERSION,
     seq: 2,
-    method: 'finishActivation',
+    action: 'finishActivation',
     args: [],
   });
   const rejected = await guest.waitFor('commandResult');

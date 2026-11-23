@@ -1,10 +1,18 @@
 import { randomBytes } from 'node:crypto';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
+import path from 'node:path';
 import type { RawData, WebSocket } from 'ws';
 import { useGameStore } from '../../src/store/gameStore.js';
 import { useAgentConfigStore } from '../../src/agent/configStore.js';
 import { promptFor } from '../../src/agent/prompts.js';
 import {
-  commandAllowedForWindow,
+  actionAllowedForWindow,
   isAuthoritativeAction,
 } from '../../src/network/actions.js';
 import {
@@ -34,6 +42,18 @@ type ClientRecord = {
 type NetworkRoomOptions = {
   /** LAN-адреса этого сервера для гостя. */
   urls?: () => string[];
+  /** JSON-файл для восстановления партии после перезапуска сервера. */
+  persistPath?: string;
+};
+
+type PersistedRoom = {
+  version: 1;
+  roomCode: string;
+  hostSeat: Seat;
+  revision: number;
+  state: Record<string, unknown>;
+  tokens: Array<[string, Seat]>;
+  savedAt: number;
 };
 
 const otherPlayer = (player: Seat): Seat =>
@@ -60,7 +80,7 @@ const normalizeRoomCode = (value: unknown): string =>
  * получают отфильтрованные снимки и отправляют команды.
  */
 export class NetworkRoom {
-  readonly roomCode = makeRoomCode();
+  roomCode = makeRoomCode();
   private readonly options: NetworkRoomOptions;
   private readonly clients = new Map<Seat, ClientRecord>();
   private readonly tokens = new Map<string, Seat>();
@@ -71,6 +91,82 @@ export class NetworkRoom {
 
   constructor(options: NetworkRoomOptions = {}) {
     this.options = options;
+    this.loadPersisted();
+  }
+
+  private loadPersisted(): void {
+    const file = this.options.persistPath;
+    if (!file || !existsSync(file)) return;
+    try {
+      const parsed = JSON.parse(
+        readFileSync(file, 'utf8'),
+      ) as Partial<PersistedRoom>;
+      if (
+        parsed.version !== 1 ||
+        typeof parsed.roomCode !== 'string' ||
+        !parsed.state ||
+        typeof parsed.state !== 'object' ||
+        !Array.isArray(parsed.tokens)
+      ) {
+        return;
+      }
+      useAgentConfigStore.getState().resetControllers();
+      useGameStore
+        .getState()
+        .hydrateGame(reviveSnapshot(parsed.state as Record<string, unknown>));
+      this.roomCode = parsed.roomCode;
+      this.hostSeat =
+        parsed.hostSeat === 'player2' ? 'player2' : 'player1';
+      this.revision =
+        typeof parsed.revision === 'number' ? parsed.revision : 0;
+      this.hosted = true;
+      this.tokens.clear();
+      for (const entry of parsed.tokens) {
+        if (!Array.isArray(entry) || entry.length !== 2) continue;
+        const [token, seat] = entry;
+        if (
+          typeof token === 'string' &&
+          (seat === 'player1' || seat === 'player2')
+        ) {
+          this.tokens.set(token, seat);
+        }
+      }
+      console.log(
+        `[network] Восстановлена комната ${this.roomCode} (ход ${useGameStore.getState().turn}).`,
+      );
+    } catch (error) {
+      console.error(
+        '[network] Не удалось восстановить комнату:',
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
+
+  private persist(): void {
+    const file = this.options.persistPath;
+    if (!file || !this.hosted) return;
+    try {
+      const payload: PersistedRoom = {
+        version: 1,
+        roomCode: this.roomCode,
+        hostSeat: this.hostSeat,
+        revision: this.revision,
+        state: serializeState(
+          useGameStore.getState() as unknown as Record<string, unknown>,
+        ),
+        tokens: [...this.tokens.entries()],
+        savedAt: Date.now(),
+      };
+      mkdirSync(path.dirname(file), { recursive: true });
+      const temporary = `${file}.tmp`;
+      writeFileSync(temporary, JSON.stringify(payload), 'utf8');
+      renameSync(temporary, file);
+    } catch (error) {
+      console.error(
+        '[network] Не удалось сохранить комнату:',
+        error instanceof Error ? error.message : error,
+      );
+    }
   }
 
   info(): NetworkRoomInfo {
@@ -103,6 +199,7 @@ export class NetworkRoom {
   }
 
   close(): void {
+    this.persist();
     this.closed = true;
     for (const client of this.clients.values()) {
       client.socket.close(1001, 'Server stopped');
@@ -229,6 +326,7 @@ export class NetworkRoom {
     this.hostSeat = seat;
     const token = this.attachSeat(socket, seat);
     this.revision += 1;
+    this.persist();
     this.sendJoined(socket, seat, token);
     this.broadcastPeers();
     console.log(
@@ -324,6 +422,7 @@ export class NetworkRoom {
       socket,
       name: typeof name === 'string' ? name.slice(0, 60) : undefined,
     });
+    this.persist();
     return token;
   }
 
@@ -347,7 +446,7 @@ export class NetworkRoom {
     socket: WebSocket,
     message: {
       seq?: unknown;
-      method?: unknown;
+      action?: unknown;
       args?: unknown;
     },
   ): void {
@@ -359,27 +458,28 @@ export class NetworkRoom {
       return;
     }
     const seq = typeof message.seq === 'number' ? message.seq : 0;
-    const method = typeof message.method === 'string' ? message.method : '';
+    const actionName =
+      typeof message.action === 'string' ? message.action : '';
     const args = Array.isArray(message.args)
       ? message.args
       : [];
     if (
       !this.hosted ||
-      !isAuthoritativeAction(method) ||
+      !isAuthoritativeAction(actionName) ||
       args.length > 64
     ) {
       this.error(
         socket,
         'unknown-action',
-        `Недопустимое действие: ${method || '—'}.`,
+        `Недопустимое действие: ${actionName || '—'}.`,
       );
       return;
     }
     const prompt = promptFor(useGameStore.getState());
     if (
-      !commandAllowedForWindow(
-        method,
-        prompt?.player ?? null,
+      !actionAllowedForWindow(
+        actionName,
+        prompt ? { player: prompt.player, kind: prompt.kind } : null,
         client.seat,
         args,
       )
@@ -394,14 +494,17 @@ export class NetworkRoom {
       return;
     }
     try {
-      const action = (
+      const storeAction = (
         useGameStore.getState() as unknown as Record<string, unknown>
-      )[method];
-      if (typeof action !== 'function') {
-        throw new Error(`Метод ${method} не найден.`);
+      )[actionName];
+      if (typeof storeAction !== 'function') {
+        throw new Error(`Команда ${actionName} не найдена.`);
       }
-      const result = (action as (...params: unknown[]) => unknown)(...args);
+      const result = (storeAction as (...params: unknown[]) => unknown)(
+        ...args,
+      );
       this.revision += 1;
+      this.persist();
       this.broadcastSnapshot();
       const rejected = result === false;
       this.send(socket, {
@@ -417,11 +520,12 @@ export class NetworkRoom {
       // Команда могла изменить часть состояния до исключения: вернём
       // игрокам авторитетный снимок, а не оставим клиент в фантазии.
       this.revision += 1;
+      this.persist();
       this.broadcastSnapshot();
       this.error(
         socket,
         'server-error',
-        `Ошибка выполнения ${method}: ${
+        `Ошибка выполнения ${actionName}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
