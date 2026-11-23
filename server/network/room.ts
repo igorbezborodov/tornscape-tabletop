@@ -496,7 +496,8 @@ export class NetworkRoom {
       );
       return;
     }
-    if (normalizeRoomCode(message.roomCode) !== this.roomCode) {
+    const requestedCode = normalizeRoomCode(message.roomCode);
+    if (requestedCode && requestedCode !== this.roomCode) {
       this.error(socket, 'bad-room', 'Неверный код комнаты.');
       return;
     }

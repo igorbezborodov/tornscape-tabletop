@@ -635,12 +635,8 @@ export const useNetworkStore = create<NetworkStore>(set => ({
   },
   joinGame: (address, roomCode, password, name) => {
     const code = roomCode.trim().toUpperCase();
-    if (!code) {
-      set({ status: 'error', error: 'Введите код комнаты.' });
-      return;
-    }
     set({ lobby: null, phase: null });
-    const session = loadSession();
+    const session = code ? loadSession() : null;
     const serverUrl = wsUrlFor(address);
     const token =
       session &&

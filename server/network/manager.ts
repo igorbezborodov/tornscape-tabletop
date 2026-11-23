@@ -81,9 +81,11 @@ export class RoomManager {
     const codes = [...new Set([...active, ...this.savedRooms()])];
     return {
       network: true,
-      hosted: codes.length > 0,
-      phase: codes.length > 0 ? 'lobby' : 'empty',
-      roomCode: codes[0] ?? '',
+      // Для входа по IP важна именно активная игра хоста, а не старый
+      // сохранённый слот, который ещё никто не восстановил.
+      hosted: active.length > 0,
+      phase: active.length > 0 ? 'lobby' : 'empty',
+      roomCode: active[0] ?? codes[0] ?? '',
       seats: { player1: false, player2: false },
       urls: this.options.urls?.() ?? [],
       rooms: codes,
@@ -118,6 +120,15 @@ export class RoomManager {
 
   private get storePath(): string {
     return this.options.storePath ?? `${this.roomsDir}.sqlite`;
+  }
+
+  /** Код единственной партии для входа по IP без кода комнаты. */
+  private autoRoomCode(): string {
+    const active = [...this.rooms.values()].sort(
+      (left, right) => right.lastActivity - left.lastActivity,
+    );
+    if (active[0]) return active[0].code;
+    return this.store.codes()[0] ?? '';
   }
 
   private errorMessage(
@@ -232,11 +243,19 @@ export class RoomManager {
           } while (this.rooms.has(code) || this.store.has(code));
         }
       } else if (!code) {
-        client.send(
-          this.errorMessage('bad-room', 'Не указан код комнаты.'),
-        );
-        client.close();
-        return;
+        // LAN-режим: гость открывает IP хоста и не вводит код. Если на
+        // сервере одна активная/сохранённая партия, ведём его прямо туда.
+        code = this.autoRoomCode();
+        if (!code) {
+          client.send(
+            this.errorMessage(
+              'not-hosted',
+              'Хост ещё не создал игру. Откройте адрес хоста и попробуйте снова.',
+            ),
+          );
+          client.close();
+          return;
+        }
       }
       if (!isCreate && !this.rooms.has(code) && !this.store.has(code)) {
         client.send(
@@ -346,7 +365,12 @@ export class RoomManager {
       : [tsxPath, sourcePath, code, storePath];
     const child = spawn(process.execPath, args, {
       cwd: process.cwd(),
-      env: process.env,
+      env: {
+        ...process.env,
+        // Процесс комнаты не знает LAN-адресов основного сервера;
+        // передаём их, чтобы лобби могло показать адрес для оппонента.
+        TORNSCAPE_ROOM_URLS: JSON.stringify(this.options.urls?.() ?? []),
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });

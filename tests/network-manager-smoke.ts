@@ -91,6 +91,7 @@ await new Promise<void>(resolve =>
 const port = (httpServer.address() as AddressInfo).port;
 let bad: Client | null = null;
 let a: Client | null = null;
+let auto: Client | null = null;
 let b: Client | null = null;
 let c: Client | null = null;
 try {
@@ -124,6 +125,27 @@ try {
   if (first.mode !== 'lobby' || !first.lobby) {
     throw new Error('Первая комната не создалась');
   }
+
+  // Гость без кода комнаты: когда партия одна, менеджер ведёт в неё.
+  auto = await open(port);
+  auto.ws.send(
+    JSON.stringify({
+      type: 'join',
+      protocol: NETWORK_PROTOCOL_VERSION,
+      password: 'secret',
+    }),
+  );
+  const autoJoined = await auto.waitFor('joined');
+  if (
+    autoJoined.roomCode !== first.roomCode ||
+    autoJoined.seat !== 'player2'
+  ) {
+    throw new Error(
+      `Вход без кода попал не туда: ${autoJoined.roomCode}/${autoJoined.seat}`,
+    );
+  }
+  auto.ws.close();
+  await new Promise(resolve => setTimeout(resolve, 200));
 
   b = await open(port);
   b.ws.send(
@@ -185,6 +207,7 @@ try {
 } finally {
   bad?.ws.close();
   a?.ws.close();
+  auto?.ws.close();
   b?.ws.close();
   c?.ws.close();
   manager.close();

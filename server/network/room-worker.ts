@@ -14,6 +14,16 @@ if (!roomCode || !storePathArg) {
   process.exit(2);
 }
 const storePath = path.resolve(storePathArg);
+const urls = (() => {
+  try {
+    const parsed = JSON.parse(process.env.TORNSCAPE_ROOM_URLS ?? '[]');
+    return Array.isArray(parsed)
+      ? parsed.filter((url: unknown): url is string => typeof url === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+})();
 const server = createServer((_req, res) => {
   res.writeHead(404, { 'content-type': 'text/plain' });
   res.end('room worker');
@@ -21,7 +31,7 @@ const server = createServer((_req, res) => {
 const attached = attachNetworkServer(server, {
   roomCode,
   storePath,
-  urls: () => [],
+  urls: () => urls,
 });
 server.listen(0, '127.0.0.1', () => {
   const address = server.address() as AddressInfo;

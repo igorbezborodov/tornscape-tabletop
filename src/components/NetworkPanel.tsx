@@ -5,7 +5,6 @@ import {
   useNetworkStore,
   type SavedSessionInfo,
 } from '../network/client';
-import type { PlayerId } from '../types/game';
 import type { ScenarioId } from '../lib/scenarios';
 import type { HazardTerrainChoice } from '../lib/setup';
 import { SCENARIO_LIST } from '../lib/scenarios';
@@ -19,6 +18,8 @@ const HAZARD_OPTIONS: Array<{
   { id: 'swamp', label: 'Губительная Топь' },
   { id: 'quicksand', label: 'Зыбучие Пески' },
 ];
+
+type NetworkInfo = Awaited<ReturnType<typeof fetchNetworkInfo>>;
 
 const panelStyle: CSSProperties = {
   position: 'fixed',
@@ -76,7 +77,6 @@ const NetworkPanel = () => {
     status,
     role,
     seat,
-    roomCode,
     serverUrl,
     error,
     lastActionError,
@@ -89,25 +89,13 @@ const NetworkPanel = () => {
     clearError,
   } = useNetworkStore();
   const [address, setAddress] = useState('');
-  const [code, setCode] = useState(
-    () =>
-      new URLSearchParams(window.location.search)
-        .get('room')
-        ?.toUpperCase() ?? '',
-  );
   const [scenario, setScenario] = useState<ScenarioId>('meetingEngagement');
   const [hazard, setHazard] = useState<HazardTerrainChoice>('none');
   const [formatPoints, setFormatPoints] = useState(200);
-  const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
+  const [hostName, setHostName] = useState('');
+  const [guestName, setGuestName] = useState('');
   const [collapsed, setCollapsed] = useState(false);
-  const [info, setInfo] = useState<{
-    hosted: boolean;
-    roomCode: string;
-    urls: string[];
-    seats: Record<PlayerId, boolean>;
-    rooms?: string[];
-  } | null>(null);
+  const [info, setInfo] = useState<NetworkInfo>(null);
   const [saved] = useState<SavedSessionInfo | null>(() =>
     savedSessionInfo(),
   );
@@ -120,8 +108,10 @@ const NetworkPanel = () => {
       if (!cancelled) setInfo(value);
     };
     void load();
+    const timer = setInterval(() => void load(), 2000);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
   }, []);
 
@@ -131,23 +121,23 @@ const NetworkPanel = () => {
     return () => clearTimeout(timer);
   }, [lastActionError, clearError]);
 
-  const shownCode = roomCode || info?.roomCode || '';
   const shownUrls = urls.length > 0 ? urls : info?.urls ?? [];
-  const guestUrls = shownUrls.filter(url => !url.includes('127.0.0.1'));
+  const guestUrl =
+    shownUrls.find(url => !url.includes('127.0.0.1')) ??
+    shownUrls[0] ??
+    '';
+  const hostReady = Boolean(info?.hosted);
 
   const copyInvite = async () => {
-    const base = guestUrls[0] ?? 'http://127.0.0.1:3417';
-    const invite = `${base.replace(/\/+$/, '')}/?room=${shownCode || ''}`;
-    const text = [
-      `Tornscape: ${invite}`,
-      `код комнаты: ${shownCode || '—'}`,
-    ].join('\n');
+    if (!guestUrl) return;
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(
+        `Tornscape: ${guestUrl} — откройте адрес и нажмите «Присоединиться».`,
+      );
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      // Буфер обмена может быть недоступен — текст показан рядом.
+      // Буфер обмена может быть недоступен — адрес показан рядом.
     }
   };
 
@@ -167,8 +157,8 @@ const NetworkPanel = () => {
         }}
       >
         Сеть
-        {status === 'joined' && roomCode
-          ? ` · ${roomCode} · ${seat === 'player1' ? 'И1' : 'И2'}`
+        {status === 'joined'
+          ? ` · ${seat === 'player1' ? 'И1' : 'И2'}`
           : ''}
       </button>
     );
@@ -197,81 +187,80 @@ const NetworkPanel = () => {
 
       {status === 'idle' && (
         <>
-          <div style={{ opacity: 0.8, marginBottom: 8 }}>
-            Хост создаёт лобби, каждый игрок собирает свой ростер, затем
-            оба нажимают «Готов». Гость открывает адрес хоста и вводит код.
+          <div style={{ opacity: 0.8, marginBottom: 10 }}>
+            Хост создаёт игру, оппонент открывает адрес хоста в браузере и
+            нажимает «Присоединиться». Код комнаты не нужен. Дальше каждый
+            собирает или загружает свой ростер.
           </div>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>Хост</div>
-          <select
-            value={scenario}
-            onChange={event => setScenario(event.target.value as ScenarioId)}
-            style={inputStyle}
-          >
-            {SCENARIO_LIST.map(item => (
-              <option key={item.id} value={item.id}>
-                {item.number}. {item.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={hazard}
-            onChange={event =>
-              setHazard(event.target.value as HazardTerrainChoice)
-            }
-            style={inputStyle}
-          >
-            {HAZARD_OPTIONS.map(item => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-          <select
-            value={formatPoints}
-            onChange={event => setFormatPoints(Number(event.target.value))}
-            style={inputStyle}
-          >
-            {[100, 200, 300, 400].map(points => (
-              <option key={points} value={points}>
-                {points} очков
-              </option>
-            ))}
-          </select>
-          <input
-            style={inputStyle}
-            value={name}
-            onChange={event => setName(event.target.value)}
-            placeholder="ваше имя (необязательно)"
-            autoComplete="off"
-          />
-          <input
-            style={inputStyle}
-            type="password"
-            value={password}
-            onChange={event => setPassword(event.target.value)}
-            placeholder="пароль сервера (если задан)"
-            autoComplete="off"
-          />
-          <button
-            type="button"
-            onClick={() =>
-              createLobby({
-                scenario,
-                hazard,
-                formatPoints,
-                password: password || undefined,
-                name: name.trim() || undefined,
-              })
-            }
+
+          <div
             style={{
-              ...buttonStyle(true),
-              width: '100%',
+              padding: 8,
+              borderRadius: 8,
+              border: '1px solid #2f465c',
+              background: '#162534',
+              marginBottom: 10,
             }}
           >
-            Создать комнату
-          </button>
-          <div style={{ opacity: 0.6, margin: '6px 0 10px', fontSize: 11 }}>
-            Ростеры собираются уже внутри комнаты.
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>
+              1. Хост: создать игру
+            </div>
+            <select
+              value={scenario}
+              onChange={event => setScenario(event.target.value as ScenarioId)}
+              style={inputStyle}
+            >
+              {SCENARIO_LIST.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.number}. {item.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={hazard}
+              onChange={event =>
+                setHazard(event.target.value as HazardTerrainChoice)
+              }
+              style={inputStyle}
+            >
+              {HAZARD_OPTIONS.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <select
+              value={formatPoints}
+              onChange={event => setFormatPoints(Number(event.target.value))}
+              style={inputStyle}
+            >
+              {[100, 200, 300, 400].map(points => (
+                <option key={points} value={points}>
+                  {points} очков
+                </option>
+              ))}
+            </select>
+            <input
+              style={inputStyle}
+              value={hostName}
+              onChange={event => setHostName(event.target.value)}
+              placeholder="ваше имя (необязательно)"
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              onClick={() =>
+                createLobby({
+                  scenario,
+                  hazard,
+                  formatPoints,
+                  name: hostName.trim() || undefined,
+                })
+              }
+              style={{ ...buttonStyle(true), width: '100%' }}
+            >
+              Создать игру
+            </button>
           </div>
 
           {saved && (
@@ -281,47 +270,42 @@ const NetworkPanel = () => {
               style={{
                 ...buttonStyle(),
                 width: '100%',
-                marginTop: 8,
+                marginBottom: 10,
                 borderColor: '#c9a227',
               }}
             >
-              Вернуться в комнату {saved.roomCode} (
+              Вернуться в партию (
               {saved.role === 'host' ? 'хост' : 'гость'})
             </button>
           )}
 
-          <div style={{ height: 10 }} />
-
-          <div style={{ borderTop: '1px solid #2f465c', paddingTop: 10 }}>
-            <b>Присоединиться</b>
+          <div
+            style={{
+              padding: 8,
+              borderRadius: 8,
+              border: '1px solid #2f465c',
+              background: '#162534',
+            }}
+          >
+            <div style={{ fontWeight: 600, marginBottom: 6 }}>
+              2. Оппонент: подключиться
+            </div>
+            <div style={{ opacity: 0.75, marginBottom: 6, fontSize: 12 }}>
+              Откройте адрес хоста в браузере. Если игра запущена локально,
+              введите IP хоста.
+            </div>
+            <input
+              style={inputStyle}
+              value={guestName}
+              onChange={event => setGuestName(event.target.value)}
+              placeholder="ваше имя (необязательно)"
+              autoComplete="off"
+            />
             <input
               style={inputStyle}
               value={address}
               onChange={event => setAddress(event.target.value)}
-              placeholder="IP хоста (пусто — этот сервер)"
-              autoComplete="off"
-            />
-            <input
-              style={inputStyle}
-              value={code}
-              onChange={event => setCode(event.target.value.toUpperCase())}
-              placeholder="код комнаты"
-              autoComplete="off"
-              maxLength={8}
-            />
-            <input
-              style={inputStyle}
-              type="password"
-              value={password}
-              onChange={event => setPassword(event.target.value)}
-              placeholder="пароль сервера (если задан)"
-              autoComplete="off"
-            />
-            <input
-              style={inputStyle}
-              value={name}
-              onChange={event => setName(event.target.value)}
-              placeholder="ваше имя (необязательно)"
+              placeholder="IP хоста (пусто — этот адрес)"
               autoComplete="off"
             />
             <button
@@ -329,53 +313,41 @@ const NetworkPanel = () => {
               onClick={() =>
                 joinGame(
                   address,
-                  code,
-                  password || undefined,
-                  name.trim() || undefined,
+                  '',
+                  undefined,
+                  guestName.trim() || undefined,
                 )
               }
-              style={{ ...buttonStyle(), width: '100%' }}
+              disabled={info !== null && !hostReady}
+              style={{
+                ...buttonStyle(),
+                width: '100%',
+                opacity: info !== null && !hostReady ? 0.55 : 1,
+                cursor:
+                  info !== null && !hostReady ? 'not-allowed' : 'pointer',
+              }}
             >
-              Войти в комнату
+              Присоединиться
             </button>
+            {info !== null && !hostReady && (
+              <div style={{ opacity: 0.65, marginTop: 6, fontSize: 12 }}>
+                Хост ещё не создал игру. Как только он нажмёт «Создать игру»,
+                кнопка станет доступна.
+              </div>
+            )}
           </div>
 
-          {(info?.rooms?.length ?? 0) > 0 && (
-            <div style={{ marginTop: 8, fontSize: 12, opacity: 0.85 }}>
-              Комнаты на сервере:{' '}
-              {info!.rooms!.map(room => (
-                <button
-                  key={room}
-                  type="button"
-                  onClick={() => setCode(room)}
-                  style={{
-                    margin: 2,
-                    padding: '2px 7px',
-                    borderRadius: 999,
-                    border: '1px solid #55708a',
-                    background: '#33506d',
-                    color: '#fff',
-                    cursor: 'pointer',
-                    fontSize: 12,
-                  }}
-                >
-                  {room}
-                </button>
-              ))}
-            </div>
-          )}
-          {guestUrls.length > 0 && (
+          {guestUrl && (
             <div style={infoStyle}>
-              Гостю: {guestUrls[0]}
-              {shownCode ? (
-                <div>
-                  код: {shownCode}
-                  <div>
-                    ссылка:{' '}
-                    {`${guestUrls[0].replace(/\/+$/, '')}/?room=${shownCode}`}
-                  </div>
-                </div>
-              ) : null}
+              Адрес для оппонента: {guestUrl}
+              <div style={{ marginTop: 4 }}>Код комнаты не нужен.</div>
+              <button
+                type="button"
+                onClick={copyInvite}
+                style={{ ...buttonStyle(), marginTop: 6 }}
+              >
+                {copied ? 'Скопировано' : 'Скопировать адрес'}
+              </button>
             </div>
           )}
         </>
@@ -385,7 +357,9 @@ const NetworkPanel = () => {
         <div>
           <b>Подключение…</b>
           <div style={{ opacity: 0.75, marginTop: 6 }}>
-            {role === 'host' ? 'Загружаем партию на сервер.' : 'Ищем комнату.'}
+            {role === 'host'
+              ? 'Создаём сетевую игру.'
+              : 'Ищем игру на сервере хоста.'}
           </div>
           {error && (
             <div style={{ color: '#e0a0a0', marginTop: 8 }}>{error}</div>
@@ -403,25 +377,24 @@ const NetworkPanel = () => {
       {status === 'joined' && (
         <div>
           <div style={{ marginBottom: 6 }}>
-            Комната <b>{roomCode}</b> · вы за{' '}
-            <b>{seat === 'player1' ? 'Игрока 1 (Синие)' : 'Игрока 2 (Красные)'}</b>
+            Вы в сетевой партии ·{' '}
+            <b>{seat === 'player1' ? 'Игрок 1 (Синие)' : 'Игрок 2 (Красные)'}</b>
           </div>
           <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 8 }}>
             Соперник:{' '}
             {peers[seat === 'player1' ? 'player2' : 'player1']
               ? 'подключён'
               : 'ожидается'}
-            . Панель можно свернуть, чтобы освободить управление полем.
+            . Соберите или загрузите ростер и нажмите «Готов».
           </div>
-          {guestUrls.length > 0 && (
+          {guestUrl && (
             <div style={infoStyle}>
-              Гостю: {guestUrls[0]}
-              <div>код: {roomCode}</div>
+              Адрес игры: {guestUrl}
             </div>
           )}
           <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
             <button type="button" onClick={copyInvite} style={buttonStyle()}>
-              {copied ? 'Скопировано' : 'Скопировать приглашение'}
+              {copied ? 'Скопировано' : 'Скопировать адрес'}
             </button>
             <button type="button" onClick={leaveGame} style={buttonStyle()}>
               Выйти

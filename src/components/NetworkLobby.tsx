@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import ArmyBuilder, {
   DEFAULT_FORMAT_POINTS,
   type RosterMap,
@@ -22,16 +22,31 @@ const NetworkLobby = () => {
   const {
     lobby,
     seat,
-    roomCode,
     error,
     lastActionError,
+    urls,
     submitRoster,
     updateLobbyOptions,
     unready,
     kickPlayer,
     leaveGame,
   } = useNetworkStore();
+  const [copied, setCopied] = useState(false);
   const seatId = seat;
+  const sharedUrl = useMemo(() => {
+    const external = urls.filter(url => !url.includes('127.0.0.1'));
+    return external[0] ?? urls[0] ?? '';
+  }, [urls]);
+  const copyAddress = async () => {
+    if (!sharedUrl) return;
+    try {
+      await navigator.clipboard.writeText(sharedUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Буфер обмена может быть недоступен — адрес показан рядом.
+    }
+  };
   const ownReady = Boolean(seatId && lobby?.seats[seatId]?.ready);
   const opponent =
     seatId === 'player1' ? 'player2' : 'player1';
@@ -96,7 +111,7 @@ const NetworkLobby = () => {
           boxShadow: '0 10px 30px rgba(0,0,0,0.35)',
         }}
       >
-        <b style={{ fontSize: 18 }}>Сетевое лобби · {roomCode}</b>
+        <b style={{ fontSize: 18 }}>Сетевое лобби</b>
         <span style={{ opacity: 0.8 }}>
           Вы — {ownView?.name ? `${ownView.name} · ` : ''}{playerLabel(seatId)}
         </span>
@@ -165,6 +180,43 @@ const NetworkLobby = () => {
           Выйти
         </button>
       </div>
+
+      {seatId === lobby.hostSeat && sharedUrl && !lobby.started && (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 10,
+            padding: '8px 10px',
+            borderRadius: 8,
+            border: '1px solid #2f465c',
+            background: '#162534',
+            fontSize: 13,
+          }}
+        >
+          <span>
+            Оппоненту: откройте{' '}
+            <b style={{ fontFamily: 'monospace' }}>{sharedUrl}</b> и нажмите
+            «Присоединиться». Код комнаты не нужен.
+          </span>
+          <button
+            type="button"
+            onClick={copyAddress}
+            style={{
+              padding: '5px 9px',
+              borderRadius: 6,
+              border: '1px solid #55708a',
+              background: '#33506d',
+              color: '#fff',
+              cursor: 'pointer',
+            }}
+          >
+            {copied ? 'Скопировано' : 'Скопировать адрес'}
+          </button>
+        </div>
+      )}
 
       {seatId === lobby.hostSeat && (
         <div
