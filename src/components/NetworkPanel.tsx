@@ -307,7 +307,7 @@ const NetworkPanel = () => {
               style={inputStyle}
               value={address}
               onChange={event => setAddress(event.target.value)}
-              placeholder="IP хоста (пусто — этот адрес)"
+              placeholder="IP хоста или HTTPS-ссылка туннеля"
               autoComplete="off"
             />
             <button

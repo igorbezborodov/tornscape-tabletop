@@ -117,12 +117,17 @@ const wsUrlFor = (address: string): string => {
   if (/^wss?:\/\//i.test(raw)) {
     return raw.endsWith('/ws') ? raw : `${raw.replace(/\/+$/, '')}/ws`;
   }
-  const secure = /^https:\/\//i.test(raw);
-  let host = raw
-    .replace(/^https?:\/\//i, '')
-    .replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(raw)) {
+    // Ссылка туннеля/прокси: у неё порт обычно 443/80, подставлять 3417
+    // нельзя, иначе WebSocket уходит на несуществующий порт.
+    const url = new URL(raw);
+    const path = url.pathname.replace(/\/+$/, '');
+    const wsPath = path.endsWith('/ws') ? path : `${path}/ws`;
+    return `${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host}${wsPath}`;
+  }
+  let host = raw.replace(/\/+$/, '');
   if (!/:\d+$/.test(host)) host = `${host}:3417`;
-  return `${secure ? 'wss' : 'ws'}://${host}/ws`;
+  return `ws://${host}/ws`;
 };
 
 const sessionStorageSafe = (): Storage | null => {
