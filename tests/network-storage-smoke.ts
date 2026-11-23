@@ -102,6 +102,13 @@ try {
   if (!attached.room.info().hosted) {
     throw new Error('Legacy-лобби не восстановилось из SQLite');
   }
+  // Комната переписывается сразу при загрузке, не после первого resume.
+  const early = new RoomStore(storePath);
+  const earlyRaw = early.read('LEGX');
+  early.close();
+  if (!earlyRaw || earlyRaw.includes('legacy-token')) {
+    throw new Error('Сырой legacy-токен остался в SQLite до resume');
+  }
   socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);
   await new Promise<void>((resolve, reject) => {
     socket!.once('open', () => resolve());

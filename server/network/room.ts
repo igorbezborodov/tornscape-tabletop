@@ -231,6 +231,11 @@ export class NetworkRoom {
         // чтобы клиенты после resume получили уже игровое состояние.
         this.startLobbyGame();
       }
+      // Сразу перезаписываем старую комнату: иначе сырые токены останутся
+      // в SQLite до первого действия игрока.
+      if (parsed.version === 1) {
+        this.persist();
+      }
       console.log(
         this.gameStarted
           ? `[network] Восстановлена комната ${this.roomCode} (ход ${useGameStore.getState().turn}).`
