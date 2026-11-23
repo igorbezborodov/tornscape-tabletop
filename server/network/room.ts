@@ -369,6 +369,9 @@ export class NetworkRoom {
       case 'unready':
         this.onUnready(socket);
         return;
+      case 'kick':
+        this.onKick(socket, message);
+        return;
       case 'resume':
         this.onResume(socket, message);
         return;
@@ -496,7 +499,7 @@ export class NetworkRoom {
 
   private onResume(
     socket: WebSocket,
-    message: { roomCode?: unknown; token?: unknown },
+    message: { roomCode?: unknown; token?: unknown; name?: unknown },
   ): void {
     if (!this.hosted) {
       this.error(socket, 'not-hosted', 'Партия ещё не создана.');
@@ -512,7 +515,7 @@ export class NetworkRoom {
       this.error(socket, 'bad-token', 'Сессия не найдена. Присоединитесь заново.');
       return;
     }
-    this.attachSeat(socket, seat, undefined, token);
+    this.attachSeat(socket, seat, message.name, token);
     this.sendJoined(socket, seat, token);
     this.broadcastPeers();
     if (!this.gameStarted) this.broadcastLobby();
@@ -572,6 +575,7 @@ export class NetworkRoom {
       hazard?: unknown;
       formatPoints?: unknown;
       seat?: unknown;
+      name?: unknown;
     },
   ): void {
     if (this.hosted) {
@@ -616,7 +620,7 @@ export class NetworkRoom {
         player2: { ready: false },
       },
     };
-    const token = this.attachSeat(socket, hostSeat);
+    const token = this.attachSeat(socket, hostSeat, message.name);
     this.revision += 1;
     this.persist();
     this.sendJoined(socket, hostSeat, token);
@@ -679,6 +683,57 @@ export class NetworkRoom {
         this.lobby.seats.player1 = { ready: false };
         this.lobby.seats.player2 = { ready: false };
       }
+    }
+    this.revision += 1;
+    this.persist();
+    this.broadcastLobby();
+  }
+
+  private onKick(
+    socket: WebSocket,
+    message: { seat?: unknown },
+  ): void {
+    const client = [...this.clients.values()].find(
+      item => item.socket === socket,
+    );
+    if (!client || !this.lobby || this.gameStarted) {
+      this.error(socket, 'bad-action', 'Исключить игрока можно только в лобби.');
+      return;
+    }
+    if (client.seat !== this.lobby.hostSeat) {
+      this.error(socket, 'bad-action', 'Исключает игрока только хост.');
+      return;
+    }
+    const targetSeat =
+      message.seat === 'player1' || message.seat === 'player2'
+        ? message.seat
+        : null;
+    if (!targetSeat || targetSeat === client.seat) {
+      this.error(socket, 'bad-action', 'Неверная цель исключения.');
+      return;
+    }
+    const target = this.clients.get(targetSeat);
+    if (!target) {
+      this.error(socket, 'bad-action', 'Этот игрок не подключён.');
+      return;
+    }
+    for (const [token, seat] of this.tokens) {
+      if (seat === targetSeat) this.tokens.delete(token);
+    }
+    this.clients.delete(targetSeat);
+    this.lobby.seats[targetSeat] = { ready: false };
+    try {
+      target.socket.close(4002, 'Kicked by host');
+    } catch {
+      // Сокет мог уже закрыться.
+    }
+    for (const other of this.clients.values()) {
+      this.send(other.socket, {
+        type: 'peer',
+        protocol: NETWORK_PROTOCOL_VERSION,
+        seat: targetSeat,
+        connected: false,
+      });
     }
     this.revision += 1;
     this.persist();
@@ -783,6 +838,7 @@ export class NetworkRoom {
     const roster = state?.roster;
     return {
       connected: this.clients.has(seat),
+      name: this.clients.get(seat)?.name ?? null,
       ready: Boolean(state?.ready),
       heroName: roster?.heroName ?? null,
       factionName: roster?.factionName ?? null,

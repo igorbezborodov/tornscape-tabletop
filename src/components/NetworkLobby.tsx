@@ -28,6 +28,7 @@ const NetworkLobby = () => {
     submitRoster,
     updateLobbyOptions,
     unready,
+    kickPlayer,
     leaveGame,
   } = useNetworkStore();
   const seatId = seat;
@@ -97,7 +98,7 @@ const NetworkLobby = () => {
       >
         <b style={{ fontSize: 18 }}>Сетевое лобби · {roomCode}</b>
         <span style={{ opacity: 0.8 }}>
-          Вы — {playerLabel(seatId)}
+          Вы — {ownView?.name ? `${ownView.name} · ` : ''}{playerLabel(seatId)}
         </span>
         <span style={{ opacity: 0.8 }}>
           {scenario.number}. {scenario.name} · {HAZARD_LABEL[lobby.hazard] ?? lobby.hazard} ·{' '}
@@ -123,13 +124,31 @@ const NetworkLobby = () => {
             fontSize: 12,
           }}
         >
-          {playerLabel(opponent)}:{' '}
+          {opponentView?.name ? `${opponentView.name} · ` : ''}{playerLabel(opponent)}:{' '}
           {opponentView?.ready
             ? `готов${opponentView.heroName ? ` · ${opponentView.heroName}` : ''}`
             : opponentView?.connected
               ? 'собирает ростер'
               : 'ожидается'}
         </span>
+        {seatId === lobby.hostSeat &&
+          opponentView?.connected &&
+          !lobby.started && (
+            <button
+              type="button"
+              onClick={() => kickPlayer(opponent)}
+              style={{
+                padding: '6px 10px',
+                borderRadius: 6,
+                border: '1px solid #8a4a4a',
+                background: '#4a2a2e',
+                color: '#fff',
+                cursor: 'pointer',
+              }}
+            >
+              Исключить
+            </button>
+          )}
         <button
           type="button"
           onClick={leaveGame}

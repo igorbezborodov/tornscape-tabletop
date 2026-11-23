@@ -99,6 +99,7 @@ const NetworkPanel = () => {
   const [hazard, setHazard] = useState<HazardTerrainChoice>('none');
   const [formatPoints, setFormatPoints] = useState(200);
   const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
   const [collapsed, setCollapsed] = useState(false);
   const [info, setInfo] = useState<{
     hosted: boolean;
@@ -238,6 +239,13 @@ const NetworkPanel = () => {
           </select>
           <input
             style={inputStyle}
+            value={name}
+            onChange={event => setName(event.target.value)}
+            placeholder="ваше имя (необязательно)"
+            autoComplete="off"
+          />
+          <input
+            style={inputStyle}
             type="password"
             value={password}
             onChange={event => setPassword(event.target.value)}
@@ -252,6 +260,7 @@ const NetworkPanel = () => {
                 hazard,
                 formatPoints,
                 password: password || undefined,
+                name: name.trim() || undefined,
               })
             }
             style={{
@@ -308,10 +317,22 @@ const NetworkPanel = () => {
               placeholder="пароль сервера (если задан)"
               autoComplete="off"
             />
+            <input
+              style={inputStyle}
+              value={name}
+              onChange={event => setName(event.target.value)}
+              placeholder="ваше имя (необязательно)"
+              autoComplete="off"
+            />
             <button
               type="button"
               onClick={() =>
-                joinGame(address, code, password || undefined)
+                joinGame(
+                  address,
+                  code,
+                  password || undefined,
+                  name.trim() || undefined,
+                )
               }
               style={{ ...buttonStyle(), width: '100%' }}
             >

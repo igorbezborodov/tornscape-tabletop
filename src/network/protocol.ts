@@ -15,6 +15,7 @@ export type NetworkPromptInfo = {
 /** Публичная карточка места в лобби: полный ростер соперника не раскрывается. */
 export type NetworkLobbySeatView = {
   connected: boolean;
+  name: string | null;
   ready: boolean;
   heroName: string | null;
   factionName: string | null;
@@ -73,6 +74,7 @@ export type NetworkCreateLobbyMessage = {
   formatPoints: number;
   seat?: PlayerId;
   password?: string;
+  name?: string;
 };
 
 export type NetworkReadyRosterMessage = {
@@ -94,12 +96,19 @@ export type NetworkUnreadyMessage = {
   protocol: number;
 };
 
+export type NetworkKickMessage = {
+  type: 'kick';
+  protocol: number;
+  seat: PlayerId;
+};
+
 export type NetworkResumeMessage = {
   type: 'resume';
   protocol: number;
   roomCode: string;
   token: string;
   password?: string;
+  name?: string;
 };
 
 export type NetworkCommandMessage = {
@@ -130,6 +139,7 @@ export type NetworkClientMessage =
   | NetworkReadyRosterMessage
   | NetworkLobbyOptionsMessage
   | NetworkUnreadyMessage
+  | NetworkKickMessage
   | NetworkResumeMessage
   | NetworkCommandMessage
   | NetworkAgentCommandMessage

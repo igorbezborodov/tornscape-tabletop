@@ -32,6 +32,7 @@ type SavedNetworkSession = {
   roomCode: string;
   token: string;
   password?: string;
+  name?: string;
 };
 
 export type NetworkLobbyOptions = {
@@ -39,6 +40,7 @@ export type NetworkLobbyOptions = {
   hazard: HazardTerrainChoice;
   formatPoints: number;
   password?: string;
+  name?: string;
 };
 
 type NetworkStore = {
@@ -65,10 +67,17 @@ type NetworkStore = {
   updateLobbyOptions: (options: Partial<NetworkLobbyOptions>) => void;
   /** Отменить свою готовность и снова редактировать ростер. */
   unready: () => void;
+  /** Хост исключает гостя из лобби. */
+  kickPlayer: (seat: PlayerId) => void;
   /** Создать комнату из текущей локальной партии (legacy-режим). */
   hostGame: () => void;
   /** Присоединиться к комнате по адресу (IP:порт или ws://...) и коду. */
-  joinGame: (address: string, roomCode: string, password?: string) => void;
+  joinGame: (
+    address: string,
+    roomCode: string,
+    password?: string,
+    name?: string,
+  ) => void;
   /** Восстановить прошлую сессию после перезагрузки страницы. */
   restoreSession: () => boolean;
   /** Выйти из комнаты и вернуться к локальной игре. */
@@ -82,6 +91,7 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectAttempts = 0;
 let currentRole: NetworkRole = 'guest';
 let currentPassword = '';
+let currentName = '';
 let commandSeq = 0;
 let proxyInstalled = false;
 
@@ -269,6 +279,7 @@ type ConnectOptions = {
   roomCode?: string;
   token?: string;
   password?: string;
+  name?: string;
   hostState?: Record<string, unknown> | null;
   lobbyOptions?: NetworkLobbyOptions;
 };
@@ -279,6 +290,7 @@ const connect = (options: ConnectOptions): void => {
   reconnectAttempts = 0;
   currentRole = options.role;
   currentPassword = options.password ?? options.lobbyOptions?.password ?? '';
+  currentName = options.name ?? options.lobbyOptions?.name ?? '';
   useNetworkStore.setState({
     status: 'connecting',
     role: options.role,
@@ -314,6 +326,7 @@ const connect = (options: ConnectOptions): void => {
         formatPoints: options.lobbyOptions.formatPoints,
         seat: 'player1',
         password: options.lobbyOptions.password,
+        name: options.lobbyOptions.name,
       });
       return;
     }
@@ -333,6 +346,7 @@ const connect = (options: ConnectOptions): void => {
         roomCode: options.roomCode ?? '',
         token: options.token,
         password: options.password,
+        name: options.name,
       });
       return;
     }
@@ -373,6 +387,7 @@ const connect = (options: ConnectOptions): void => {
             roomCode: session.roomCode,
             token: session.token,
             password: session.password,
+            name: session.name,
           });
         }, 1500);
         return;
@@ -433,6 +448,7 @@ const handleServerMessage = (raw: unknown): void => {
         roomCode: message.roomCode,
         token: message.token,
         password: currentPassword,
+        name: currentName,
       });
       if (message.mode === 'game' && message.snapshot) {
         applySnapshot(message.snapshot);
@@ -542,6 +558,13 @@ export const useNetworkStore = create<NetworkStore>(set => ({
       protocol: NETWORK_PROTOCOL_VERSION,
     });
   },
+  kickPlayer: seat => {
+    send({
+      type: 'kick',
+      protocol: NETWORK_PROTOCOL_VERSION,
+      seat,
+    });
+  },
   hostGame: () => {
     const state = useGameStore.getState();
     if (state.units.length === 0 || state.setupStage !== 'complete') {
@@ -561,7 +584,7 @@ export const useNetworkStore = create<NetworkStore>(set => ({
       hostState,
     });
   },
-  joinGame: (address, roomCode, password) => {
+  joinGame: (address, roomCode, password, name) => {
     const code = roomCode.trim().toUpperCase();
     if (!code) {
       set({ status: 'error', error: 'Введите код комнаты.' });
@@ -582,6 +605,7 @@ export const useNetworkStore = create<NetworkStore>(set => ({
       roomCode: code,
       token,
       password,
+      name,
     });
   },
   restoreSession: () => {
@@ -593,6 +617,7 @@ export const useNetworkStore = create<NetworkStore>(set => ({
       roomCode: session.roomCode,
       token: session.token,
       password: session.password,
+      name: session.name,
     });
     return true;
   },
