@@ -7,8 +7,11 @@ import cors from "cors";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
+import { createServer } from "node:http";
+import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { prisma } from "./prisma.js";
+import type { NetworkRoomInfo } from "../src/network/protocol.js";
 // Общий лимит ростера: клиент и сервер проверяют заклинания одинаково.
 import { SPELLS_PER_ROSTER } from "../src/lib/rosterLimits.js";
 import {
@@ -27,6 +30,19 @@ const app = express();
 const PORT = Number(process.env["PORT"] ?? 3001); // Отдельный порт от Vite (5173)
 const HOST = process.env["HOST"]?.trim() || undefined;
 const OPEN_BROWSER = process.env["OPEN_BROWSER"] === "1";
+const NETWORK_MODE = process.env["NETWORK_MODE"] === "1";
+type AttachedNetwork = { info(): NetworkRoomInfo; close(): void };
+let networkRoom: AttachedNetwork | null = null;
+const lanUrls = (port: number): string[] => {
+  const urls = new Set<string>([`http://127.0.0.1:${port}`]);
+  for (const entries of Object.values(networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if (entry.family !== "IPv4" || entry.internal) continue;
+      urls.add(`http://${entry.address}:${port}`);
+    }
+  }
+  return [...urls];
+};
 const BATTLE_LOG_DIR = path.resolve(process.cwd(), "logs", "battle-journal");
 const AGENT_PRIORS_PATH = path.resolve(process.cwd(), "data", "agent-priors.json");
 // Портативная сборка кладёт интерфейс в www рядом с сервером.
@@ -39,6 +55,19 @@ const HAS_STATIC = existsSync(INDEX_HTML);
 // Middleware
 app.use(cors()); // Разрешаем запросы с фронтенда
 app.use(express.json({ limit: "50mb" })); // Журнал с событиями может быть большим
+
+// Сведения для экрана сетевого лобби. В обычной сборке сеть выключена.
+app.get("/api/network/info", (_req, res) => {
+  res.json(
+    networkRoom?.info() ?? {
+      network: NETWORK_MODE,
+      hosted: false,
+      roomCode: "",
+      seats: { player1: false, player2: false },
+      urls: NETWORK_MODE ? lanUrls(PORT) : [],
+    },
+  );
+});
 
 // --- Карточные данные юнита ---
 // В SQLite JSON хранится строками (Prisma Json для SQLite не используем):
@@ -936,7 +965,7 @@ const openBrowser = (url: string) => {
 };
 
 // Запуск сервера
-const server = HOST ? app.listen(PORT, HOST) : app.listen(PORT);
+const server = createServer(app);
 
 server.once("listening", () => {
   const address = server.address();
@@ -945,10 +974,33 @@ server.once("listening", () => {
   const openHost = HOST && HOST !== "0.0.0.0" ? HOST : "localhost";
   const url = `http://${openHost}:${actualPort}`;
   console.log(`Сервер запущен на ${url}`);
+  if (NETWORK_MODE) {
+    console.log(
+      `Сетевой режим: ws://${openHost}:${actualPort}/ws, код комнаты ${networkRoom?.info().roomCode ?? "—"}`,
+    );
+    for (const lanUrl of lanUrls(actualPort)) {
+      console.log(`  для гостя: ${lanUrl}`);
+    }
+  }
   if (OPEN_BROWSER) {
     openBrowser(url);
   }
 });
+
+const startServer = async (): Promise<void> => {
+  if (NETWORK_MODE) {
+    const { attachNetworkServer } = await import("./network/ws.js");
+    const attached = attachNetworkServer(server, {
+      urls: () => lanUrls(PORT),
+    });
+    networkRoom = attached.room;
+  }
+  if (HOST) {
+    server.listen(PORT, HOST);
+  } else {
+    server.listen(PORT);
+  }
+};
 
 server.on("error", (error: NodeJS.ErrnoException) => {
   if (error.code === "EADDRINUSE") {
@@ -961,9 +1013,15 @@ server.on("error", (error: NodeJS.ErrnoException) => {
   process.exitCode = 1;
 });
 
+void startServer().catch(error => {
+  console.error("Не удалось запустить сетевой сервер:", error);
+  process.exitCode = 1;
+});
+
 // Аккуратно закрываем соединение с БД при остановке процесса
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    networkRoom?.close();
     server.close(() => {
       void prisma.$disconnect().finally(() => process.exit(0));
     });

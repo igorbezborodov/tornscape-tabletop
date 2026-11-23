@@ -6,6 +6,12 @@ import HunterMarkPanel from './components/HunterMarkPanel';
 import type { RosterMap } from './components/ArmyBuilder';
 
 const ArmyBuilder = lazy(() => import('./components/ArmyBuilder'));
+const NetworkPanel = IS_NETWORK_BUILD
+  ? lazy(() => import('./components/NetworkPanel'))
+  : null;
+const NetworkTurnGuard = IS_NETWORK_BUILD
+  ? lazy(() => import('./components/NetworkTurnGuard'))
+  : null;
 import GodHandPanel from './components/GodHandPanel';
 import FaithChoicePanel from './components/FaithChoicePanel';
 import EtherealPanel from './components/EtherealPanel';
@@ -35,6 +41,8 @@ import AbilityChoicePanel from './components/AbilityChoicePanel';
 import AgentObserverPanel from './components/AgentObserverPanel';
 import { promptFor } from './agent/prompts';
 import { useAgentConfigStore } from './agent/configStore';
+import { IS_NETWORK_BUILD } from './network/build';
+import { useNetworkUi } from './network/status';
 import UnitBattleCard from './components/UnitBattleCard';
 import BattleReviewPanel from './components/BattleReviewPanel';
 import ActionCard from './components/ActionCard';
@@ -177,11 +185,16 @@ function App() {
   >({});
   const [secondaryStep, setSecondaryStep] = useState(0);
   const logScrollRef = useRef<HTMLDivElement | null>(null);
+  const networkSeat = useNetworkUi(store => store.seat);
 
   useEffect(() => {
+    // До входа в сетевую комнату локальная партия ещё принадлежит хосту:
+    // её можно сохранить. После входа авторитетное состояние живёт на
+    // сервере, и локальный автосейв только маскировал бы рассинхронизацию.
+    if (networkSeat) return;
     if (!isGameStarted) return;
     return startAutoSave(setLastSavedAt);
-  }, [isGameStarted]);
+  }, [isGameStarted, networkSeat]);
 
   const state = useGameStore();
   const controllers = useAgentConfigStore(s => s.controllers);
@@ -963,7 +976,7 @@ function App() {
     );
   };
 
-  if (!isGameStarted) {
+  if (!isGameStarted && !networkSeat) {
     return (
       <>
         {savedSummary && (
@@ -1029,6 +1042,11 @@ function App() {
             }}
           />
         </Suspense>
+        {IS_NETWORK_BUILD && NetworkPanel && !savedSummary && (
+          <Suspense fallback={null}>
+            <NetworkPanel />
+          </Suspense>
+        )}
       </>
     );
   }
@@ -2708,7 +2726,8 @@ function App() {
       {/* Карты Богов — нижняя часть экрана, на всю ширину */}
       <GodHandPanel />
 
-      {!humanCanAct &&
+      {!IS_NETWORK_BUILD &&
+        !humanCanAct &&
         agentPrompt &&
         !matchFinished &&
         !pendingAttack &&
@@ -3076,6 +3095,17 @@ function App() {
           journal={battleJournal}
           onClose={() => setReviewOpen(false)}
         />
+      )}
+
+      {IS_NETWORK_BUILD && NetworkTurnGuard && (
+        <Suspense fallback={null}>
+          <NetworkTurnGuard />
+        </Suspense>
+      )}
+      {IS_NETWORK_BUILD && NetworkPanel && (
+        <Suspense fallback={null}>
+          <NetworkPanel />
+        </Suspense>
       )}
     </div>
   );

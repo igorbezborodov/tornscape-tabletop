@@ -1,0 +1,144 @@
+import type { PlayerId } from '../types/game';
+
+/** Версия протокола: хост и гость должны совпадать. */
+export const NETWORK_PROTOCOL_VERSION = 1;
+
+export type NetworkPromptInfo = {
+  player: PlayerId;
+  kind: string;
+};
+
+/**
+ * Снимок состояния для одного зрителя. `state` — данные стора в формате
+ * сохранения: Map/Set помечены тегами, методы не передаются.
+ */
+export type NetworkStateSnapshot = {
+  viewer: PlayerId;
+  revision: number;
+  state: Record<string, unknown>;
+  /** Кому сейчас принадлежит ввод; null — свободного окна нет. */
+  prompt: NetworkPromptInfo | null;
+};
+
+export type NetworkHostMessage = {
+  type: 'host';
+  protocol: number;
+  /** Снимок локальной партии хоста в формате сохранения. */
+  state: Record<string, unknown>;
+  /** За какую сторону играет хост; по умолчанию player1. */
+  seat?: PlayerId;
+  roomCode?: string;
+};
+
+export type NetworkJoinMessage = {
+  type: 'join';
+  protocol: number;
+  roomCode: string;
+  name?: string;
+  token?: string;
+};
+
+export type NetworkResumeMessage = {
+  type: 'resume';
+  protocol: number;
+  roomCode: string;
+  token: string;
+};
+
+export type NetworkCommandMessage = {
+  type: 'command';
+  protocol: number;
+  seq: number;
+  /** Имя метода стора, например `selectAction`. */
+  method: string;
+  args: unknown[];
+};
+
+export type NetworkPingMessage = {
+  type: 'ping';
+  at: number;
+};
+
+export type NetworkClientMessage =
+  | NetworkHostMessage
+  | NetworkJoinMessage
+  | NetworkResumeMessage
+  | NetworkCommandMessage
+  | NetworkPingMessage;
+
+export type NetworkJoinedMessage = {
+  type: 'joined';
+  protocol: number;
+  roomCode: string;
+  seat: PlayerId;
+  token: string;
+  snapshot: NetworkStateSnapshot;
+  /** LAN-адреса, по которым гость может открыть этот сервер. */
+  urls?: string[];
+};
+
+export type NetworkSnapshotMessage = {
+  type: 'snapshot';
+  protocol: number;
+  roomCode: string;
+  snapshot: NetworkStateSnapshot;
+};
+
+export type NetworkCommandResultMessage = {
+  type: 'commandResult';
+  protocol: number;
+  seq: number;
+  ok: boolean;
+  error?: string;
+};
+
+export type NetworkErrorMessage = {
+  type: 'error';
+  protocol: number;
+  code: NetworkErrorCode;
+  message: string;
+};
+
+export type NetworkPeerMessage = {
+  type: 'peer';
+  protocol: number;
+  seat: PlayerId;
+  connected: boolean;
+};
+
+export type NetworkPongMessage = {
+  type: 'pong';
+  protocol: number;
+  at: number;
+};
+
+export type NetworkServerMessage =
+  | NetworkJoinedMessage
+  | NetworkSnapshotMessage
+  | NetworkCommandResultMessage
+  | NetworkErrorMessage
+  | NetworkPeerMessage
+  | NetworkPongMessage;
+
+export type NetworkErrorCode =
+  | 'protocol'
+  | 'bad-message'
+  | 'already-hosted'
+  | 'not-hosted'
+  | 'bad-room'
+  | 'room-full'
+  | 'bad-token'
+  | 'not-seated'
+  | 'not-your-turn'
+  | 'unknown-action'
+  | 'blocked-action'
+  | 'bad-action'
+  | 'server-error';
+
+export type NetworkRoomInfo = {
+  network: boolean;
+  hosted: boolean;
+  roomCode: string;
+  seats: Record<PlayerId, boolean>;
+  urls: string[];
+};

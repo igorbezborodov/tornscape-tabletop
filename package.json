@@ -9,6 +9,7 @@
     "dev:back": "tsx watch server/index.ts",
     "build": "tsc -b && vite build",
     "build:portable": "node scripts/build-portable.mjs",
+    "build:portable:network": "node scripts/build-portable.mjs --network",
     "lint": "oxlint",
     "test": "node scripts/run-tests.mjs",
     "test:smoke": "node scripts/run-tests.mjs",
@@ -40,6 +41,7 @@
     "express": "^5.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "ws": "^8.23.0",
     "zustand": "^5.0.16"
   },
   "devDependencies": {
@@ -48,6 +50,7 @@
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.2",
     "better-sqlite3": "^13.0.3",
     "concurrently": "^10.0.6",

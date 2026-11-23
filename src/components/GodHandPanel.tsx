@@ -10,6 +10,7 @@ import { useAgentConfigStore } from '../agent/configStore';
 import { hasAbility } from '../lib/abilities';
 import { DOMAIN_LABEL } from '../types/game';
 import type { DomainSlug, GodCardInput } from '../types/game';
+import { useNetworkUi } from '../network/status';
 
 const DOMAIN_COLOR: Record<DomainSlug, string> = {
   torgvar: '#c9a227',
@@ -123,6 +124,8 @@ const GodHandPanel = () => {
   };
   const hideQueuePreview = () => setQueuePreview(null);
   const controllers = useAgentConfigStore(state => state.controllers);
+  const network = useNetworkUi();
+  const networkSeat = network.status === 'joined' ? network.seat : null;
   // Пока карта ждёт цель или разрешается, панель принадлежит её владельцу,
   // а не игроку с приоритетом ответа.
   const actor =
@@ -138,9 +141,10 @@ const GodHandPanel = () => {
   );
   // В игре «человек против бота» панель всегда показывает ресурсы и руку
   // человека, даже когда очередь принадлежит боту. За столом на двоих —
-  // ресурсы и рука активного игрока. Отдельных боковых окон для рук нет.
+  // ресурсы и рука активного игрока. В сети каждый видит только свою руку;
+  // сервер уже вырезал карты противника из снимка.
   const resourcePlayer =
-    humanPlayers.length === 1 ? humanPlayers[0] : actor;
+    networkSeat ?? (humanPlayers.length === 1 ? humanPlayers[0] : actor);
   const hand = godHand[resourcePlayer];
   // Владелец выбранной карты: именно он выбирает её цель. Во время
   // разрешения карты это resolvingGodCardPlayer, а не текущий игрок.
@@ -149,7 +153,9 @@ const GodHandPanel = () => {
   // В «человек против бота» рука бота скрыта. В режиме наблюдателя
   // (оба игрока — боты) обе руки открыты для разбора партии.
   const hideHand =
-    !observerMode && controllers[resourcePlayer]?.kind === 'bot';
+    !networkSeat &&
+    !observerMode &&
+    controllers[resourcePlayer]?.kind === 'bot';
   const canUseHand =
     observerMode ||
     resourcePlayer === actor ||

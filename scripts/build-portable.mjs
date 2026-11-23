@@ -32,7 +32,10 @@ const Database = require('better-sqlite3');
 
 const root = process.cwd();
 const releaseDir = path.join(root, 'release');
-const appName = 'Tornscape-Tabletop';
+const network = process.argv.includes('--network');
+const appName = network
+  ? 'Tornscape-Tabletop-Network'
+  : 'Tornscape-Tabletop';
 const appDir = path.join(releaseDir, appName);
 const stageDir = path.join(root, 'tmp', 'portable-stage');
 const zipPath = path.join(releaseDir, `${appName}-Windows-x64.zip`);
@@ -109,21 +112,34 @@ const cleanPortableDatabase = async target => {
 };
 
 // Только ASCII и CRLF: cmd.exe иначе может обрезать строки при UTF-8.
-const buildStartBat = () =>
+const buildStartBat = isNetwork =>
   [
     '@echo off',
     'chcp 65001 >nul',
     'setlocal',
     'cd /d "%~dp0"',
-    'title Tornscape Tabletop',
+    isNetwork
+      ? 'title Tornscape Tabletop Network'
+      : 'title Tornscape Tabletop',
     '',
     'set NODE_ENV=production',
     'set PORT=3417',
-    'set HOST=127.0.0.1',
+    isNetwork ? 'set HOST=0.0.0.0' : 'set HOST=127.0.0.1',
+    ...(isNetwork ? ['set NETWORK_MODE=1'] : []),
     'set DATABASE_URL=file:./prisma/dev.db',
     'set OPEN_BROWSER=1',
     '',
-    'echo Starting Tornscape Tabletop...',
+    isNetwork
+      ? 'echo Starting Tornscape Tabletop (network)...'
+      : 'echo Starting Tornscape Tabletop...',
+    ...(isNetwork
+      ? [
+          'echo.',
+          'echo Open the Network panel in the game, create a room,',
+          'echo and give the guest this PC address and the room code.',
+          'echo Allow Node.js through Windows Firewall for LAN play.',
+        ]
+      : []),
     'echo.',
     '".\\node.exe" ".\\server.mjs"',
     '',
@@ -132,7 +148,9 @@ const buildStartBat = () =>
     'pause >nul',
   ].join('\r\n') + '\r\n';
 
-const buildReadme = version => `TORNSCAPE TABLETOP — ПОРТАТИВНАЯ ВЕРСИЯ (Windows x64)
+const buildReadme = (version, isNetwork) => `TORNSCAPE TABLETOP — ${
+  isNetwork ? 'СЕТЕВАЯ ' : ''
+}ПОРТАТИВНАЯ ВЕРСИЯ (Windows x64)
 ${version}
 
 Node.js устанавливать не нужно: он уже лежит в этой папке.
@@ -140,11 +158,29 @@ Node.js устанавливать не нужно: он уже лежит в э
 без него игра запустится, но часть картинок может не отобразиться.
 
 ЗАПУСК
-1. Распакуйте всю папку Tornscape-Tabletop в любое место, куда есть запись
+1. Распакуйте всю папку ${appName} в любое место, куда есть запись
    (например, на Рабочий стол). Не запускайте прямо из ZIP-архива.
 2. Откройте START.bat.
 3. Браузер сам откроет игру по адресу http://127.0.0.1:3417
+${
+  isNetwork
+    ? `
+СЕТЕВАЯ ИГРА (ЛОКАЛЬНАЯ СЕТЬ)
+1. Хост запускает START.bat и открывает игру.
+2. Хост собирает и начинает локальную партию, затем в панели «Сеть»
+   нажимает «Создать комнату из текущей партии».
+3. Панель покажет код комнаты и адрес компьютера в локальной сети.
+4. Гость открывает этот адрес в браузере (или запускает свою копию
+   сетевой сборки), вводит адрес хоста и код комнаты.
+5. Оба игрока видят поле; каждый управляет своей стороной.
+   Состояние партии хранится на компьютере хоста.
 
+Если гость не подключается, разрешите Node.js в брандмауэре Windows
+для частных сетей. Один запущенный сервер обслуживает одну партию.
+Публикация в интернет без отдельной защиты не предусмотрена.
+`
+    : ''
+}
 ОСТАНОВКА
 Закройте чёрное окно с запущенным сервером.
 
@@ -173,7 +209,13 @@ run(
     path.join(appDir, 'www'),
     '--emptyOutDir',
   ],
-  { env: { ...process.env, VITE_API_URL: '/' } },
+  {
+    env: {
+      ...process.env,
+      VITE_API_URL: '/',
+      ...(network ? { VITE_NETWORK: '1' } : {}),
+    },
+  },
 );
 
 log('Собираю компактный серверный бандл');
@@ -207,6 +249,7 @@ const runtimePackages = [
   'cors',
   'dotenv',
   'express',
+  'ws',
 ];
 const runtimeDependencies = {};
 for (const name of runtimePackages) {
@@ -289,8 +332,12 @@ try {
 const version = `Сборка: ${new Date().toLocaleString('ru-RU')}${
   commit ? `, коммит ${commit}` : ''
 }`;
-await writeFile(path.join(appDir, 'START.bat'), buildStartBat(), 'utf8');
-await writeFile(path.join(appDir, 'ПРОЧТИ-МЕНЯ.txt'), buildReadme(version), 'utf8');
+await writeFile(path.join(appDir, 'START.bat'), buildStartBat(network), 'utf8');
+await writeFile(
+  path.join(appDir, 'ПРОЧТИ-МЕНЯ.txt'),
+  buildReadme(version, network),
+  'utf8',
+);
 await writeFile(path.join(appDir, 'version.txt'), `${version}\n`, 'utf8');
 const changelogPath = path.join(root, 'CHANGELOG.md');
 if (await exists(changelogPath)) {

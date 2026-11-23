@@ -5,6 +5,7 @@ import { useAgentConfigStore } from '../agent/configStore';
 import { useGameStore } from '../store/gameStore';
 import { fetchAgentPriors } from '../lib/api';
 import type { AgentPriors } from '../lib/agentPriors';
+import { IS_NETWORK_BUILD } from '../network/build';
 
 const buttonStyle = (active = true): CSSProperties => ({
   padding: '6px 9px',
@@ -68,6 +69,7 @@ const AgentObserverPanel = () => {
     });
 
   const startBots = () => {
+    if (IS_NETWORK_BUILD) return;
     if (useGameStore.getState().matchFinished) return;
     runnerRef.current?.stop();
     const runner = createRunner();
@@ -81,6 +83,7 @@ const AgentObserverPanel = () => {
   });
 
   useEffect(() => {
+    if (IS_NETWORK_BUILD) return;
     if (!priorsReady || autoStartedRef.current) return;
     autoStartedRef.current = true;
     const timer = setTimeout(() => {
@@ -113,6 +116,7 @@ const AgentObserverPanel = () => {
     if (decision) setLastDecision(decision.rationale);
   };
 
+  if (IS_NETWORK_BUILD) return null;
   if (state.units.length === 0) return null;
   const anyBot =
     controllers.player1.kind === 'bot' || controllers.player2.kind === 'bot';
