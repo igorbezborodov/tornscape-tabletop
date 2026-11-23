@@ -16,7 +16,7 @@ export const attachNetworkServer = (
   server: Server,
   options: {
     urls?: () => string[];
-    persistPath?: string;
+    storePath?: string;
     roomCode?: string;
   } = {},
 ): AttachedNetworkServer => {

@@ -8,19 +8,19 @@ import { attachNetworkServer } from './ws.js';
  * порту, а браузеры подключаются через WS-прокси основного сервера.
  * Отдельный процесс даёт комнате собственный экземпляр useGameStore.
  */
-const [roomCode, persistPathArg] = process.argv.slice(2);
-if (!roomCode || !persistPathArg) {
-  console.error('room-worker: нужны roomCode и persistPath');
+const [roomCode, storePathArg] = process.argv.slice(2);
+if (!roomCode || !storePathArg) {
+  console.error('room-worker: нужны roomCode и путь к SQLite');
   process.exit(2);
 }
-const persistPath = path.resolve(persistPathArg);
+const storePath = path.resolve(storePathArg);
 const server = createServer((_req, res) => {
   res.writeHead(404, { 'content-type': 'text/plain' });
   res.end('room worker');
 });
 const attached = attachNetworkServer(server, {
   roomCode,
-  persistPath,
+  storePath,
   urls: () => [],
 });
 server.listen(0, '127.0.0.1', () => {

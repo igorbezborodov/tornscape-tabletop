@@ -187,6 +187,7 @@ ${
 ЧТО ГДЕ ЛЕЖИТ
 - prisma\\dev.db       — каталог армий и сохранённые ростеры (SQLite);
 - logs\\battle-journal — JSON и Markdown журналов завершённых партий;
+- data\\network-rooms.sqlite — сохранённые сетевые комнаты (если есть);
 - data\\agent-priors.json — статистика для автоподбора (если есть);
 - CHANGELOG.md         — что изменилось в этой сборке.
 
@@ -261,6 +262,7 @@ const packageVersion = async name => {
 const runtimePackages = [
   '@prisma/adapter-better-sqlite3',
   '@prisma/client',
+  'better-sqlite3',
   'cors',
   'dotenv',
   'express',

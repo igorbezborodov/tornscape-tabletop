@@ -18,8 +18,13 @@ import {
   type RosterSelection,
 } from '../src/lib/rosterRules';
 
-const persistPath = path.resolve('tmp', 'network-lobby-test.json');
-rmSync(persistPath, { force: true });
+const persistPath = path.resolve('tmp', 'network-lobby-test.sqlite');
+const removeStore = () => {
+  rmSync(persistPath, { force: true });
+  rmSync(`${persistPath}-wal`, { force: true });
+  rmSync(`${persistPath}-shm`, { force: true });
+};
+removeStore();
 
 const roster = (
   tag: string,
@@ -146,7 +151,7 @@ const open = async (port: number): Promise<Client> => {
 const httpServer = createServer((_req, res) => res.end('ok'));
 const attached = attachNetworkServer(httpServer, {
   urls: () => ['http://127.0.0.1:test'],
-  persistPath,
+  storePath: persistPath,
 });
 await new Promise<void>(resolve =>
   httpServer.listen(0, '127.0.0.1', resolve),
@@ -309,8 +314,7 @@ try {
   guest?.ws.close();
   attached.close();
   await new Promise<void>(resolve => httpServer.close(() => resolve()));
-  rmSync(persistPath, { force: true });
-  rmSync(`${persistPath}.tmp`, { force: true });
+  removeStore();
 }
 
 console.log('network-lobby-smoke: ok');

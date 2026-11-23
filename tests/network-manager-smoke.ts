@@ -8,13 +8,21 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { attachRoomManager } from '../server/network/manager';
+import { RoomStore } from '../server/network/roomStore';
 import {
   NETWORK_PROTOCOL_VERSION,
   type NetworkServerMessage,
 } from '../src/network/protocol';
 
 const roomsDir = path.resolve('tmp', 'network-manager-rooms');
-rmSync(roomsDir, { recursive: true, force: true });
+const storePath = `${roomsDir}.sqlite`;
+const removeStore = () => {
+  rmSync(roomsDir, { recursive: true, force: true });
+  for (const file of [storePath, `${storePath}-wal`, `${storePath}-shm`]) {
+    rmSync(file, { force: true, maxRetries: 10, retryDelay: 100 });
+  }
+};
+removeStore();
 
 type Client = {
   ws: WebSocket;
@@ -162,6 +170,15 @@ try {
   if (!listed.includes(first.roomCode) || !listed.includes(second.roomCode)) {
     throw new Error(`Список комнат не совпадает: ${listed.join(', ')}`);
   }
+  const inspect = new RoomStore(storePath);
+  const storedCodes = inspect.codes();
+  inspect.close();
+  if (
+    !storedCodes.includes(first.roomCode) ||
+    !storedCodes.includes(second.roomCode)
+  ) {
+    throw new Error(`SQLite не содержит комнаты: ${storedCodes.join(', ')}`);
+  }
   console.log(
     `network-manager-smoke: комнаты ${first.roomCode} и ${second.roomCode}`,
   );
@@ -172,5 +189,6 @@ try {
   c?.ws.close();
   manager.close();
   await new Promise<void>(resolve => httpServer.close(() => resolve()));
-  rmSync(roomsDir, { recursive: true, force: true });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  removeStore();
 }

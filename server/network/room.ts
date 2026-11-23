@@ -1,12 +1,4 @@
-import { randomBytes } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from 'node:fs';
-import path from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
 import type { RawData, WebSocket } from 'ws';
 import { useGameStore } from '../../src/store/gameStore.js';
 import { useAgentConfigStore } from '../../src/agent/configStore.js';
@@ -53,6 +45,7 @@ import type {
   NetworkLobbySeatView,
   NetworkLobbyView,
 } from '../../src/network/protocol.js';
+import { RoomStore } from './roomStore.js';
 
 type Seat = PlayerId;
 
@@ -66,8 +59,8 @@ type ClientRecord = {
 type NetworkRoomOptions = {
   /** LAN-адреса этого сервера для гостя. */
   urls?: () => string[];
-  /** JSON-файл для восстановления партии после перезапуска сервера. */
-  persistPath?: string;
+  /** SQLite-база для восстановления партии после перезапуска сервера. */
+  storePath?: string;
   /** Код комнаты; задаётся менеджером нескольких комнат. */
   roomCode?: string;
 };
@@ -86,13 +79,15 @@ type LobbyState = {
 };
 
 type PersistedRoom = {
-  version: 1;
+  /** 1 — старый JSON с токенами в открытом виде; 2 — SQLite и хеши. */
+  version: 1 | 2;
   roomCode: string;
   hostSeat: Seat;
   revision: number;
   gameStarted: boolean;
   lobby: LobbyState | null;
   state: Record<string, unknown>;
+  /** Для версии 2 — SHA-256 токенов. */
   tokens: Array<[string, Seat]>;
   savedAt: number;
 };
@@ -110,6 +105,10 @@ const makeRoomCode = (): string => {
 
 const makeToken = (): string => randomBytes(24).toString('hex');
 
+/** В памяти и в базе живут только хеши; клиент получает сырой токен. */
+const hashToken = (token: string): string =>
+  createHash('sha256').update(token).digest('hex');
+
 const normalizeRoomCode = (value: unknown): string =>
   typeof value === 'string'
     ? value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)
@@ -125,6 +124,7 @@ export class NetworkRoom {
   private readonly options: NetworkRoomOptions;
   private readonly clients = new Map<Seat, ClientRecord>();
   private readonly tokens = new Map<string, Seat>();
+  private readonly store: RoomStore | null;
   private hostSeat: Seat = 'player1';
   private hosted = false;
   private gameStarted = false;
@@ -135,21 +135,27 @@ export class NetworkRoom {
   constructor(options: NetworkRoomOptions = {}) {
     this.options = options;
     this.roomCode = options.roomCode ?? makeRoomCode();
+    this.store = options.storePath ? new RoomStore(options.storePath) : null;
     this.loadPersisted();
   }
 
   private loadPersisted(): void {
-    const file = this.options.persistPath;
-    if (!file || !existsSync(file)) return;
+    if (!this.store) return;
     try {
-      const parsed = JSON.parse(
-        readFileSync(file, 'utf8'),
-      ) as Partial<PersistedRoom>;
+      const raw = this.store.read(this.roomCode);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<PersistedRoom>;
       if (
-        parsed.version !== 1 ||
+        (parsed.version !== 1 && parsed.version !== 2) ||
         typeof parsed.roomCode !== 'string' ||
         !Array.isArray(parsed.tokens)
       ) {
+        return;
+      }
+      if (parsed.roomCode !== this.roomCode) {
+        console.warn(
+          `[network] Комната ${this.roomCode} содержит чужой код ${parsed.roomCode}.`,
+        );
         return;
       }
       const gameStarted =
@@ -209,7 +215,11 @@ export class NetworkRoom {
           typeof token === 'string' &&
           (seat === 'player1' || seat === 'player2')
         ) {
-          this.tokens.set(token, seat);
+          // Старые комнаты хранили сырой токен; новые — только хеш.
+          this.tokens.set(
+            parsed.version === 1 ? hashToken(token) : token,
+            seat,
+          );
         }
       }
       if (
@@ -235,11 +245,10 @@ export class NetworkRoom {
   }
 
   private persist(): void {
-    const file = this.options.persistPath;
-    if (!file || !this.hosted) return;
+    if (!this.store || !this.hosted) return;
     try {
       const payload: PersistedRoom = {
-        version: 1,
+        version: 2,
         roomCode: this.roomCode,
         hostSeat: this.hostSeat,
         revision: this.revision,
@@ -253,10 +262,7 @@ export class NetworkRoom {
         tokens: [...this.tokens.entries()],
         savedAt: Date.now(),
       };
-      mkdirSync(path.dirname(file), { recursive: true });
-      const temporary = `${file}.tmp`;
-      writeFileSync(temporary, JSON.stringify(payload), 'utf8');
-      renameSync(temporary, file);
+      this.store.write(this.roomCode, JSON.stringify(payload));
     } catch (error) {
       console.error(
         '[network] Не удалось сохранить комнату:',
@@ -300,12 +306,14 @@ export class NetworkRoom {
   }
 
   close(): void {
+    if (this.closed) return;
     this.persist();
     this.closed = true;
     for (const client of this.clients.values()) {
       client.socket.close(1001, 'Server stopped');
     }
     this.clients.clear();
+    this.store?.close();
   }
 
   private send(socket: WebSocket, message: NetworkServerMessage): void {
@@ -476,7 +484,7 @@ export class NetworkRoom {
       return;
     }
     if (typeof message.token === 'string' && message.token) {
-      const seat = this.tokens.get(message.token);
+      const seat = this.tokens.get(hashToken(message.token));
       if (seat) {
         this.attachSeat(socket, seat, message.name, message.token);
         this.sendJoined(socket, seat, message.token);
@@ -510,7 +518,7 @@ export class NetworkRoom {
       return;
     }
     const token = typeof message.token === 'string' ? message.token : '';
-    const seat = this.tokens.get(token);
+    const seat = this.tokens.get(hashToken(token));
     if (!seat) {
       this.error(socket, 'bad-token', 'Сессия не найдена. Присоединитесь заново.');
       return;
@@ -536,10 +544,10 @@ export class NetworkRoom {
       }
     }
     const token =
-      existingToken && this.tokens.get(existingToken) === seat
+      existingToken && this.tokens.get(hashToken(existingToken)) === seat
         ? existingToken
         : makeToken();
-    this.tokens.set(token, seat);
+    this.tokens.set(hashToken(token), seat);
     this.clients.set(seat, {
       seat,
       token,

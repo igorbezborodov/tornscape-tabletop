@@ -1,6 +1,7 @@
 /**
- * Комната переживает перезапуск сервера: снимок и токены пишутся в JSON,
- * затем хост восстанавливает свою сторону и продолжает партию.
+ * Комната переживает перезапуск сервера: снимок и токены пишутся в SQLite,
+ * затем хост восстанавливает свою сторону и продолжает партию. Сырой токен
+ * в базе не хранится — только его SHA-256.
  */
 import { createServer } from 'node:http';
 import { rmSync } from 'node:fs';
@@ -8,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { useGameStore } from '../src/store/gameStore';
+import { RoomStore } from '../server/network/roomStore';
 import { attachNetworkServer } from '../server/network/ws';
 import {
   NETWORK_PROTOCOL_VERSION,
@@ -16,8 +18,13 @@ import {
 import { serializeState } from '../src/network/snapshot';
 import type { RosterUnitInput } from '../src/types/game';
 
-const persistPath = path.resolve('tmp', 'network-room-persistence-test.json');
-rmSync(persistPath, { force: true });
+const persistPath = path.resolve('tmp', 'network-room-persistence-test.sqlite');
+const removeStore = () => {
+  rmSync(persistPath, { force: true });
+  rmSync(`${persistPath}-wal`, { force: true });
+  rmSync(`${persistPath}-shm`, { force: true });
+};
+removeStore();
 
 const unit = (id: string, player: 'player1' | 'player2'): RosterUnitInput => ({
   id,
@@ -130,11 +137,12 @@ const openClient = async (port: number): Promise<TestClient> => {
   return { ws, waitFor };
 };
 
-const startServer = async () => {
+const startServer = async (roomCode?: string) => {
   const httpServer = createServer((_req, res) => res.end('ok'));
   const attached = attachNetworkServer(httpServer, {
     urls: () => ['http://127.0.0.1:test'],
-    persistPath,
+    storePath: persistPath,
+    roomCode,
   });
   await new Promise<void>(resolve => {
     httpServer.listen(0, '127.0.0.1', resolve);
@@ -173,7 +181,26 @@ try {
   first.attached.close();
   await new Promise<void>(resolve => first!.httpServer.close(() => resolve()));
 
-  second = await startServer();
+  const inspect = new RoomStore(persistPath);
+  const raw = inspect.read(joined.roomCode);
+  inspect.close();
+  if (!raw) throw new Error('Комната не попала в SQLite');
+  if (raw.includes(joined.token)) {
+    throw new Error('Сырой токен сохранён в базе');
+  }
+  const stored = JSON.parse(raw) as {
+    version?: number;
+    tokens?: Array<[string, string]>;
+  };
+  if (stored.version !== 2) {
+    throw new Error(`Неверная версия сохранения: ${stored.version}`);
+  }
+  const storedToken = stored.tokens?.[0]?.[0];
+  if (!storedToken || !/^[0-9a-f]{64}$/.test(storedToken)) {
+    throw new Error('В базе нет SHA-256 токена');
+  }
+
+  second = await startServer(joined.roomCode);
   if (!second.attached.room.info().hosted) {
     throw new Error('Комната не восстановилась как hosted');
   }
@@ -211,8 +238,7 @@ try {
       second!.httpServer.close(() => resolve()),
     );
   }
-  rmSync(persistPath, { force: true });
-  rmSync(`${persistPath}.tmp`, { force: true });
+  removeStore();
 }
 
 console.log('network-persistence-smoke: ok');

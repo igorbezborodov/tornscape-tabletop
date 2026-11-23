@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -8,6 +8,7 @@ import {
   type NetworkErrorCode,
   type NetworkRoomInfo,
 } from '../../src/network/protocol.js';
+import { migrateLegacyRooms, RoomStore } from './roomStore.js';
 
 type RoomRecord = {
   code: string;
@@ -19,7 +20,10 @@ type RoomRecord = {
 
 type RoomManagerOptions = {
   urls?: () => string[];
+  /** Каталог старых JSON-комнат; из него выполняется миграция. */
   roomsDir?: string;
+  /** SQLite-файл комнат; по умолчанию рядом с roomsDir. */
+  storePath?: string;
   /** Общий пароль комнат; пусто — без пароля. */
   password?: string;
 };
@@ -46,11 +50,17 @@ export class RoomManager {
   private readonly options: RoomManagerOptions;
   private readonly rooms = new Map<string, RoomRecord>();
   private readonly attempts = new Map<string, { count: number; resetAt: number }>();
+  private readonly store: RoomStore;
   private wss: WebSocketServer | null = null;
   private idleTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: RoomManagerOptions = {}) {
     this.options = options;
+    this.store = new RoomStore(this.storePath);
+    const migrated = migrateLegacyRooms(this.store, this.roomsDir);
+    if (migrated > 0) {
+      console.log(`[network] Перенесено комнат из JSON: ${migrated}.`);
+    }
   }
 
   attach(server: Server): void {
@@ -81,15 +91,7 @@ export class RoomManager {
   }
 
   savedRooms(): string[] {
-    const dir = this.roomsDir;
-    if (!existsSync(dir)) return [];
-    try {
-      return readdirSync(dir)
-        .filter(file => file.endsWith('.json'))
-        .map(file => file.slice(0, -'.json'.length).toUpperCase());
-    } catch {
-      return [];
-    }
+    return this.store.codes();
   }
 
   close(): void {
@@ -107,14 +109,15 @@ export class RoomManager {
     }
     this.rooms.clear();
     this.wss?.close();
+    this.store.close();
   }
 
   private get roomsDir(): string {
     return this.options.roomsDir ?? path.join(process.cwd(), 'data', 'network-rooms');
   }
 
-  private roomPersistPath(code: string): string {
-    return path.join(this.roomsDir, `${code}.json`);
+  private get storePath(): string {
+    return this.options.storePath ?? `${this.roomsDir}.sqlite`;
   }
 
   private errorMessage(
@@ -223,13 +226,10 @@ export class RoomManager {
         parsed.type === 'createLobby' || parsed.type === 'host';
       let code = normalizeRoomCode(parsed.roomCode);
       if (isCreate) {
-        if (!code || this.rooms.has(code) || existsSync(this.roomPersistPath(code))) {
+        if (!code || this.rooms.has(code) || this.store.has(code)) {
           do {
             code = makeRoomCode();
-          } while (
-            this.rooms.has(code) ||
-            existsSync(this.roomPersistPath(code))
-          );
+          } while (this.rooms.has(code) || this.store.has(code));
         }
       } else if (!code) {
         client.send(
@@ -238,7 +238,7 @@ export class RoomManager {
         client.close();
         return;
       }
-      if (!isCreate && !this.rooms.has(code) && !existsSync(this.roomPersistPath(code))) {
+      if (!isCreate && !this.rooms.has(code) && !this.store.has(code)) {
         client.send(
           this.errorMessage(
             'not-hosted',
@@ -322,7 +322,7 @@ export class RoomManager {
   private async ensureRoom(code: string): Promise<RoomRecord | null> {
     const existing = this.rooms.get(code);
     if (existing) return existing;
-    const persistPath = this.roomPersistPath(code);
+    const storePath = this.storePath;
     const workerPath = path.join(process.cwd(), 'room-worker.mjs');
     const tsxPath = path.join(
       process.cwd(),
@@ -342,8 +342,8 @@ export class RoomManager {
       return null;
     }
     const args = bundled
-      ? [workerPath, code, persistPath]
-      : [tsxPath, sourcePath, code, persistPath];
+      ? [workerPath, code, storePath]
+      : [tsxPath, sourcePath, code, storePath];
     const child = spawn(process.execPath, args, {
       cwd: process.cwd(),
       env: process.env,
