@@ -127,6 +127,8 @@ const NetworkPanel = () => {
     shownUrls[0] ??
     '';
   const hostReady = Boolean(info?.hosted);
+  const joiningOwnServer = address.trim().length === 0;
+  const localGameMissing = joiningOwnServer && info !== null && !hostReady;
 
   const copyInvite = async () => {
     if (!guestUrl) return;
@@ -318,21 +320,20 @@ const NetworkPanel = () => {
                   guestName.trim() || undefined,
                 )
               }
-              disabled={info !== null && !hostReady}
+              disabled={localGameMissing}
               style={{
                 ...buttonStyle(),
                 width: '100%',
-                opacity: info !== null && !hostReady ? 0.55 : 1,
-                cursor:
-                  info !== null && !hostReady ? 'not-allowed' : 'pointer',
+                opacity: localGameMissing ? 0.55 : 1,
+                cursor: localGameMissing ? 'not-allowed' : 'pointer',
               }}
             >
               Присоединиться
             </button>
-            {info !== null && !hostReady && (
+            {localGameMissing && (
               <div style={{ opacity: 0.65, marginTop: 6, fontSize: 12 }}>
-                Хост ещё не создал игру. Как только он нажмёт «Создать игру»,
-                кнопка станет доступна.
+                На этом сервере пока нет игры. Если игра запущена на другом
+                компьютере, введите его IP в поле выше.
               </div>
             )}
           </div>
