@@ -5,9 +5,10 @@
 import express from "express";
 import cors from "cors";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer as createHttpServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { prisma } from "./prisma.js";
@@ -31,14 +32,23 @@ const PORT = Number(process.env["PORT"] ?? 3001); // Отдельный порт
 const HOST = process.env["HOST"]?.trim() || undefined;
 const OPEN_BROWSER = process.env["OPEN_BROWSER"] === "1";
 const NETWORK_MODE = process.env["NETWORK_MODE"] === "1";
+const TLS_CERT = process.env["TLS_CERT"]?.trim();
+const TLS_KEY = process.env["TLS_KEY"]?.trim();
+const TLS_ENABLED = Boolean(
+  TLS_CERT && TLS_KEY && existsSync(TLS_CERT) && existsSync(TLS_KEY),
+);
+const TLS_OPTIONS = TLS_ENABLED
+  ? { cert: readFileSync(TLS_CERT!), key: readFileSync(TLS_KEY!) }
+  : undefined;
 type AttachedNetwork = { info(): NetworkRoomInfo; close(): void };
 let networkRoom: AttachedNetwork | null = null;
-const lanUrls = (port: number): string[] => {
-  const urls = new Set<string>([`http://127.0.0.1:${port}`]);
+const lanUrls = (port: number, secure = false): string[] => {
+  const protocol = secure ? "https" : "http";
+  const urls = new Set<string>([`${protocol}://127.0.0.1:${port}`]);
   for (const entries of Object.values(networkInterfaces())) {
     for (const entry of entries ?? []) {
       if (entry.family !== "IPv4" || entry.internal) continue;
-      urls.add(`http://${entry.address}:${port}`);
+      urls.add(`${protocol}://${entry.address}:${port}`);
     }
   }
   return [...urls];
@@ -65,7 +75,7 @@ app.get("/api/network/info", (_req, res) => {
       phase: "empty",
       roomCode: "",
       seats: { player1: false, player2: false },
-      urls: NETWORK_MODE ? lanUrls(PORT) : [],
+      urls: NETWORK_MODE ? lanUrls(PORT, TLS_ENABLED) : [],
     },
   );
 });
@@ -966,20 +976,24 @@ const openBrowser = (url: string) => {
 };
 
 // Запуск сервера
-const server = createServer(app);
+const server = TLS_ENABLED
+  ? createHttpsServer(TLS_OPTIONS!, app)
+  : createHttpServer(app);
 
 server.once("listening", () => {
   const address = server.address();
   const actualPort =
     typeof address === "object" && address !== null ? address.port : PORT;
   const openHost = HOST && HOST !== "0.0.0.0" ? HOST : "localhost";
-  const url = `http://${openHost}:${actualPort}`;
+  const protocol = TLS_ENABLED ? "https" : "http";
+  const wsProtocol = TLS_ENABLED ? "wss" : "ws";
+  const url = `${protocol}://${openHost}:${actualPort}`;
   console.log(`Сервер запущен на ${url}`);
   if (NETWORK_MODE) {
     console.log(
-      `Сетевой режим: ws://${openHost}:${actualPort}/ws, менеджер нескольких комнат`,
+      `Сетевой режим: ${wsProtocol}://${openHost}:${actualPort}/ws, менеджер нескольких комнат`,
     );
-    for (const lanUrl of lanUrls(actualPort)) {
+    for (const lanUrl of lanUrls(actualPort, TLS_ENABLED)) {
       console.log(`  для гостя: ${lanUrl}`);
     }
   }
@@ -992,8 +1006,9 @@ const startServer = async (): Promise<void> => {
   if (NETWORK_MODE) {
     const { attachRoomManager } = await import("./network/manager.js");
     networkRoom = attachRoomManager(server, {
-      urls: () => lanUrls(PORT),
+      urls: () => lanUrls(PORT, TLS_ENABLED),
       roomsDir: path.join(process.cwd(), 'data', 'network-rooms'),
+      password: process.env.NETWORK_PASSWORD?.trim() || undefined,
     });
   }
   if (HOST) {

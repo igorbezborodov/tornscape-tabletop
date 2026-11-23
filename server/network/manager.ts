@@ -19,6 +19,8 @@ type RoomRecord = {
 type RoomManagerOptions = {
   urls?: () => string[];
   roomsDir?: string;
+  /** Общий пароль комнат; пусто — без пароля. */
+  password?: string;
 };
 
 const makeRoomCode = (): string => {
@@ -42,6 +44,7 @@ const normalizeRoomCode = (value: unknown): string =>
 export class RoomManager {
   private readonly options: RoomManagerOptions;
   private readonly rooms = new Map<string, RoomRecord>();
+  private readonly attempts = new Map<string, { count: number; resetAt: number }>();
   private wss: WebSocketServer | null = null;
 
   constructor(options: RoomManagerOptions = {}) {
@@ -54,8 +57,8 @@ export class RoomManager {
       path: '/ws',
       maxPayload: 8 * 1024 * 1024,
     });
-    this.wss.on('connection', client => {
-      this.onConnection(client);
+    this.wss.on('connection', (client, request) => {
+      this.onConnection(client, request.socket.remoteAddress ?? 'unknown');
     });
   }
 
@@ -118,7 +121,7 @@ export class RoomManager {
     });
   }
 
-  private onConnection(client: WebSocket): void {
+  private onConnection(client: WebSocket, address: string): void {
     let first = true;
     const queued: Array<string | Buffer> = [];
     let forwarded = false;
@@ -162,15 +165,46 @@ export class RoomManager {
         return;
       }
       first = false;
+      const now = Date.now();
+      const attempt = this.attempts.get(address);
+      if (!attempt || attempt.resetAt <= now) {
+        this.attempts.set(address, { count: 1, resetAt: now + 60_000 });
+      } else {
+        attempt.count += 1;
+        if (attempt.count > 30) {
+          client.send(
+            this.errorMessage(
+              'rate-limit',
+              'Слишком много попыток подключения. Подождите минуту.',
+            ),
+          );
+          client.close();
+          return;
+        }
+      }
       let parsed: {
         type?: string;
         protocol?: number;
         roomCode?: unknown;
+        password?: unknown;
       };
       try {
         parsed = JSON.parse(data.toString()) as typeof parsed;
       } catch {
         client.send(this.errorMessage('bad-message', 'Ожидался JSON.'));
+        client.close();
+        return;
+      }
+      if (
+        this.options.password &&
+        parsed.password !== this.options.password
+      ) {
+        client.send(
+          this.errorMessage(
+            'unauthorized',
+            'Неверный пароль сетевой комнаты.',
+          ),
+        );
         client.close();
         return;
       }

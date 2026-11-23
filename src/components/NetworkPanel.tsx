@@ -93,6 +93,7 @@ const NetworkPanel = () => {
   const [scenario, setScenario] = useState<ScenarioId>('meetingEngagement');
   const [hazard, setHazard] = useState<HazardTerrainChoice>('none');
   const [formatPoints, setFormatPoints] = useState(200);
+  const [password, setPassword] = useState('');
   const [collapsed, setCollapsed] = useState(false);
   const [info, setInfo] = useState<{
     hosted: boolean;
@@ -227,6 +228,14 @@ const NetworkPanel = () => {
               </option>
             ))}
           </select>
+          <input
+            style={inputStyle}
+            type="password"
+            value={password}
+            onChange={event => setPassword(event.target.value)}
+            placeholder="пароль сервера (если задан)"
+            autoComplete="off"
+          />
           <button
             type="button"
             onClick={() =>
@@ -234,6 +243,7 @@ const NetworkPanel = () => {
                 scenario,
                 hazard,
                 formatPoints,
+                password: password || undefined,
               })
             }
             style={{
@@ -282,9 +292,19 @@ const NetworkPanel = () => {
               autoComplete="off"
               maxLength={8}
             />
+            <input
+              style={inputStyle}
+              type="password"
+              value={password}
+              onChange={event => setPassword(event.target.value)}
+              placeholder="пароль сервера (если задан)"
+              autoComplete="off"
+            />
             <button
               type="button"
-              onClick={() => joinGame(address, code)}
+              onClick={() =>
+                joinGame(address, code, password || undefined)
+              }
               style={{ ...buttonStyle(), width: '100%' }}
             >
               Войти в комнату

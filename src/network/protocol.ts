@@ -62,6 +62,7 @@ export type NetworkJoinMessage = {
   roomCode: string;
   name?: string;
   token?: string;
+  password?: string;
 };
 
 export type NetworkCreateLobbyMessage = {
@@ -71,6 +72,7 @@ export type NetworkCreateLobbyMessage = {
   hazard: HazardTerrainChoice;
   formatPoints: number;
   seat?: PlayerId;
+  password?: string;
 };
 
 export type NetworkReadyRosterMessage = {
@@ -97,6 +99,7 @@ export type NetworkResumeMessage = {
   protocol: number;
   roomCode: string;
   token: string;
+  password?: string;
 };
 
 export type NetworkCommandMessage = {
@@ -204,6 +207,8 @@ export type NetworkErrorCode =
   | 'bad-room'
   | 'room-full'
   | 'bad-token'
+  | 'unauthorized'
+  | 'rate-limit'
   | 'not-seated'
   | 'not-your-turn'
   | 'unknown-action'

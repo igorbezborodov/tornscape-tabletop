@@ -75,15 +75,32 @@ const httpServer = createServer((_req, res) => res.end('ok'));
 const manager = attachRoomManager(httpServer, {
   urls: () => ['http://127.0.0.1:test'],
   roomsDir,
+  password: 'secret',
 });
 await new Promise<void>(resolve =>
   httpServer.listen(0, '127.0.0.1', resolve),
 );
 const port = (httpServer.address() as AddressInfo).port;
+let bad: Client | null = null;
 let a: Client | null = null;
 let b: Client | null = null;
 let c: Client | null = null;
 try {
+  bad = await open(port);
+  bad.ws.send(
+    JSON.stringify({
+      type: 'createLobby',
+      protocol: NETWORK_PROTOCOL_VERSION,
+      scenario: 'meetingEngagement',
+      hazard: 'none',
+      formatPoints: 200,
+    }),
+  );
+  const denied = await bad.waitFor('error');
+  if (denied.code !== 'unauthorized') {
+    throw new Error(`Комната без пароля не отклонена: ${denied.code}`);
+  }
+  bad.ws.close();
   a = await open(port);
   a.ws.send(
     JSON.stringify({
@@ -92,6 +109,7 @@ try {
       scenario: 'meetingEngagement',
       hazard: 'none',
       formatPoints: 200,
+      password: 'secret',
     }),
   );
   const first = await a.waitFor('joined');
@@ -107,6 +125,7 @@ try {
       scenario: 'meetingEngagement',
       hazard: 'none',
       formatPoints: 200,
+      password: 'secret',
     }),
   );
   const second = await b.waitFor('joined');
@@ -123,6 +142,7 @@ try {
       type: 'join',
       protocol: NETWORK_PROTOCOL_VERSION,
       roomCode: first.roomCode,
+      password: 'secret',
     }),
   );
   const joined = await c.waitFor('joined');
@@ -142,6 +162,7 @@ try {
     `network-manager-smoke: комнаты ${first.roomCode} и ${second.roomCode}`,
   );
 } finally {
+  bad?.ws.close();
   a?.ws.close();
   b?.ws.close();
   c?.ws.close();
