@@ -25,6 +25,7 @@ export const attachNetworkServer = (
     server,
     path: '/ws',
     maxPayload: 8 * 1024 * 1024,
+    perMessageDeflate: { threshold: 1024 },
   });
   wss.on('connection', socket => {
     room.attach(socket);

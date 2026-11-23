@@ -14,6 +14,7 @@ type RoomRecord = {
   port: number;
   child: ChildProcess;
   sockets: Set<WebSocket>;
+  lastActivity: number;
 };
 
 type RoomManagerOptions = {
@@ -46,6 +47,7 @@ export class RoomManager {
   private readonly rooms = new Map<string, RoomRecord>();
   private readonly attempts = new Map<string, { count: number; resetAt: number }>();
   private wss: WebSocketServer | null = null;
+  private idleTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: RoomManagerOptions = {}) {
     this.options = options;
@@ -56,14 +58,17 @@ export class RoomManager {
       server,
       path: '/ws',
       maxPayload: 8 * 1024 * 1024,
+      perMessageDeflate: { threshold: 1024 },
     });
+    this.idleTimer = setInterval(() => this.closeIdleRooms(), 60_000);
     this.wss.on('connection', (client, request) => {
       this.onConnection(client, request.socket.remoteAddress ?? 'unknown');
     });
   }
 
   info(): NetworkRoomInfo {
-    const codes = [...this.rooms.keys()];
+    const active = [...this.rooms.keys()];
+    const codes = [...new Set([...active, ...this.savedRooms()])];
     return {
       network: true,
       hosted: codes.length > 0,
@@ -71,6 +76,7 @@ export class RoomManager {
       roomCode: codes[0] ?? '',
       seats: { player1: false, player2: false },
       urls: this.options.urls?.() ?? [],
+      rooms: codes,
     };
   }
 
@@ -87,6 +93,8 @@ export class RoomManager {
   }
 
   close(): void {
+    if (this.idleTimer) clearInterval(this.idleTimer);
+    this.idleTimer = null;
     for (const room of this.rooms.values()) {
       for (const client of room.sockets) {
         try {
@@ -160,6 +168,7 @@ export class RoomManager {
           ? Buffer.concat(raw)
           : Buffer.from(raw);
       if (!first) {
+        if (record) record.lastActivity = Date.now();
         if (!forwarded) queued.push(data);
         else forward(data);
         return;
@@ -250,8 +259,11 @@ export class RoomManager {
           return;
         }
         record = room;
+        record.lastActivity = Date.now();
         record.sockets.add(client);
-        upstream = new WebSocket(`ws://127.0.0.1:${room.port}/ws`);
+        upstream = new WebSocket(`ws://127.0.0.1:${room.port}/ws`, {
+          perMessageDeflate: true,
+        });
         const pending = [data, ...queued];
         upstream.once('open', () => {
           if (closed) return;
@@ -259,6 +271,7 @@ export class RoomManager {
           // Сначала подписываемся на ответы воркера, потом отправляем
           // createLobby/join: joined может прийти мгновенно и потеряться.
           upstream?.on('message', incoming => {
+            if (record) record.lastActivity = Date.now();
             if (client.readyState === WebSocket.OPEN) client.send(incoming);
           });
           upstream?.on('close', cleanup);
@@ -281,6 +294,16 @@ export class RoomManager {
 
     client.on('message', onMessage);
     client.on('close', cleanup);
+  }
+
+  private closeIdleRooms(): void {
+    const now = Date.now();
+    for (const [code, room] of this.rooms) {
+      if (now - room.lastActivity < 30 * 60_000) continue;
+      console.log(`[network] Комната ${code} давно неактивна — сохраняю и останавливаю.`);
+      room.child.kill('SIGTERM');
+      this.rooms.delete(code);
+    }
   }
 
   private async ensureRoom(code: string): Promise<RoomRecord | null> {
@@ -319,6 +342,7 @@ export class RoomManager {
       port: 0,
       child,
       sockets: new Set(),
+      lastActivity: Date.now(),
     };
     const port = await new Promise<number>((resolve, reject) => {
       let buffer = '';

@@ -31,7 +31,8 @@
     "browser:shot": "node scripts/browser.mjs screenshot",
     "postinstall": "prisma skills sync || exit 0",
     "ui:smoke": "node scripts/ui-smoke.mjs",
-    "actions:audit": "tsx scripts/action-audit.ts"
+    "actions:audit": "tsx scripts/action-audit.ts",
+    "network:ui:smoke": "node scripts/network-ui-smoke.mjs"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.10.1",

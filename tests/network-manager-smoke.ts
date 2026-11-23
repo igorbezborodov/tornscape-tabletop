@@ -158,6 +158,10 @@ try {
   if (!saved.includes(first.roomCode) || !saved.includes(second.roomCode)) {
     throw new Error(`Сохранённые комнаты не найдены: ${saved.join(', ')}`);
   }
+  const listed = manager.info().rooms ?? [];
+  if (!listed.includes(first.roomCode) || !listed.includes(second.roomCode)) {
+    throw new Error(`Список комнат не совпадает: ${listed.join(', ')}`);
+  }
   console.log(
     `network-manager-smoke: комнаты ${first.roomCode} и ${second.roomCode}`,
   );

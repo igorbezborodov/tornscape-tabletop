@@ -223,4 +223,6 @@ export type NetworkRoomInfo = {
   roomCode: string;
   seats: Record<PlayerId, boolean>;
   urls: string[];
+  /** Активные и сохранённые комнаты (для экрана входа). */
+  rooms?: string[];
 };

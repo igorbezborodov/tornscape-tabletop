@@ -89,7 +89,12 @@ const NetworkPanel = () => {
     clearError,
   } = useNetworkStore();
   const [address, setAddress] = useState('');
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(
+    () =>
+      new URLSearchParams(window.location.search)
+        .get('room')
+        ?.toUpperCase() ?? '',
+  );
   const [scenario, setScenario] = useState<ScenarioId>('meetingEngagement');
   const [hazard, setHazard] = useState<HazardTerrainChoice>('none');
   const [formatPoints, setFormatPoints] = useState(200);
@@ -100,6 +105,7 @@ const NetworkPanel = () => {
     roomCode: string;
     urls: string[];
     seats: Record<PlayerId, boolean>;
+    rooms?: string[];
   } | null>(null);
   const [saved] = useState<SavedSessionInfo | null>(() =>
     savedSessionInfo(),
@@ -129,8 +135,10 @@ const NetworkPanel = () => {
   const guestUrls = shownUrls.filter(url => !url.includes('127.0.0.1'));
 
   const copyInvite = async () => {
+    const base = guestUrls[0] ?? 'http://127.0.0.1:3417';
+    const invite = `${base.replace(/\/+$/, '')}/?room=${shownCode || ''}`;
     const text = [
-      `Tornscape: ${guestUrls[0] ?? 'адрес сервера'}`,
+      `Tornscape: ${invite}`,
       `код комнаты: ${shownCode || '—'}`,
     ].join('\n');
     try {
@@ -311,15 +319,42 @@ const NetworkPanel = () => {
             </button>
           </div>
 
-          {info?.hosted && (
-            <div style={{ marginTop: 8, fontSize: 12, opacity: 0.8 }}>
-              На этом сервере уже создана комната{info.roomCode ? ` ${info.roomCode}` : ''}.
+          {(info?.rooms?.length ?? 0) > 0 && (
+            <div style={{ marginTop: 8, fontSize: 12, opacity: 0.85 }}>
+              Комнаты на сервере:{' '}
+              {info!.rooms!.map(room => (
+                <button
+                  key={room}
+                  type="button"
+                  onClick={() => setCode(room)}
+                  style={{
+                    margin: 2,
+                    padding: '2px 7px',
+                    borderRadius: 999,
+                    border: '1px solid #55708a',
+                    background: '#33506d',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    fontSize: 12,
+                  }}
+                >
+                  {room}
+                </button>
+              ))}
             </div>
           )}
           {guestUrls.length > 0 && (
             <div style={infoStyle}>
               Гостю: {guestUrls[0]}
-              {shownCode ? <div>код: {shownCode}</div> : null}
+              {shownCode ? (
+                <div>
+                  код: {shownCode}
+                  <div>
+                    ссылка:{' '}
+                    {`${guestUrls[0].replace(/\/+$/, '')}/?room=${shownCode}`}
+                  </div>
+                </div>
+              ) : null}
             </div>
           )}
         </>

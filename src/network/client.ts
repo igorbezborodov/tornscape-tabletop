@@ -645,6 +645,7 @@ export const fetchNetworkInfo = async (): Promise<{
   roomCode: string;
   urls: string[];
   seats: Record<PlayerId, boolean>;
+  rooms?: string[];
 } | null> => {
   try {
     const response = await fetch('/api/network/info', {
@@ -656,6 +657,7 @@ export const fetchNetworkInfo = async (): Promise<{
       roomCode: string;
       urls: string[];
       seats: Record<PlayerId, boolean>;
+      rooms?: string[];
     };
   } catch {
     return null;
