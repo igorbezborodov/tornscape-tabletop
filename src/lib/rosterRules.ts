@@ -1423,6 +1423,7 @@ const DEFENSE_ARCS: Record<string, DefenseArcs> = {
   altar_coloss: { front: 2, left: 2, right: 2, rear: 1 },
   void_walker_hammer: { front: 3, left: 2, right: 2, rear: 1 },
   void_walker_flamethrower: { front: 3, left: 2, right: 2, rear: 1 },
+  tir_rakib_tower: { front: 2, left: 2, right: 2, rear: 2 },
 };
 
 /** Арки Защиты по слагу карты (для тестов и панелей карточки). */
@@ -1435,6 +1436,7 @@ const TECHNIQUE_UNITS = new Set([
   'altar_coloss',
   'void_walker_hammer',
   'void_walker_flamethrower',
+  'tir_rakib_tower',
 ]);
 
 const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {

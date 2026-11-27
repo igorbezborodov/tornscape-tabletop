@@ -1,6 +1,6 @@
 {
   "source": "https://armybuilder.torn-world.com",
-  "scrapedAt": "2026-11-21T05:47:14.567Z",
+  "scrapedAt": "2026-11-27T11:21:08.720Z",
   "formats": [
     {
       "id": 3,
@@ -6630,6 +6630,58 @@
                   "image": "https://assets.torn-world.com/images/units/tur_ramhas_shields.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/tur_ramhas_shields.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/tur_ramhas_shields.webp"
+                },
+                {
+                  "id": 287,
+                  "techName": "karib_saah_cannon",
+                  "name": "Кариб-Саах со световой пушкой",
+                  "limit": 2,
+                  "pointCost": 48,
+                  "weight": 48,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/karib_saah_cannon.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/karib_saah_cannon.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/karib_saah_cannon.webp"
+                },
+                {
+                  "id": 288,
+                  "techName": "saah_cannon",
+                  "name": "Саах со световой пушкой",
+                  "limit": 2,
+                  "pointCost": 44,
+                  "weight": 44,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/saah_cannon.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/saah_cannon.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/saah_cannon.webp"
+                },
+                {
+                  "id": 290,
+                  "techName": "tir_rakib_tower",
+                  "name": "Тир-Ракиб",
+                  "limit": 1,
+                  "pointCost": 80,
+                  "weight": 80,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/tir_rakib_tower.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/tir_rakib_tower.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/tir_rakib_tower.webp"
+                },
+                {
+                  "id": 289,
+                  "techName": "saah_sniper_rifle",
+                  "name": "Саах со световой винтовкой",
+                  "limit": 2,
+                  "pointCost": 41,
+                  "weight": 41,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/saah_sniper_rifle.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/saah_sniper_rifle.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/saah_sniper_rifle.webp"
                 }
               ],
               "spells": [
@@ -7315,6 +7367,58 @@
                   "image": "https://assets.torn-world.com/images/units/hakif_unit.webp",
                   "cardImage": "https://assets.torn-world.com/images/cards/units/hakif_unit.webp",
                   "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/hakif_unit.webp"
+                },
+                {
+                  "id": 287,
+                  "techName": "karib_saah_cannon",
+                  "name": "Кариб-Саах со световой пушкой",
+                  "limit": 3,
+                  "pointCost": 48,
+                  "weight": 48,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/karib_saah_cannon.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/karib_saah_cannon.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/karib_saah_cannon.webp"
+                },
+                {
+                  "id": 288,
+                  "techName": "saah_cannon",
+                  "name": "Саах со световой пушкой",
+                  "limit": 3,
+                  "pointCost": 44,
+                  "weight": 44,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/saah_cannon.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/saah_cannon.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/saah_cannon.webp"
+                },
+                {
+                  "id": 290,
+                  "techName": "tir_rakib_tower",
+                  "name": "Тир-Ракиб",
+                  "limit": 2,
+                  "pointCost": 80,
+                  "weight": 80,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/tir_rakib_tower.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/tir_rakib_tower.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/tir_rakib_tower.webp"
+                },
+                {
+                  "id": 289,
+                  "techName": "saah_sniper_rifle",
+                  "name": "Саах со световой винтовкой",
+                  "limit": 3,
+                  "pointCost": 41,
+                  "weight": 41,
+                  "requires": [],
+                  "uniqKey": null,
+                  "image": "https://assets.torn-world.com/images/units/saah_sniper_rifle.webp",
+                  "cardImage": "https://assets.torn-world.com/images/cards/units/saah_sniper_rifle.webp",
+                  "cardBackImage": "https://assets.torn-world.com/images/cards/units/back_images/saah_sniper_rifle.webp"
                 }
               ],
               "spells": [
@@ -13578,17 +13682,6 @@
                 }
               ],
               "spells": [
-                {
-                  "id": 92,
-                  "techName": "boyd",
-                  "name": "boyd",
-                  "limit": 1,
-                  "domains": [
-                    "destruction"
-                  ],
-                  "weight": 0,
-                  "image": "https://assets.torn-world.com/images/spells/boyd.webp"
-                },
                 {
                   "id": 2,
                   "techName": "hellfire",

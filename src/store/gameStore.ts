@@ -2624,6 +2624,16 @@ const abilityCoverHexsonsFor = (state: GameState, target: Unit): Set<string> => 
 };
 
 export const canSeeInState = (state: GameState, attacker: Unit, target: Unit) => {
+  // «Высокий» игнорирует Укрытие и сам открыт как цель: для видимости
+  // такие миниатюры всегда видны.
+  if (hasAbility(attacker, 'ВЫСОКИЙ') || hasAbility(target, 'ВЫСОКИЙ')) {
+    return {
+      visible: true,
+      hidden: false,
+      inBlindZone: false,
+      inDefenderBlindZone: false,
+    };
+  }
   const extraCovers = abilityCoverHexsonsFor(state, target);
   for (const charge of state.smokeCharges) {
     extraCovers.add(
@@ -28313,6 +28323,65 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
+    // «Высокий» может стрелять из смежного боя, но объявление такой
+    // Дистанционной Атаки провоцирует Свободные Атаки от смежных врагов
+    // до выбора цели.
+    if (
+      tile.kind === 'rangedAttack' &&
+      hasAbility(unit, 'ВЫСОКИЙ') &&
+      !unit.underground &&
+      !options?.skipFreeAttacks &&
+      !options?.freeAttackDecisions
+    ) {
+      const highEnemies = adjacentEnemies(state, unit);
+      if (highEnemies.length > 0) {
+        const opportunities = highEnemies.flatMap(enemy => {
+          if (!canPerformFreeAttack(state, enemy, unit.id, unit)) return [];
+          const tiles = freeAttackChoicesFor(state, enemy, unit);
+          if (tiles.length === 0) return [];
+          return [
+            {
+              key: enemy.id,
+              attackerId: enemy.id,
+              attackerName: enemy.name,
+              attackerPlayer: enemy.player,
+              targetId: unit.id,
+              targetName: unit.name,
+              targetPosition: unit.position,
+              reason: `заявлено «${tile.name}»`,
+              tiles: tiles.map(item => ({
+                id: item.tile.id,
+                name: item.tile.name,
+              })),
+            },
+          ];
+        });
+        if (opportunities.length > 0) {
+          set({
+            pendingFreeAttackPlan: {
+              kind: 'action',
+              player: opportunities[0]!.attackerPlayer,
+              opportunities,
+              decisions: Object.fromEntries(
+                opportunities.map(item => [item.key, true]),
+              ),
+              order: opportunities.map(item => item.key),
+              tileChoices: Object.fromEntries(
+                opportunities.map(item => [item.key, item.tiles[0]!.id]),
+              ),
+              defenderEvasion: false,
+              resume: { kind: 'action', actionId: tile.id },
+            },
+          });
+          log(
+            `Свободные Атаки перед «${tile.name}»: противник решает, какие атаки объявить.`,
+            'Шаг 6',
+          );
+          return;
+        }
+      }
+    }
+
     if (isAttackAction(tile)) {
       const noDamage = Boolean(tile.noDamageAttack);
       const enemies = deployedUnits(state.units).filter(
@@ -28322,9 +28391,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         tile.kind === 'meleeAttack' || tile.kind === 'counterAttack' ? 'melee' : 'ranged';
       // Дистанционная Атака при смежном враге запрещена. «Штурмовое»
       // действие — исключение, но и оно может стрелять только по смежным
-      // вражеским Миниатюрам.
+      // вражеским Миниатюрам. «Высокий» стреляет как обычно, но получает
+      // Свободные Атаки до выбора цели (окно выше).
       const adjacentEnemy =
         tile.kind === 'rangedAttack' &&
+        !hasAbility(unit, 'ВЫСОКИЙ') &&
         enemies.some(enemy => unitsAdjacent(unit, enemy, state.hexsonCenters));
       const reflector = opticalReflectorFor(state, unit, tile);
 

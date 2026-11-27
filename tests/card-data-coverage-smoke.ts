@@ -47,9 +47,9 @@ if (aliased !== Object.keys(CARD_SLUG_ALIASES).length) {
     `Использовано алиасов ${aliased}, объявлено ${Object.keys(CARD_SLUG_ALIASES).length}`,
   );
 }
-if (direct + aliased !== 274) {
+if (direct + aliased !== 278) {
   throw new Error(
-    `Ожидалось 274 юнита каталога, получено ${direct + aliased}`,
+    `Ожидалось 278 юнитов каталога, получено ${direct + aliased}`,
   );
 }
 

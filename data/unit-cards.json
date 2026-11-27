@@ -1,6 +1,6 @@
 {
   "source": "https://assets.torn-world.com/images/cards/units/<slug>.webp (+ back_images)",
-  "generatedAt": "2026-10-26T13:05:51.407Z",
+  "generatedAt": "2026-11-27T11:26:09.239Z",
   "units": [
     {
       "slug": "swordsman",
@@ -40285,6 +40285,668 @@
         "ПОДНЯТЬ НА ПЛАТФОРМУ: one infantry (not large) ally within 1 hexson or on the platform; the left hexagon prints no range value.",
         "ВЫСОКАЯ ПЛАТФОРМА (I) is banner-only; level I carries one infantry ally.",
         "No size keyword printed; big follows from the howdah platform and the 17-HP / 1-2 movement profile."
+      ]
+    },
+    {
+      "slug": "saah_cannon",
+      "catalogName": "Саах со световой пушкой",
+      "name": "Саах со световой пушкой",
+      "health": 5,
+      "defenseDice": 1,
+      "agilityDice": 2,
+      "moveStep": 3,
+      "moveRun": 7,
+      "size": "infantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "СВЕТОВОЙ ЗАЛП",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 2,
+          "damageType": null,
+          "pool": {
+            "attack": 3,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Атака по региону",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "СВЕТОВОЙ ПИСТОЛЬ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 1,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Штурмовое",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "СВЕТОВОЙ ПИСТОЛЬ",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": 2,
+          "damage": 1,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Штурмовое",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты",
+            "+1 Кубик Ловкости"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ХАДИР-АЙН: ОПТИЧЕСКИЙ МАНИПУЛЯТОР - УР.2",
+          "text": "В начале активации может заявить совместную активацию с союзником с правилом Оптический Контролер в пределах 3 Гексонов значок Гексона: в этом случае одна из этих моделей на ваш выбор имеет на 1 Маркер Времени меньше, а также действия этого союзника с правилом Контроль получают +1 чёрный кубик и +1 зелёный кубик."
+        },
+        {
+          "name": "ХАДИР-АЙН: ГЕНЕРАТОР МИРАЖА - УРОВЕНЬ 1",
+          "text": "Если становится целью Атаки, то враг уменьшает количество зелёный кубик на 1."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Альб",
+        "Дома Галиата",
+        "Стрелок",
+        "Световое"
+      ],
+      "notes": [
+        "Profile: white 1 defense, green 2 agility, red 5 health, move 3 / run 7.",
+        "Both attack dice are light attacks: damage type left null, property «Световое» added.",
+        "СВЕТОВОЙ ЗАЛП has range 4, area-region property and pool 3/1/2; СВЕТОВОЙ ПИСТОЛЬ has range 2, assault and pool 2/1/2.",
+        "Back repeats the pistol as a reaction and has Концентрация, Защита, Исследовать and Взять.",
+        "Faith emblem is the gold creation medallion."
+      ]
+    },
+    {
+      "slug": "karib_saah_cannon",
+      "catalogName": "Кариб-Саах со световой пушкой",
+      "name": "Кариб-Саах со световой пушкой",
+      "health": 5,
+      "defenseDice": 2,
+      "agilityDice": 2,
+      "moveStep": 3,
+      "moveRun": 6,
+      "size": "infantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "СВЕТОВОЙ ЗАЛП",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 2,
+          "damageType": null,
+          "pool": {
+            "attack": 3,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Атака по региону",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "СВЕТОВОЙ ПИСТОЛЬ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 1,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Штурмовое",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "СВЕТОВОЙ ПИСТОЛЬ",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": 2,
+          "damage": 1,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Штурмовое",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты",
+            "+1 Кубик Ловкости"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ХАДИР-АЙН: ОПТИЧЕСКИЙ МАНИПУЛЯТОР - УР.1",
+          "text": "В начале активации может заявить совместную активацию с союзником с правилом Оптический контролер в пределах 2 Гексонов значок Гексона: в этом случае одна из этих моделей на ваш выбор имеет на 1 Маркер Времени меньше, а также действия этого союзника с правилом Контроль получают +1 чёрный кубик."
+        },
+        {
+          "name": "ХАДИР-АЙН: ГЕНЕРАТОР МИРАЖА - УРОВЕНЬ 2",
+          "text": "Если становится целью Атаки, то враг уменьшает количество чёрный кубик и зелёный кубик на 1."
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": "Бросает 2 белый кубик при прохождении Теста на Панику."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Альб",
+        "Дома Галиата",
+        "Воин",
+        "Световое"
+      ],
+      "notes": [
+        "Profile: white 2 defense, green 2 agility, red 5 health, move 3 / run 6.",
+        "Both attack dice are light attacks: damage type left null, property «Световое» added.",
+        "СВЕТОВОЙ ЗАЛП has range 4, area-region property and pool 3/2/2; СВЕТОВОЙ ПИСТОЛЬ has range 2, assault and pool 2/2/2.",
+        "Back repeats the pistol as a reaction and has Концентрация, Защита, Исследовать and Взять.",
+        "Faith emblem is the gold creation medallion."
+      ]
+    },
+    {
+      "slug": "saah_sniper_rifle",
+      "catalogName": "Саах со световой винтовкой",
+      "name": "Саах со световой винтовкой",
+      "health": 5,
+      "defenseDice": 1,
+      "agilityDice": 2,
+      "moveStep": 3,
+      "moveRun": 7,
+      "size": "infantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "СВЕТОВОЙ ЗАЛП",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 2,
+          "damageType": null,
+          "pool": {
+            "attack": 3,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "СВЕТОВОЙ ПИСТОЛЬ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 1,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Штурмовое",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "СВЕТОВОЙ ПИСТОЛЬ",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": 2,
+          "damage": 1,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Штурмовое",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты",
+            "+1 Кубик Ловкости"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ХАДИР-АЙН: ОПТИЧЕСКИЙ МАНИПУЛЯТОР - УР.2",
+          "text": "В начале активации может заявить совместную активацию с союзником с правилом Оптический Контролер в пределах 3 Гексонов значок Гексона: в этом случае одна из этих моделей на ваш выбор имеет на 1 Маркер Времени меньше, а также действия этого союзника с правилом Контроль получают +1 чёрный кубик и +1 зелёный кубик."
+        },
+        {
+          "name": "ХАДИР-АЙН: ГЕНЕРАТОР МИРАЖА - УРОВЕНЬ 1",
+          "text": "Если становится целью Атаки, то враг уменьшает количество зелёный кубик на 1."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Альб",
+        "Дома Галиата",
+        "Стрелок",
+        "Световое"
+      ],
+      "notes": [
+        "Profile: white 1 defense, green 2 agility, red 5 health, move 3 / run 7.",
+        "СВЕТОВОЙ ЗАЛП has range 4, pool 3/1/2 and no area-region property; only the light property is printed.",
+        "СВЕТОВОЙ ПИСТОЛЬ has range 2, assault, pool 2/1/2 and light.",
+        "Back repeats the pistol as a reaction and has Концентрация, Защита, Исследовать and Взять.",
+        "Faith emblem is the gold creation medallion."
+      ]
+    },
+    {
+      "slug": "tir_rakib_tower",
+      "catalogName": "Тир-Ракиб",
+      "name": "Тир-Ракиб со световыми орудиями",
+      "health": 16,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 1,
+      "moveRun": 2,
+      "size": "big",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "СВЕТОВОЙ ЗАЛП",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 2,
+          "damageType": null,
+          "pool": {
+            "attack": 4,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по площади",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "СВЕТОВОЙ ПОТОК",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 3,
+          "damageType": null,
+          "pool": {
+            "attack": 3,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по площади",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [],
+          "text": "+1 чёрный кубик, +1 зелёный кубик"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ТЕХНИКА",
+          "text": "Миниатюра игнорирует урон со значением 1, кроме критического урона. Иммунитет к ментальным источникам и Маркерам Кровотечение и Отравление. Если миниатюра должна получить Маркеры Оглушение, Горение или Замедление, то она совершает бросок одного Кубика Защиты, при успехе она не получает маркер состояния. Миниатюра имеет четыре арки: переднюю, две боковые и заднюю. Игнорирует эффекты и способности, которые говорят, что цель не может использовать Кубики Защиты при совершении Броска Защиты."
+        },
+        {
+          "name": "ВЫСОКИЙ",
+          "text": "Игнорирует правила Укрытия и все Миниатюры на игровом поле могут выбирать его целью атак, игнорируя правила Укрытия. Может совершать Действие: Дистанционная Атака, даже если в смежном с ней Гексе есть вражеская Миниатюра, получая от неё Свободные Атаки."
+        }
+      ],
+      "keywords": [
+        "Дома Галиата",
+        "Машина",
+        "Стрелок",
+        "Световое"
+      ],
+      "notes": [
+        "Profile shield has four white dice: front 2, left 2, right 2, rear 2; defenseDice records the front arc.",
+        "No green agility die is printed, so agilityDice is null.",
+        "Health 16 is printed on a metal gear badge instead of a red drop; still recorded as health.",
+        "Left shield shows the gold tree on olive, read as creation faith.",
+        "Both attacks print the area pictogram and light star: damage type null, property «Световое» added.",
+        "Back has only Концентрация plus the ТЕХНИКА and ВЫСОКИЙ ability banners.",
+        "Size is recorded as big: the card has four defense arcs and no «Исполин» ability."
       ]
     }
   ]
