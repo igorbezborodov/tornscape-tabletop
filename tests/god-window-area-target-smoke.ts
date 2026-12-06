@@ -315,7 +315,7 @@ const transformed = state.units.find(item => item.transformed);
 if (
   !transformed ||
   transformed.name !== 'Возвратившийся Мод.1' ||
-  transformed.hp !== 1 ||
+  transformed.hp !== 6 ||
   transformed.maxHp !== 6 ||
   transformed.size !== 'infantry' ||
   transformed.player !== 'player2' ||

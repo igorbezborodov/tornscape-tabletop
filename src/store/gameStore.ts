@@ -16091,7 +16091,6 @@ export const useGameStore = create<GameState>((set, get) => ({
             summonTemplates.untoten,
             target,
             target.position,
-            { hp: 1 },
           );
           units = units.map(item =>
             item.id === target.id ? returned : item,
@@ -16107,7 +16106,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             });
           }
           entries.push(
-            `«${target.name}» не погибает, а Трансформируется в «Возвратившийся Мод.1» с 1 Жизнью.`,
+            `«${target.name}» не погибает, а Трансформируется в «Возвратившийся Мод.1» с полными Жизнями.`,
           );
           continue;
         }

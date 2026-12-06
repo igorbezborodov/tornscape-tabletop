@@ -189,7 +189,7 @@ if (
   !returned ||
   returned.name !== 'Возвратившийся Мод.1' ||
   returned.player !== 'player1' ||
-  returned.hp !== 1 ||
+  returned.hp !== 6 ||
   returned.maxHp !== 6 ||
   returned.movement !== 2 ||
   !returned.keywords?.includes('Нежить') ||
