@@ -4,6 +4,7 @@
  * Гекса и только после их решения переместить миниатюру.
  */
 import { hexKey, hexNeighbors } from '../src/lib/hex';
+import { promptFor } from '../src/agent/prompts';
 import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, GodCardInput, RosterUnitInput } from '../src/types/game';
 
@@ -181,6 +182,18 @@ if (hexKey(moved.position) === hexKey(center)) {
 }
 if (state.pendingFreeAttackPlan) {
   throw new Error('План Свободных Атак не закрылся');
+}
+if (state.godReactionWindow) {
+  // После разрешения карты окно ответа ещё открыто; активация продолжится,
+  // когда игрок закроет его.
+  useGameStore.getState().passGodReactionWindow();
+  state = useGameStore.getState();
+}
+const nextPrompt = promptFor(state);
+if (!nextPrompt || nextPrompt.kind !== 'actionSelect') {
+  throw new Error(
+    `После Паники Активация не продолжилась: ${nextPrompt?.kind ?? 'нет окна'}`,
+  );
 }
 
 console.log('activation-start-panic-smoke: ok');
