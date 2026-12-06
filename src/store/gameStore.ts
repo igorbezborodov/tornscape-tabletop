@@ -2060,6 +2060,52 @@ function finishActivationAfterDeathSave(unitId: string): void {
 }
 
 /**
+ * Свободные Атаки, которые провоцирует Паника на шагах маршрута.
+ * Атака объявляется в момент выхода из смежного Гекса: цель находится
+ * в покидаемом Гексе, а не в Гексе назначения.
+ */
+function panicFreeAttackOpportunities(
+  state: GameState,
+  unit: Unit,
+  path: HexCoord[],
+): FreeAttackOpportunity[] {
+  const opportunities: FreeAttackOpportunity[] = [];
+  for (let step = 0; step < path.length; step += 1) {
+    const previous = step === 0 ? unit.position : path[step - 1]!;
+    const next = path[step]!;
+    const wasAdjacent = { ...unit, position: previous };
+    const willBeAdjacent = { ...unit, position: next };
+    const enemies = deployedUnits(state.units).filter(
+      enemy =>
+        enemy.player !== unit.player &&
+        !declinesFreeAttacks(state, enemy.player) &&
+        unitsAdjacent(enemy, wasAdjacent, state.hexsonCenters) &&
+        !unitsAdjacent(enemy, willBeAdjacent, state.hexsonCenters) &&
+        !enemy.freeAttacksUsed.includes(unit.id),
+    );
+    for (const enemy of enemies) {
+      const tiles = freeAttackChoicesFor(state, enemy, unit, previous);
+      if (tiles.length === 0) continue;
+      opportunities.push({
+        key: `panic:${enemy.id}:${step}`,
+        attackerId: enemy.id,
+        attackerName: enemy.name,
+        attackerPlayer: enemy.player,
+        targetId: unit.id,
+        targetName: unit.name,
+        targetPosition: previous,
+        reason: `Паника: выход из ${hexKey(previous)}`,
+        tiles: tiles.map(item => ({
+          id: item.tile.id,
+          name: item.tile.name,
+        })),
+      });
+    }
+  }
+  return opportunities;
+}
+
+/**
  * Маркеры Состояний, полученные миниатюрой от Карты Бога в окне начала
  * Активации, должны сработать в этой же Активации: Шаг 4 уже прошёл до
  * открытия окна. Обрабатываем только маркеры, появившиеся после снимка
@@ -2144,29 +2190,11 @@ function applyActivationStartMarkers(
     ]);
     return;
   }
-  const opportunities: FreeAttackOpportunity[] = [];
-  let preview = panicUnit;
-  for (let step = 0; step < path.length; step += 1) {
-    preview = { ...preview, position: path[step]! };
-    for (const enemy of adjacentEnemies(current, preview)) {
-      const tiles = freeAttackChoicesFor(current, enemy, preview);
-      if (tiles.length === 0) continue;
-      opportunities.push({
-        key: `panic:${enemy.id}:${step}`,
-        attackerId: enemy.id,
-        attackerName: enemy.name,
-        attackerPlayer: enemy.player,
-        targetId: panicUnit.id,
-        targetName: panicUnit.name,
-        targetPosition: path[step]!,
-        reason: `Паника: ${hexKey(path[step]!)}`,
-        tiles: tiles.map(item => ({
-          id: item.tile.id,
-          name: item.tile.name,
-        })),
-      });
-    }
-  }
+  const opportunities = panicFreeAttackOpportunities(
+    current,
+    panicUnit,
+    path,
+  );
   if (opportunities.length > 0) {
     useGameStore.setState({
       pendingFreeAttackPlan: {
@@ -21713,29 +21741,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!options?.panicFreeAttackDecisions && unit.stateMarkers.includes('panic')) {
       const panicPath = panicMovePath(state, unit);
       if (panicPath.length > 0) {
-        const opportunities: FreeAttackOpportunity[] = [];
-        let previewUnit = unit;
-        for (let step = 0; step < panicPath.length; step += 1) {
-          previewUnit = { ...previewUnit, position: panicPath[step]! };
-          for (const enemy of adjacentEnemies(state, previewUnit)) {
-            const tiles = freeAttackChoicesFor(state, enemy, previewUnit);
-            if (tiles.length === 0) continue;
-            opportunities.push({
-              key: `panic:${enemy.id}:${step}`,
-              attackerId: enemy.id,
-              attackerName: enemy.name,
-              attackerPlayer: enemy.player,
-              targetId: unit.id,
-              targetName: unit.name,
-              targetPosition: panicPath[step]!,
-              reason: `Паника: ${hexKey(panicPath[step]!)}`,
-              tiles: tiles.map(item => ({
-                id: item.tile.id,
-                name: item.tile.name,
-              })),
-            });
-          }
-        }
+        const opportunities = panicFreeAttackOpportunities(
+          state,
+          unit,
+          panicPath,
+        );
         if (opportunities.length > 0) {
           set({
             pendingFreeAttackPlan: {
@@ -22155,14 +22165,13 @@ export const useGameStore = create<GameState>((set, get) => ({
             panicStep += 1
           ) {
             const hex = panicPath[panicStep]!;
-            working = { ...working, position: hex };
-            panicUnits = panicUnits.map(item =>
-              item.id === unit.id ? working : item,
+            const previousUnit = panicUnits.find(
+              item => item.id === unit.id,
             );
-            logs.push({
-              text: `Паника: «${working.name}» перемещается в ${hexKey(hex)}.`,
-              step: 'Шаг 4',
-            });
+            if (!previousUnit) break;
+            const nextUnit = { ...previousUnit, position: hex };
+            // Свободная Атака объявляется при выходе из смежного Гекса:
+            // цель находится в покидаемом Гексе, а не в следующем.
             const outcome = performFreeAttacks(
               {
                 ...state,
@@ -22173,9 +22182,19 @@ export const useGameStore = create<GameState>((set, get) => ({
               },
               unit.id,
               unit.id,
-              'Паника',
+              `Паника: выход из ${hexKey(previousUnit.position)}`,
               {
                 allow: attacker =>
+                  unitsAdjacent(
+                    attacker,
+                    previousUnit,
+                    state.hexsonCenters,
+                  ) &&
+                  !unitsAdjacent(
+                    attacker,
+                    nextUnit,
+                    state.hexsonCenters,
+                  ) &&
                   options?.panicFreeAttackDecisions?.[
                     `panic:${attacker.id}:${panicStep}`
                   ] !== false,
@@ -22222,7 +22241,18 @@ export const useGameStore = create<GameState>((set, get) => ({
               if (isSideWiped(panicUnits)) get().finishMatch();
               return;
             }
-            working = panicUnits.find(item => item.id === unit.id) ?? working;
+            working = {
+              ...(panicUnits.find(item => item.id === unit.id) ??
+                previousUnit),
+              position: hex,
+            };
+            panicUnits = panicUnits.map(item =>
+              item.id === unit.id ? working : item,
+            );
+            logs.push({
+              text: `Паника: «${working.name}» перемещается в ${hexKey(hex)}.`,
+              step: 'Шаг 4',
+            });
           }
           panicUnitsAfter = panicUnits;
           panicStatsAfter = panicStats;
