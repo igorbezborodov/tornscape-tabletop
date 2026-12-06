@@ -1976,6 +1976,25 @@ function resumeFreeAttackPlan(plan: PendingFreeAttackPlan): void {
         panicFreeAttackEvasion: plan.defenderEvasion,
       },
     );
+  } else if (plan.resume.kind === 'panicMove') {
+    const resume = plan.resume;
+    const current = useGameStore.getState();
+    const unit = current.units.find(item => item.id === resume.unitId);
+    const path = resume.path;
+    if (unit && unit.hp > 0 && !unit.dead && path.length > 0) {
+      const position = path[path.length - 1]!;
+      useGameStore.setState({
+        units: current.units.map(item =>
+          item.id === unit.id ? { ...item, position } : item,
+        ),
+      });
+      addLogs(
+        path.map(hex => ({
+          text: `Паника: «${unit.name}» перемещается в ${hexKey(hex)}.`,
+          step: 'Шаг 4',
+        })),
+      );
+    }
   } else {
     useGameStore.getState().chooseEtherealOption(plan.resume.optionId, {
       freeAttackDecisions: decisions,
@@ -2041,29 +2060,149 @@ function finishActivationAfterDeathSave(unitId: string): void {
 }
 
 /**
- * Оглушение, наложенное Картой Бога в окне начала Активации, должно
- * сработать в этой же Активации: Шаг 4 уже прошёл до открытия окна,
- * поэтому теряем Маркер Времени и снимаем Маркер здесь.
+ * Маркеры Состояний, полученные миниатюрой от Карты Бога в окне начала
+ * Активации, должны сработать в этой же Активации: Шаг 4 уже прошёл до
+ * открытия окна. Обрабатываем только маркеры, появившиеся после снимка
+ * `beforeMarkers`, чтобы не повторить уже разыгранные эффекты.
  */
-function applyActivationStartStun(): void {
+function applyActivationStartMarkers(
+  unitId: string | null,
+  beforeMarkers: StateMarker[],
+): void {
+  if (!unitId) return;
   const state = useGameStore.getState();
   if (state.godReactionWindow?.timing !== 'activationStart') return;
-  const targetId = state.activation?.unitId;
-  if (!targetId) return;
-  const unit = state.units.find(item => item.id === targetId);
+  const unit = state.units.find(item => item.id === unitId);
   if (!unit || unit.hp <= 0 || unit.dead) return;
-  if (!unit.stateMarkers.includes('stunned')) return;
-  const timeMarkers = Math.max(0, unit.timeMarkers - 1);
+  const newMarkers = unit.stateMarkers.filter(
+    marker => !beforeMarkers.includes(marker),
+  );
+  if (newMarkers.length === 0) return;
+
+  const stickyFog = deployedUnits(state.units).some(
+    ally =>
+      ally.player === unit.player &&
+      hasAbility(ally, 'ЛИПКИЙ ТУМАН') &&
+      unitDistance(ally, unit, state.hexsonCenters) <= 2,
+  );
+  const triggered = triggerStateMarkers(
+    { ...unit, stateMarkers: newMarkers },
+    { deferDamage: true, stickyFog },
+  );
+  const remaining = new Set(triggered.unit.stateMarkers);
+  const merged = new Set([
+    ...unit.stateMarkers.filter(marker => !newMarkers.includes(marker)),
+    ...newMarkers.filter(marker => remaining.has(marker)),
+  ]);
+  const next: Unit = {
+    ...unit,
+    stateMarkers: STATE_MARKER_ORDER.filter(marker => merged.has(marker)),
+    timeMarkers: Math.min(MAX_TIME_MARKERS, triggered.unit.timeMarkers),
+    slowPenalty: triggered.unit.slowPenalty,
+  };
   useGameStore.setState({
-    units: state.units.map(item =>
-      item.id === targetId
-        ? { ...removeStateMarker(item, 'stunned'), timeMarkers }
-        : item,
+    units: state.units.map(item => (item.id === unit.id ? next : item)),
+  });
+  addLogs(triggered.logs.map(text => ({ text, step: 'Шаг 4' })));
+
+  if (triggered.damageEvents.length > 0) {
+    const attackDice = triggered.damageEvents.flatMap(
+      event => event.attackDice,
+    );
+    const amount = triggered.damageEvents.reduce(
+      (sum, event) => sum + event.amount,
+      0,
+    );
+    enqueueExternalDamage({
+      sourceName: triggered.damageEvents
+        .map(event => event.source)
+        .join(' + '),
+      targetId: next.id,
+      targetName: next.name,
+      amount,
+      damageType:
+        triggered.damageEvents.length === 1
+          ? triggered.damageEvents[0]!.damageType
+          : undefined,
+      attackDice,
+      defenseDice: [],
+      kind: attackDice.length > 0 ? 'attack' : 'fixed',
+    });
+  }
+
+  if (!triggered.panicMove) return;
+  const current = useGameStore.getState();
+  const panicUnit = current.units.find(item => item.id === unit.id);
+  if (!panicUnit || panicUnit.hp <= 0 || panicUnit.dead) return;
+  const path = panicMovePath(current, panicUnit);
+  if (path.length === 0) {
+    addLogs([
+      {
+        text: `Паника: «${panicUnit.name}» уже у края своей Зоны Расстановки и остаётся на месте.`,
+        step: 'Шаг 4',
+      },
+    ]);
+    return;
+  }
+  const opportunities: FreeAttackOpportunity[] = [];
+  let preview = panicUnit;
+  for (let step = 0; step < path.length; step += 1) {
+    preview = { ...preview, position: path[step]! };
+    for (const enemy of adjacentEnemies(current, preview)) {
+      const tiles = freeAttackChoicesFor(current, enemy, preview);
+      if (tiles.length === 0) continue;
+      opportunities.push({
+        key: `panic:${enemy.id}:${step}`,
+        attackerId: enemy.id,
+        attackerName: enemy.name,
+        attackerPlayer: enemy.player,
+        targetId: panicUnit.id,
+        targetName: panicUnit.name,
+        targetPosition: path[step]!,
+        reason: `Паника: ${hexKey(path[step]!)}`,
+        tiles: tiles.map(item => ({
+          id: item.tile.id,
+          name: item.tile.name,
+        })),
+      });
+    }
+  }
+  if (opportunities.length > 0) {
+    useGameStore.setState({
+      pendingFreeAttackPlan: {
+        kind: 'panic',
+        player: opportunities[0]!.attackerPlayer,
+        opportunities,
+        decisions: Object.fromEntries(
+          opportunities.map(item => [item.key, true]),
+        ),
+        order: opportunities.map(item => item.key),
+        tileChoices: Object.fromEntries(
+          opportunities.map(item => [item.key, item.tiles[0]!.id]),
+        ),
+        defenderEvasion: false,
+        resume: { kind: 'panicMove', unitId: panicUnit.id, path },
+      },
+    });
+    addLogs([
+      {
+        text: `Паника «${panicUnit.name}»: противник решает, какие Свободные Атаки объявить.`,
+        step: 'Шаг 4',
+      },
+    ]);
+    return;
+  }
+  const position = path[path.length - 1]!;
+  useGameStore.setState({
+    units: current.units.map(item =>
+      item.id === panicUnit.id ? { ...item, position } : item,
     ),
   });
-  log(
-    `Маркер «Оглушение» снят: потерян 1 Маркер Времени (осталось ${timeMarkers}).`,
-    'Шаг 4',
+  addLogs(
+    path.map(hex => ({
+      text: `Паника: «${panicUnit.name}» перемещается в ${hexKey(hex)}.`,
+      step: 'Шаг 4',
+    })),
   );
 }
 
@@ -3409,6 +3548,7 @@ export type PendingFreeAttackPlan = {
         unitId: string;
         timeMarkersOverride?: number;
       }
+    | { kind: 'panicMove'; unitId: string; path: HexCoord[] }
     | { kind: 'ethereal'; optionId: string };
 };
 
@@ -15055,6 +15195,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
+    const activationUnitId = state.activation?.unitId ?? null;
+    const activationMarkersBefore = activationUnitId
+      ? [
+          ...(state.units.find(item => item.id === activationUnitId)
+            ?.stateMarkers ?? []),
+        ]
+      : [];
+
     let units =
       markerTarget && target ? [...state.units, target] : state.units;
     let scenarioMarkers = state.scenarioMarkers;
@@ -17454,7 +17602,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingGodCardPlayer: null,
       resolvingGodCardPlayer: null,
     });
-    applyActivationStartStun();
+    applyActivationStartMarkers(
+      activationUnitId,
+      activationMarkersBefore,
+    );
     if (godHexChoice) {
       get().openSelection({
         kind: 'hex',
