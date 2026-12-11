@@ -5,7 +5,11 @@
  */
 import { readFileSync } from 'node:fs';
 import { crushingDamageFor } from '../src/lib/abilities';
-import { resolveAttack, type AttackContext } from '../src/lib/combat';
+import {
+  previewAttackPool,
+  resolveAttack,
+  type AttackContext,
+} from '../src/lib/combat';
 import {
   createEmptySelection,
   expandUnitsForBattle,
@@ -369,6 +373,14 @@ const relicCrit = resolveAttack(statusContext(true), 'Цель');
 expect(
   relicCrit.damageToDefender > 0 && relicCrit.stateMarker === 'panic',
   '«Реликт» не сохранил критический урон и статус',
+);
+const negativePool = previewAttackPool({
+  ...statusContext(false),
+  attackerBonuses: { rangedAttackBonus: -2 },
+});
+expect(
+  negativePool.attack === 0,
+  '«Гомункул-помощник» позволил пулу Атаки уйти ниже нуля',
 );
 
 // Активационные броски новых способностей.

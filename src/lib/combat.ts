@@ -511,6 +511,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     pool.mastery = Math.max(0, pool.mastery - (ctx.masteryPenalty ?? 0));
     pool.agility = Math.max(0, pool.agility - (ctx.agilityPenalty ?? 0));
   }
+  pool.attack = Math.max(0, pool.attack);
   attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
   steps.push({
     step: 2,
@@ -1322,6 +1323,7 @@ export const previewAttackPool = (ctx: AttackContext): DicePool => {
     pool.mastery = Math.max(0, pool.mastery - (ctx.masteryPenalty ?? 0));
     pool.agility = Math.max(0, pool.agility - (ctx.agilityPenalty ?? 0));
   }
+  pool.attack = Math.max(0, pool.attack);
   return pool;
 };
 
