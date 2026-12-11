@@ -5,6 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { crushingDamageFor } from '../src/lib/abilities';
+import { resolveAttack, type AttackContext } from '../src/lib/combat';
 import {
   createEmptySelection,
   expandUnitsForBattle,
@@ -18,9 +19,13 @@ import {
 } from '../src/lib/specialActions';
 import { terrainActivationEffect } from '../src/lib/stateMarkers';
 import { summonTemplates } from '../src/lib/summonTemplates';
-import { hexDistance, hexNeighbors } from '../src/lib/hex';
-import { useGameStore } from '../src/store/gameStore';
-import type { Unit } from '../src/types/game';
+import { unitFromRoster } from '../src/lib/unitFactory';
+import { hexDistance, hexNeighbors, hexsonOf } from '../src/lib/hex';
+import {
+  secondaryTargetCandidates,
+  useGameStore,
+} from '../src/store/gameStore';
+import type { ActionTile, DieResult, Unit } from '../src/types/game';
 
 const expect = (condition: unknown, message: string): void => {
   if (!condition) throw new Error(message);
@@ -64,7 +69,8 @@ const gasShot = tile('abomination_a_gas', 'ВЫСТРЕЛ «ГУБИТЕЛЯ»')
 expect(gasShot.kind === 'rangedAttack', '«Губитель» должен быть Дистанционной Атакой');
 expect(gasShot.range === 2, '«Губитель»: неверная дистанция');
 expect(gasShot.poisonCloud === 3, '«Губитель»: не перенесён Ур.3 Ядовитого Облака');
-expect(gasShot.area === 'area', '«Губитель»: не перенесена Атака по Площади Ур.2');
+expect(gasShot.area === 'area', '«Губитель»: не перенесена Атака по Площади');
+expect(gasShot.areaLevel === 2, '«Губитель»: не перенесён Ур.2 Атаки по Площади');
 expect(gasShot.assault === true, '«Губитель»: не перенесено «Штурмовое»');
 expect(gasShot.damageType === 'poison', '«Губитель»: неверный вид урона');
 
@@ -114,8 +120,31 @@ expect(
     engineerTemplate.movement === 3 &&
     engineerTemplate.runMovement === 6 &&
     engineerTemplate.attackTiles[0]?.range === 2 &&
-    engineerTemplate.attackTiles[1]?.damage === 2,
+    engineerTemplate.attackTiles[1]?.damage === 2 &&
+    engineerTemplate.attackTiles.some(action => action.name === 'Ремонт Машин') &&
+    engineerTemplate.attackTiles.some(action => action.name === 'Концентрация') &&
+    engineerTemplate.attackTiles.some(action => action.name === 'Защита') &&
+    engineerTemplate.attackTiles.some(action => action.name === 'Исследовать') &&
+    engineerTemplate.attackTiles.some(action => action.name === 'Взять предмет') &&
+    engineerTemplate.cardActions === true &&
+    engineerTemplate.imageUrl === '/summons/frontline-engineer.webp' &&
+    engineerTemplate.cardImageUrl === '/summons/frontline-engineer-card.webp' &&
+    engineerTemplate.cardBackImageUrl ===
+      '/summons/frontline-engineer-card-back.webp',
   'Шаблон Фронтового Инженера Кригмарка не совпадает с картой',
+);
+const engineerUnit = unitFromRoster(
+  summonTemplates.krigmarkEngineer,
+  'player1',
+  { q: 0, r: 0 },
+  99,
+);
+expect(
+  engineerUnit.attackTiles.some(action => action.name === 'Ремонт Машин') &&
+    engineerUnit.attackTiles.some(action => action.name === 'Концентрация') &&
+    engineerUnit.attackTiles.some(action => action.name === 'Защита') &&
+    engineerUnit.imageUrl === '/summons/frontline-engineer.webp',
+  'Трансформированный инженер потерял действия или картинку карты',
 );
 
 // «Раздавить» читает урон из текста: 3 у нового танка, 10 у старого Голема.
@@ -254,10 +283,99 @@ expect(
   'Обычная миниатюра не получила Отравление от Топи',
 );
 
+// «Атака по площади: Ур.2» — Гексон и кольцо вокруг (19 гексов).
+const areaCenter = hexsonOf(center, base.hexsonCenters);
+const ringHex = base.grid.find(
+  hex =>
+    hexDistance(areaCenter, hex) === 2 &&
+    !base.terrain.has(`${hex.q},${hex.r}`),
+)!;
+const distantHex = base.grid.find(
+  hex =>
+    hexDistance(areaCenter, hex) === 3 &&
+    !base.terrain.has(`${hex.q},${hex.r}`),
+)!;
+const areaAttacker = ready(p1[0]!, {
+  position: neighbor,
+  size: 'infantry',
+});
+const areaPrimary = ready(p2[0]!, {
+  position: areaCenter,
+  size: 'infantry',
+});
+const areaRingAlly = ready(p1[1]!, {
+  position: ringHex,
+  size: 'infantry',
+});
+const areaDistantAlly = ready(p1[2]!, {
+  position: distantHex,
+  size: 'infantry',
+});
+const areaCandidates = secondaryTargetCandidates(
+  {
+    ...base,
+    units: [areaAttacker, areaPrimary, areaRingAlly, areaDistantAlly],
+  },
+  areaAttacker,
+  areaPrimary,
+  gasShot,
+);
+expect(
+  areaCandidates.area.some(unit => unit.id === areaRingAlly.id),
+  'Атака по Площади Ур.2 не задела миниатюру в кольце',
+);
+expect(
+  !areaCandidates.area.some(unit => unit.id === areaDistantAlly.id),
+  'Атака по Площади Ур.2 задела миниатюру за пределами 19 гексов',
+);
+
+// Статус от крита не накладывается, если защита отменила крит;
+// «Реликт» сохраняет крит-урон и статус.
+const statusContext = (relic: boolean): AttackContext =>
+  ({
+    action: {
+      id: 'status-crit',
+      name: 'Тест крита',
+      kind: 'rangedAttack',
+      timeCost: 1,
+      range: 2,
+      damage: 1,
+      effectOnCritical: 'panic',
+      relic,
+      pool: { attack: 1, mastery: 0, agility: 0 },
+    } as ActionTile,
+    kind: 'ranged',
+    attackDiceReady: true,
+    initialAttackDice: [
+      { type: 'attack', face: 'critical' } as DieResult,
+    ],
+    defenseDiceReady: true,
+    initialDefenseDice: [
+      { type: 'defense', face: 'critical' } as DieResult,
+    ],
+    defender: {
+      name: 'Цель',
+      size: 'infantry',
+      defensePool: { defense: 1, agility: 0 },
+      maxHp: 5,
+    },
+  }) as AttackContext;
+const blockedCrit = resolveAttack(statusContext(false), 'Цель');
+expect(
+  !blockedCrit.stateMarker && blockedCrit.damageToDefender === 0,
+  'Статус наложился, хотя защита отменила критический успех',
+);
+const relicCrit = resolveAttack(statusContext(true), 'Цель');
+expect(
+  relicCrit.damageToDefender > 0 && relicCrit.stateMarker === 'panic',
+  '«Реликт» не сохранил критический урон и статус',
+);
+
 // Активационные броски новых способностей.
 const runActivation = (
   ability: { name: string; text: string },
   random: number,
+  initialTime = 0,
 ): Unit => {
   store.getState().startGameWithRosters(
     expandUnitsForBattle(build('p1')),
@@ -267,7 +385,10 @@ const runActivation = (
   const current = store.getState();
   const allies = current.units.filter(unit => unit.player === 'player1');
   const enemies = current.units.filter(unit => unit.player === 'player2');
-  const hero = ready(allies[0]!, { abilities: [ability] });
+  const hero = ready(allies[0]!, {
+    abilities: [ability],
+    timeMarkers: initialTime,
+  });
   const enemy = ready(enemies[0]!, { position: neighbor });
   store.setState({
     units: [hero, enemy],
@@ -308,6 +429,11 @@ const commandFail = runActivation(commandWork, 0.99);
 expect(
   commandFail.timeMarkers === 2,
   `«Командная работа» дала Маркер при провале: ${commandFail.timeMarkers}`,
+);
+const commandAboveCap = runActivation(commandWork, 0, 3);
+expect(
+  commandAboveCap.timeMarkers === 4,
+  `«Командная работа» не подняла лимит до 4: ${commandAboveCap.timeMarkers}`,
 );
 
 const helper = {

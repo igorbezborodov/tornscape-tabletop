@@ -120,7 +120,9 @@ export const actionTags = (tile: ActionTile): string[] => {
   if (tile.breaching) tags.push('Пробивание');
   if (tile.cleave) tags.push('Рассечение');
   if (tile.entangle) tags.push(`Опутывание ${tile.entangle}`);
-  if (tile.area === 'area') tags.push('По площади');
+  if (tile.area === 'area') {
+    tags.push(tile.areaLevel ? `По площади Ур.${tile.areaLevel}` : 'По площади');
+  }
   if (tile.area === 'region') tags.push('По региону');
   if (tile.area === 'field') tags.push('По полю');
   if (tile.chain) tags.push('Цепная атака');

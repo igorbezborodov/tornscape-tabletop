@@ -4,7 +4,7 @@ import { hasAbility } from '../lib/abilities';
 import { promptFor } from '../agent/prompts';
 import { deploymentPlacements } from '../agent/legal';
 import { useAgentConfigStore } from '../agent/configStore';
-import { HEX_SIZE, HEXSON_DIRS, hexesOfHexson, hexKey, hexPath, hexToPixel, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
+import { HEX_SIZE, HEXSON_DIRS, areaHexesForLevel, hexesOfHexson, hexKey, hexPath, hexToPixel, hexsonOf, getHexsonOutlinePaths, getInscribedCircleForHexes } from '../lib/hex';
 import {
   footprintAt,
   isHexsonMover,
@@ -1383,7 +1383,9 @@ const HexGrid = () => {
     );
     if (tile?.area !== 'area') return new Set<string>();
     const hexsons = unitFootprint(primary, hexsonCenters).hexsons;
-    if (hexsons.length <= 1) return new Set<string>();
+    if (hexsons.length <= 1 && (tile.areaLevel ?? 1) < 2) {
+      return new Set<string>();
+    }
     const selected =
       activation.areaHexson ??
       hexsons.find(
@@ -1393,7 +1395,9 @@ const HexGrid = () => {
       ) ??
       hexsons[0];
     return selected
-      ? new Set(hexesOfHexson(selected).map(hexKey))
+      ? new Set(
+          areaHexesForLevel(selected, tile.areaLevel).map(hexKey),
+        )
       : new Set<string>();
   }, [
     activation?.areaHexson,
@@ -1424,7 +1428,9 @@ const HexGrid = () => {
     const hexsons = unitFootprint(primary, hexsonCenters).hexsons;
     if (hexsons.length <= 1) return new Set<string>();
     return new Set(
-      hexsons.flatMap(center => hexesOfHexson(center)).map(hexKey),
+      hexsons
+        .flatMap(center => areaHexesForLevel(center, tile.areaLevel))
+        .map(hexKey),
     );
   }, [
     activation?.selectedTargetId,

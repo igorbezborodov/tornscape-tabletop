@@ -57,6 +57,7 @@ import {
   generateBattleTerrain,
   hexDistance,
   hexKey,
+  areaHexesForLevel,
   hexNeighbors,
   hexesOfHexson,
   hexsonDistance,
@@ -1815,9 +1816,8 @@ const resolveFreeAttack = (
     !result.immune &&
     tile.kind === 'rangedAttack' &&
     tile.effectOnCritical === 'poisoned' &&
-    result.attackDice.some(
-      die => die.type === 'attack' && die.face === 'critical',
-    )
+    result.damageToDefender > 0 &&
+    dealtCriticalDamage(result)
   ) {
     const targetNow = units.find(item => item.id === target.id);
     if (targetNow && targetNow.hp > 0) {
@@ -2144,7 +2144,7 @@ function applyActivationStartMarkers(
   const next: Unit = {
     ...unit,
     stateMarkers: STATE_MARKER_ORDER.filter(marker => merged.has(marker)),
-    timeMarkers: Math.min(MAX_TIME_MARKERS, triggered.unit.timeMarkers),
+    timeMarkers: Math.min(4, triggered.unit.timeMarkers),
     slowPenalty: triggered.unit.slowPenalty,
   };
   useGameStore.setState({
@@ -8923,10 +8923,12 @@ export const secondaryTargetCandidates = (
       state.activation?.selectedTargetId === primaryTarget.id
         ? state.activation.areaHexson
         : undefined;
-    const primaryHexson = hexKey(
+    const areaCenter =
       chosenAreaHexson ??
-        hexsonOf(primaryTarget.position, state.hexsonCenters),
-    );
+      hexsonOf(primaryTarget.position, state.hexsonCenters);
+    const primaryHexson = hexKey(areaCenter);
+    const areaLevel = tile.area === 'area' ? (tile.areaLevel ?? 1) : 1;
+    const areaHexes = areaHexesForLevel(areaCenter, areaLevel);
     const chosenOrientation =
       state.activation?.selectedTargetId === primaryTarget.id
         ? state.activation.regionOrientation
@@ -8939,6 +8941,12 @@ export const secondaryTargetCandidates = (
     area = otherUnits.filter(candidate => {
       if (tile.area === 'field') return true;
       if (tile.area === 'area') {
+        if (areaLevel >= 2) {
+          return footprintTouchesHexes(
+            unitFootprint(candidate, state.hexsonCenters),
+            areaHexes,
+          );
+        }
         return (
           hexKey(hexsonOf(candidate.position, state.hexsonCenters)) ===
           primaryHexson
@@ -22102,12 +22110,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       const die = rollPool({ attack: 1, mastery: 0, agility: 0 });
       const success = countAnySuccess(die) > 0;
       if (success) {
-        working = {
-          ...working,
-          timeMarkers: Math.min(MAX_TIME_MARKERS, working.timeMarkers + 1),
-        };
+        const before = working.timeMarkers;
+        const after = Math.min(4, before + 1);
+        working = { ...working, timeMarkers: after };
         logs.push({
-          text: `«Командная работа»: ${describeDice(die)} — успех, +1 Маркер Времени (всего ${working.timeMarkers}).`,
+          text:
+            after > before
+              ? `«Командная работа»: ${describeDice(die)} — успех, +1 Маркер Времени (всего ${after}, «Командная работа» допускает 4).`
+              : `«Командная работа»: ${describeDice(die)} — успех, но у «${working.name}» уже максимум 4 Маркера Времени.`,
           step: 'Шаг 3',
         });
       } else {
@@ -32228,10 +32238,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     // попавшая в зону миниатюра отдельно бросает Защиту.
     let areaCounterDamage = 0;
     if (tile.area && !mainAttackPrevented) {
-      const primaryHexson = hexKey(
+      const areaCenter =
         (tile.area === 'area' ? activation.areaHexson : undefined) ??
-          hexsonOf(target.position, state.hexsonCenters),
-      );
+        hexsonOf(target.position, state.hexsonCenters);
+      const primaryHexson = hexKey(areaCenter);
+      const areaLevel = tile.area === 'area' ? (tile.areaLevel ?? 1) : 1;
+      const areaHexes = areaHexesForLevel(areaCenter, areaLevel);
       const plannedArea = options.secondaryAreaTargets
         ? new Set(options.secondaryAreaTargets)
         : null;
@@ -32253,6 +32265,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
         if (tile.area === 'field') return true;
         if (tile.area === 'area') {
+          if (areaLevel >= 2) {
+            return footprintTouchesHexes(
+              unitFootprint(candidate, state.hexsonCenters),
+              areaHexes,
+            );
+          }
           return (
             hexKey(
               hexsonOf(candidate.position, state.hexsonCenters),
@@ -32807,9 +32825,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       !result.immune &&
       tile.kind === 'rangedAttack' &&
       tile.effectOnCritical === 'poisoned' &&
-      result.attackDice.some(
-        die => die.type === 'attack' && die.face === 'critical',
-      )
+      result.damageToDefender > 0 &&
+      dealtCriticalDamage(result)
     ) {
       const targetNow = units.find(item => item.id === target.id);
       if (targetNow && targetNow.hp > 0) {

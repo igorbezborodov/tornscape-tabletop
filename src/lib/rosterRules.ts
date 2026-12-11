@@ -1097,6 +1097,12 @@ export const cardActionToTile = (
         ? 'region'
         : 'field'
     : undefined;
+  const areaLevelMatch = description.match(
+    /Атака\s+по\s+(?:площади|региону|полю)\s*:\s*Ур\.?\s*(\d+)/i,
+  );
+  const areaLevel = areaLevelMatch
+    ? (Math.min(3, Math.max(1, Number(areaLevelMatch[1]))) as 1 | 2 | 3)
+    : undefined;
   const chainMatch = description.match(
     /Атака\s+по\s+цепи[\s·,]+(малая|большая)/i,
   );
@@ -1321,6 +1327,7 @@ export const cardActionToTile = (
     rushAttackNames,
     control: /Контроль/i.test(description) ? true : undefined,
     area,
+    areaLevel,
     chain,
     multi,
     circular: /Круговая атака/i.test(description),

@@ -393,7 +393,10 @@ export const specialActionTargets = (
                 ally.player === unit.player &&
                 ally.id !== unit.id &&
                 hasAbility(ally, 'ПОМОЩНИК ИНЖЕНЕРА') &&
-                unitDistance(unit, ally, state.hexsonCenters) <= 2,
+                minHexsonDistanceBetween(
+                  unitFootprint(unit, state.hexsonCenters),
+                  unitFootprint(ally, state.hexsonCenters),
+                ) <= 2,
             ),
           ]
         : [unit];

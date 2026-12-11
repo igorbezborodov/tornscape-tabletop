@@ -320,6 +320,26 @@ export const hexesOfHexson = (center: HexCoord): HexCoord[] => [
   ...hexNeighbors(center),
 ];
 
+/** Все гексы в радиусе N от центра (радиус 2 — 19 гексов). */
+export const hexesInRange = (center: HexCoord, radius: number): HexCoord[] => {
+  const limit = Math.max(0, Math.floor(radius));
+  const hexes: HexCoord[] = [];
+  for (let dq = -limit; dq <= limit; dq += 1) {
+    for (let dr = -limit; dr <= limit; dr += 1) {
+      const hex = { q: center.q + dq, r: center.r + dr };
+      if (hexDistance(center, hex) <= limit) hexes.push(hex);
+    }
+  }
+  return hexes;
+};
+
+/** Зона Атаки по Площади: обычный Гексон или Гексон с кольцом (Ур.2). */
+export const areaHexesForLevel = (
+  center: HexCoord,
+  level?: number,
+): HexCoord[] =>
+  level && level >= 2 ? hexesInRange(center, 2) : hexesOfHexson(center);
+
 /**
  * Линия Гексонов между двумя центрами (алгоритм линейной интерполяции
  * с округлением в кубических координатах).
