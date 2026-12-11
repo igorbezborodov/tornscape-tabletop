@@ -315,6 +315,18 @@ export const hasMachineImmunity = (unit: Unit): boolean =>
 export const hasDefenseMask = (unit: Unit): boolean =>
   hasAbility(unit, 'ЗАЩИТНАЯ МАСКА');
 
+/**
+ * Урон «Раздавить» из текста способности. Старый Осадный Голем печатает
+ * 10 урона, новые Некрокампфвагены — 3; без числа оставляем прежние 10.
+ */
+export const crushingDamageFor = (unit: Unit): number => {
+  const ability = (unit.abilities ?? []).find(candidate =>
+    /^РАЗДАВИТЬ$/i.test(candidate.name.trim()),
+  );
+  if (!ability) return 0;
+  return Math.max(0, Number(ability.text.match(/(\d+)\s*Урона/i)?.[1] ?? 10));
+};
+
 /** «Угроза»: враги не используют Мастерство и Ловкость в Свободной Атаке. */
 export const hasThreat = (unit: Unit): boolean =>
   hasAbility(unit, 'УГРОЗА');

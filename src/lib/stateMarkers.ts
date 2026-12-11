@@ -451,13 +451,19 @@ export const terrainActivationEffect = (
   }
 
   if (terrain.type === 'swamp') {
-    const applied = addStateMarker(current, 'poisoned');
-    current = applied.unit;
-    logs.push(
-      applied.applied
-        ? `Губительная Топь: «${current.name}» получает Маркер «Отравление».`
-        : applied.reason ?? 'Губительная Топь не оказала эффекта.',
-    );
+    if (hasAbility(current, 'БОЛОТНЫЙ ШАГАТЕЛЬ')) {
+      logs.push(
+        `«Болотный Шагатель»: «${current.name}» игнорирует эффекты Губительной Топи.`,
+      );
+    } else {
+      const applied = addStateMarker(current, 'poisoned');
+      current = applied.unit;
+      logs.push(
+        applied.applied
+          ? `Губительная Топь: «${current.name}» получает Маркер «Отравление».`
+          : applied.reason ?? 'Губительная Топь не оказала эффекта.',
+      );
+    }
   }
 
   if (terrain.type === 'quicksand') {

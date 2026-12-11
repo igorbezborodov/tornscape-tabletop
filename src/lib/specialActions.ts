@@ -382,7 +382,21 @@ export const specialActionTargets = (
               hasAbility(ally, 'ПОМОЩНИК'),
           ),
         ]
-      : [unit];
+      : category === 'heal' &&
+          /РЕМОНТ МАШИН/i.test(tile.name) &&
+          hasKeyword(unit, 'ИНЖЕНЕР') &&
+          hasKeyword(unit, 'КРИГМАРК')
+        ? [
+            unit,
+            ...deployedUnits(state.units).filter(
+              ally =>
+                ally.player === unit.player &&
+                ally.id !== unit.id &&
+                hasAbility(ally, 'ПОМОЩНИК ИНЖЕНЕРА') &&
+                unitDistance(unit, ally, state.hexsonCenters) <= 2,
+            ),
+          ]
+        : [unit];
   return allies.filter(ally => {
     if (
       range > 0 &&

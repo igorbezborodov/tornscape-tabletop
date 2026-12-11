@@ -1,6 +1,6 @@
 {
   "source": "https://assets.torn-world.com/images/cards/units/<slug>.webp (+ back_images)",
-  "generatedAt": "2026-11-27T11:26:09.239Z",
+  "generatedAt": "2026-12-11T10:19:37.930Z",
   "units": [
     {
       "slug": "swordsman",
@@ -40947,6 +40947,1021 @@
         "Both attacks print the area pictogram and light star: damage type null, property «Световое» added.",
         "Back has only Концентрация plus the ТЕХНИКА and ВЫСОКИЙ ability banners.",
         "Size is recorded as big: the card has four defense arcs and no «Исполин» ability."
+      ]
+    },
+    {
+      "slug": "abomination_a_gas",
+      "catalogName": "Абоминация мод.А с \"губителем\"",
+      "name": "Абоминация мод.А с «губителем»",
+      "health": 21,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 1,
+      "moveRun": 2,
+      "size": "big",
+      "faith": [
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ВЫСТРЕЛ «ГУБИТЕЛЯ»",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": null,
+          "damageType": "poison",
+          "pool": {
+            "attack": 3,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Ядовитое облако: Ур.3",
+            "Штурмовое",
+            "Атака по площади: Ур.2"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УДАР ПРИКЛАДОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ГОМУНКУЛ-ПОМОЩНИК",
+          "text": "В начале активации совершите бросок 1 красного кубика. При выпадении Критического успеха получает +1 красный кубик к действию Дистанционная Атака. При выпадении Ничего получает -1 красный кубик к действию Дистанционная Атака."
+        },
+        {
+          "name": "ЗОМБИ",
+          "text": "Если миниатюра должна умереть, киньте 1 кубик. При выпадении успеха она не умирает, остается с 1 Жизнью и считается активированной в этом Ходу. Способность срабатывает только один раз в Ход."
+        },
+        {
+          "name": "УЖАС",
+          "text": "Враг, оказавшийся в пределах 1 Гексона от Миниатюры, со способностью Ужас должен пройти Тест на Панику в конце Активации, если на начало этой Активации находился далее 1 Гексона от Миниатюры со способностью Ужас. Иммунитет к Страху и Ужасу."
+        },
+        {
+          "name": "ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ",
+          "text": "Не получает Урон и игнорирует эффекты от Ментальных источников. Не получает маркер Паника."
+        },
+        {
+          "name": "ЗАЩИТА ОТ ЯДА - УРОВЕНЬ 1",
+          "text": "+1 кубик при Бросках Защиты от Яда. Не получает Маркер Эффекта Отравлен."
+        }
+      ],
+      "keywords": [
+        "Нежить",
+        "Зомби",
+        "Кригмарк",
+        "Стрелок"
+      ],
+      "notes": [
+        "The «губитель» tile has no damage starburst; the profile is poison with «Ядовитое облако: Ур.3», «Штурмовое» and «Атака по площади: Ур.2».",
+        "The back has no action tiles: only abilities and keywords.",
+        "The fist icon after the damage symbol is the physical damage icon, not a separate property.",
+        "Faith emblem is the black skull, interpreted as death.",
+        "No «Линейная Пехота» keyword; the large model is recorded as size big."
+      ]
+    },
+    {
+      "slug": "abomination_a_vernichter",
+      "catalogName": "Абоминация мод.А с \"фернихтером\"",
+      "name": "Абоминация мод.А с «фернихтером»",
+      "health": 21,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 1,
+      "moveRun": 2,
+      "size": "big",
+      "faith": [
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ГРАД ПУЛЬ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Бронебойный"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ШКВАЛЬНЫЙ ОГОНЬ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по региону"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "УДАР ПРИКЛАДОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ГОМУНКУЛ-ПОМОЩНИК",
+          "text": "В начале активации совершите бросок 1 красного кубика. При выпадении Критического успеха получает +1 красный кубик к действию Дистанционная Атака. При выпадении Ничего получает -1 красный кубик к действию Дистанционная Атака."
+        },
+        {
+          "name": "ЗОМБИ",
+          "text": "Если миниатюра должна умереть, киньте 1 кубик. При выпадении успеха она не умирает, остается с 1 Жизнью и считается активированной в этом Ходу. Способность срабатывает только один раз в Ход."
+        },
+        {
+          "name": "УЖАС",
+          "text": "Враг, оказавшийся в пределах 1 Гексона от Миниатюры, со способностью Ужас должен пройти Тест на Панику в конце Активации, если на начало этой Активации находился далее 1 Гексона от Миниатюры со способностью Ужас. Иммунитет к Страху и Ужасу."
+        },
+        {
+          "name": "ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ",
+          "text": "Не получает Урон и игнорирует эффекты от Ментальных источников. Не получает маркер Паника."
+        },
+        {
+          "name": "ЗАЩИТА ОТ ЯДА - УРОВЕНЬ 1",
+          "text": "+1 кубик при Бросках Защиты от Яда. Не получает Маркер Эффекта Отравлен."
+        }
+      ],
+      "keywords": [
+        "Нежить",
+        "Зомби",
+        "Кригмарк",
+        "Стрелок"
+      ],
+      "notes": [
+        "Front attacks: «Град пуль» is «Бронебойный», «Шквальный огонь» is «Атака по региону».",
+        "The back action «Удар прикладом» is a melee attack for 2 damage.",
+        "The fist icon after the damage symbol is the physical damage icon, not a separate property.",
+        "Faith emblem is the black skull, interpreted as death."
+      ]
+    },
+    {
+      "slug": "nckpfw_1_vernichter",
+      "catalogName": "Некрокампфваген-I с \"фернихтером\"",
+      "name": "Некрокампфваген I мод.А с «фернихтером»",
+      "health": 12,
+      "defenseDice": 3,
+      "agilityDice": null,
+      "moveStep": 2,
+      "moveRun": null,
+      "size": "big",
+      "faith": [
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ГРАД ПУЛЬ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Бронебойный"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ПОДАВЛЯЮЩИЙ ОГОНЬ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 5,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по региону",
+            "Паника"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 40,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 2
+          },
+          "properties": [],
+          "text": "+2 зелёных кубика"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "РАЗДАВИТЬ",
+          "text": "Все миниатюры, ставшие целью выталкивания и не прошедшие проверку Уклонения, получают 3 Урона кулак. Цели выталкивания не совершают Свободных Атак, если совершали проверку Уклонения."
+        },
+        {
+          "name": "ПИЛОТИРУЕМЫЙ",
+          "text": "Потеряв последнюю единицу жизни, трансформируется в Фронтового Инженера Кригмарка. Совершите бросок 5 Кубиков Атаки: за каждый успех Фронтовой Инженер Кригмарка получает 1 Урон."
+        },
+        {
+          "name": "КОМАНДНАЯ РАБОТА",
+          "text": "В начале активации совершите бросок 1 Кубика Атаки: при выпадении любого успеха миниатюра получает 1 дополнительный Маркер Времени."
+        },
+        {
+          "name": "ТЕХНИКА",
+          "text": "Миниатюра игнорирует урон со значением 1, кроме критического урона. Иммунитет к ментальным источникам и Маркерам Кровотечение и Отравление. Если миниатюра должна получить Маркеры Оглушение, Горение или Замедление, то она совершает бросок одного Кубика Защиты, при успехе она не получает маркер состояния. Миниатюра имеет четыре арки: переднюю, две боковые и заднюю. Игнорирует эффекты и способности, которые говорят, что цель не может использовать Кубики Защиты при совершении Броска Защиты."
+        }
+      ],
+      "keywords": [
+        "Кригмарк",
+        "Машина",
+        "Стрелок"
+      ],
+      "notes": [
+        "The БЕГ hex is printed empty; moveRun is null while ШАГ is 2.",
+        "Defense arcs are 3/3/3/1 (front/left/right/rear).",
+        "The skull in the red circle on «Подавляющий огонь» is the Panic marker icon.",
+        "The back prints only the «ТЕХНИКА» banner without rules text; the standard Technique text is recorded.",
+        "Faith emblem is the black skull, interpreted as death; no «Линейная Пехота» keyword."
+      ]
+    },
+    {
+      "slug": "nckpfw_1_cannon",
+      "catalogName": "Некрокампфваген-I с орудием",
+      "name": "Некрокампфваген I мод.В с тяжёлым орудием",
+      "health": 12,
+      "defenseDice": 3,
+      "agilityDice": null,
+      "moveStep": 2,
+      "moveRun": null,
+      "size": "big",
+      "faith": [
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ВЫСТРЕЛ ЯДРОМ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 5,
+          "damage": 5,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Бронебойный: Ур.2"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ВЫСТРЕЛ ШРАПНЕЛЬЮ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 5,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по региону"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 40,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 2
+          },
+          "properties": [],
+          "text": "+2 зелёных кубика"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "РАЗДАВИТЬ",
+          "text": "Все миниатюры, ставшие целью выталкивания и не прошедшие проверку Уклонения, получают 3 Урона кулак. Цели выталкивания не совершают Свободных Атак, если совершали проверку Уклонения."
+        },
+        {
+          "name": "ПИЛОТИРУЕМЫЙ",
+          "text": "Потеряв последнюю единицу жизни, трансформируется в Фронтового Инженера Кригмарка. Совершите бросок 5 Кубиков Атаки: за каждый успех Фронтовой Инженер Кригмарка получает 1 Урон."
+        },
+        {
+          "name": "КОМАНДНАЯ РАБОТА",
+          "text": "В начале активации совершите бросок 1 Кубика Атаки: при выпадении любого успеха миниатюра получает 1 дополнительный Маркер Времени."
+        },
+        {
+          "name": "ТЕХНИКА",
+          "text": "Миниатюра игнорирует урон со значением 1, кроме критического урона. Иммунитет к ментальным источникам и Маркерам Кровотечение и Отравление. Если миниатюра должна получить Маркеры Оглушение, Горение или Замедление, то она совершает бросок одного Кубика Защиты, при успехе она не получает маркер состояния. Миниатюра имеет четыре арки: переднюю, две боковые и заднюю. Игнорирует эффекты и способности, которые говорят, что цель не может использовать Кубики Защиты при совершении Броска Защиты."
+        }
+      ],
+      "keywords": [
+        "Кригмарк",
+        "Машина",
+        "Стрелок"
+      ],
+      "notes": [
+        "The БЕГ hex is printed empty; moveRun is null while ШАГ is 2.",
+        "Defense arcs are 3/3/3/1 (front/left/right/rear).",
+        "«Выстрел ядром» has «Бронебойный: Ур.2»; the black die is not an additional attack die.",
+        "The back prints only the «ТЕХНИКА» banner without rules text; the standard Technique text is recorded.",
+        "Faith emblem is the black skull, interpreted as death; no «Линейная Пехота» keyword."
+      ]
+    },
+    {
+      "slug": "stahlreicher_1_gas",
+      "catalogName": "Штальрайхер-I с \"губителем\"",
+      "name": "Штальрайхер I мод.В с тяжёлым «губителем»",
+      "health": 14,
+      "defenseDice": 3,
+      "agilityDice": null,
+      "moveStep": 1,
+      "moveRun": 2,
+      "size": "big",
+      "faith": [
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ВЫСТРЕЛ «ГУБИТЕЛЯ»",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": null,
+          "damageType": "poison",
+          "pool": {
+            "attack": 3,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Ядовитое облако: Ур.3",
+            "Штурмовое"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 2
+          },
+          "properties": [],
+          "text": "+2 зелёных кубика"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ТЕХНИКА",
+          "text": "Миниатюра игнорирует урон со значением 1, кроме критического урона. Иммунитет к ментальным источникам и Маркерам Кровотечение и Отравление. Если миниатюра должна получить Маркеры Оглушение, Горение или Замедление, то она совершает бросок одного Кубика Защиты, при успехе она не получает маркер состояния. Миниатюра имеет четыре арки: переднюю, две боковые и заднюю. Игнорирует эффекты и способности, которые говорят, что цель не может использовать Кубики Защиты при совершении Броска Защиты."
+        },
+        {
+          "name": "ПИЛОТИРУЕМЫЙ",
+          "text": "Потеряв последнюю единицу жизни, трансформируется в Фронтового Инженера Кригмарка. Совершите бросок 5 Кубиков Атаки: за каждый успех Фронтовой Инженер Кригмарка получает 1 Урон."
+        },
+        {
+          "name": "КОМАНДНАЯ РАБОТА",
+          "text": "В начале активации совершите бросок 1 Кубика Атаки: при выпадении любого успеха миниатюра получает 1 дополнительный Маркер Времени."
+        },
+        {
+          "name": "БОЛОТНЫЙ ШАГАТЕЛЬ",
+          "text": "Игнорирует эффекты от Губительной Топи."
+        }
+      ],
+      "keywords": [
+        "Кригмарк",
+        "Машина",
+        "Стрелок"
+      ],
+      "notes": [
+        "The poison tile has no damage starburst; «Ядовитое облако: Ур.3» and «Штурмовое» are the profile.",
+        "«Концентрация» is printed on the front row 2 of this variant; the back has no action tiles.",
+        "Defense arcs are 3/2/2/1 (front/left/right/rear).",
+        "Faith emblem is the black skull, interpreted as death; no «Линейная Пехота» keyword."
+      ]
+    },
+    {
+      "slug": "stahlreicher_1_vernichter",
+      "catalogName": "Штальрайхер-I с \"фернихтером\"",
+      "name": "Штальрайхер I мод.А с «фернихтером»",
+      "health": 14,
+      "defenseDice": 3,
+      "agilityDice": null,
+      "moveStep": 1,
+      "moveRun": 2,
+      "size": "big",
+      "faith": [
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ГРАД ПУЛЬ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Бронебойный",
+            "Штурмовое"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ПОДАВЛЯЮЩИЙ ОГОНЬ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 5,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по региону",
+            "Паника"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 40,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 2
+          },
+          "properties": [],
+          "text": "+2 зелёных кубика"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ТЕХНИКА",
+          "text": "Миниатюра игнорирует урон со значением 1, кроме критического урона. Иммунитет к ментальным источникам и Маркерам Кровотечение и Отравление. Если миниатюра должна получить Маркеры Оглушение, Горение или Замедление, то она совершает бросок одного Кубика Защиты, при успехе она не получает маркер состояния. Миниатюра имеет четыре арки: переднюю, две боковые и заднюю. Игнорирует эффекты и способности, которые говорят, что цель не может использовать Кубики Защиты при совершении Броска Защиты."
+        },
+        {
+          "name": "ПИЛОТИРУЕМЫЙ",
+          "text": "Потеряв последнюю единицу жизни, трансформируется в Фронтового Инженера Кригмарка. Совершите бросок 5 Кубиков Атаки: за каждый успех Фронтовой Инженер Кригмарка получает 1 Урон."
+        },
+        {
+          "name": "КОМАНДНАЯ РАБОТА",
+          "text": "В начале активации совершите бросок 1 Кубика Атаки: при выпадении любого успеха миниатюра получает 1 дополнительный Маркер Времени."
+        },
+        {
+          "name": "БОЛОТНЫЙ ШАГАТЕЛЬ",
+          "text": "Игнорирует эффекты от Губительной Топи."
+        }
+      ],
+      "keywords": [
+        "Кригмарк",
+        "Машина",
+        "Стрелок"
+      ],
+      "notes": [
+        "The skull in the red circle on «Подавляющий огонь» is the Panic marker icon.",
+        "Defense arcs are 3/2/2/1 (front/left/right/rear).",
+        "The back prints only the «ТЕХНИКА» banner without rules text; the standard Technique text is recorded.",
+        "Faith emblem is the black skull, interpreted as death; no «Линейная Пехота» keyword."
+      ]
+    },
+    {
+      "slug": "frontline_engineer",
+      "catalogName": "Фронтовой Инженер",
+      "name": "Фронтовой Инженер Кригмарка",
+      "health": 5,
+      "defenseDice": 1,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 6,
+      "size": "infantry",
+      "faith": [
+        "creation",
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ВЫСТРЕЛ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УДАР КЛЮЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 1
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 100,
+          "name": "РЕМОНТ МАШИН",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Ключевое слово: Машина. Лечение +1 за каждый успех"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 101,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 102,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 103,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 4,
+          "sortOrder": 104,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [],
+      "keywords": [
+        "Живой",
+        "Человек",
+        "Кригмарк",
+        "Инженер"
+      ],
+      "notes": [
+        "The fist icons on both attack tiles are physical damage icons, not a separate property.",
+        "Faith emblem is split gold/black; recorded as creation + death (player chooses).",
+        "The card prints no «Линейная Пехота» keyword, but the model is infantry-sized.",
+        "«Ремонт машин» is range 1 and heals Machines by 1 per success."
+      ]
+    },
+    {
+      "slug": "homunculus_engineer",
+      "catalogName": "Гомункул-инженер ремонтный",
+      "name": "Гомункул-инженер ремонтный",
+      "health": 1,
+      "defenseDice": null,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": "infantry",
+      "faith": [
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР КЛЮЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "РЕМОНТ МАШИН",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 1
+          },
+          "properties": [],
+          "text": "Ключевое слово: Машина. Лечение +1 за каждый успех"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 2,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Ловкости"
+          ],
+          "text": null
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ПОМОЩНИК ИНЖЕНЕРА",
+          "text": "Союзник с ключевым словом Инженер и Кригмарк в пределах 2 Гексонов может использовать Ремонт Машин, измеряя дистанцию от этой миниатюры."
+        },
+        {
+          "name": "ОСТОРОЖНЫЙ",
+          "text": "Автоматически проваливает Тесты на Панику."
+        },
+        {
+          "name": "СОВМЕСТНАЯ АКТИВАЦИЯ",
+          "text": "Все миниатюры Гомункулов-инженеров активируются вместе."
+        }
+      ],
+      "keywords": [
+        "Нежить",
+        "Гомункул",
+        "Кригмарк"
+      ],
+      "notes": [
+        "Faith emblem is the black skull, interpreted as death.",
+        "The defense reaction adds one green agility die, recorded as «+1 Кубик Ловкости».",
+        "«Ремонт машин» has no printed keyword line beyond «Машина»; it heals by successes."
+      ]
+    },
+    {
+      "slug": "homunculus_grenadier",
+      "catalogName": "Гомункул-инженер гренадер",
+      "name": "Гомункул-инженер гренадер",
+      "health": 1,
+      "defenseDice": null,
+      "agilityDice": 1,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": "infantry",
+      "faith": [
+        "death"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ОСКОЛОЧНАЯ ГРАНАТА",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по региону"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ГАЗОВАЯ ГРАНАТА",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": "poison",
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 1
+          },
+          "properties": [
+            "Ядовитое облако: Ур.1"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 2,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Ловкости"
+          ],
+          "text": null
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ОСТОРОЖНЫЙ",
+          "text": "Автоматически проваливает Тесты на Панику."
+        },
+        {
+          "name": "СОВМЕСТНАЯ АКТИВАЦИЯ",
+          "text": "Все миниатюры Гомункулов-инженеров активируются вместе."
+        }
+      ],
+      "keywords": [
+        "Нежить",
+        "Гомункул",
+        "Кригмарк",
+        "Стрелок",
+        "Граната"
+      ],
+      "notes": [
+        "Both grenade tiles have range 1; the gas grenade has no damage starburst and applies «Ядовитое облако: Ур.1».",
+        "Faith emblem is the black skull, interpreted as death."
       ]
     }
   ]

@@ -12,6 +12,7 @@ export const summonTemplates: Record<
   | 'marauder'
   | 'succubus'
   | 'pilot'
+  | 'krigmarkEngineer'
   | 'heraldOfPrelats'
   | 'valafar'
   | 'kellantra'
@@ -273,6 +274,42 @@ export const summonTemplates: Record<
     ],
     keywords: ['Живой', 'Человек', 'Ангельн', 'Инженер'],
     canInvestigate: true,
+    points: 0,
+  },
+  krigmarkEngineer: {
+    id: 'transform-krigmark-engineer',
+    name: 'Фронтовой Инженер Кригмарка',
+    factionSlug: 'krigmark',
+    size: 'infantry',
+    maxHp: 5,
+    movement: 3,
+    runMovement: 6,
+    defensePool: { defense: 1, agility: 1 },
+    attackTiles: [
+      {
+        id: 'krigmark-engineer-shot',
+        name: 'Выстрел',
+        kind: 'rangedAttack',
+        timeCost: 1,
+        range: 2,
+        damage: 1,
+        damageType: 'physical',
+        pool: { attack: 4, mastery: 1, agility: 1 },
+      },
+      {
+        id: 'krigmark-engineer-wrench',
+        name: 'Удар ключом',
+        kind: 'meleeAttack',
+        timeCost: 1,
+        range: 1,
+        damage: 2,
+        damageType: 'physical',
+        pool: { attack: 1, mastery: 1, agility: 1 },
+      },
+    ],
+    keywords: ['Живой', 'Человек', 'Кригмарк', 'Инженер'],
+    canInvestigate: true,
+    canTakeItem: true,
     points: 0,
   },
   heraldOfPrelats: {

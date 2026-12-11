@@ -1136,10 +1136,11 @@ export const cardActionToTile = (
   const poisonCloudMatch = description.match(
     /Ядовитое\s+облако(?:\s*:\s*Ур\.?\s*(\d+))?/i,
   );
-  const poisonCloudLevel: 1 | 2 | undefined = poisonCloudMatch
-    ? Number(poisonCloudMatch[1] ?? 1) >= 2
-      ? 2
-      : 1
+  const poisonCloudLevel: 1 | 2 | 3 | undefined = poisonCloudMatch
+    ? Math.min(3, Math.max(1, Number(poisonCloudMatch[1] ?? 1))) as
+        | 1
+        | 2
+        | 3
     : undefined;
   const smokeCharge = kind !== 'dispel' && /Дымовой\s+заряд/i.test(description);
   const entangle = /Опутывание/i.test(description) ? 1 : undefined;
@@ -1424,6 +1425,10 @@ const DEFENSE_ARCS: Record<string, DefenseArcs> = {
   void_walker_hammer: { front: 3, left: 2, right: 2, rear: 1 },
   void_walker_flamethrower: { front: 3, left: 2, right: 2, rear: 1 },
   tir_rakib_tower: { front: 2, left: 2, right: 2, rear: 2 },
+  nckpfw_1_vernichter: { front: 3, left: 3, right: 3, rear: 1 },
+  nckpfw_1_cannon: { front: 3, left: 3, right: 3, rear: 1 },
+  stahlreicher_1_gas: { front: 3, left: 2, right: 2, rear: 1 },
+  stahlreicher_1_vernichter: { front: 3, left: 2, right: 2, rear: 1 },
 };
 
 /** Арки Защиты по слагу карты (для тестов и панелей карточки). */
@@ -1437,6 +1442,10 @@ const TECHNIQUE_UNITS = new Set([
   'void_walker_hammer',
   'void_walker_flamethrower',
   'tir_rakib_tower',
+  'nckpfw_1_vernichter',
+  'nckpfw_1_cannon',
+  'stahlreicher_1_gas',
+  'stahlreicher_1_vernichter',
 ]);
 
 const EQUIPMENT_ACTIONS: Record<string, ActionTile> = {

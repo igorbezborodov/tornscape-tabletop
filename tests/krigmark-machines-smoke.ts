@@ -1,0 +1,328 @@
+/**
+ * Новые машины и пехота Кригмарка из обновления армибилдера:
+ * карточные профили, «Раздавить» с уроном из текста, «Командная работа»,
+ * «Гомункул-помощник» и «Болотный Шагатель».
+ */
+import { readFileSync } from 'node:fs';
+import { crushingDamageFor } from '../src/lib/abilities';
+import {
+  createEmptySelection,
+  expandUnitsForBattle,
+  cardActionToTile,
+  defenseArcsFor,
+  type RosterSelection,
+} from '../src/lib/rosterRules';
+import {
+  specialActionCategory,
+  specialActionTargets,
+} from '../src/lib/specialActions';
+import { terrainActivationEffect } from '../src/lib/stateMarkers';
+import { summonTemplates } from '../src/lib/summonTemplates';
+import { hexDistance, hexNeighbors } from '../src/lib/hex';
+import { useGameStore } from '../src/store/gameStore';
+import type { Unit } from '../src/types/game';
+
+const expect = (condition: unknown, message: string): void => {
+  if (!condition) throw new Error(message);
+};
+
+type CardUnit = {
+  slug: string;
+  health: number;
+  defenseDice: number | null;
+  moveStep: number;
+  moveRun: number | null;
+  actions: Array<Record<string, unknown>>;
+  abilities: Array<{ name: string; text: string }>;
+  keywords: string[];
+};
+
+const cards = JSON.parse(
+  readFileSync('data/unit-cards.json', 'utf8'),
+) as { units: CardUnit[] };
+const card = (slug: string): CardUnit => {
+  const found = cards.units.find(unit => unit.slug === slug);
+  if (!found) throw new Error(`Нет карточки ${slug}`);
+  return found;
+};
+const tile = (slug: string, name: string) => {
+  const action = card(slug).actions.find(item => item.name === name);
+  if (!action) throw new Error(`Нет действия ${slug}:${name}`);
+  return cardActionToTile(
+    { ...action, id: `${slug}:${name}` } as never,
+    { faith: ['destruction'] },
+  );
+};
+const hasAbility = (slug: string, name: string): boolean =>
+  card(slug).abilities.some(ability => ability.name === name);
+
+// Карточные профили.
+const gasAbomination = card('abomination_a_gas');
+expect(gasAbomination.health === 21, 'Абоминация с «губителем»: неверная Жизнь');
+expect(gasAbomination.defenseDice === 2, 'Абоминация с «губителем»: неверная Защита');
+const gasShot = tile('abomination_a_gas', 'ВЫСТРЕЛ «ГУБИТЕЛЯ»');
+expect(gasShot.kind === 'rangedAttack', '«Губитель» должен быть Дистанционной Атакой');
+expect(gasShot.range === 2, '«Губитель»: неверная дистанция');
+expect(gasShot.poisonCloud === 3, '«Губитель»: не перенесён Ур.3 Ядовитого Облака');
+expect(gasShot.area === 'area', '«Губитель»: не перенесена Атака по Площади Ур.2');
+expect(gasShot.assault === true, '«Губитель»: не перенесено «Штурмовое»');
+expect(gasShot.damageType === 'poison', '«Губитель»: неверный вид урона');
+
+const suppressive = tile('nckpfw_1_vernichter', 'ПОДАВЛЯЮЩИЙ ОГОНЬ');
+expect(suppressive.area === 'region', 'Подавляющий огонь: нет Атаки по региону');
+expect(
+  suppressive.effectOnCritical === 'panic',
+  'Подавляющий огонь: череп не распознан как Паника',
+);
+const cannon = tile('nckpfw_1_cannon', 'ВЫСТРЕЛ ЯДРОМ');
+expect(cannon.range === 5 && cannon.damage === 5, 'Орудие: неверная дистанция/урон');
+expect(cannon.armorPiercing === 2, 'Орудие: не распознано Бронебойный Ур.2');
+
+expect(
+  defenseArcsFor('nckpfw_1_vernichter')?.front === 3 &&
+    defenseArcsFor('nckpfw_1_vernichter')?.left === 3 &&
+    defenseArcsFor('nckpfw_1_vernichter')?.right === 3 &&
+    defenseArcsFor('nckpfw_1_vernichter')?.rear === 1,
+  'Некрокампфваген: неверные Арки Защиты',
+);
+expect(
+  defenseArcsFor('stahlreicher_1_gas')?.left === 2 &&
+    defenseArcsFor('stahlreicher_1_gas')?.rear === 1,
+  'Штальрайхер: неверные Арки Защиты',
+);
+expect(hasAbility('nckpfw_1_cannon', 'ТЕХНИКА'), 'Некрокампфваген без «Техники»');
+expect(
+  hasAbility('stahlreicher_1_vernichter', 'БОЛОТНЫЙ ШАГАТЕЛЬ'),
+  'Штальрайхер без «Болотного Шагателя»',
+);
+expect(
+  card('frontline_engineer').keywords.includes('Инженер'),
+  'Фронтовой Инженер без ключевого слова Инженер',
+);
+expect(
+  specialActionCategory(tile('frontline_engineer', 'РЕМОНТ МАШИН')) === 'heal',
+  'Ремонт Машин не распознан как лечение',
+);
+expect(
+  tile('homunculus_grenadier', 'ГАЗОВАЯ ГРАНАТА').poisonCloud === 1,
+  'Газовая граната: не распознано Ядовитое Облако Ур.1',
+);
+const engineerTemplate = summonTemplates.krigmarkEngineer;
+expect(
+  engineerTemplate.name === 'Фронтовой Инженер Кригмарка' &&
+    engineerTemplate.maxHp === 5 &&
+    engineerTemplate.movement === 3 &&
+    engineerTemplate.runMovement === 6 &&
+    engineerTemplate.attackTiles[0]?.range === 2 &&
+    engineerTemplate.attackTiles[1]?.damage === 2,
+  'Шаблон Фронтового Инженера Кригмарка не совпадает с картой',
+);
+
+// «Раздавить» читает урон из текста: 3 у нового танка, 10 у старого Голема.
+const store = useGameStore;
+const build = (tag: string): RosterSelection => {
+  const selection = createEmptySelection(300);
+  ['Лидер', 'Воин', 'Инженер'].forEach((name, index) => {
+    selection.units.push({
+      unitId: `${tag}-${index}`,
+      slug: `${tag}-${index}`,
+      name: `${name} ${tag}`,
+      points: 60,
+      limit: 1,
+      weight: index,
+      uniqKey: null,
+      imageUrl: null,
+      cardImageUrl: null,
+      cardBackImageUrl: null,
+      requires: [],
+      quantity: 1,
+      optionId: `o-${tag}-${index}`,
+    });
+  });
+  selection.heroName = `Лидер ${tag}`;
+  return selection;
+};
+store.getState().startGameWithRosters(
+  expandUnitsForBattle(build('p1')),
+  expandUnitsForBattle(build('p2')),
+  { scenario: 'meetingEngagement' },
+);
+const base = store.getState();
+const p1 = base.units.filter(unit => unit.player === 'player1');
+const p2 = base.units.filter(unit => unit.player === 'player2');
+const center = base.grid.find(hex => !base.terrain.has(`${hex.q},${hex.r}`))!;
+const neighbor = hexNeighbors(center).find(hex =>
+  base.grid.some(cell => cell.q === hex.q && cell.r === hex.r),
+)!;
+const far = base.grid.find(
+  hex => hexDistance(center, hex) === 2 && hexDistance(neighbor, hex) === 1,
+)!;
+const ready = (unit: Unit, patch: Partial<Unit> = {}): Unit => ({
+  ...unit,
+  position: center,
+  deployed: true,
+  reserve: false,
+  dead: false,
+  hp: unit.maxHp,
+  stateMarkers: [],
+  statuses: [],
+  effects: [],
+  equipment: [],
+  timeMarkers: 0,
+  activated: false,
+  ...patch,
+});
+
+const repairTile = tile('frontline_engineer', 'РЕМОНТ МАШИН');
+const engineerHelperState = (withHelper: boolean) => {
+  const engineer = ready(p1[0]!, {
+    size: 'infantry',
+    keywords: ['Живой', 'Человек', 'Кригмарк', 'Инженер'],
+  });
+  const machine = ready(p1[1]!, {
+    position: far,
+    hp: p1[1]!.maxHp - 1,
+    size: 'infantry',
+    keywords: ['Кригмарк', 'Машина', 'Стрелок'],
+  });
+  const homunculus = ready(p1[2]!, {
+    position: neighbor,
+    size: 'infantry',
+    abilities: [{ name: 'ПОМОЩНИК ИНЖЕНЕРА', text: '' }],
+  });
+  return {
+    units: withHelper
+      ? [engineer, homunculus, machine]
+      : [engineer, machine],
+    hexsonCenters: base.hexsonCenters,
+    faithByDomain: base.faithByDomain,
+  };
+};
+expect(
+  specialActionTargets(
+    engineerHelperState(true),
+    engineerHelperState(true).units[0]!,
+    repairTile,
+  ).some(target => target.keywords.includes('Машина')),
+  '«Помощник инженера» не расширил дистанцию Ремонта Машин',
+);
+expect(
+  !specialActionTargets(
+    engineerHelperState(false),
+    engineerHelperState(false).units[0]!,
+    repairTile,
+  ).some(target => target.keywords.includes('Машина')),
+  'Ремонт Машин достаёт до машины без «Помощника инженера»',
+);
+
+const withAbility = (text: string): Unit =>
+  ready(p1[0]!, {
+    abilities: [{ name: 'РАЗДАВИТЬ', text }],
+  });
+expect(
+  crushingDamageFor(withAbility('Получают 3 Урона кулак.')) === 3,
+  '«Раздавить» не прочитало 3 урона нового танка',
+);
+expect(
+  crushingDamageFor(withAbility('Получают 10 Урона кулак.')) === 10,
+  '«Раздавить» потеряло 10 урона старого Голема',
+);
+expect(crushingDamageFor(ready(p1[0]!, { abilities: [] })) === 0, '«Раздавить» без способности дало урон');
+
+// «Болотный Шагатель» игнорирует Губительную Топь.
+const swampUnit = ready(p1[0]!, {
+  abilities: [{ name: 'БОЛОТНЫЙ ШАГАТЕЛЬ', text: '' }],
+});
+const swampEffect = terrainActivationEffect(swampUnit, {
+  type: 'swamp',
+  coverBonus: 0,
+});
+expect(
+  !swampEffect.unit.stateMarkers.includes('poisoned'),
+  '«Болотный Шагатель» получил Отравление от Топи',
+);
+expect(
+  swampEffect.logs.some(text => /Болотный Шагатель/.test(text)),
+  '«Болотный Шагатель» не записал игнорирование Топи',
+);
+const plainSwamp = terrainActivationEffect(ready(p1[0]!), {
+  type: 'swamp',
+  coverBonus: 0,
+});
+expect(
+  plainSwamp.unit.stateMarkers.includes('poisoned'),
+  'Обычная миниатюра не получила Отравление от Топи',
+);
+
+// Активационные броски новых способностей.
+const runActivation = (
+  ability: { name: string; text: string },
+  random: number,
+): Unit => {
+  store.getState().startGameWithRosters(
+    expandUnitsForBattle(build('p1')),
+    expandUnitsForBattle(build('p2')),
+    { scenario: 'meetingEngagement' },
+  );
+  const current = store.getState();
+  const allies = current.units.filter(unit => unit.player === 'player1');
+  const enemies = current.units.filter(unit => unit.player === 'player2');
+  const hero = ready(allies[0]!, { abilities: [ability] });
+  const enemy = ready(enemies[0]!, { position: neighbor });
+  store.setState({
+    units: [hero, enemy],
+    terrain: new Map(),
+    whirlwinds: [],
+    setupStage: 'complete',
+    phase: 'activation',
+    currentPlayer: 'player1',
+    activeUnitId: null,
+    activation: null,
+    pendingActivationGroupId: null,
+    pendingOfficerActivation: null,
+    pendingAbilityChoice: null,
+    pendingGodCard: null,
+    godReactionWindow: null,
+    matchFinished: false,
+  });
+  const originalRandom = Math.random;
+  Math.random = () => random;
+  try {
+    store.getState().beginActivation(hero.id);
+  } finally {
+    Math.random = originalRandom;
+  }
+  return store.getState().units.find(unit => unit.id === hero.id)!;
+};
+
+const commandWork = {
+  name: 'КОМАНДНАЯ РАБОТА',
+  text: 'В начале активации совершите бросок 1 Кубика Атаки: при выпадении любого успеха миниатюра получает 1 дополнительный Маркер Времени.',
+};
+const commandHero = runActivation(commandWork, 0);
+expect(
+  commandHero.timeMarkers === 3,
+  `«Командная работа» не дала Маркер Времени: ${commandHero.timeMarkers}`,
+);
+const commandFail = runActivation(commandWork, 0.99);
+expect(
+  commandFail.timeMarkers === 2,
+  `«Командная работа» дала Маркер при провале: ${commandFail.timeMarkers}`,
+);
+
+const helper = {
+  name: 'ГОМУНКУЛ-ПОМОЩНИК',
+  text: 'В начале активации совершите бросок 1 красного кубика.',
+};
+const helperCrit = runActivation(helper, 0);
+expect(
+  helperCrit.rangedAttackBonusUntilActivation === 1,
+  '«Гомункул-помощник» не дал +1 кубик при крите',
+);
+const helperBlank = runActivation(helper, 0.99);
+expect(
+  helperBlank.rangedAttackBonusUntilActivation === -1,
+  '«Гомункул-помощник» не дал −1 кубик при «Ничего»',
+);
+
+console.log('krigmark-machines-smoke: ok');

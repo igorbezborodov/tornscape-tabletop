@@ -158,6 +158,7 @@ import {
   hasAbility,
   hasChronicler,
   chargeAuraBonus,
+  crushingDamageFor,
   faithCritSuppressed,
   hasBladeMasteryAura,
   hasBloodyMassacreRule,
@@ -3086,6 +3087,7 @@ const resolvePush = (
 
   // «Раздавить»: цель, прошедшая проверку Уклонения, не отвечает Свободной Атакой.
   const crushingPush = hasAbility(pusher, 'РАЗДАВИТЬ');
+  const crushingDamage = crushingDamageFor(pusher);
 
   // «Натиск Леса»: выталкивание не провоцирует Свободную Атаку по толкающему.
   const forestCharge = hasForestCharge(pusher);
@@ -3284,12 +3286,12 @@ const resolvePush = (
     const crushed = damageUnit(
       { ...state, units, stats },
       targetNow.id,
-      10,
+      crushingDamage,
     );
     units = crushed.units;
     stats = crushed.stats;
     logs.push(
-      `«Раздавить»: «${targetNow.name}» получает 10 урона кулаком.`,
+      `«Раздавить»: «${targetNow.name}» получает ${crushingDamage} урона кулаком.`,
       ...crushed.logs,
     );
   }
@@ -5809,6 +5811,12 @@ const resolveHazardAttack = (
 } | null => {
   const profile = hazardAttackProfile(terrain);
   if (!profile || target.hp <= 0 || target.dead) return null;
+  if (
+    terrain.type === 'swamp' &&
+    hasAbility(target, 'БОЛОТНЫЙ ШАГАТЕЛЬ')
+  ) {
+    return null;
+  }
   if (isHazardTerrain(terrain.type) && whirlwindCoversHazardAt(state, hazardHex)) {
     return null;
   }
@@ -7406,9 +7414,14 @@ const damageUnit = (
       /ПИЛОТИРУЕМЫЙ/i.test(ability.name),
     );
     const isHerald = /Глашата/i.test(pilotAbility?.text ?? '');
+    const isKrigmarkEngineer = /Фронтового Инженера/i.test(
+      pilotAbility?.text ?? '',
+    );
     const template = isHerald
       ? summonTemplates.heraldOfPrelats
-      : summonTemplates.pilot;
+      : isKrigmarkEngineer
+        ? summonTemplates.krigmarkEngineer
+        : summonTemplates.pilot;
     const roll = rollPool({ attack: 5, agility: 0, mastery: 0 });
     const hits = countAnySuccess(roll);
     const transformedHp = 5 - hits;
@@ -7657,7 +7670,7 @@ const applyPoisonCloud = (
   stats: Record<PlayerId, PlayerScenarioStats>,
   attacker: Unit,
   target: Unit,
-  level: 1 | 2,
+  level: 1 | 2 | 3,
 ): {
   units: Unit[];
   stats: Record<PlayerId, PlayerScenarioStats>;
@@ -22082,6 +22095,53 @@ export const useGameStore = create<GameState>((set, get) => ({
         (hasHadirLabas(working) ? ' — включая +1 по «Хадир-Лабас».' : '.'),
       step: 'Шаг 3',
     });
+
+    // «Командная работа»: бросок 1 Кубика Атаки в начале Активации;
+    // любой успех даёт дополнительный Маркер Времени.
+    if (hasAbility(working, 'КОМАНДНАЯ РАБОТА')) {
+      const die = rollPool({ attack: 1, mastery: 0, agility: 0 });
+      const success = countAnySuccess(die) > 0;
+      if (success) {
+        working = {
+          ...working,
+          timeMarkers: Math.min(MAX_TIME_MARKERS, working.timeMarkers + 1),
+        };
+        logs.push({
+          text: `«Командная работа»: ${describeDice(die)} — успех, +1 Маркер Времени (всего ${working.timeMarkers}).`,
+          step: 'Шаг 3',
+        });
+      } else {
+        logs.push({
+          text: `«Командная работа»: ${describeDice(die)} — успеха нет.`,
+          step: 'Шаг 3',
+        });
+      }
+    }
+
+    // «Гомункул-помощник»: критический успех даёт +1 красный кубик к
+    // Дистанционным Атакам до конца Активации, «Ничего» — −1.
+    if (hasAbility(working, 'ГОМУНКУЛ-ПОМОЩНИК')) {
+      const die = rollPool({ attack: 1, mastery: 0, agility: 0 });
+      const critical = countCriticals(die) > 0;
+      const blank = countAnySuccess(die) === 0;
+      if (critical || blank) {
+        const delta = critical ? 1 : -1;
+        working = {
+          ...working,
+          rangedAttackBonusUntilActivation:
+            (working.rangedAttackBonusUntilActivation ?? 0) + delta,
+        };
+        logs.push({
+          text: `«Гомункул-помощник»: ${describeDice(die)} — ${critical ? '+1' : '−1'} красный кубик к Дистанционным Атакам до конца Активации.`,
+          step: 'Шаг 3',
+        });
+      } else {
+        logs.push({
+          text: `«Гомункул-помощник»: ${describeDice(die)} — без изменений.`,
+          step: 'Шаг 3',
+        });
+      }
+    }
 
     // «Дыхание Бездны»: решение принимает игрок после начала Активации.
     const breathAbility = (working.abilities ?? []).find(candidate =>

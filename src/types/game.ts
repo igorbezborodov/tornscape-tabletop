@@ -352,8 +352,8 @@ export type ActionTile = {
   };
   /** «Призыв Лиан»: цель не может совершать Шаг и Бег до конца Хода. */
   targetNoStepRunUntilTurn?: boolean;
-  /** Атака с правилом «Ядовитое облако»: уровень 1 или 2. */
-  poisonCloud?: 1 | 2;
+  /** Атака с правилом «Ядовитое облако»: уровень 1–3. */
+  poisonCloud?: 1 | 2 | 3;
   /** Атака с правилом «Дымовой заряд». */
   smokeCharge?: boolean;
   /** «Опутывание»: накладывает статус «Опутан» при успехе. */
@@ -997,7 +997,7 @@ export type ScenarioMarker = {
 export type PoisonCloud = {
   id: string;
   position: HexCoord;
-  level: 1 | 2;
+  level: 1 | 2 | 3;
   owner: PlayerId;
   sourceUnitId?: string;
   createdTurn: number;
