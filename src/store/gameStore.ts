@@ -2115,10 +2115,16 @@ function panicFreeAttackOpportunities(
 function applyActivationStartMarkers(
   unitId: string | null,
   beforeMarkers: StateMarker[],
+  options: { force?: boolean } = {},
 ): void {
   if (!unitId) return;
   const state = useGameStore.getState();
-  if (state.godReactionWindow?.timing !== 'activationStart') return;
+  if (
+    !options.force &&
+    state.godReactionWindow?.timing !== 'activationStart'
+  ) {
+    return;
+  }
   const unit = state.units.find(item => item.id === unitId);
   if (!unit || unit.hp <= 0 || unit.dead) return;
   const newMarkers = unit.stateMarkers.filter(
@@ -35751,6 +35757,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       kind: payload.hexKind ?? '',
       targetId: payload.targetId,
     };
+    const activationUnitId = state.activation?.unitId ?? null;
+    const activationMarkersBefore = activationUnitId
+      ? [
+          ...(state.units.find(item => item.id === activationUnitId)
+            ?.stateMarkers ?? []),
+        ]
+      : [];
     const center = hexsonOf(hex, state.hexsonCenters);
     const centerKey = hexKey(center);
     let units = state.units;
@@ -36169,6 +36182,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           : state.pendingGhostGate,
     });
     addLogs(logs.map(text => ({ text, step: 'Карты Богов' })));
+    // «Зыбучие Пески» выбирают Гексон уже после основного разрешения карты:
+    // Замедление активной миниатюры должно сработать в этой же Активации.
+    if (pending.kind === 'quicksand') {
+      applyActivationStartMarkers(
+        activationUnitId,
+        activationMarkersBefore,
+        { force: true },
+      );
+    }
     if (strikeShadowUnitId && strikeShadowTargets.length > 0) {
       get().openSelection({
         kind: 'unit',
