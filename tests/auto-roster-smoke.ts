@@ -3,6 +3,7 @@ import {
   type AutoRosterCatalog,
 } from '../src/lib/autoRoster';
 import {
+  createEmptySelection,
   selectionPoints,
   selectionSpellCount,
   selectionUnitCount,
@@ -383,6 +384,69 @@ if (
   )
 ) {
   throw new Error('Приор Карты Богов не повлиял на колоду');
+}
+
+const darkBase = {
+  ...createEmptySelection(300),
+  domainSlug: 'death',
+  factionSlug: 'dark',
+};
+const dark = await autoBuildRoster({
+  mode: 'fill', catalog, formatPoints: 300, base: darkBase,
+});
+if (dark.problems.length || dark.selection.heroSlug !== 'hero-dark') {
+  throw new Error('Дополнение сменило выбранную фракцию без лидера');
+}
+const rebuilt = await autoBuildRoster({
+  mode: 'auto', catalog, formatPoints: 300, seed: 1,
+  scenario: 'meetingEngagement', hazard: 'flame',
+  base: dark.selection,
+  domainSlug: 'death', factionSlug: 'dark', heroSlug: 'hero-dark',
+});
+if (JSON.stringify(rebuilt.selection) !== JSON.stringify(auto.selection)) {
+  throw new Error('Авто должно начинать с пустого ростера независимо от ручного выбора');
+}
+
+const darkDetail = details.get('hero-dark')!;
+const requiredUnit = darkDetail.units[0]!;
+const manual = {
+  ...dark.selection,
+  formatPoints: 180,
+  units: [],
+  spells: dark.selection.spells.slice(-1),
+  equipment: [{
+    ...darkDetail.equipment[0]!,
+    quantity: 1,
+    tags: [requiredUnit.name],
+    bearers: [],
+  }],
+};
+const beforeFill = JSON.stringify(manual);
+const equipped = await autoBuildRoster({
+  mode: 'fill', catalog, formatPoints: 180, base: manual,
+});
+if (
+  equipped.problems.length || equipped.selection.heroSlug !== 'hero-dark' ||
+  equipped.selection.equipment[0]?.bearers[0]?.slug !== 'unit:' + requiredUnit.slug ||
+  !equipped.selection.spells.some(card => card.slug === manual.spells[0]!.slug) ||
+  JSON.stringify(manual) !== beforeFill
+) {
+  throw new Error('Дополнение должно подобрать носителя и сохранить ручной выбор');
+}
+const expanded = await autoBuildRoster({
+  mode: 'fill', catalog, formatPoints: 300, base: equipped.selection,
+});
+if (expanded.problems.length ||
+    expanded.selection.equipment[0]?.bearers[0]?.slug !== 'unit:' + requiredUnit.slug ||
+    selectionPoints(expanded.selection) <= selectionPoints(equipped.selection)) {
+  throw new Error('Повторное дополнение изменило носителя или не использовало новый бюджет');
+}
+const overBudget = await autoBuildRoster({
+  mode: 'fill', catalog, formatPoints: 100, base: equipped.selection,
+});
+if (!overBudget.problems.length || !overBudget.selection.units.length ||
+    !overBudget.selection.equipment.length) {
+  throw new Error('Дополнение не должно удалять ручной выбор при нехватке очков');
 }
 
 const lockedUnit = auto.selection.units[0]!;

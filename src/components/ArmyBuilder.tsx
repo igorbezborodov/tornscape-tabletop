@@ -782,18 +782,18 @@ const ArmyBuilder = ({
         mode,
         formatPoints: selection.formatPoints,
         catalog: AUTO_ROSTER_CATALOG,
-        base: selection,
-        domainSlug: selection.domainSlug,
-        factionSlug: selection.factionSlug,
-        heroSlug: selection.heroSlug,
+        base: mode === 'fill' ? selection : undefined,
         scenario,
         hazard: hazardField,
         priors,
       });
-      setRosters(previous => ({
-        ...previous,
-        [activePlayer]: result.selection,
-      }));
+      if (result.problems.length === 0) {
+        setRosters(previous =>
+          previous[activePlayer] === selection
+            ? { ...previous, [activePlayer]: result.selection }
+            : previous,
+        );
+      }
       setAutoReport({
         explanation: result.explanation,
         problems: result.problems,
@@ -839,7 +839,7 @@ const ArmyBuilder = ({
   };
 
   const startGame = async () => {
-    if (!canStart || starting) return;
+    if (!canStart || autoLoading || starting) return;
     setStarting(true);
     setStartError(null);
 
@@ -867,10 +867,7 @@ const ArmyBuilder = ({
             mode,
             formatPoints: finalSelection.formatPoints,
             catalog: AUTO_ROSTER_CATALOG,
-            base: finalSelection,
-            domainSlug: finalSelection.domainSlug,
-            factionSlug: finalSelection.factionSlug,
-            heroSlug: finalSelection.heroSlug,
+            base: mode === 'fill' ? finalSelection : undefined,
             scenario,
             hazard: hazardField,
             priors,
@@ -911,10 +908,7 @@ const ArmyBuilder = ({
           mode,
           formatPoints: base.formatPoints,
           catalog: AUTO_ROSTER_CATALOG,
-          base,
-          domainSlug: base.domainSlug,
-          factionSlug: base.factionSlug,
-          heroSlug: base.heroSlug,
+          base: mode === 'fill' ? base : undefined,
           scenario,
           hazard: hazardField,
           priors,
@@ -2072,25 +2066,24 @@ const ArmyBuilder = ({
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button
                 type="button"
-                disabled={autoLoading}
+                disabled={autoLoading || starting}
                 onClick={() => void runAutoRoster('fill')}
                 style={{ ...smallButtonStyle, opacity: autoLoading ? 0.5 : 1 }}
               >
-                Заполнить до бюджета
+                Дополнить
               </button>
               <button
                 type="button"
-                disabled={autoLoading}
+                disabled={autoLoading || starting}
                 onClick={() => void runAutoRoster('auto')}
                 style={{ ...smallButtonStyle, opacity: autoLoading ? 0.5 : 1 }}
               >
-                Собрать с нуля
+                Авто с нуля
               </button>
             </div>
             <div style={{ fontSize: 11, opacity: 0.55 }}>
-              «Заполнить» сохраняет лидера и уже выбранных юнитов.
-              «С нуля» оставляет выбранных домен, фракцию и лидера, но
-              пересобирает состав. Без выбранного лидера бот выберет его сам.
+              «Дополнить» сохраняет ручной выбор и добирает состав в пределах бюджета.
+              «Авто» выбирает домен, фракцию, лидера и весь состав с нуля.
             </div>
             {autoLoading && (
               <div style={{ fontSize: 12, opacity: 0.75 }}>
@@ -2449,6 +2442,7 @@ const ArmyBuilder = ({
             }}
             disabled={
               !canStart ||
+              autoLoading ||
               starting ||
               networkReady ||
               networkStarting
