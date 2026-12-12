@@ -3734,7 +3734,7 @@ export type PendingGodAttack = {
   player: PlayerId;
   targetId: string;
   action: ActionTile;
-  chainRoute?: string[];
+  chainPlan?: ChainPlan;
   /** Результат после завершения пошагового окна. */
   result?: AttackResult;
 };
@@ -4177,7 +4177,7 @@ export type GameState = {
     /** Встречная или Свободная Атака проходит те же этапы. */
     role?: 'main' | 'counter' | 'free' | 'group' | 'god';
     chainResult?: AttackResult;
-    chainRoute?: string[];
+    chainPlan?: ChainPlan;
     secondaryDefense?: Record<string, 'defend' | 'evasion'>;
     counterIndex?: number;
     /** Печать Запретного Имени: выбранная жертва или null — отказаться. */
@@ -8873,17 +8873,389 @@ function nearestChainTargets(
   return nearest;
 }
 
+const withoutUnitCounter = (
+  unit: Unit,
+  activation: ActivationState | null,
+): ActivationState | null =>
+  activation
+    ? {
+        ...activation,
+        counterOptions: activation.counterOptions.filter(
+          option => option.unitId !== unit.id,
+        ),
+      }
+    : null;
+
+function finishReactionAttack(
+  state: GameState, unit: Unit, active: Unit, actionTile: ActionTile,
+  result: AttackResult, chainPlan: ChainPlan,
+) {
+  const { getState: get, setState: set } = useGameStore;
+  let units = state.units;
+  let stats = state.stats;
+  let faithMarkers = { ...state.faithMarkers };
+  let faithByDomain = { ...state.faithByDomain };
+  const attackerFaith = creditFaithMarkers(
+    faithMarkers,
+    faithByDomain,
+    stats,
+    unit.player,
+    result.faithToAttacker,
+    unit.domain,
+    unit,
+  );
+  faithMarkers = attackerFaith.faithMarkers;
+  faithByDomain = attackerFaith.faithByDomain;
+  stats = attackerFaith.stats;
+  const defenderFaith = creditFaithMarkers(
+    faithMarkers,
+    faithByDomain,
+    stats,
+    active.player,
+    result.faithToDefender,
+    active.domain,
+    active,
+  );
+  faithMarkers = defenderFaith.faithMarkers;
+  faithByDomain = defenderFaith.faithByDomain;
+  stats = defenderFaith.stats;
+
+  const entries: string[] = [
+    `Шаг 6: «${unit.name}» объявляет Реакцию «${actionTile.name}» по «${active.name}». ${result.summary}`,
+  ];
+  if (result.damageToDefender > 0) {
+    const applied = damageUnit(
+      { ...state, units, stats },
+      active.id,
+      result.damageToDefender,
+      {
+        killer: unit,
+        attackCritical: dealtCriticalDamage(result),
+        fromAttack: true,
+        attackKind:
+          actionTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
+      },
+    );
+    units = applied.units;
+    stats = applied.stats;
+    entries.push(...applied.logs);
+    const markReward = applyHunterMarkKill(unit, active, {
+      units,
+      stats,
+      faithMarkers,
+      faithByDomain,
+    });
+    if (markReward) {
+      units = markReward.units;
+      stats = markReward.stats;
+      faithMarkers = markReward.faithMarkers;
+      faithByDomain = markReward.faithByDomain;
+      entries.push(...markReward.logs);
+    }
+  }
+  if (result.stateMarker && result.damageToDefender > 0) {
+    const targetNow = units.find(item => item.id === active.id);
+    if (targetNow && targetNow.hp > 0) {
+      const applied = addStateMarker(
+        targetNow,
+        result.stateMarker,
+        unit.size === 'huge',
+      );
+      if (applied.applied) {
+        units = units.map(item =>
+          item.id === active.id ? applied.unit : item,
+        );
+        entries.push(
+          `«${active.name}» получает Маркер Состояния «${result.stateMarker}».`,
+        );
+      }
+    }
+  }
+  if (
+    result.effectMarkers.length > 0 ||
+    result.effectStatuses.length > 0
+  ) {
+    const applied = applyCombatEffectConditions(
+      units,
+      active.id,
+      result.effectMarkers,
+      result.effectStatuses,
+      actionTile.name,
+    );
+    units = applied.units;
+    entries.push(...applied.logs);
+  }
+
+  // «Атака по Площади/Региону/Полю»: бросок атаки выполняется один раз,
+  // затем каждая попавшая в зону миниатюра отдельно бросает Защиту.
+  if (actionTile.area) {
+    const primaryHexson = hexKey(
+      hexsonOf(active.position, state.hexsonCenters),
+    );
+    const regionHexes = regionAttackHexes(active, unit);
+    const secondaryTargets = deployedUnits(units).filter(candidate => {
+      if (candidate.id === active.id || candidate.id === unit.id) {
+        return false;
+      }
+      if (actionTile.area === 'field') return true;
+      if (actionTile.area === 'area') {
+        return (
+          hexKey(
+            hexsonOf(candidate.position, state.hexsonCenters),
+          ) === primaryHexson
+        );
+      }
+      return footprintTouchesHexes(
+        unitFootprint(candidate, state.hexsonCenters),
+        regionHexes,
+      );
+    });
+    for (const secondary of secondaryTargets) {
+      const secondaryContext = buildAttackContextFor(
+        state,
+        unit,
+        secondary,
+        actionTile,
+        { reaction: true },
+      );
+      const secondaryResult = resolveAttack(
+        {
+          ...secondaryContext.context,
+          applyTargetMarkers: false,
+          attackDiceReady: true,
+          initialAttackDice: [...result.attackDice],
+        },
+        secondary.name,
+      );
+      if (secondaryResult.damageToDefender > 0) {
+        const applied = damageUnit(
+          { ...state, units, stats },
+          secondary.id,
+          secondaryResult.damageToDefender,
+          {
+            killer: unit,
+            attackCritical: dealtCriticalDamage(secondaryResult),
+            fromAttack: true,
+            attackKind:
+              actionTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
+          },
+        );
+        units = applied.units;
+        stats = applied.stats;
+        entries.push(...applied.logs);
+        entries.push(
+          `Реакция «${actionTile.name}»: вторичная цель «${secondary.name}» — ${secondaryResult.damageToDefender} урона.`,
+        );
+      } else {
+        entries.push(
+          `Реакция «${actionTile.name}»: вторичная цель «${secondary.name}» — урон не нанесён.`,
+        );
+      }
+    }
+  }
+
+  const markerHits: PrisonerHit[] = [];
+  const chain = resolveChainFollowUps(
+    { ...state, units, stats, faithMarkers, faithByDomain },
+    units,
+    stats,
+    unit,
+    active,
+    actionTile,
+    result.damageToDefender > 0,
+    false,
+    chainPlan,
+    undefined,
+    markerHits,
+    unit.player,
+  );
+  units = chain.units;
+  stats = chain.stats;
+  faithMarkers = chain.faithMarkers;
+  faithByDomain = chain.faithByDomain;
+  entries.push(...chain.logs);
+  if (chain.counterDamage > 0) {
+    const applied = damageUnit(
+      { ...state, units, stats },
+      unit.id,
+      chain.counterDamage,
+    );
+    units = applied.units;
+    stats = applied.stats;
+    entries.push(
+      `Ответный урон по «${unit.name}» от цепи: ${chain.counterDamage}.`,
+      ...applied.logs,
+    );
+  }
+
+  if (actionTile.circular) {
+    const circularTargets = deployedUnits(units).filter(
+      candidate =>
+        candidate.player !== unit.player &&
+        candidate.id !== active.id &&
+        unitDistance(unit, candidate, state.hexsonCenters) <=
+          actionTile.range,
+    );
+    let circularCounterDamage = 0;
+    for (const circularTarget of circularTargets) {
+      const current = units.find(
+        item => item.id === circularTarget.id,
+      );
+      if (!current || current.hp <= 0 || current.dead) continue;
+      const circularContext = buildAttackContextFor(
+        state,
+        unit,
+        current,
+        actionTile,
+        { reaction: true },
+      );
+      const circularResult = resolveAttack(
+        circularContext.context,
+        current.name,
+      );
+      circularCounterDamage += circularResult.damageToAttacker;
+      if (circularResult.damageToDefender > 0) {
+        const applied = damageUnit(
+          { ...state, units, stats },
+          current.id,
+          circularResult.damageToDefender,
+          {
+            killer: unit,
+            attackCritical: dealtCriticalDamage(circularResult),
+            fromAttack: true,
+            attackKind:
+              actionTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
+          },
+        );
+        units = applied.units;
+        stats = applied.stats;
+        entries.push(
+          `Круговая Реакция «${actionTile.name}»: «${current.name}» получает ${circularResult.damageToDefender} урона.`,
+          ...applied.logs,
+        );
+      }
+    }
+    if (circularCounterDamage > 0) {
+      const applied = damageUnit(
+        { ...state, units, stats },
+        unit.id,
+        circularCounterDamage,
+      );
+      units = applied.units;
+      stats = applied.stats;
+      entries.push(
+        `Ответный урон по «${unit.name}» от Круговой Реакции: ${circularCounterDamage}.`,
+        ...applied.logs,
+      );
+    }
+  }
+
+  units = units.map(item =>
+    item.id === unit.id
+      ? { ...item, activated: true, timeMarkers: Math.max(0, item.timeMarkers - actionTile.timeCost) }
+      : item,
+  );
+  set({
+    units,
+    stats,
+    faithMarkers,
+    faithByDomain,
+    activation: withoutUnitCounter(unit, state.activation),
+  });
+  applyPrisonerHits(markerHits);
+  addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
+  recordJournalEvent({
+    type: 'reaction',
+    step: 'Шаг 6',
+    player: unit.player,
+    actor: journalUnitRef(unit),
+    target: journalUnitRef(active),
+    action: journalActionRef(actionTile),
+    data: {
+      kind: 'counterAttack',
+      timeCost: actionTile.timeCost,
+    },
+  });
+
+  const activeAfter = units.find(item => item.id === active.id);
+  if (activeAfter && (activeAfter.dead || activeAfter.hp <= 0)) {
+    if (activeAfter.dead) {
+      get().dispatchGameEvent({
+        type: 'unitKilled',
+        turn: state.turn,
+        unitId: unit.id,
+        player: unit.player,
+      });
+    }
+    set({
+      activation: null,
+      activeUnitId: null,
+      reachable: [],
+      selectionStack: state.selectionStack.filter(
+        request => request.payload?.purpose !== 'attackTarget',
+      ),
+    });
+    log(
+      `«${active.name}» выбывает — основная атака отменяется.`,
+      'Шаг 6',
+    );
+    if (isSideWiped(units)) get().finishMatch();
+  }
+}
+
+type ChainStage = NonNullable<GameState['pendingAttackStage']> | {
+  role: 'reaction';
+  attackerId: string;
+  targetId: string;
+  ctx: AttackContext;
+  player: PlayerId;
+};
+
+type ChainPlan = { route: string[]; second?: AttackResult };
+
+// Карты и реакции применяют урон без Шага 11 основной атаки.
+function respectChainImmunity(target: Unit, action: ActionTile, result: AttackResult): AttackResult {
+  if (!action.chain || !target.damageImmunities?.includes(result.damageType)) return result;
+  return {
+    ...result,
+    damageToDefender: 0,
+    stateMarker: null,
+    effectMarkers: [],
+    effectStatuses: [],
+    summary: `«${target.name}»: Иммунитет к виду урона «${result.damageType}» — цепь прерывается.`,
+  };
+}
+
+function cachedChainRoll(plan: ChainPlan | undefined, step: number, target: Unit) {
+  return step === 1 && plan?.route[0] === target.id ? plan.second : undefined;
+}
+
+function rollChainAttack(
+  state: GameState, attacker: Unit, target: Unit, action: ActionTile,
+  defenseChoices?: Record<string, 'defend' | 'evasion'>,
+): AttackResult {
+  const { context } = buildAttackContextFor(state, attacker, target, action, {
+    reaction: true,
+    chainLink: true,
+    evasion: defenseChoices?.[target.id] === 'evasion',
+  });
+  return resolveAttack({ ...context, applyTargetMarkers: false }, target.name);
+}
+
 /** Выбор маршрута после первого броска. Сам результат сохраняется, поэтому
  * выбор цели и загрузка партии не бросают кубики первой цели повторно. */
 function chooseChainRoute(
   state: GameState,
-  stage: NonNullable<GameState['pendingAttackStage']>,
+  stage: ChainStage,
   result: AttackResult,
   chosen: string[] = [],
-): string[] | null {
+  second?: AttackResult,
+): ChainPlan | null {
   const tile = stage.ctx.action;
   const primary = state.units.find(unit => unit.id === stage.targetId);
-  if (!tile.chain || !primary || result.damageToDefender <= 0) return [];
+  if (!tile.chain || !primary || result.damageToDefender <= 0 ||
+      primary.damageImmunities?.includes(result.damageType) ||
+      (tile.kind === 'meleeAttack' && stage.ctx.redirectDamageToAttacker)) return { route: [] };
   let previous = primary;
   const route: string[] = [];
   const units = primary.hp <= result.damageToDefender
@@ -8894,18 +9266,32 @@ function chooseChainRoute(
     if (!targets.length) break;
     const picked = targets.find(unit => unit.id === chosen[step]);
     if (targets.length > 1 && !picked) {
+      // Только при неоднозначном переходе к третьей цели нужен бросок
+      // до завершения выбора. Сохраняем его и при разрыве цепи.
+      if (step === 1) {
+        const link = chainLink(tile, 1);
+        if (stage.role === 'god') {
+          second = resolveGodCardAttack(state, previous, link);
+        } else {
+          const attacker = state.units.find(unit => unit.id === stage.attackerId);
+          if (!attacker) break;
+          second = rollChainAttack({ ...state, units }, attacker, previous, link,
+            stage.role === 'reaction' ? undefined : stage.secondaryDefense);
+        }
+        if (second.damageToDefender <= 0 || previous.damageImmunities?.includes(second.damageType)) break;
+      }
       useGameStore.setState({
-        pendingAttackStage: null,
+        pendingAttackStage: stage.role === 'reaction' ? state.pendingAttackStage : null,
         pendingAbilityChoice: {
           id: 'chainTarget',
           unitId: stage.attackerId,
-          player: stage.role === 'god'
+          player: stage.role === 'reaction' ? stage.player : stage.role === 'god'
             ? state.pendingGodAttack!.player
             : state.activation?.controller ?? state.currentPlayer,
           title: 'Атака по Цепи',
-          description: `Если «${previous.name}» получит урон, выберите цель №${step + 2}.`,
+          description: `После попадания по «${previous.name}» выберите цель №${step + 2}.`,
           options: targets.map(unit => ({ id: unit.id, label: unit.name, detail: hexKey(unit.position) })),
-          payload: { stage, result, route },
+          payload: { stage, result, route, second },
         },
       });
       return null;
@@ -8913,7 +9299,7 @@ function chooseChainRoute(
     previous = picked ?? targets[0];
     route.push(previous.id);
   }
-  return route;
+  return { route, second };
 }
 
 const chainLink = (tile: ActionTile, step: number): ActionTile => ({
@@ -8945,9 +9331,10 @@ const resolveChainFollowUps = (
   tile: ActionTile,
   primaryDamaged: boolean,
   deferDeath = true,
-  plannedTargetIds?: string[],
+  plan?: ChainPlan,
   defenseChoices?: Record<string, 'defend' | 'evasion'>,
   prisonerQueue?: PrisonerHit[],
+  attackerPlayer: PlayerId = state.activation?.controller ?? attacker.player,
 ): ChainFollowUpResult => {
   let currentUnits = units;
   let currentStats = stats;
@@ -8972,24 +9359,12 @@ const resolveChainFollowUps = (
       { ...state, units: currentUnits }, previous, tile, Boolean(prisonerQueue),
     );
     // Старый план не может подменить ближайшую цель более далёкой.
-    const nearest = candidates.find(item => item.id === plannedTargetIds?.[step - 1]) ?? candidates[0];
+    const nearest = candidates.find(item => item.id === plan?.route[step - 1]) ?? candidates[0];
     if (!nearest) break;
     const chainTile = chainLink(tile, step);
     if (chainTile.pool && !chainTile.pool.attack && !chainTile.pool.mastery) break;
-    const { context } = buildAttackContextFor(
-      { ...state, units: currentUnits, stats: currentStats },
-      attacker,
-      nearest,
-      chainTile,
-      {
-        reaction: true,
-        chainLink: true,
-        evasion: defenseChoices?.[nearest.id] === 'evasion',
-      },
-    );
-    const result = resolveAttack(
-      { ...context, applyTargetMarkers: false },
-      nearest.name,
+    const result = cachedChainRoll(plan, step, nearest) ?? rollChainAttack(
+      { ...state, units: currentUnits, stats: currentStats }, attacker, nearest, chainTile, defenseChoices,
     );
     counterDamage += result.damageToAttacker;
     if (nearest.damageImmunities?.includes(result.damageType)) {
@@ -9008,7 +9383,7 @@ const resolveChainFollowUps = (
     if (marker && prisonerQueue) {
       prisonerQueue.push({
         markerId: marker.id, attackerId: attacker.id,
-        attackerPlayer: state.activation?.controller ?? attacker.player, tileName: tile.name,
+        attackerPlayer, tileName: tile.name,
         damage: result.damageToDefender, attackDice: result.attackDice, defenseDice: result.defenseDice,
       });
       logs.push(`Цепь (${step}): Пленник, урон ${result.damageToDefender}.`);
@@ -16712,8 +17087,9 @@ export const useGameStore = create<GameState>((set, get) => ({
               pendingGodResult.targetId === primaryTarget.id
                 ? pendingGodResult.result
                 : null;
-            primaryResult =
-              stagedGodResult ?? rollGodAttack(primaryTarget);
+            primaryResult = respectChainImmunity(
+              primaryTarget, attack, stagedGodResult ?? rollGodAttack(primaryTarget),
+            );
             entries.push(
               `Бросок атаки: ${describeDice(primaryResult.attackDice)}${
                 primaryResult.defenseDice.length > 0
@@ -16810,12 +17186,15 @@ export const useGameStore = create<GameState>((set, get) => ({
             let previous = primaryTarget;
             for (let step = 1; step <= 2; step += 1) {
               const candidates = nearestChainTargets({ ...state, units, scenarioMarkers }, previous, attack);
-              const nearest = candidates.find(item => item.id === pendingGodResult?.chainRoute?.[step - 1])
+              const nearest = candidates.find(item => item.id === pendingGodResult?.chainPlan?.route[step - 1])
                 ?? candidates[0];
               if (!nearest) break;
               const chainAttack = chainLink(attack, step);
               if ((chainAttack.pool?.attack ?? 0) <= 0) break;
-              const result = rollGodAttack(nearest, chainAttack);
+              const result = respectChainImmunity(
+                nearest, chainAttack,
+                cachedChainRoll(pendingGodResult?.chainPlan, step, nearest) ?? rollGodAttack(nearest, chainAttack),
+              );
               entries.push(
                 `Цепь (${step}): бросок атаки ${describeDice(result.attackDice)}${
                   result.defenseDice.length > 0
@@ -23153,18 +23532,23 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (choice.id === 'chainTarget') {
       if (!choice.options.some(item => item.id === optionId)) return;
-      const { stage, result, route } = choice.payload as {
-        stage: NonNullable<GameState['pendingAttackStage']>;
+      const { stage, result, route, second } = choice.payload as ChainPlan & {
+        stage: ChainStage;
         result: AttackResult;
-        route: string[];
       };
-      const chainRoute = chooseChainRoute(state, stage, result, [...route, optionId]);
-      if (!chainRoute) return;
+      const chainPlan = chooseChainRoute(state, stage, result, [...route, optionId], second);
+      if (!chainPlan) return;
       set({ pendingAbilityChoice: null });
-      if (stage.role === 'god' && state.pendingGodAttack) {
-        finishGodAttackStage(state.pendingGodAttack, result, chainRoute);
+      if (stage.role === 'reaction') {
+        const unit = state.units.find(item => item.id === stage.attackerId);
+        const active = state.units.find(item => item.id === stage.targetId);
+        if (unit && active && active.id === state.activeUnitId) {
+          finishReactionAttack(get(), unit, active, stage.ctx.action, result, chainPlan);
+        }
+      } else if (stage.role === 'god' && state.pendingGodAttack) {
+        finishGodAttackStage(state.pendingGodAttack, result, chainPlan);
       } else {
-        set({ pendingAttackStage: { ...stage, chainRoute, chainResult: result } });
+        set({ pendingAttackStage: { ...stage, chainPlan, chainResult: result } });
         get().confirmAttack(stage.targetId, { skipReactions: true });
       }
       return;
@@ -31373,8 +31757,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const result = advanced.result;
-    const chainRoute = stage.chainRoute ?? chooseChainRoute(state, stage, result);
-    if (!chainRoute) return;
+    const chainPlan = stage.chainPlan ?? chooseChainRoute(state, stage, result);
+    if (!chainPlan) return;
     set({ pendingAttackStage: null });
     get().dispatchGameEvent({
       type: 'attackRoll',
@@ -32547,7 +32931,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       tile,
       damageToDefender > 0 && !damageBlocked,
       true,
-      chainRoute,
+      chainPlan,
       stage.secondaryDefense ?? options.secondaryDefense,
       markerHits,
     );
@@ -33550,6 +33934,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   declareReaction: (unitId, reaction, tileId) => {
     const state = get();
+    if (state.pendingAbilityChoice?.id === 'chainTarget') return;
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || unit.hp <= 0 || unit.dead) return;
 
@@ -33574,17 +33959,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     const isDefend =
       reaction === 'defend' ||
       (reaction === 'action' && actionTile?.kind === 'defend');
-    const withoutUnitCounter = (
-      activation: ActivationState | null,
-    ): ActivationState | null =>
-      activation
-        ? {
-            ...activation,
-            counterOptions: activation.counterOptions.filter(
-              option => option.unitId !== unit.id,
-            ),
-          }
-        : null;
 
     if (isDefend) {
       const defendTile =
@@ -33625,7 +33999,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         units: state.units.map(item =>
           item.id === unit.id ? next : item,
         ),
-        activation: withoutUnitCounter(state.activation),
+        activation: withoutUnitCounter(unit, state.activation),
       });
       log(
         `Шаг 6: «${unit.name}» объявляет Реакцию «Защита» (+${defenseBonus} Кубика Защиты${
@@ -33776,311 +34150,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           evasion: state.defenseChoice === 'evasion',
         },
       );
-      const result = resolveAttack(context, active.name);
-      let units = state.units;
-      let stats = state.stats;
-      let faithMarkers = { ...state.faithMarkers };
-      let faithByDomain = { ...state.faithByDomain };
-      const attackerFaith = creditFaithMarkers(
-        faithMarkers,
-        faithByDomain,
-        stats,
-        unit.player,
-        result.faithToAttacker,
-        unit.domain,
-        unit,
-      );
-      faithMarkers = attackerFaith.faithMarkers;
-      faithByDomain = attackerFaith.faithByDomain;
-      stats = attackerFaith.stats;
-      const defenderFaith = creditFaithMarkers(
-        faithMarkers,
-        faithByDomain,
-        stats,
-        active.player,
-        result.faithToDefender,
-        active.domain,
-        active,
-      );
-      faithMarkers = defenderFaith.faithMarkers;
-      faithByDomain = defenderFaith.faithByDomain;
-      stats = defenderFaith.stats;
-
-      const entries: string[] = [
-        `Шаг 6: «${unit.name}» объявляет Реакцию «${actionTile.name}» по «${active.name}». ${result.summary}`,
-      ];
-      if (result.damageToDefender > 0) {
-        const applied = damageUnit(
-          { ...state, units, stats },
-          active.id,
-          result.damageToDefender,
-          {
-            killer: unit,
-            attackCritical: dealtCriticalDamage(result),
-            fromAttack: true,
-            attackKind:
-              actionTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
-          },
-        );
-        units = applied.units;
-        stats = applied.stats;
-        entries.push(...applied.logs);
-        const markReward = applyHunterMarkKill(unit, active, {
-          units,
-          stats,
-          faithMarkers,
-          faithByDomain,
-        });
-        if (markReward) {
-          units = markReward.units;
-          stats = markReward.stats;
-          faithMarkers = markReward.faithMarkers;
-          faithByDomain = markReward.faithByDomain;
-          entries.push(...markReward.logs);
-        }
-      }
-      if (result.stateMarker && result.damageToDefender > 0) {
-        const targetNow = units.find(item => item.id === active.id);
-        if (targetNow && targetNow.hp > 0) {
-          const applied = addStateMarker(
-            targetNow,
-            result.stateMarker,
-            unit.size === 'huge',
-          );
-          if (applied.applied) {
-            units = units.map(item =>
-              item.id === active.id ? applied.unit : item,
-            );
-            entries.push(
-              `«${active.name}» получает Маркер Состояния «${result.stateMarker}».`,
-            );
-          }
-        }
-      }
-      if (
-        result.effectMarkers.length > 0 ||
-        result.effectStatuses.length > 0
-      ) {
-        const applied = applyCombatEffectConditions(
-          units,
-          active.id,
-          result.effectMarkers,
-          result.effectStatuses,
-          actionTile.name,
-        );
-        units = applied.units;
-        entries.push(...applied.logs);
-      }
-
-      // «Атака по Площади/Региону/Полю»: бросок атаки выполняется один раз,
-      // затем каждая попавшая в зону миниатюра отдельно бросает Защиту.
-      if (actionTile.area) {
-        const primaryHexson = hexKey(
-          hexsonOf(active.position, state.hexsonCenters),
-        );
-        const regionHexes = regionAttackHexes(active, unit);
-        const secondaryTargets = deployedUnits(units).filter(candidate => {
-          if (candidate.id === active.id || candidate.id === unit.id) {
-            return false;
-          }
-          if (actionTile.area === 'field') return true;
-          if (actionTile.area === 'area') {
-            return (
-              hexKey(
-                hexsonOf(candidate.position, state.hexsonCenters),
-              ) === primaryHexson
-            );
-          }
-          return footprintTouchesHexes(
-            unitFootprint(candidate, state.hexsonCenters),
-            regionHexes,
-          );
-        });
-        for (const secondary of secondaryTargets) {
-          const secondaryContext = buildAttackContextFor(
-            state,
-            unit,
-            secondary,
-            actionTile,
-            { reaction: true },
-          );
-          const secondaryResult = resolveAttack(
-            {
-              ...secondaryContext.context,
-              applyTargetMarkers: false,
-              attackDiceReady: true,
-              initialAttackDice: [...result.attackDice],
-            },
-            secondary.name,
-          );
-          if (secondaryResult.damageToDefender > 0) {
-            const applied = damageUnit(
-              { ...state, units, stats },
-              secondary.id,
-              secondaryResult.damageToDefender,
-              {
-                killer: unit,
-                attackCritical: dealtCriticalDamage(secondaryResult),
-                fromAttack: true,
-                attackKind:
-                  actionTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
-              },
-            );
-            units = applied.units;
-            stats = applied.stats;
-            entries.push(...applied.logs);
-            entries.push(
-              `Реакция «${actionTile.name}»: вторичная цель «${secondary.name}» — ${secondaryResult.damageToDefender} урона.`,
-            );
-          } else {
-            entries.push(
-              `Реакция «${actionTile.name}»: вторичная цель «${secondary.name}» — урон не нанесён.`,
-            );
-          }
-        }
-      }
-
-      const chain = resolveChainFollowUps(
-        { ...state, units, stats, faithMarkers, faithByDomain },
-        units,
-        stats,
-        unit,
-        active,
-        actionTile,
-        result.damageToDefender > 0,
-        false,
-      );
-      units = chain.units;
-      stats = chain.stats;
-      faithMarkers = chain.faithMarkers;
-      faithByDomain = chain.faithByDomain;
-      entries.push(...chain.logs);
-      if (chain.counterDamage > 0) {
-        const applied = damageUnit(
-          { ...state, units, stats },
-          unit.id,
-          chain.counterDamage,
-        );
-        units = applied.units;
-        stats = applied.stats;
-        entries.push(
-          `Ответный урон по «${unit.name}» от цепи: ${chain.counterDamage}.`,
-          ...applied.logs,
-        );
-      }
-
-      if (actionTile.circular) {
-        const circularTargets = deployedUnits(units).filter(
-          candidate =>
-            candidate.player !== unit.player &&
-            candidate.id !== active.id &&
-            unitDistance(unit, candidate, state.hexsonCenters) <=
-              actionTile.range,
-        );
-        let circularCounterDamage = 0;
-        for (const circularTarget of circularTargets) {
-          const current = units.find(
-            item => item.id === circularTarget.id,
-          );
-          if (!current || current.hp <= 0 || current.dead) continue;
-          const circularContext = buildAttackContextFor(
-            state,
-            unit,
-            current,
-            actionTile,
-            { reaction: true },
-          );
-          const circularResult = resolveAttack(
-            circularContext.context,
-            current.name,
-          );
-          circularCounterDamage += circularResult.damageToAttacker;
-          if (circularResult.damageToDefender > 0) {
-            const applied = damageUnit(
-              { ...state, units, stats },
-              current.id,
-              circularResult.damageToDefender,
-              {
-                killer: unit,
-                attackCritical: dealtCriticalDamage(circularResult),
-                fromAttack: true,
-                attackKind:
-                  actionTile.kind === 'meleeAttack' ? 'melee' : 'ranged',
-              },
-            );
-            units = applied.units;
-            stats = applied.stats;
-            entries.push(
-              `Круговая Реакция «${actionTile.name}»: «${current.name}» получает ${circularResult.damageToDefender} урона.`,
-              ...applied.logs,
-            );
-          }
-        }
-        if (circularCounterDamage > 0) {
-          const applied = damageUnit(
-            { ...state, units, stats },
-            unit.id,
-            circularCounterDamage,
-          );
-          units = applied.units;
-          stats = applied.stats;
-          entries.push(
-            `Ответный урон по «${unit.name}» от Круговой Реакции: ${circularCounterDamage}.`,
-            ...applied.logs,
-          );
-        }
-      }
-
-      units = units.map(item =>
-        item.id === unit.id
-          ? { ...item, activated: true, timeMarkers: Math.max(0, item.timeMarkers - actionTile.timeCost) }
-          : item,
-      );
-      set({
-        units,
-        stats,
-        faithMarkers,
-        faithByDomain,
-        activation: withoutUnitCounter(state.activation),
-      });
-      addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
-      recordJournalEvent({
-        type: 'reaction',
-        step: 'Шаг 6',
-        player: unit.player,
-        actor: journalUnitRef(unit),
-        target: journalUnitRef(active),
-        action: journalActionRef(actionTile),
-        data: {
-          kind: 'counterAttack',
-          timeCost: actionTile.timeCost,
-        },
-      });
-
-      const activeAfter = units.find(item => item.id === active.id);
-      if (activeAfter && (activeAfter.dead || activeAfter.hp <= 0)) {
-        if (activeAfter.dead) {
-          get().dispatchGameEvent({
-            type: 'unitKilled',
-            turn: state.turn,
-            unitId: unit.id,
-            player: unit.player,
-          });
-        }
-        set({
-          activation: null,
-          activeUnitId: null,
-          reachable: [],
-          selectionStack: state.selectionStack.filter(
-            request => request.payload?.purpose !== 'attackTarget',
-          ),
-        });
-        log(
-          `«${active.name}» выбывает — основная атака отменяется.`,
-          'Шаг 6',
-        );
-        if (isSideWiped(units)) get().finishMatch();
-      }
+      const result = respectChainImmunity(active, actionTile, resolveAttack(context, active.name));
+      const chainPlan = chooseChainRoute(state, {
+        role: 'reaction', attackerId: unit.id, targetId: active.id, ctx: context, player: unit.player,
+      }, result);
+      if (chainPlan) finishReactionAttack(state, unit, active, actionTile, result, chainPlan);
       return;
     }
 
@@ -34453,7 +34527,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
       return item;
     });
-    const baseActivation = withoutUnitCounter(state.activation);
+    const baseActivation = withoutUnitCounter(unit, state.activation);
     const nextActivation =
       cancelledAttack && baseActivation
         ? {
@@ -40732,14 +40806,16 @@ function advanceGodAttackStage(
     return;
   }
 
-  const chainRoute = chooseChainRoute(state, stage, advanced.result);
-  if (chainRoute) finishGodAttackStage(plan, advanced.result, chainRoute);
+  const target = state.units.find(unit => unit.id === plan.targetId);
+  const result = target ? respectChainImmunity(target, plan.action, advanced.result) : advanced.result;
+  const chainPlan = chooseChainRoute(state, stage, result);
+  if (chainPlan) finishGodAttackStage(plan, result, chainPlan);
 }
 
-function finishGodAttackStage(plan: PendingGodAttack, result: AttackResult, chainRoute: string[]) {
+function finishGodAttackStage(plan: PendingGodAttack, result: AttackResult, chainPlan: ChainPlan) {
   const state = useGameStore.getState();
   useGameStore.setState({
-    pendingGodAttack: { ...plan, result, chainRoute },
+    pendingGodAttack: { ...plan, result, chainPlan },
     pendingAttackStage: null,
     pendingAttack: state.pendingAttack
       ? { ...state.pendingAttack, result }

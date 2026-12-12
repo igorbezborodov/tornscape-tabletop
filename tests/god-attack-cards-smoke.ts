@@ -412,4 +412,42 @@ const hitMarkers = (markers: ScenarioMarker[], slug = 'fire_rain', target?: stri
   expectHp(after, 'b', 2);
   assert.equal(after.scenarioMarkers[0].hp, 3);
 }
+// Промах по второй цели завершает карту без выбора третьей.
+{
+  const state = hitMarkers([prisoner('miss')], 'chain_lightning', 'b');
+  assert.equal(state.pendingAbilityChoice?.id, 'chainTarget');
+  const original = Math.random;
+  Math.random = () => 0.9;
+  try {
+    state.resolveAbilityChoice('marker-unit-miss');
+  } finally {
+    Math.random = original;
+  }
+  const after = store.getState();
+  assert.equal(after.pendingAbilityChoice, null);
+  assert.equal(after.pendingGodAttack, null);
+  expectHp(after, 'b', 4);
+  assert.equal(after.scenarioMarkers[0].hp, 5);
+}
+// Иммунитет первой цели прерывает цепь до выбора следующей миниатюры.
+{
+  setup([
+    unit('a', 'player1'),
+    unit('b', 'player2', { position: { q: 3, r: 0 }, damageImmunities: ['electric'] }),
+    unit('c', 'player2', { position: { q: 1, r: 0 } }),
+  ], card('chain_lightning', 'Цепная Молния'));
+  const original = Math.random;
+  Math.random = () => 0.25;
+  try {
+    store.getState().playGodCard('b');
+    completeGodAttack();
+  } finally {
+    Math.random = original;
+  }
+  const after = store.getState();
+  assert.equal(after.pendingAbilityChoice, null);
+  assert.equal(after.pendingGodAttack, null);
+  assert.equal(after.stats.player1.godCardsPlayed, 1);
+  for (const id of ['a', 'b', 'c']) expectHp(after, id, 10);
+}
 console.log('god-attack-cards-smoke: ok');

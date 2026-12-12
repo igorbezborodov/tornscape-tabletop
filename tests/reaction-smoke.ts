@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { cardActionToTile, createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
 import { hexNeighbors, hexesOfHexson, hexsonOf } from '../src/lib/hex';
 import {
@@ -93,7 +94,7 @@ const chainReaction: ActionTile = {
   id: 'chain-reaction',
   name: 'Цепной выстрел',
   kind: 'rangedAttack',
-  timeCost: 0,
+  timeCost: 1,
   range: 3,
   damage: 2,
   reaction: true,
@@ -410,6 +411,17 @@ defender = prepare();
 Math.random = () => 0;
 store.getState().declareReaction(defender.id, 'action', chainReaction.id);
 state = store.getState();
+assert.equal(state.pendingAbilityChoice?.id, 'chainTarget');
+assert.equal(state.pendingAbilityChoice.player, defender.player);
+assert.equal(state.units.find(u => u.id === defender.id)?.timeMarkers, 2);
+state.resolveAbilityChoice(secondaryBase.id);
+state = store.getState();
+if (state.pendingAbilityChoice?.id === 'chainTarget') {
+  state.resolveAbilityChoice(state.pendingAbilityChoice.options[0].id);
+  state = store.getState();
+}
+assert.equal(state.pendingAbilityChoice, null);
+assert.equal(state.units.find(u => u.id === defender.id)?.timeMarkers, 1);
 const chainAttacker = state.units.find(unit => unit.id === attackerBase.id)!;
 const chainSecondary = state.units.find(unit => unit.id === secondaryBase.id)!;
 console.log('reaction chain', chainAttacker.hp, chainSecondary.hp);

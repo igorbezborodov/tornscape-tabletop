@@ -188,6 +188,15 @@ if (!state.logs.some(entry => entry.text.includes('Цепь (1)'))) {
   throw new Error('Нет записи о первой цели Цепной атаки');
 }
 
+// При восстановлении выбора из JSON первые два броска не повторяются.
+store.setState({ ...before, pendingAbilityChoice: JSON.parse(JSON.stringify(next)) });
+Math.random = () => 0.9;
+store.getState().resolveAbilityChoice(target.id);
+assert.equal(store.getState().pendingAbilityChoice, null);
+assert.equal(store.getState().units.find(u => u.id === target.id)?.hp, 14);
+assert.equal(store.getState().units.find(u => u.id === secondary.id)?.hp, 16);
+Math.random = () => 0.25;
+
 // Соседний союзник тоже может стать звеном. При полной защите цепь обрывается.
 store.setState({ ...before, units: before.units.map(u =>
   u.id === secondary.id ? { ...u, player: 'player1', defensePool: { defense: 2, agility: 0 } } : u,
@@ -198,7 +207,7 @@ for (let step = 0; step < 12 && store.getState().pendingAttackStage; step++) {
 }
 assert.ok(store.getState().pendingAbilityChoice?.options.some(option => option.id === secondary.id));
 store.getState().resolveAbilityChoice(secondary.id);
-store.getState().resolveAbilityChoice('marker-unit-captive');
+assert.equal(store.getState().pendingAbilityChoice, null);
 assert.equal(store.getState().units.find(u => u.id === secondary.id)?.hp, 20);
 assert.equal(store.getState().scenarioMarkers[0]?.hp, 1);
 assert.equal(store.getState().stats.player1.prisonersKilled, 0);
