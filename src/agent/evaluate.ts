@@ -9,7 +9,7 @@ import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
 import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
 import { threatAt as threatAtHex } from './tactics';
-import { planAttackSequence } from './sequence';
+import { activationBudget, enemyThreat, planAttackSequence } from './sequence';
 import { portalAssignments } from './scenarioPlan';
 import { footprintMobilityScore } from './footprintPosition';
 import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
@@ -142,28 +142,10 @@ const HARD_SEQUENCE_WEIGHT_TACTICAL = 0.4;
 const HARD_SEQUENCE_ACTION_WEIGHT = 0.15;
 const HARD_SEQUENCE_TARGET_WEIGHT = 1.5;
 
-const threatAt = (state: GameState, target: Unit): number =>
-  state.units
-    .filter(
-      enemy => enemy.player !== target.player && alive(enemy),
-    )
-    .reduce((sum, enemy) => {
-      const tiles = (enemy.attackTiles ?? []).filter(
-        tile =>
-          tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
-      );
-      const best = tiles.reduce(
-        (value, tile) =>
-          Math.max(value, expectedAttackValue(state, enemy, target, tile)),
-        0,
-      );
-      return sum + best;
-    }, 0);
-
 /** Общая цель фокуса hard: раненый, затем Лидер, затем дешёвый враг. */
 const focusTargetFor = (state: GameState, player: PlayerId): string | null => {
   const enemies = state.units.filter(
-    enemy => enemy.player !== player && alive(enemy),
+    enemy => enemy.player !== player && !enemy.isItem && alive(enemy),
   );
   if (enemies.length === 0) return null;
   const ranked = [...enemies].sort((a, b) => {
@@ -210,7 +192,7 @@ const movementBonus = (
     (duel ? HARD_THREAT_WEIGHT_DUEL : HARD_THREAT_WEIGHT_TACTICAL) *
       (active.isLeader ? 1.5 : active.hp <= 3 ? 1.25 : 1) +
     (!duel && active.isLeader ? HARD_TACTICAL_LEADER_THREAT : 0);
-  bonus -= threatAt(state, moved) * threatScale;
+  bonus -= threatAtHex(state, active.player, active, to) * threatScale;
   const adjacentEnemies = state.units.filter(
     enemy =>
       enemy.player !== active.player &&
@@ -387,10 +369,22 @@ export const lookaheadBonus = (
         state,
         unit,
         unit.position,
-        Math.max(1, unit.timeMarkers),
+        activationBudget(unit),
         { depthLimit: 2 },
       );
       bonus += Math.max(0, plan.value) * 0.05;
+      // Откладывая активацию под угрозой добивания, рискуем потерять весь ход.
+      if (plan.sequence.length) {
+        const urgent = state.units.some(enemy =>
+          enemy.player !== unit.player && alive(enemy) && !enemy.activated &&
+          enemyThreat(state, enemy, unit) >= unit.hp,
+        );
+        if (urgent) bonus += 2.5;
+        const first = state.units.find(enemy => enemy.id === plan.sequence[0]?.targetId);
+        if (first && !first.activated && plan.sequence[0]!.damage >= first.hp) {
+          bonus += 1.5;
+        }
+      }
       if (unit.isLeader) bonus += 0.1;
     }
   }

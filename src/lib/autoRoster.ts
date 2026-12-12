@@ -1,10 +1,8 @@
 import {
   SPELLS_PER_ROSTER,
   addCompanion,
-  addEquipment,
   addSpell,
   addUnit,
-  assignEquipmentBearer,
   canAddCompanion,
   canAddEquipment,
   canAddSpell,
@@ -30,6 +28,7 @@ import type {
   HeroDetailHeroDto,
   HeroSummaryDto,
 } from './api';
+import type { AgentProfile } from '../agent/types';
 import type { ScenarioId } from './scenarios';
 import { godCardTimingsFor } from './godCardWindowMatrix';
 import type { HazardTerrainChoice } from './setup';
@@ -63,6 +62,7 @@ export type AutoRosterOptions = {
   domainSlug?: string | null;
   factionSlug?: string | null;
   heroSlug?: string | null;
+  profile?: AgentProfile;
   scenario?: ScenarioId;
   hazard?: HazardTerrainChoice;
   /** Приоры из прошлых партий, если аналитика уже построена. */
@@ -80,7 +80,7 @@ export type AutoRosterResult = {
 /** Минимальный набор опций, нужный оценке силы ростера. */
 export type RosterScoreOptions = Pick<
   AutoRosterOptions,
-  'formatPoints' | 'scenario' | 'hazard' | 'priors'
+  'formatPoints' | 'scenario' | 'hazard' | 'priors' | 'profile'
 >;
 
 const seededTieBreak = (value: string, seed?: number): number => {
@@ -135,9 +135,15 @@ const heroSummaryScore = (hero: HeroSummaryDto): number =>
   hero.equipmentCount * 0.3 -
   Math.abs(hero.points - 100) * 0.15;
 
+type SquadCard = RosterUnitOption | RosterCompanionOption;
+
+const campItem = (unit: SquadCard): boolean =>
+  Boolean(unit.abilities?.some(ability => /ПОХОДНОЕ СНАРЯЖЕНИЕ/i.test(ability.name)));
+
 const unitRole = (
   unit: RosterUnitOption | RosterCompanionOption,
 ): 'melee' | 'ranged' | 'support' | 'durable' => {
+  if (campItem(unit)) return 'support';
   const actions = unit.actions ?? [];
   if (actions.some(action => action.kind === 'rangedAttack')) return 'ranged';
   if (actions.some(action => action.kind === 'meleeAttack')) return 'melee';
@@ -165,7 +171,19 @@ const unitSituationBonus = (
   ]
     .join(' ')
     .toLowerCase();
-  let bonus = 0;
+  const mobility = (unit.moveStep ?? 0) * 0.6 + (unit.moveRun ?? 0) * 0.4;
+  const protection = (unit.defenseDice ?? 0) + (unit.agilityDice ?? 0) * 0.6;
+  let bonus = protection * 0.65 + mobility * 0.25;
+  if (options.profile === 'objective') bonus += mobility;
+  if (options.profile === 'defensive') bonus += protection * 1.5 + (unit.health ?? 0) * 0.25;
+  if (options.profile === 'aggressive') {
+    bonus += Math.max(0, ...(unit.actions ?? [])
+      .filter(action => action.kind === 'meleeAttack' || action.kind === 'rangedAttack')
+      .map(action => ((action.damage ?? 0) + (action.pool?.attack ?? 0)) /
+        Math.max(1, action.timeCost ?? 1)));
+  }
+  if (['lostRelic', 'rescue', 'sabotage', 'portals', 'breakthrough', 'cursedArtifact']
+    .includes(options.scenario ?? '')) bonus += mobility * 0.65;
   switch (options.scenario) {
     case 'lostRelic':
     case 'rescue':
@@ -225,8 +243,11 @@ const unitValue = (
   unit: RosterUnitOption | RosterCompanionOption,
   options: RosterScoreOptions,
 ): number => {
+  if (campItem(unit)) return 0;
   const actions = unit.actions ?? [];
-  const bestAttack = actions.reduce(
+  const bestAttack = actions.filter(action =>
+    action.kind === 'meleeAttack' || action.kind === 'rangedAttack',
+  ).reduce(
     (best, action) =>
       Math.max(
         best,
@@ -258,24 +279,39 @@ const unitValue = (
   );
 };
 
-const roleCoverage = (selection: RosterSelection): number => {
-  const roles = new Set<string>();
-  for (const unit of selection.units) roles.add(unitRole(unit));
-  for (const companion of selection.companions) roles.add(unitRole(companion));
-  return roles.size;
-};
-
-const roleCounts = (
-  selection: RosterSelection,
-): Record<'melee' | 'ranged' | 'support' | 'durable', number> => {
+const roleCounts = (selection: RosterSelection) => {
   const counts = { melee: 0, ranged: 0, support: 0, durable: 0 };
-  for (const unit of selection.units) {
-    counts[unitRole(unit)] += unit.quantity;
-  }
-  for (const companion of selection.companions) {
-    counts[unitRole(companion)] += companion.quantity;
+  for (const unit of [...selection.units, ...selection.companions]) {
+    if (!campItem(unit)) counts[unitRole(unit)] += unit.quantity;
   }
   return counts;
+};
+
+/** Походное снаряжение не получает активацию. Его польза зависит от союзников. */
+const campItemScore = (selection: RosterSelection): number => {
+  const squad = [...selection.units, ...selection.companions];
+  const items = squad.filter(campItem);
+  if (!items.length) return 0;
+  const allies = squad.filter(unit => !campItem(unit));
+  const cards = selection.heroCard ? [...allies, selection.heroCard] : allies;
+  const generators = cards.reduce((sum, card) => sum + (
+    card.abilities?.some(ability => /ГЕНЕРАТОР МОЛНИЙ/i.test(ability.name))
+      ? ('quantity' in card ? card.quantity : 1)
+      : 0
+  ), 0);
+  const hasBrugmar = cards.some(card =>
+    card.keywords?.some(keyword => /БРУМГАР/i.test(keyword)),
+  );
+  let score = 0;
+  for (const item of items) {
+    const condenser = /конденсатор молн/i.test(item.name) ||
+      item.abilities?.some(ability => /УДАР МОЛНИИ/i.test(ability.name));
+    const supported = condenser
+      ? Math.min(generators, item.quantity)
+      : hasBrugmar ? item.quantity : 0;
+    score += supported * 5 - (item.quantity - supported) * (item.points * 0.2 + 5);
+  }
+  return score;
 };
 
 /**
@@ -287,9 +323,9 @@ const compositionScore = (
   selection: RosterSelection,
   options: RosterScoreOptions,
 ): number => {
-  const total = selectionUnitCount(selection);
-  if (total === 0) return 0;
   const counts = roleCounts(selection);
+  const total = counts.melee + counts.ranged + counts.support + counts.durable;
+  if (total === 0) return 0;
   const targetRanged = total >= 2 ? Math.max(1, Math.round(total * 0.3)) : 0;
   const targetSupport = total >= 4 ? 1 : 0;
   const targetDurable = total >= 3 ? 1 : 0;
@@ -303,8 +339,9 @@ const compositionScore = (
     support: targetSupport,
     durable: targetDurable,
   };
-  let score = 0;
+  let score = total * 3;
   for (const role of ['melee', 'ranged', 'support', 'durable'] as const) {
+    if (counts[role] > 0) score += 8;
     const diff = Math.abs(counts[role] - targets[role]);
     score -= diff * 1.2;
     if (targets[role] > 0 && counts[role] > 0) score += 1.5;
@@ -350,9 +387,9 @@ const selectionScore = (
   return (
     selectionPoints(selection) * 0.2 +
     unitsValue(selection, options) +
-    roleCoverage(selection) * 8 +
-    selectionUnitCount(selection) * 3 +
+    campItemScore(selection) +
     compositionScore(selection, options) +
+    loadoutScore(selection, options) +
     ratePriorBonus(heroPrior, 8) * staleFactor
   );
 };
@@ -518,6 +555,26 @@ const equipmentValue = (
   return value + ratePriorBonus(prior, 6) * staleFactor;
 };
 
+const gearScore = (
+  item: RosterEquipmentOption,
+  bearer: Parameters<typeof equipmentBearerFit>[0],
+  selection: RosterSelection,
+  priors?: AgentPriors,
+) => equipmentValue(item, priors) + equipmentBearerFit(bearer, item, selection);
+
+const loadoutScore = (selection: RosterSelection, options: RosterScoreOptions): number => {
+  const sources = selection.spells.length ? faithSourcesOf(selection) : new Map<string, number>();
+  const deck = selection.spells.reduce(
+    (sum, card) => sum + spellValue(card, sources, options.priors) * card.quantity, 0,
+  );
+  const gear = selection.equipment.reduce(
+    (sum, item) => sum + item.bearers.reduce(
+      (value, bearer) => value + gearScore(item, bearer, selection, options.priors), 0,
+    ), 0,
+  );
+  return deck * 0.45 + gear;
+};
+
 const heroDetailScore = (
   detail: HeroDetailDto,
   options: RosterScoreOptions,
@@ -533,7 +590,7 @@ const heroDetailScore = (
     quality.length > 0
       ? (quality.reduce((sum, value) => sum + value, 0) / quality.length) * 25
       : 0;
-  const roles = new Set(affordable.map(unit => unitRole(unit))).size;
+  const roles = new Set(affordable.filter(unit => !campItem(unit)).map(unitRole)).size;
   const spellBonus = Math.min(10, detail.spells.length) * 0.4;
   const equipmentBonus = Math.min(2, detail.equipment.length) * 0.5;
   const factionPrior = factionPriorFor(
@@ -563,140 +620,11 @@ const heroDetailScore = (
   );
 };
 
-const bestHeroInFaction = async (
-  faction: FactionDto,
-  options: AutoRosterOptions,
-): Promise<{ detail: HeroDetailDto; score: number } | null> => {
-  const heroes = await options.catalog.listHeroes(faction.slug);
-  if (heroes.length === 0) return null;
-  const ranked = await Promise.all(
-    heroes.map(async summary => {
-      const detail = await options.catalog.loadHero(summary.slug);
-      return { detail, score: heroDetailScore(detail, options) };
-    }),
-  );
-  return (
-    ranked.sort(
-      (a, b) =>
-        b.score - a.score ||
-        a.detail.hero.slug.localeCompare(b.detail.hero.slug),
-    )[0] ?? null
-  );
-};
-
-const chooseHero = async (
-  options: AutoRosterOptions,
-): Promise<{
-  detail: HeroDetailDto;
-  domain: DomainDto | undefined;
-  faction: FactionDto | undefined;
-}> => {
-  const domains = await options.catalog.listDomains();
-  const heroSlug = options.heroSlug ?? options.base?.heroSlug ?? null;
-  if (heroSlug) {
-    const detail = await options.catalog.loadHero(heroSlug);
-    const domain =
-      domains.find(item => item.slug === detail.hero.domainSlug) ??
-      domains.find(item => item.slug === options.domainSlug) ??
-      domains[0];
-    const factions = await options.catalog.listFactions(domain?.slug);
-    const faction =
-      factions.find(item => item.slug === detail.hero.factionSlug) ??
-      factions.find(item => item.slug === options.factionSlug) ??
-      factions[0];
-    return { detail, domain, faction };
-  }
-
-  const lockedFactionSlug =
-    options.factionSlug ?? options.base?.factionSlug ?? null;
-  let domain =
-    domains.find(
-      item =>
-        item.slug ===
-        (options.domainSlug ?? options.base?.domainSlug),
-    ) ?? null;
-
-  // Фракция могла быть выбрана без домена: берём домен из её карточки.
-  if (!domain && lockedFactionSlug) {
-    const allFactions = await options.catalog.listFactions();
-    const locked = allFactions.find(
-      item => item.slug === lockedFactionSlug,
-    );
-    if (locked?.domainSlug) {
-      domain =
-        domains.find(item => item.slug === locked.domainSlug) ?? null;
-    }
-  }
-
-  if (!domain) {
-    // Полностью автоматический режим: сначала выбираем домен по лучшему
-    // доступному лидеру, не загружая все карточки.
-    const rankedDomains = await Promise.all(
-      domains.map(async item => {
-        const list = await options.catalog.listFactions(item.slug);
-        let best = Number.NEGATIVE_INFINITY;
-        for (const faction of list) {
-          const heroes = await options.catalog.listHeroes(faction.slug);
-          for (const hero of heroes) {
-            best = Math.max(best, heroSummaryScore(hero));
-          }
-        }
-        return { domain: item, score: best };
-      }),
-    );
-    domain =
-      rankedDomains.sort(
-        (a, b) =>
-          b.score - a.score ||
-          a.domain.slug.localeCompare(b.domain.slug),
-      )[0]?.domain ?? domains[0] ?? null;
-  }
-  if (!domain) throw new Error('Каталог не вернул ни одного домена.');
-
-  const factions = await options.catalog.listFactions(domain.slug);
-  const lockedFaction = factions.find(
-    item => item.slug === lockedFactionSlug,
-  );
-  if (lockedFaction) {
-    const best = await bestHeroInFaction(lockedFaction, options);
-    if (!best) {
-      throw new Error(`У фракции «${lockedFaction.name}» нет лидеров.`);
-    }
-    return { detail: best.detail, domain, faction: lockedFaction };
-  }
-
-  const rankedFactions = (
-    await Promise.all(
-      factions.map(async faction => ({
-        faction,
-        best: await bestHeroInFaction(faction, options),
-      })),
-    )
-  ).filter(
-    (entry): entry is { faction: FactionDto; best: { detail: HeroDetailDto; score: number } } =>
-      Boolean(entry.best),
-  );
-  if (rankedFactions.length === 0) {
-    throw new Error(`У домена «${domain.name}» нет фракций с лидерами.`);
-  }
-  rankedFactions.sort(
-    (a, b) =>
-      b.best.score - a.best.score ||
-      a.faction.slug.localeCompare(b.faction.slug),
-  );
-  const chosen = rankedFactions[0]!;
-  return {
-    detail: chosen.best.detail,
-    domain,
-    faction: chosen.faction,
-  };
-};
-
-const fillUnits = (
+const unitFinalists = (
   selection: RosterSelection,
   detail: HeroDetailDto,
   options: AutoRosterOptions,
-): RosterSelection => {
+): RosterSelection[] => {
   const candidates: RosterUnitOption[] = detail.units.map(unit => ({
     ...unit,
     actions: unit.actions ?? [],
@@ -718,9 +646,8 @@ const fillUnits = (
       0,
     );
   let beam: RosterSelection[] = [selection];
-  let best = selection;
-  let bestMissing = missingBearers(selection);
-  let bestScore = selectionUnitCount(selection) > 0 ? selectionScore(selection, options) : -Infinity;
+  // Сравниваем и менее дорогие отряды, оставляющие очки на снаряжение.
+  const finalists = [selection];
 
   for (let depth = 0; depth < 24; depth += 1) {
     const next = new Map<string, RosterSelection>();
@@ -747,27 +674,16 @@ const fillUnits = (
       a.missing - b.missing || b.score - a.score || a.tie - b.tie || a.key.localeCompare(b.key),
     ).slice(0, 48);
     beam = ranked.map(entry => entry.state);
-    for (const { state, score, missing } of ranked) {
-      if (
-        selectionUnitCount(state) > 0 &&
-        (missing < bestMissing || (missing === bestMissing && score > bestScore))
-      ) {
-        best = state;
-        bestScore = score;
-        bestMissing = missing;
-      }
-    }
+    for (const entry of ranked.slice(0, 4)) finalists.push(entry.state);
   }
 
-  if (selectionUnitCount(best) === 0) {
-    const cheapest = [...candidates].sort(
-      (a, b) => a.points - b.points || a.slug.localeCompare(b.slug),
-    )[0];
-    if (cheapest && canAddUnit(best, cheapest).allowed) {
-      best = addUnit(best, cheapest);
-    }
-  }
-  return best;
+  const complete = finalists
+    .filter(state => state.units.some(unit => !campItem(unit)))
+    .map(state => ({ state, missing: missingBearers(state), score: selectionScore(state, options) }))
+    .sort((a, b) => a.missing - b.missing || b.score - a.score)
+    .slice(0, 12);
+  if (!complete.length) return [selection];
+  return complete.map(entry => entry.state);
 };
 
 /** Крупная группа окна карты: колода должна покрывать разные моменты. */
@@ -907,118 +823,99 @@ const fillEquipment = (
       .slice(0, count);
     return { ...item, bearers: [...item.bearers, ...extra] };
   });
-  let next = { ...selection, equipment };
-  const candidates = [...detail.equipment].sort(
-    (a, b) =>
-      equipmentValue(b, priors) - equipmentValue(a, priors) ||
-      b.points - a.points ||
-      a.slug.localeCompare(b.slug),
-  );
-  for (const item of candidates) {
-    if (!canAddEquipment(next, item).allowed) continue;
-    if (next.equipment.some(entry => entry.slug === item.slug)) continue;
-    const bearer = rankedBearers(next, item)[0];
-    if (!bearer) continue;
-    const added = addEquipment(next, item);
-    next = assignEquipmentBearer(added, item.slug, bearer.slug);
-  }
-  return next;
-};
-
-type HeroChoice = Awaited<ReturnType<typeof chooseHero>>;
-
-type RankedHero = {
-  detail: HeroDetailDto;
-  score: number;
-  faction: FactionDto;
-};
-
-const rankHeroes = async (
-  summaries: HeroSummaryDto[],
-  faction: FactionDto,
-  options: AutoRosterOptions,
-): Promise<RankedHero[]> =>
-  Promise.all(
-    summaries.map(async summary => {
-      const detail = await options.catalog.loadHero(summary.slug);
-      return {
-        detail,
-        score: heroDetailScore(detail, options),
-        faction,
-      };
-    }),
-  );
-
-const sortRankedHeroes = (
-  ranked: RankedHero[],
-  options: AutoRosterOptions,
-): RankedHero[] =>
-  ranked.sort(
-    (a, b) =>
-      b.score - a.score ||
-      seededTieBreak(a.detail.hero.slug, options.seed) -
-        seededTieBreak(b.detail.hero.slug, options.seed) ||
-      a.detail.hero.slug.localeCompare(b.detail.hero.slug),
-  );
-
-/**
- * Top-N лидеров. Без явно выбранной фракции рассматриваются все фракции
- * домена: сильная карточка лидера не всегда даёт лучший полный отряд.
- */
-const chooseHeroCandidates = async (
-  options: AutoRosterOptions,
-  limit = 3,
-): Promise<HeroChoice[]> => {
-  const first = await chooseHero(options);
-  const lockedHero = options.heroSlug ?? options.base?.heroSlug;
-  if (lockedHero || !first.faction) return [first];
-
-  const lockedFactionSlug =
-    options.factionSlug ?? options.base?.factionSlug ?? null;
-  if (lockedFactionSlug) {
-    const summaries = await options.catalog.listHeroes(first.faction.slug);
-    if (summaries.length <= 1) return [first];
-    const ranked = sortRankedHeroes(
-      await rankHeroes(summaries, first.faction, options),
-      options,
-    );
-    return ranked.slice(0, Math.max(1, limit)).map(entry => ({
-      detail: entry.detail,
-      domain: first.domain,
-      faction: entry.faction,
-    }));
-  }
-
-  if (first.domain) {
-    const factions = await options.catalog.listFactions(first.domain.slug);
-    const perFaction = await Promise.all(
-      factions.map(async faction => {
-        const summaries = await options.catalog.listHeroes(faction.slug);
-        if (summaries.length === 0) return [];
-        return rankHeroes(summaries, faction, options);
-      }),
-    );
-    const ranked = sortRankedHeroes(perFaction.flat(), options);
-    if (ranked.length > 0) {
-      return ranked.slice(0, Math.max(1, limit)).map(entry => ({
-        detail: entry.detail,
-        domain: first.domain,
-        faction: entry.faction,
-      }));
+  // Задача о рюкзаке с ограничением числа копий и разными носителями.
+  const base = { ...selection, equipment };
+  const budget = selection.formatPoints - selectionPoints(base);
+  const plans = new Map([[0, { score: 0, selection: base }]]);
+  for (const item of detail.equipment) {
+    if (!canAddEquipment(base, item).allowed) continue;
+    const locked = equipment.find(entry => entry.slug === item.slug);
+    if (locked && locked.bearers.length < locked.quantity) continue;
+    const available = rankedBearers(base, item)
+      .filter(b => !locked?.bearers.some(assigned => assigned.slug === b.slug))
+      .slice(0, item.limit - (locked?.quantity ?? 0));
+    if (!available.length) continue;
+    for (const [spent, plan] of [...plans]) {
+      let cost = spent;
+      let score = plan.score;
+      const bearers = [...(locked?.bearers ?? [])];
+      for (const bearer of available) {
+        cost += item.points;
+        if (cost > budget) break;
+        score += item.points * 0.2 + gearScore(item, bearer, base, priors);
+        bearers.push(bearer);
+        if ((plans.get(cost)?.score ?? -Infinity) >= score) continue;
+        const entry = { ...(locked ?? item), quantity: bearers.length, bearers: [...bearers] };
+        const items = plan.selection.equipment;
+        plans.set(cost, {
+          score,
+          selection: {
+            ...base,
+            equipment: locked
+              ? items.map(old => old.slug === item.slug ? entry : old)
+              : [...items, entry],
+          },
+        });
+      }
     }
   }
+  return [...plans.values()].reduce((a, b) => b.score > a.score ? b : a).selection;
+};
 
-  const summaries = await options.catalog.listHeroes(first.faction.slug);
-  if (summaries.length <= 1) return [first];
-  const ranked = sortRankedHeroes(
-    await rankHeroes(summaries, first.faction, options),
-    options,
+type HeroChoice = {
+  detail: HeroDetailDto;
+  domain: DomainDto | undefined;
+  faction: FactionDto | undefined;
+};
+
+/** Отбор по фракциям, затем сравнение полных составов из разных доменов. */
+const chooseHeroCandidates = async (options: AutoRosterOptions): Promise<HeroChoice[]> => {
+  const { catalog, domainSlug, factionSlug, heroSlug } = options;
+  const [domains, factions] = await Promise.all([
+    catalog.listDomains(),
+    catalog.listFactions(domainSlug ?? undefined),
+  ]);
+  const choice = (detail: HeroDetailDto): HeroChoice => {
+    const faction = factions.find(item => item.slug === detail.hero.factionSlug);
+    const domain = domains.find(item => item.slug === (detail.hero.domainSlug ?? faction?.domainSlug));
+    return { detail, faction, domain };
+  };
+  if (heroSlug) return [choice(await catalog.loadHero(heroSlug))];
+
+  const allowed = factions.filter(faction =>
+    (!factionSlug || faction.slug === factionSlug) &&
+    (!domainSlug || !faction.domainSlug || faction.domainSlug === domainSlug),
   );
-  return ranked.slice(0, Math.max(1, limit)).map(entry => ({
-    detail: entry.detail,
-    domain: first.domain,
-    faction: entry.faction,
+  const perFaction = await Promise.all(allowed.map(async faction => {
+    const summaries = await catalog.listHeroes(faction.slug);
+    return summaries
+      .filter(hero => hero.points < options.formatPoints)
+      .sort((a, b) => heroSummaryScore(b) - heroSummaryScore(a))
+      .slice(0, allowed.length > 1 ? 3 : summaries.length);
   }));
+  const ranked = await Promise.all(perFaction.flat().map(async summary => {
+    const detail = await catalog.loadHero(summary.slug);
+    const playable = detail.units.some(unit => !campItem(unit) && unit.points + detail.hero.points <= options.formatPoints) &&
+      detail.spells.reduce((sum, card) => sum + card.limit, 0) >= SPELLS_PER_ROSTER;
+    return {
+      ...choice(detail),
+      playable,
+      score: heroDetailScore(detail, options),
+      tie: seededTieBreak(summary.slug, options.seed),
+    };
+  }));
+  ranked.sort((a, b) => Number(b.playable) - Number(a.playable) || b.score - a.score || a.tie - b.tie);
+  if (!ranked.length) throw new Error('В выбранном бюджете нет доступных лидеров.');
+
+  const finalists = ranked.slice(0, 3);
+  if (!domainSlug && !factionSlug) {
+    for (const candidate of ranked) {
+      if (candidate.playable && !finalists.some(other => other.domain?.slug === candidate.domain?.slug)) {
+        finalists.push(candidate);
+      }
+    }
+  }
+  return finalists;
 };
 
 /**
@@ -1041,6 +938,7 @@ export const autoBuildRoster = async (
     heroSlug: options.base ? base?.heroSlug : options.heroSlug,
   };
   const candidates = await chooseHeroCandidates(fillOptions);
+  let compared = 0;
   let best:
     | { selection: RosterSelection; problems: string[]; score: number }
     | null = null;
@@ -1056,7 +954,7 @@ export const autoBuildRoster = async (
     )) {
       throw new Error('Для дополнения выбранных карт укажите их лидера.');
     }
-    let selection = base?.heroSlug
+    const initial = base?.heroSlug
       ? {
           ...base,
           formatPoints,
@@ -1067,23 +965,25 @@ export const autoBuildRoster = async (
           heroCard: base.heroCard ?? fresh.heroCard,
         }
       : fresh;
-    selection = fillUnits(selection, chosen.detail, fillOptions);
-    selection = fillSpells(selection, chosen.detail, options.priors);
-    selection = fillEquipment(selection, chosen.detail, options.priors);
-    const problems = selectionProblems(selection);
-    const score = selectionScore(selection, fillOptions) - problems.length * 100;
-    const valid = problems.length === 0;
-    const bestValid = best?.problems.length === 0;
-    if (
-      !best ||
-      (valid && !bestValid) ||
-      (valid === bestValid &&
-        (score > best.score ||
-          (score === best.score &&
-            seededTieBreak(selection.heroSlug ?? '', options.seed) <
-              seededTieBreak(best.selection.heroSlug ?? '', options.seed))))
-    ) {
-      best = { selection, problems, score };
+    for (const squad of unitFinalists(initial, chosen.detail, fillOptions)) {
+      compared += 1;
+      const withSpells = fillSpells(squad, chosen.detail, options.priors);
+      const selection = fillEquipment(withSpells, chosen.detail, options.priors);
+      const problems = selectionProblems(selection);
+      const score = selectionScore(selection, fillOptions) - problems.length * 100;
+      const valid = problems.length === 0;
+      const bestValid = best?.problems.length === 0;
+      if (
+        !best ||
+        (valid && !bestValid) ||
+        (valid === bestValid &&
+          (score > best.score ||
+            (score === best.score &&
+              seededTieBreak(selection.heroSlug ?? '', options.seed) <
+                seededTieBreak(best.selection.heroSlug ?? '', options.seed))))
+      ) {
+        best = { selection, problems, score };
+      }
     }
   }
   if (!best) {
@@ -1106,7 +1006,7 @@ export const autoBuildRoster = async (
     `Карты Богов: ${selectionSpellCount(selection)}/${SPELLS_PER_ROSTER}.`,
     selection.equipment.length > 0
       ? `Снаряжение: ${selection.equipment
-          .map(item => item.name)
+          .map(item => item.name + ' ×' + item.quantity + ' (' + item.bearers.map(b => b.name).join(', ') + ')')
           .join(', ')}.`
       : 'Снаряжение не добавлено.',
     `Бюджет: ${selectionPoints(selection)}/${formatPoints} очк., остаток ${
@@ -1124,6 +1024,19 @@ export const autoBuildRoster = async (
       return `Окна колоды: ${groups.join(', ') || '—'}.`;
     })(),
   ];
+  explanation.push(`Проверено вариантов состава с колодой и снаряжением — ${compared}.`);
+  if (base) {
+    explanation.push(`Добавлено миниатюр — ${selectionUnitCount(selection) - selectionUnitCount(base)}, карт Богов — ${selectionSpellCount(selection) - selectionSpellCount(base)}.`);
+  }
+  if (options.profile) {
+    const priorities = {
+      balanced: 'баланс ролей',
+      aggressive: 'урон за маркер времени',
+      defensive: 'защита и запас жизней',
+      objective: 'мобильность и выполнение задач',
+    };
+    explanation.push(`Приоритет бота — ${priorities[options.profile]}.`);
+  }
   if (options.scenario || options.hazard) {
     explanation.push('При выборе ролей учтены сценарий и опасный ландшафт.');
   }

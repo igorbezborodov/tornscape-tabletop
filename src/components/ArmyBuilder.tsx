@@ -771,6 +771,13 @@ const ArmyBuilder = ({
     if (fieldEntry) setHazardField(fieldEntry.id);
   };
 
+  const rosterPreferences = (player: PlayerId) => {
+    const controller = controllers[player];
+    return controller.kind === 'bot'
+      ? { profile: controller.profile, seed: controller.seed }
+      : {};
+  };
+
   const runAutoRoster = async (mode: 'fill' | 'auto') => {
     if (autoLoading) return;
     setAutoLoading(true);
@@ -782,6 +789,7 @@ const ArmyBuilder = ({
         mode,
         formatPoints: selection.formatPoints,
         catalog: AUTO_ROSTER_CATALOG,
+        ...rosterPreferences(activePlayer),
         base: mode === 'fill' ? selection : undefined,
         scenario,
         hazard: hazardField,
@@ -867,6 +875,7 @@ const ArmyBuilder = ({
             mode,
             formatPoints: finalSelection.formatPoints,
             catalog: AUTO_ROSTER_CATALOG,
+            ...rosterPreferences(singlePlayer),
             base: mode === 'fill' ? finalSelection : undefined,
             scenario,
             hazard: hazardField,
@@ -908,6 +917,7 @@ const ArmyBuilder = ({
           mode,
           formatPoints: base.formatPoints,
           catalog: AUTO_ROSTER_CATALOG,
+          ...rosterPreferences(player),
           base: mode === 'fill' ? base : undefined,
           scenario,
           hazard: hazardField,

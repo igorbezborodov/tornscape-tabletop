@@ -1,9 +1,8 @@
-import { canSeeInState, type GameState } from '../store/gameStore';
-import { attackDistance, unitDistance } from '../lib/footprint';
-import { hexKey } from '../lib/hex';
+import type { GameState } from '../store/gameStore';
+import { unitDistance } from '../lib/footprint';
+import { enemyThreat } from './sequence';
 import { hasAbility, hasKeyword } from '../lib/abilities';
 import { scoreMatch } from '../lib/scenarios';
-import { isCoverTerrain } from '../types/game';
 import type { PlayerId, Unit } from '../types/game';
 
 const alive = (unit: Unit): boolean =>
@@ -27,7 +26,7 @@ export const enemyProfileFor = (
   player: PlayerId,
 ): EnemyProfile => {
   const enemies = state.units.filter(
-    unit => unit.player !== player && alive(unit),
+    unit => unit.player !== player && !unit.isItem && alive(unit),
   );
   const ranged = enemies.filter(unit =>
     (unit.attackTiles ?? []).some(tile => tile.kind === 'rangedAttack'),
@@ -74,45 +73,10 @@ export const threatAt = (
   hex: { q: number; r: number },
 ): number => {
   const hypothetical = { ...unit, position: hex };
-  const terrain = state.terrain.get(hexKey(hex));
-  const covered = Boolean(terrain && isCoverTerrain(terrain.type));
-  const enemies = state.units.filter(
-    candidate => candidate.player !== player && alive(candidate),
-  );
   let threat = 0;
-  for (const enemy of enemies) {
-    for (const tile of enemy.attackTiles ?? []) {
-      if (tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack') continue;
-      // Реакцию может заявить только ещё не активированная Миниатюра.
-      if (enemy.activated && tile.reaction) continue;
-      // Уже активированная Миниатюра не сможет снова выстрелить в этом
-      // Ходу; исключение — «Штурмовые» атаки, пригодные для Свободных
-      // Атак. Иначе бот продолжает бояться уже отстрелявшегося Стреломета.
-      // Обычную Ближнюю Атаку оставляем: она ещё может сработать как
-      // Свободная при провокации.
-      if (
-        enemy.activated &&
-        tile.kind === 'rangedAttack' &&
-        !tile.assault
-      ) {
-        continue;
-      }
-      const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
-      const distance = attackDistance(enemy, hypothetical, state.hexsonCenters, kind);
-      if (!canSeeInState(state, enemy, hypothetical).visible) continue;
-      const expected =
-        (tile.damage ?? 1) *
-        Math.max(
-          0.35,
-          ((tile.pool?.attack ?? 0) + (tile.pool?.mastery ?? 0) + 1) / 2 -
-            (hypothetical.defensePool?.defense ?? 0) * 0.25,
-        );
-      if (distance <= tile.range) {
-        threat += expected * (covered ? 0.55 : 1);
-      } else if (kind === 'melee') {
-        const charge = (enemy.runMovement ?? enemy.movement ?? 0) + tile.range;
-        if (distance <= charge) threat += expected * (covered ? 0.3 : 0.5);
-      }
+  for (const enemy of state.units) {
+    if (enemy.player !== player && alive(enemy)) {
+      threat += enemyThreat(state, enemy, hypothetical);
     }
   }
   return threat;

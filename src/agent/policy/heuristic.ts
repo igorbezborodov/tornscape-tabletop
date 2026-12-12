@@ -48,7 +48,7 @@ import {
   movementProfile,
 } from '../../lib/movementRules';
 import { hasAbility, hasKeyword } from '../../lib/abilities';
-import { defenseArcFor } from '../../lib/technique';
+import { defenseArcFor, defenseDiceForArc } from '../../lib/technique';
 import {
   equipmentActionScore,
   equipmentAttackScore,
@@ -95,6 +95,7 @@ import type {
   AgentProfile,
   AgentPrompt,
 } from '../types';
+import { activationBudget } from '../sequence';
 import { lookaheadBonus, profileBonus } from '../evaluate';
 import {
   createSeededRandom,
@@ -442,28 +443,17 @@ const rangedFocusPositionScore = (
   return -Math.min(3, Math.max(0, distance - range) * 0.45);
 };
 
-/** Сколько союзных стрелков уже могут достать цель с текущих позиций. */
-const rangedAlliesCanHit = (
-  state: GameState,
-  player: PlayerId,
-  target: Unit,
-): number =>
-  state.units.filter(
-    ally =>
-      ally.player === player &&
-      ally.id !== target.id &&
-      ally.deployed &&
-      !ally.reserve &&
-      !ally.dead &&
-      ally.hp > 0 &&
-      isRangedUnit(ally) &&
-      attackDistance(
-        ally,
-        target,
-        state.hexsonCenters,
-        'ranged',
-      ) <= maxRangedRangeFor(ally) &&
-      canSeeInState(state, ally, target).visible,
+/** Поддержка огнём только от тех, кто ещё может активироваться и выстрелить. */
+const rangedAlliesCanHit = (state: GameState, attacker: Unit, target: Unit): number =>
+  state.units.filter(ally =>
+    ally.player === attacker.player && ally.id !== attacker.id &&
+    !ally.activated && !ally.isItem && ally.deployed && !ally.reserve && !ally.dead && ally.hp > 0 &&
+    ally.attackTiles.some(tile =>
+      tile.kind === 'rangedAttack' && !tile.reaction && !tile.requiresRunAction &&
+      !(tile.oneShot && ally.stateMarkers.includes('discharged')) &&
+      tile.timeCost <= activationBudget(ally) &&
+      attackDistance(ally, target, state.hexsonCenters, 'ranged') <= tile.range,
+    ) && canSeeInState(state, ally, target).visible,
   ).length;
 
 /**
@@ -838,7 +828,15 @@ const attackScore = (
   attacker: Unit,
   target: Unit,
 ): number => {
-  const tiles = attacker.attackTiles.filter(
+  const selectedId = state.activation?.unitId === attacker.id
+    ? state.activation.selectedActionId
+    : undefined;
+  const selected = selectedId ? tileFor(state, attacker, selectedId) : undefined;
+  // Цель оцениваем по уже объявленному действию, включая его дальность и пробитие.
+  const attacks = selected?.kind === 'meleeAttack' || selected?.kind === 'rangedAttack'
+    ? [selected]
+    : attacker.attackTiles;
+  const tiles = attacks.filter(
     tile => tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack',
   );
   const targetDeathConduit = deathConduitLevel(target);
@@ -868,7 +866,7 @@ const attackScore = (
         (tile.pool?.mastery ?? 0) +
         equipmentAttackScore(attacker);
       let defense =
-        target.defensePool.defense +
+        defenseDiceForArc(target, defenseArcFor(target, attacker, state.hexsonCenters)) +
         target.defenseBonus +
         equipmentDefenseScore(target, tile.damageType);
       if (!target.ignoreArmorRules && !target.ignoreArmorPiercing) {
@@ -1706,19 +1704,9 @@ const scoreTarget = (
   // распыляться между целями и уводить стрелков «в укрытие» поодиночке.
   const focus = focusTargetFor(state, attacker.player);
   const focusBonus = focus?.id === target.id ? 2.2 : 0;
-  const alliedShooters = rangedAlliesCanHit(
-    state,
-    attacker.player,
-    target,
-  );
-  const coordinatedBonus =
-    focusBonus > 0
-      ? Math.min(
-          1.4,
-          Math.max(0, alliedShooters - (isRangedUnit(attacker) ? 1 : 0)) *
-            0.45,
-        )
-      : 0;
+  const coordinatedBonus = focusBonus > 0
+    ? Math.min(1.4, rangedAlliesCanHit(state, attacker, target) * 0.45)
+    : 0;
   const baneMark = state.baneOfEvil[attacker.player];
   const baneBonus =
     baneMark?.turn === state.turn && baneMark.targetId === target.id

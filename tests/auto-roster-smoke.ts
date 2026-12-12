@@ -270,9 +270,10 @@ if (selectionPoints(auto.selection) > 300) {
 if (auto.explanation.length < 5) {
   throw new Error('Автоподбор не объяснил выбор');
 }
-if (auto.selection.factionSlug !== 'bright') {
+if (auto.selection.factionSlug !== 'dark' || selectionPoints(auto.selection) !== 300 ||
+    !auto.selection.equipment.length) {
   throw new Error(
-    `Автоподбор выбрал не лучшую фракцию домена: ${auto.selection.factionSlug}`,
+    `Авто не сравнило полные составы разных доменов с учётом щита: ${auto.selection.factionSlug}`,
   );
 }
 
@@ -316,8 +317,8 @@ if (crossFaction.problems.length > 0) {
     `Кросс-фракционный подбор некорректен: ${crossFaction.problems.join(' ')}`,
   );
 }
-if ((heroListCalls.get('weak') ?? 0) < 2) {
-  throw new Error('Автоподбор не рассматривал лидеров всех фракций домена');
+if (heroListCalls.get('weak') !== 1 || heroListCalls.get('bright') !== 1 || heroListCalls.has('dark')) {
+  throw new Error('Нужно запросить каждую фракцию выбранного домена ровно один раз');
 }
 
 // Приор лидера влияет и на кандидатов, и на итоговый выбор.
@@ -400,8 +401,8 @@ if (dark.problems.length || dark.selection.heroSlug !== 'hero-dark') {
 const rebuilt = await autoBuildRoster({
   mode: 'auto', catalog, formatPoints: 300, seed: 1,
   scenario: 'meetingEngagement', hazard: 'flame',
-  base: dark.selection,
-  domainSlug: 'death', factionSlug: 'dark', heroSlug: 'hero-dark',
+  base: domainOnly.selection,
+  domainSlug: 'life', factionSlug: 'bright', heroSlug: domainOnly.selection.heroSlug,
 });
 if (JSON.stringify(rebuilt.selection) !== JSON.stringify(auto.selection)) {
   throw new Error('Авто должно начинать с пустого ростера независимо от ручного выбора');
@@ -449,6 +450,74 @@ if (!overBudget.problems.length || !overBudget.selection.units.length ||
   throw new Error('Дополнение не должно удалять ручной выбор при нехватке очков');
 }
 
+// За одинаковую цену профиль задач предпочитает скорость, оборонительный — защиту.
+const template = darkDetail.units[0]!;
+const specialists = [
+  { ...template, slug: 'runner', moveRun: 10, moveStep: 5, defenseDice: 0 },
+  { ...template, slug: 'guard', moveRun: 2, moveStep: 1, defenseDice: 3 },
+];
+const profileCatalog: AutoRosterCatalog = {
+  ...catalog,
+  loadHero: async () => ({ ...darkDetail, units: specialists, equipment: [] }),
+};
+for (const mode of ['auto', 'fill'] as const) {
+  for (const profile of ['defensive', 'objective'] as const) {
+    const result = await autoBuildRoster({
+      mode, profile, formatPoints: 150, catalog: profileCatalog,
+      heroSlug: 'hero-dark', base: mode === 'fill' ? darkBase : undefined,
+    });
+    const expected = profile === 'defensive' ? 'guard' : 'runner';
+    if (result.problems.length || result.selection.units[0]?.slug !== expected) {
+      throw new Error(`Профиль ${profile} не учтён в режиме ${mode}`);
+    }
+  }
+}
+
+const generator = { id: 'generator', name: 'ГЕНЕРАТОР МОЛНИЙ', sortOrder: 1, text: '' };
+const condenser = {
+  ...template, slug: 'condenser', name: 'Конденсатор Молний', quantity: 1,
+  abilities: [{ ...generator, name: 'ПОХОДНОЕ СНАРЯЖЕНИЕ' }],
+  actions: [action('bolt', 'rangedAttack', 5)], points: 10, limit: 3,
+};
+const equipmentCatalog: AutoRosterCatalog = {
+  ...catalog,
+  loadHero: async () => ({
+    ...darkDetail,
+    units: [condenser, { ...template, limit: 1 }, {
+      ...template, slug: 'generator', limit: 1, abilities: [generator],
+    }],
+    equipment: [],
+  }),
+};
+const supported = await autoBuildRoster({
+  mode: 'fill', formatPoints: 180, catalog: equipmentCatalog,
+  base: { ...dark.selection, equipment: [], units: [condenser] },
+});
+if (supported.problems.length || !supported.selection.units.some(unit => unit.slug === 'generator') ||
+    supported.selection.units.find(unit => unit.slug === 'condenser')?.quantity !== 1) {
+  throw new Error('Вместо генератора к ручному Конденсатору добавлены лишние предметы');
+}
+
+const shield = darkDetail.equipment[0]!;
+const gearCatalog: AutoRosterCatalog = {
+  ...catalog,
+  loadHero: async () => ({
+    ...darkDetail,
+    units: [{ ...template, limit: 1 }],
+    equipment: [
+      { ...shield, slug: 'heavy', points: 30, effectText: 'Защита и жизнь' },
+      { ...shield, slug: 'light', points: 15, effectText: 'Защита', limit: 2 },
+    ],
+  }),
+};
+const paired = await autoBuildRoster({
+  mode: 'auto', heroSlug: 'hero-dark', formatPoints: 180, catalog: gearCatalog,
+});
+const pair = paired.selection.equipment[0];
+if (paired.problems.length || pair?.slug !== 'light' || pair.quantity !== 2 ||
+    new Set(pair.bearers.map(b => b.slug)).size !== 2) {
+  throw new Error('Вместо выгодной пары предметов взят один дорогой');
+}
 const lockedUnit = auto.selection.units[0]!;
 const lockedSpell = auto.selection.spells[0]!;
 const filled = await autoBuildRoster({
@@ -584,6 +653,25 @@ if (
   selectionSpellCount(faithAware.selection) !== 10
 ) {
   throw new Error('Автоподбор с приверженностями не собрал Карты Богов');
+}
+const faithFill = await autoBuildRoster({
+  mode: 'fill',
+  formatPoints: 160,
+  base: {
+    ...faithAware.selection, units: [], companions: [], equipment: [],
+    spells: [{ ...foreign, quantity: 1 }],
+  },
+  catalog: {
+    ...faithCatalog,
+    loadHero: async () => ({
+      ...faithDetail,
+      units: specialists.map((unit, i) => ({ ...unit, faith: [i === 0 ? 'death' : 'life'] })),
+    }),
+  },
+});
+if (faithFill.problems.length || faithFill.selection.units[0]?.slug !== 'runner' ||
+    !faithFill.selection.spells.some(card => card.slug === foreign.slug)) {
+  throw new Error('Дополнение не подобрало источник Веры под закреплённую карту');
 }
 const chosenSpells = faithAware.selection.spells.map(spell => spell.slug);
 if (

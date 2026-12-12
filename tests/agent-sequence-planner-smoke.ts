@@ -4,11 +4,14 @@
  * след и ориентация меняют ожидаемый результат удара.
  */
 import {
+  activationBudget,
   describeSequencePlan,
+  enemyThreat,
   expectedDamageOf,
   planAttackSequence,
 } from '../src/agent/sequence';
-import { hexKey, hexNeighbors, hexsonNeighbors } from '../src/lib/hex';
+import { lookaheadBonus } from '../src/agent/evaluate';
+import { hexKey, hexNeighbors, hexsonNeighbors, hexsonStepDistance } from '../src/lib/hex';
 import { defenseArcFor } from '../src/lib/technique';
 import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, RosterUnitInput } from '../src/types/game';
@@ -40,7 +43,9 @@ const unit = (
   canStep: true,
   canRun: true,
   defensePool: { defense: 0, agility: 0 },
-  attackTiles: [melee],
+  attackTiles: player === 'player1'
+    ? [melee, { ...melee, id: 'fast', name: 'Быстрый удар', fastAttack: true }]
+    : [melee],
   points: 50,
 });
 
@@ -113,6 +118,53 @@ if (!describeSequencePlan(state, plan).includes('Добито целей: 2')) {
   throw new Error('Отладочный разбор плана не показывает добитые цели');
 }
 
+const single = { ...attacker, attackTiles: [melee] };
+const singleState = { ...state, units: [single, ...state.units.filter(u => u.player === 'player2')] };
+const once = planAttackSequence(singleState, single, center, 3);
+if (once.kills !== 1 || once.sequence.length !== 1) {
+  throw new Error('План повторил обычную атаку за одну активацию');
+}
+if (new Set(plan.sequence.map(step => step.tileId)).size !== 2) {
+  throw new Error('Для второго добивания нужна отдельная быстрая атака');
+}
+const slow = { ...melee, id: 'slow', name: 'Мощный удар', damage: 6, timeCost: 2 };
+const expensive = { ...melee, id: 'costly', name: 'Долгий удар', damage: 12, timeCost: 3 };
+const mixed = { ...single, attackTiles: [expensive, slow, melee], timeMarkers: 0 };
+const budget = activationBudget(mixed);
+const affordable = planAttackSequence({ ...singleState }, mixed, center, budget);
+if (budget !== 2 || affordable.sequence.some(step => step.tileId === 'costly') ||
+    affordable.sequence.length !== 1) {
+  throw new Error('Планировка не учитывает бюджет или лимит обычных атак');
+}
+const priority = planAttackSequence({ ...singleState }, mixed, center, 1, { firstTileId: melee.id });
+if (priority.sequence[0]?.tileId !== melee.id) {
+  throw new Error('Потеряна доступная атака с меньшим уроном');
+}
+const victim = state.units.find(item => item.id === enemies[0]!.id)!;
+const unspent = { ...single, timeMarkers: 0, activated: false };
+const risk = enemyThreat(state, unspent, victim);
+const duplicate = { ...unspent, attackTiles: [melee, { ...melee, id: 'alternative' }] };
+if (enemyThreat(state, { ...unspent, isItem: true }, victim) !== 0 ||
+    risk <= 0 || risk !== enemyThreat(state, duplicate, victim) ||
+    enemyThreat(state, { ...unspent, attackTiles: [expensive] }, victim) !== 0) {
+  throw new Error('Угроза суммирует альтернативные или недоступные атаки');
+}
+const activationPriority = (hp: number) => lookaheadBonus(
+  { ...singleState, units: singleState.units.map(unit =>
+    unit.id === single.id ? { ...unit, hp } : unit,
+  ) },
+  { id: 'priority', kind: 'activationSelect', player: 'player1', title: '', options: [], required: true },
+  { type: 'beginActivation', unitId: single.id }, 'hard', 'balanced',
+);
+if (activationPriority(1) <= activationPriority(10)) {
+  throw new Error('Бот откладывает полезную активацию под угрозой добивания');
+}
+const reaction = { ...melee, id: 'reaction', reaction: true };
+const reactOnly = { ...single, attackTiles: [reaction] };
+if (planAttackSequence({ ...singleState }, reactOnly, center, 3).sequence.length) {
+  throw new Error('План использует реакцию как обычную атаку');
+}
+
 // Арка Защиты Большой миниатюры: сзади защиты 0, спереди 3.
 // Позиции берём по центрам Гексонов: у Гексов они «слипаются» в один
 // центр, и направление удара не меняется.
@@ -136,6 +188,17 @@ const hexsonCenter = parseCenter(hexsonCenterKey);
 const hexsonAround = hexsonNeighbors(hexsonCenter).filter(neighbor =>
   state.hexsonCenters.has(hexKey(neighbor)),
 );
+const threeAway = [...state.hexsonCenters].map(parseCenter)
+  .find(hex => hexsonStepDistance(hexsonCenter, hex) === 3)!;
+const shooter = {
+  ...unspent, position: hexsonCenter, movement: 2,
+  attackTiles: [{ ...melee, kind: 'rangedAttack' as const, range: 1 }],
+};
+const distant = { ...victim, position: threeAway };
+if (!threeAway || enemyThreat(state, shooter, distant) !== 0 ||
+    enemyThreat(state, { ...shooter, movement: 7 }, distant) <= 0) {
+  throw new Error('Возможность выстрела после Шага рассчитана в неверных единицах');
+}
 const arcTile = { ...melee, range: 3 };
 let bigOrientation = 0;
 let arcs: Array<{

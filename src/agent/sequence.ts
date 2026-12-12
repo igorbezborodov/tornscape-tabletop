@@ -6,7 +6,17 @@
  * и бенчмаркать без загрузки всей оценки позиции.
  */
 import { canSeeInState, type GameState } from '../store/gameStore';
-import { attackDistance } from '../lib/footprint';
+import { actionsFor, checkActionLegality, type ActivationUsage } from '../lib/actions';
+import { hasHadirLabas, hasScenarioArtifact } from '../lib/abilities';
+import {
+  ACTIVATION_TIME_MARKERS,
+  MAX_TIME_MARKERS,
+  effectiveMovement,
+  effectiveRunMovement,
+} from '../lib/stateMarkers';
+import { hexDistance, hexKey, hexsonStepDistance } from '../lib/hex';
+import { isCoverTerrain } from '../types/game';
+import { attackDistance, isHexsonMover, unitFootprint } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
 import type { ActionTile, HexCoord, Unit } from '../types/game';
 
@@ -30,6 +40,10 @@ export const expectedDamageOf = (
   );
   if (distance > tile.range) return 0;
   if (!canSeeInState(state, attacker, target).visible) return 0;
+  return damageOnHit(attacker, target, tile, state);
+};
+
+const damageOnHit = (attacker: Unit, target: Unit, tile: ActionTile, state: GameState) => {
   const damage = tile.damage ?? 1;
   const attackDice = (tile.pool?.attack ?? 0) + (tile.pool?.mastery ?? 0);
   // Защита по арке: у Больших миниатюр и машин пул зависит от того,
@@ -59,66 +73,83 @@ export type SequenceStep = {
   damage: number;
 };
 
-type SequenceOption = SequenceStep;
+/** Ожидаемые маркеры после начала активации, без случайных бонусов. */
+export const activationBudget = (unit: Unit): number => {
+  const gain = unit.reserveActivationPenalty
+    ? Math.max(0, ACTIVATION_TIME_MARKERS - 1)
+    : hasScenarioArtifact(unit, 'stoneOtraaks') ? 3 : ACTIVATION_TIME_MARKERS;
+  return Math.min(MAX_TIME_MARKERS, unit.timeMarkers + gain + (hasHadirLabas(unit) ? 1 : 0));
+};
 
-/** Кандидаты последовательности: лучшая и выбранная атаки на каждую цель. */
-const sequenceOptionsFrom = (
-  state: GameState,
-  unit: Unit,
-  position: HexCoord,
-  preferredTileId?: string,
-): SequenceOption[] => {
-  const moved = { ...unit, position };
-  return state.units
-    .filter(enemy => enemy.player !== unit.player && alive(enemy))
-    .flatMap(enemy => {
-      // У миниатюры может быть несколько атакующих плиток (например,
-      // ближний бой и стрельба). Для продолжения серии берём лучшую по
-      // урону в единицу времени, но выбранную игроком плитку сохраняем
-      // отдельным вариантом: иначе первый удар заявленным Действием
-      // выпал бы из перебора.
-      const usable = (unit.attackTiles ?? [])
-        .filter(candidate => {
-          if (
-            candidate.kind !== 'meleeAttack' &&
-            candidate.kind !== 'rangedAttack'
-          ) {
-            return false;
-          }
-          const kind =
-            candidate.kind === 'rangedAttack' ? 'ranged' : 'melee';
-          return (
-            attackDistance(moved, enemy, state.hexsonCenters, kind) <=
-              candidate.range &&
-            canSeeInState(state, moved, enemy).visible
-          );
-        })
-        .sort(
-          (a, b) =>
-            (b.damage ?? 1) / Math.max(1, b.timeCost ?? 1) -
-            (a.damage ?? 1) / Math.max(1, a.timeCost ?? 1),
-        );
-      if (usable.length === 0) return [];
-      const chosen = usable.slice(0, 1);
-      const preferred = preferredTileId
-        ? usable.find(tile => tile.id === preferredTileId)
-        : undefined;
-      if (preferred && preferred.id !== chosen[0]?.id) {
-        chosen.push(preferred);
+// Стрельба измеряется в Гексонах, а пехота идёт по Гексам.
+// Кэшируем минимальное перемещение до каждого Гексона без учёта препятствий.
+const firingOrigins = new WeakMap<GameState, Map<Unit, { center: HexCoord; cost: number }[]>>();
+
+const movementToRange = (state: GameState, enemy: Unit, target: Unit, tile: ActionTile) => {
+  let byUnit = firingOrigins.get(state);
+  if (!byUnit) {
+    byUnit = new Map();
+    firingOrigins.set(state, byUnit);
+  }
+  let origins = byUnit.get(enemy);
+  if (!origins) {
+    const from = unitFootprint(enemy, state.hexsonCenters);
+    origins = [...state.hexsonCenters].map(key => {
+      const [q, r] = key.split(',').map(Number);
+      const center = { q: q!, r: r! };
+      // Радиус Гексона — один Гекс от центра.
+      const cost = Math.min(...from.hexes.map(hex => hexDistance(hex, center))) - 1;
+      return { center, cost };
+    }).sort((a, b) => a.cost - b.cost);
+    byUnit.set(enemy, origins);
+  }
+  const targets = unitFootprint(target, state.hexsonCenters).hexsons;
+  return origins.find(({ center }) => targets.some(to =>
+    (tile.kind === 'rangedAttack' ? hexsonStepDistance(center, to) : hexDistance(center, to) / 3)
+      <= tile.range,
+  ))?.cost ?? Infinity;
+};
+
+/** Одна лучшая угроза от противника. Альтернативные атаки не складываются. */
+export const enemyThreat = (state: GameState, enemy: Unit, target: Unit): number => {
+  if (enemy.isItem) return 0;
+  let best = 0;
+  const terrain = state.terrain.get(hexKey(target.position));
+  const covered = terrain && isCoverTerrain(terrain.type);
+  const origin = state.terrain.get(hexKey(enemy.position));
+  const budget = state.activation?.unitId === enemy.id ? enemy.timeMarkers : activationBudget(enemy);
+  for (const tile of enemy.attackTiles) {
+    if (tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack') continue;
+    if (tile.oneShot && enemy.stateMarkers.includes('discharged')) continue;
+    const melee = tile.kind === 'meleeAttack';
+    const distance = attackDistance(enemy, target, state.hexsonCenters, melee ? 'melee' : 'ranged');
+    let weight = 1;
+    if (enemy.activated) {
+      // После активации остаётся только риск провокации вблизи.
+      if (tile.reaction || (!melee && !tile.assault) || distance > Math.min(1, tile.range)) continue;
+      weight = 0.35;
+    } else {
+      const remaining = (tile.reaction ? enemy.timeMarkers : budget) - tile.timeCost;
+      if (remaining < 0) continue;
+      if (distance > tile.range || tile.requiresRunAction) {
+        if (tile.reaction || enemy.statuses.includes('entangled')) continue;
+        if (enemy.noStepRunUntilTurn || enemy.noStepRunUntilActivation || remaining < 1) continue;
+        const gap = !isHexsonMover(enemy.size) && (!melee || isHexsonMover(target.size))
+          ? movementToRange(state, enemy, target, tile)
+          : distance - tile.range;
+        const step = !tile.requiresRunAction && remaining >= 1 && enemy.canStep !== false &&
+          gap <= effectiveMovement(enemy, origin);
+        const run = remaining >= 2 && enemy.canRun !== false && !enemy.statuses.includes('rampage') &&
+          enemy.scenarioArtifact !== 'cursedHorn' && gap <= effectiveRunMovement(enemy, origin);
+        if (!step && !run) continue;
+        weight = step ? 0.65 : 0.45;
       }
-      return chosen.map(tile => ({
-        targetId: enemy.id,
-        tileId: tile.id,
-        timeCost: Math.max(1, tile.timeCost ?? 1),
-        damage: expectedDamageOf(state, moved, enemy, tile),
-      }));
-    })
-    .sort(
-      (a, b) =>
-        b.damage / Math.max(1, b.timeCost) -
-        a.damage / Math.max(1, a.timeCost),
-    )
-    .slice(0, 8);
+    }
+    if (!canSeeInState(state, enemy, target).visible) continue;
+    const damage = damageOnHit(enemy, target, tile, state);
+    best = Math.max(best, damage * weight * (covered && !melee ? 0.55 : 1));
+  }
+  return best;
 };
 
 export type SequencePlan = {
@@ -151,7 +182,7 @@ export const clearSequencePlanCache = (): void => {
 
 /**
  * Перебор последовательностей атак в пределах бюджета Маркеров Времени:
- * все доступные цели, повторные удары, добивания и порядок действий.
+ * доступные цели, совместимые быстрые атаки, добивания и порядок действий.
  * Первый удар тоже оплачивается из бюджета, поэтому при выборе Действия или
  * цели передаётся полный запас Маркеров Времени, а не остаток после удара:
  * иначе при нулевом остатке оценка всех вариантов была бы нулевой.
@@ -183,71 +214,45 @@ export const planAttackSequence = (
   if (cached) return cached;
 
   const enemies = state.units.filter(
-    enemy => enemy.player !== unit.player && alive(enemy),
+    enemy => enemy.player !== unit.player && !enemy.isItem && alive(enemy),
   );
   const enemyById = new Map(enemies.map(enemy => [enemy.id, enemy]));
-  const candidates = sequenceOptionsFrom(
-    state,
-    unit,
-    position,
-    options.firstTileId,
+  const moved = { ...unit, position, timeMarkers: budget };
+  const initialUsage = state.activation?.unitId === unit.id ? state.activation?.usage : undefined;
+  const usage: ActivationUsage = initialUsage ?? { actionIds: [], attackUsed: false, timeSpent: 0 };
+  const selected = state.activation?.unitId === unit.id ? state.activation?.selectedActionId : undefined;
+  const afterRun = selected === 'run' && budget < unit.timeMarkers && !usage.actionIds.includes('run');
+  const startUsage = afterRun ? { ...usage, actionIds: [...usage.actionIds, 'run'] } : usage;
+  const tiles = actionsFor(moved, state.terrain.get(hexKey(position))).filter(tile =>
+    (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') &&
+    checkActionLegality(moved, tile, startUsage).allowed,
   );
+  const candidates = tiles.flatMap(tile => enemies.map(enemy => ({
+    tile,
+    targetId: enemy.id,
+    tileId: tile.id,
+    timeCost: tile.timeCost,
+    damage: expectedDamageOf(state, moved, enemy, tile),
+  }))).filter(option => option.damage > 0);
+  const replies = new Map(enemies.map(enemy => [enemy.id, enemyThreat(state, enemy, moved)]));
+  const replyAfter = (kills: Set<string>) => {
+    let reply = 0;
+    for (const [id, damage] of replies) {
+      if (!kills.has(id)) reply = Math.max(reply, damage);
+    }
+    return reply;
+  };
   const maxDepth = Math.max(
     1,
     Math.min(options.depthLimit ?? SEQUENCE_MAX_DEPTH, 4),
   );
-  let best = {
-    value: 0,
-    kills: new Set<string>(),
-    sequence: [] as SequenceStep[],
-  };
-
-  const moved = { ...unit, position };
-  /**
-   * Ответ врага с учётом его Маркеров Времени: сколько ударов он успеет
-   * нанести, может ли добежать до ближнего боя и не отыграл ли уже
-   * Активацию (тогда остаются только Свободные Атаки).
-   */
-  const enemyReplyDamage = (enemy: Unit): number => {
-    const timeMarkers = Math.max(0, enemy.timeMarkers ?? 0);
-    let bestHit = 0;
-    for (const tile of enemy.attackTiles ?? []) {
-      if (tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack') {
-        continue;
-      }
-      const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
-      const cost = Math.max(1, tile.timeCost ?? 1);
-      const distance = attackDistance(
-        enemy,
-        moved,
-        state.hexsonCenters,
-        kind,
-      );
-      if (distance > tile.range) {
-        if (kind !== 'melee') continue;
-        const charge =
-          (enemy.runMovement ?? enemy.movement ?? 0) + tile.range;
-        if (distance > charge) continue;
-        bestHit = Math.max(bestHit, (tile.damage ?? 1) * 0.45);
-        continue;
-      }
-      if (enemy.activated) {
-        if (kind === 'melee') {
-          bestHit = Math.max(
-            bestHit,
-            expectedDamageOf(state, enemy, moved, tile) * 0.35,
-          );
-        }
-        continue;
-      }
-      const hits = Math.min(2, Math.floor(timeMarkers / cost));
-      if (hits <= 0) continue;
-      bestHit = Math.max(
-        bestHit,
-        expectedDamageOf(state, enemy, moved, tile) * hits,
-      );
-    }
-    return bestHit;
+  const initialReply = replyAfter(new Set());
+  let best: SequencePlan = {
+    value: -initialReply * SEQUENCE_REPLY_WEIGHT,
+    attackValue: 0,
+    reply: initialReply,
+    kills: 0,
+    sequence: [],
   };
 
   const walk = (
@@ -257,12 +262,18 @@ export const planAttackSequence = (
     hp: Map<string, number>,
     kills: Set<string>,
     sequence: SequenceStep[],
+    used: ActivationUsage,
   ): void => {
-    if (value > best.value) {
-      best = { value, kills: new Set(kills), sequence: [...sequence] };
+    const reply = replyAfter(kills);
+    const net = value - reply * SEQUENCE_REPLY_WEIGHT;
+    if (net > best.value) {
+      best = { value: net, attackValue: value, reply, kills: kills.size, sequence };
     }
     if (depth >= maxDepth) return;
     for (const option of candidates) {
+      if (depth > 0 && !checkActionLegality(
+        { ...moved, timeMarkers: remaining }, option.tile, used,
+      ).allowed) continue;
       if (option.timeCost > remaining) continue;
       if (
         depth === 0 &&
@@ -289,7 +300,7 @@ export const planAttackSequence = (
         gain +=
           target.points * SEQUENCE_KILL_POINTS +
           SEQUENCE_KILL_BONUS +
-          enemyReplyDamage(target) * 0.6;
+          (replies.get(target.id) ?? 0) * 0.6;
       } else if (
         currentHp > target.maxHp / 2 &&
         currentHp - option.damage <= target.maxHp / 2
@@ -301,31 +312,25 @@ export const planAttackSequence = (
       const nextKills = new Set(kills);
       if (lethal) nextKills.add(target.id);
       const decay = SEQUENCE_DECAY[Math.min(depth, SEQUENCE_DECAY.length - 1)]!;
+      const { tile, ...step } = option;
       walk(
         remaining - option.timeCost,
         depth + 1,
         value + gain * decay,
         nextHp,
         nextKills,
-        [...sequence, option],
+        [...sequence, step],
+        {
+          actionIds: [...used.actionIds, tile.id],
+          attackUsed: used.attackUsed || !tile.fastAttack,
+          timeSpent: used.timeSpent + tile.timeCost,
+        },
       );
     }
   };
 
-  if (budget >= 1) walk(budget, 0, 0, new Map(), new Set(), []);
-
-  let reply = 0;
-  for (const enemy of enemies) {
-    if (best.kills.has(enemy.id)) continue;
-    reply = Math.max(reply, enemyReplyDamage(enemy));
-  }
-  const plan: SequencePlan = {
-    attackValue: best.value,
-    reply,
-    value: best.value - reply * SEQUENCE_REPLY_WEIGHT,
-    kills: best.kills.size,
-    sequence: best.sequence,
-  };
+  if (budget >= 0) walk(budget, 0, 0, new Map(), new Set(), [], startUsage);
+  const plan = best;
   let bucket = sequencePlanCache.get(state);
   if (!bucket) {
     bucket = new Map();
@@ -353,7 +358,7 @@ export const describeSequencePlan = (
       : 'ударов нет';
   return [
     `Серия: ${steps}`,
-    `Атака ${plan.attackValue.toFixed(2)} − ответ ${plan.reply.toFixed(2)} = ${plan.value.toFixed(2)}`,
+    `Атака ${plan.attackValue.toFixed(2)} − ответ ${plan.reply.toFixed(2)} × ${SEQUENCE_REPLY_WEIGHT} = ${plan.value.toFixed(2)}`,
     `Добито целей: ${plan.kills}`,
   ].join('\n');
 };
