@@ -23,6 +23,42 @@ const expect = (condition: unknown, message: string): void => {
 const cards = JSON.parse(
   readFileSync('data/unit-cards.json', 'utf8'),
 ) as { units: Array<{ slug: string; actions: Array<Record<string, unknown>> }> };
+const heroCards = JSON.parse(
+  readFileSync('data/hero-cards.json', 'utf8'),
+) as { units: Array<{ slug: string; actions: Array<Record<string, unknown>> }> };
+const concentrationPools: Array<[string, [number, number, number]]> = [
+  ['sharifa', [0, 1, 0]],
+  ['sharifa_glider', [0, 1, 0]],
+  ['inquisitor_musket', [1, 0, 1]],
+  ['deathbringer', [1, 0, 1]],
+  ['lindwurm_blackthorn', [0, 0, 1]],
+  ['tir_rakib_tower', [0, 1, 1]],
+  ['nckpfw_1_vernichter', [0, 0, 2]],
+  ['nckpfw_1_cannon', [0, 0, 2]],
+  ['stahlreicher_1_gas', [0, 0, 2]],
+  ['stahlreicher_1_vernichter', [0, 0, 2]],
+  ['kellantra', [1, 0, 1]],
+  ['morven_mounted', [1, 1, 0]],
+];
+for (const [slug, expected] of concentrationPools) {
+  const source = [...cards.units, ...heroCards.units].find(
+    unit => unit.slug === slug,
+  );
+  const tile = source?.actions.find(
+    item => typeof item.name === 'string' && /КОНЦЕНТРАЦИЯ/i.test(item.name),
+  );
+  if (!tile) throw new Error(`Нет Концентрации у ${slug}`);
+  const pool = (tile.pool ?? {}) as {
+    attack?: number;
+    mastery?: number;
+    agility?: number;
+  };
+  const actual = [pool.attack ?? 0, pool.mastery ?? 0, pool.agility ?? 0];
+  expect(
+    actual.join('/') === expected.join('/'),
+    `${slug}: Концентрация ${actual.join('/')}, ожидалось ${expected.join('/')}`,
+  );
+}
 const card = cards.units.find(unit => unit.slug === 'nckpfw_1_cannon')!;
 const action = (name: string): ActionTile => {
   const source = card.actions.find(item => item.name === name)!;
