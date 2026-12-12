@@ -95,6 +95,7 @@ export const standardActionsFor = (unit: Unit, terrain?: TerrainData): ActionTil
       kind: 'concentrate',
       timeCost: 1,
       range: 0,
+      pool: { attack: 1, mastery: 0, agility: 0 },
       description: '+1 Кубик Атаки к следующему Действию; запрещена при «Голоде» и «Ослеплении».',
     },
     {

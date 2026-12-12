@@ -139,6 +139,10 @@ export type AttackContext = {
   /** Бонусы атакующего: Концентрация, Голод, рядом Кристаллы Эфирита. */
   attackerBonuses?: {
     concentration?: number;
+    /** Чёрные кубики Концентрации. */
+    concentrationMastery?: number;
+    /** Зелёные кубики Концентрации. */
+    concentrationAgility?: number;
     hunger?: boolean;
     nearEtherCrystals?: boolean;
     /** «Заклятый Враг»: кубики Атаки/Мастерства против конкретной цели. */
@@ -483,7 +487,11 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     nearEtherCrystals: ctx.attackerBonuses?.nearEtherCrystals,
     etherAttack: action.ether,
   });
-  pool.mastery += vulnerabilityMastery + (ctx.attackerBonuses?.conditionalMastery ?? 0);
+  pool.mastery +=
+    vulnerabilityMastery +
+    (ctx.attackerBonuses?.conditionalMastery ?? 0) +
+    (ctx.attackerBonuses?.concentrationMastery ?? 0);
+  pool.agility += ctx.attackerBonuses?.concentrationAgility ?? 0;
   pool.attack += ctx.attackerBonuses?.conditionalAttack ?? 0;
   pool.attack += ctx.attackerBonuses?.baneOfEvil ?? 0;
   pool.attack +=
@@ -1299,7 +1307,10 @@ export const previewAttackPool = (ctx: AttackContext): DicePool => {
     etherAttack: action.ether,
   });
   pool.mastery +=
-    setup.vulnerabilityMastery + (ctx.attackerBonuses?.conditionalMastery ?? 0);
+    setup.vulnerabilityMastery +
+    (ctx.attackerBonuses?.conditionalMastery ?? 0) +
+    (ctx.attackerBonuses?.concentrationMastery ?? 0);
+  pool.agility += ctx.attackerBonuses?.concentrationAgility ?? 0;
   pool.attack += ctx.attackerBonuses?.conditionalAttack ?? 0;
   pool.attack += ctx.attackerBonuses?.baneOfEvil ?? 0;
   pool.attack +=
@@ -1411,7 +1422,11 @@ export const beginStagedAttack = (
     nearEtherCrystals: ctx.attackerBonuses?.nearEtherCrystals,
     etherAttack: action.ether,
   });
-  pool.mastery += setup.vulnerabilityMastery + (ctx.attackerBonuses?.conditionalMastery ?? 0);
+  pool.mastery +=
+    setup.vulnerabilityMastery +
+    (ctx.attackerBonuses?.conditionalMastery ?? 0) +
+    (ctx.attackerBonuses?.concentrationMastery ?? 0);
+  pool.agility += ctx.attackerBonuses?.concentrationAgility ?? 0;
   pool.attack += ctx.attackerBonuses?.conditionalAttack ?? 0;
   pool.attack += ctx.attackerBonuses?.baneOfEvil ?? 0;
   pool.attack +=
@@ -1435,6 +1450,7 @@ export const beginStagedAttack = (
     pool.mastery = Math.max(0, pool.mastery - (ctx.masteryPenalty ?? 0));
     pool.agility = Math.max(0, pool.agility - (ctx.agilityPenalty ?? 0));
   }
+  pool.attack = Math.max(0, pool.attack);
   let attackDice = ctx.initialAttackDice ? [...ctx.initialAttackDice] : rollPool(pool);
   if (ctx.rerollAllAttackOnce) {
     attackDice = attackDice.map(die =>

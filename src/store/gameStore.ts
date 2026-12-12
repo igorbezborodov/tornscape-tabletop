@@ -1029,6 +1029,14 @@ function activationHandoff(state: GameState, units: Unit[], current: PlayerId, g
 }
 
 
+/** Бонусы Концентрации с учётом старых снимков без полного пула. */
+const concentrationPoolOf = (unit: Unit): DicePool =>
+  unit.concentrationPool ?? {
+    attack: unit.concentration,
+    mastery: 0,
+    agility: 0,
+  };
+
 /** Посадка «Удар с небес» не может занять Укрытие даже частично. */
 const airdropLandingAllowed = (
   state: GameState,
@@ -1735,6 +1743,13 @@ const freeAttackContextFor = (
   const freeFullEvasion =
     tile.kind === 'rangedAttack' &&
     hasAbility(target, 'МОЛНИЕНОСНЫЕ РЕФЛЕКСЫ');
+  const freeConcentrationBlocked = blocksConcentration(
+    target,
+    freeAttacker,
+    state.units,
+    state.hexsonCenters,
+  );
+  const freeConcentrationPool = concentrationPoolOf(freeAttacker);
   const context: AttackContext = {
     action: tile,
     kind: tile.kind === 'meleeAttack' ? 'melee' : 'ranged',
@@ -1768,14 +1783,15 @@ const freeAttackContextFor = (
     defenderWounded: target.hp < target.maxHp,
     defenderStatuses: target.statuses,
     attackerBonuses: {
-      concentration: blocksConcentration(
-          target,
-          freeAttacker,
-          state.units,
-          state.hexsonCenters,
-        )
+      concentration: freeConcentrationBlocked
         ? 0
-        : freeAttacker.concentration,
+        : freeConcentrationPool.attack,
+      concentrationMastery: freeConcentrationBlocked
+        ? 0
+        : freeConcentrationPool.mastery,
+      concentrationAgility: freeConcentrationBlocked
+        ? 0
+        : freeConcentrationPool.agility,
       hunger: freeAttacker.statuses.includes('hunger'),
       nearEtherCrystals: false,
       meleeAttackBonus: meleeAttackBonusFor(freeAttacker),
@@ -3892,6 +3908,8 @@ type ActivationState = {
     actionId: string;
     timeCost: number;
     concentrationGain: number;
+    /** Пул Концентрации до действия — для точной отмены. */
+    concentrationPoolBefore?: DicePool;
   };
   /** Вера до оплаты особого Действия — для отмены повторным кликом. */
   specialCostSnapshot?: {
@@ -8815,6 +8833,7 @@ const buildAttackContextFor = (
     state.units,
     state.hexsonCenters,
   );
+  const concentrationPool = concentrationPoolOf(attacker);
   const overload =
     !options.reaction &&
     state.activation?.overload &&
@@ -8931,7 +8950,13 @@ const buildAttackContextFor = (
       defenderWounded: target.hp < target.maxHp,
       defenderStatuses: target.statuses,
       attackerBonuses: {
-        concentration: fearBlocks ? 0 : attacker.concentration,
+        concentration: fearBlocks ? 0 : concentrationPool.attack,
+        concentrationMastery: fearBlocks
+          ? 0
+          : concentrationPool.mastery,
+        concentrationAgility: fearBlocks
+          ? 0
+          : concentrationPool.agility,
         hunger: attacker.statuses.includes('hunger'),
         nearEtherCrystals,
         conditionalMastery: attackingLink,
@@ -10007,6 +10032,13 @@ const counterAttackContextFor = (
     area: Boolean(effectiveCounterTile.area),
     multi: Boolean(effectiveCounterTile.chain || effectiveCounterTile.circular || effectiveCounterTile.multi),
   });
+  const counterConcentrationBlocked = blocksConcentration(
+    attacker,
+    reactor,
+    state.units,
+    state.hexsonCenters,
+  );
+  const counterConcentrationPool = concentrationPoolOf(reactor);
   return {
     action: effectiveCounterTile,
     kind:
@@ -10048,14 +10080,15 @@ const counterAttackContextFor = (
     defenderWounded: attacker.hp < attacker.maxHp,
     defenderStatuses: attacker.statuses,
     attackerBonuses: {
-      concentration: blocksConcentration(
-        attacker,
-        reactor,
-        state.units,
-        state.hexsonCenters,
-      )
+      concentration: counterConcentrationBlocked
         ? 0
-        : reactor.concentration,
+        : counterConcentrationPool.attack,
+      concentrationMastery: counterConcentrationBlocked
+        ? 0
+        : counterConcentrationPool.mastery,
+      concentrationAgility: counterConcentrationBlocked
+        ? 0
+        : counterConcentrationPool.agility,
       hunger:
         reactor.statuses.includes('hunger') &&
         counterTile.kind === 'meleeAttack',
@@ -18212,16 +18245,21 @@ export const useGameStore = create<GameState>((set, get) => ({
               : item,
           );
         } else if (operation.op === 'concentration') {
-          units = units.map(item =>
-            item.id === target.id
-              ? {
-                  ...item,
-                  concentration: item.concentration + operation.amount,
-                  defenseBonus:
-                    item.defenseBonus + (operation.defense ?? 0),
-                }
-              : item,
-          );
+          units = units.map(item => {
+            if (item.id !== target.id) return item;
+            const before = concentrationPoolOf(item);
+            const after: DicePool = {
+              ...before,
+              attack: before.attack + operation.amount,
+            };
+            return {
+              ...item,
+              concentration: after.attack,
+              concentrationPool: after,
+              defenseBonus:
+                item.defenseBonus + (operation.defense ?? 0),
+            };
+          });
         } else if (operation.op === 'immunity') {
           units = units.map(item =>
             item.id === target.id
@@ -21406,6 +21444,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             defenseBonus: 0,
             defenseAgilityBonus: 0,
             concentration: 0,
+            concentrationPool: undefined,
             slowPenalty: 0,
             noStepRunUntilActivation: false,
             noStepRunUntilTurn: false,
@@ -21667,6 +21706,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             defenseBonus: 0,
             defenseAgilityBonus: 0,
             concentration: 0,
+            concentrationPool: undefined,
             slowPenalty: 0,
             noStepRunUntilActivation: false,
             noStepRunUntilTurn: false,
@@ -26242,13 +26282,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     ) {
       const unit = state.units.find(item => item.id === activation.unitId);
       if (unit) {
+        const restoredConcentration =
+          lastInstant.concentrationPoolBefore ?? {
+            attack: Math.max(
+              0,
+              unit.concentration - lastInstant.concentrationGain,
+            ),
+            mastery: 0,
+            agility: 0,
+          };
         const revertedUnit: Unit = {
           ...unit,
           timeMarkers: unit.timeMarkers + lastInstant.timeCost,
-          concentration: Math.max(
-            0,
-            unit.concentration - lastInstant.concentrationGain,
-          ),
+          concentration: restoredConcentration.attack,
+          concentrationPool: restoredConcentration,
         };
         set({
           units: state.units.map(item =>
@@ -27839,12 +27886,37 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     if (tile.kind === 'concentrate') {
-      // Концентрация — мгновенное Действие.
+      // Концентрация — мгновенное Действие. На плитке могут быть напечатаны
+      // не только красные, но и чёрные/зелёные кубики (Шарифа, машины).
+      const printed = tile.pool;
+      const gain =
+        printed &&
+        (printed.attack ?? 0) + (printed.mastery ?? 0) + (printed.agility ?? 0) > 0
+          ? {
+              attack: printed.attack ?? 0,
+              mastery: printed.mastery ?? 0,
+              agility: printed.agility ?? 0,
+            }
+          : { attack: 1, mastery: 0, agility: 0 };
+      const concentrationBefore = concentrationPoolOf(unit);
+      const concentrationAfter: DicePool = {
+        attack: concentrationBefore.attack + gain.attack,
+        mastery: concentrationBefore.mastery + gain.mastery,
+        agility: concentrationBefore.agility + gain.agility,
+      };
       const nextUnit: Unit = {
         ...unit,
         timeMarkers: unit.timeMarkers - tile.timeCost,
-        concentration: unit.concentration + 1,
+        concentration: concentrationAfter.attack,
+        concentrationPool: concentrationAfter,
       };
+      const gainLabel = [
+        gain.attack > 0 ? `${gain.attack} красн.` : '',
+        gain.mastery > 0 ? `${gain.mastery} чёрн.` : '',
+        gain.agility > 0 ? `${gain.agility} зел.` : '',
+      ]
+        .filter(Boolean)
+        .join(' + ');
       set({
         units: state.units.map(item => (item.id === unit.id ? nextUnit : item)),
         activation: {
@@ -27858,7 +27930,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           lastInstantAction: {
             actionId: tile.id,
             timeCost: tile.timeCost,
-            concentrationGain: 1,
+            concentrationGain: gain.attack,
+            concentrationPoolBefore: concentrationBefore,
           },
           reachable: [],
           targetIds: [],
@@ -27869,7 +27942,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         reachable: [],
       });
       log(
-        `Шаг 6: «${unit.name}» концентрируется (+1 Кубик Атаки к следующему Действию). Осталось Маркеров Времени: ${nextUnit.timeMarkers}.`,
+        `Шаг 6: «${unit.name}» концентрируется (+${gainLabel} к следующему Действию). Осталось Маркеров Времени: ${nextUnit.timeMarkers}.`,
         'Шаг 6',
       );
       recordJournalEvent({
@@ -27881,7 +27954,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         data: {
           action: 'concentrate',
           timeMarkers: nextUnit.timeMarkers,
-          attackBonus: 1,
+          attackBonus: gain.attack,
+          masteryBonus: gain.mastery,
+          agilityBonus: gain.agility,
         },
       });
       return;
@@ -28771,10 +28846,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           ...(tile.pool ?? { attack: 1, agility: 0, mastery: 0 }),
         };
         if (unit.inspiredUntilTurn) pool.attack += 1;
-        // «Концентрация» даёт +1 Кубик Атаки следующему Действию,
+        // «Концентрация» даёт напечатанные бонусы следующему Действию,
         // в том числе Исследованию, а не только атакам.
-        const concentrationBonus = unit.concentration > 0 ? 1 : 0;
-        pool.attack += concentrationBonus;
+        const concentration = concentrationPoolOf(unit);
+        pool.attack += concentration.attack;
+        pool.mastery += concentration.mastery;
+        pool.agility += concentration.agility;
+        const hasConcentration =
+          concentration.attack + concentration.mastery + concentration.agility >
+          0;
         pool.agility += inspiringBalladBonus(
           unit,
           state.units,
@@ -28820,8 +28900,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             },
           });
           entries.push(`Бросок действия «${tile.name}»: ${describeDice(dice)}.`);
-          if (concentrationBonus > 0) {
-            entries.push('Концентрация: +1 Кубик Атаки к этому Действию.');
+          if (hasConcentration) {
+            entries.push('Концентрация: бонусные кубики добавлены к этому Действию.');
           }
           addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
           return;
@@ -29180,6 +29260,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             ...item,
             timeMarkers: item.timeMarkers - tile.timeCost,
             concentration: 0,
+            concentrationPool: undefined,
             ...(item.id === unit.id && carriedCrystalsGained > 0
               ? {
                   carriedCrystals:
@@ -29879,6 +29960,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       position: to,
       timeMarkers: movingAfterFreeAttacks.timeMarkers - tile.timeCost,
       concentration: 0,
+      concentrationPool: undefined,
     };
 
     let units = moveUnits.map(item => (item.id === unit.id ? moved : item));
@@ -31694,6 +31776,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                   ...unit,
                   timeMarkers: unit.timeMarkers - tile.timeCost,
                   concentration: 0,
+                  concentrationPool: undefined,
                 }
               : unit,
           ),
@@ -31760,6 +31843,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 ...unit,
                 timeMarkers: unit.timeMarkers - tile.timeCost,
                 concentration: 0,
+                concentrationPool: undefined,
               }
             : unit,
         ),
@@ -32148,6 +32232,13 @@ export const useGameStore = create<GameState>((set, get) => ({
             effectiveCounterTile?.multi,
         ),
       });
+      const counterConcentrationBlocked = blocksConcentration(
+        attacker,
+        reactor,
+        state.units,
+        state.hexsonCenters,
+      );
+      const counterConcentrationPool = concentrationPoolOf(reactor);
         const counterResult = resolveAttack(
         {
           action: effectiveCounterTile,
@@ -32189,14 +32280,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           defenderWounded: attacker.hp < attacker.maxHp,
           defenderStatuses: attacker.statuses,
           attackerBonuses: {
-            concentration: blocksConcentration(
-        attacker,
-        reactor,
-        state.units,
-        state.hexsonCenters,
-      )
+            concentration: counterConcentrationBlocked
               ? 0
-              : reactor.concentration,
+              : counterConcentrationPool.attack,
+            concentrationMastery: counterConcentrationBlocked
+              ? 0
+              : counterConcentrationPool.mastery,
+            concentrationAgility: counterConcentrationBlocked
+              ? 0
+              : counterConcentrationPool.agility,
             hunger: reactor.statuses.includes('hunger') && counterTile.kind === 'meleeAttack',
             nearEtherCrystals: false,
             meleeAttackBonus:
@@ -32381,6 +32473,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...attacker,
       timeMarkers: attacker.timeMarkers - tile.timeCost,
       concentration: 0,
+      concentrationPool: undefined,
     };
 
     let units = (preAttackUnits ?? state.units).map(item =>
@@ -34782,6 +34875,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             item.timeMarkers - cancelledAttack.tile.timeCost,
           ),
           concentration: 0,
+          concentrationPool: undefined,
         };
       }
       return item;
@@ -39322,6 +39416,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           defenseBonus: 0,
           defenseAgilityBonus: 0,
           concentration: 0,
+          concentrationPool: undefined,
           slowPenalty: 0,
           noStepRunUntilActivation: false,
           damageImmunities: [],
@@ -39334,6 +39429,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         defenseBonus: 0,
         defenseAgilityBonus: 0,
         concentration: 0,
+        concentrationPool: undefined,
         slowPenalty: 0,
         noStepRunUntilActivation: false,
         damageImmunities: [],
@@ -40610,6 +40706,13 @@ const groupAttackContextFor = (
     );
   const groupDefenseArc = defenseArcFor(second, attacker, state.hexsonCenters);
   const meleeTile = second.attackTiles.find(item => item.kind === 'meleeAttack');
+  const groupConcentrationBlocked = blocksConcentration(
+    second,
+    attacker,
+    state.units,
+    state.hexsonCenters,
+  );
+  const groupConcentrationPool = concentrationPoolOf(attacker);
   return {
     action: tile,
     kind: 'ranged',
@@ -40623,14 +40726,15 @@ const groupAttackContextFor = (
     defenderWounded: second.hp < second.maxHp,
     defenderStatuses: second.statuses,
     attackerBonuses: {
-      concentration: blocksConcentration(
-        second,
-        attacker,
-        state.units,
-        state.hexsonCenters,
-      )
+      concentration: groupConcentrationBlocked
         ? 0
-        : attacker.concentration,
+        : groupConcentrationPool.attack,
+      concentrationMastery: groupConcentrationBlocked
+        ? 0
+        : groupConcentrationPool.mastery,
+      concentrationAgility: groupConcentrationBlocked
+        ? 0
+        : groupConcentrationPool.agility,
       hunger: false,
       nearEtherCrystals: false,
       meleeAttackBonus: meleeAttackBonusFor(attacker),
