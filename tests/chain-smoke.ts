@@ -1,5 +1,6 @@
+import assert from 'node:assert/strict';
 import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
-import { hexNeighbors, hexesOfHexson, hexsonOf } from '../src/lib/hex';
+import { hexNeighbors } from '../src/lib/hex';
 import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, Unit } from '../src/types/game';
 
@@ -37,15 +38,10 @@ const base = store.getState();
 const attackerBase = base.units.find(unit => unit.player === 'player1')!;
 const targetBase = base.units.find(unit => unit.player === 'player2')!;
 const secondaryBase = base.units.filter(unit => unit.player === 'player2')[1]!;
-const center = base.grid.find(hex => !base.terrain.get(`${hex.q},${hex.r}`))!;
-const targetHex = hexNeighbors(center)[0]!;
-const targetHexson = hexsonOf(targetHex, base.hexsonCenters);
-const secondaryHex = hexesOfHexson(targetHexson).find(
-  hex =>
-    base.grid.some(cell => cell.q === hex.q && cell.r === hex.r) &&
-    !(hex.q === targetHex.q && hex.r === targetHex.r) &&
-    !(hex.q === center.q && hex.r === center.r),
-)!;
+const targetHex = base.grid.find(hex => hexNeighbors(hex).every(n =>
+  base.grid.some(cell => cell.q === n.q && cell.r === n.r),
+))!;
+const [secondaryHex, captiveHex, , center] = hexNeighbors(targetHex);
 
 const areaTile: ActionTile = {
   id: 'chain-shot',
@@ -54,7 +50,7 @@ const areaTile: ActionTile = {
   timeCost: 1,
   range: 3,
   damage: 2,
-  pool: { attack: 2, agility: 0, mastery: 1 },
+  pool: { attack: 3, agility: 0, mastery: 0 },
   chain: 'small',
 };
 
@@ -120,6 +116,12 @@ store.setState({
     if (unit.id === secondary.id) return secondary;
     return { ...unit, deployed: false, reserve: false, hp: 1 };
   }),
+  scenarioMarkers: [{
+    id: 'captive', kind: 'prisoner', hp: 1, maxHp: 5, defense: 0,
+    position: captiveHex,
+    owner: 'player2', carrierUnitId: target.id,
+  }],
+  terrain: new Map(),
   whirlwinds: [],
   setupStage: 'complete',
   phase: 'activation',
@@ -145,12 +147,30 @@ store.setState({
   matchFinished: false,
 });
 
-Math.random = () => 0;
+const before = store.getState();
+const random = Math.random;
+Math.random = () => 0.25;
 store.getState().confirmAttack(target.id, { skipReactions: true });
 for (let step = 0; step < 12 && store.getState().pendingAttackStage; step += 1) {
   store.getState().continueAttack(true);
 }
+const choice = store.getState().pendingAbilityChoice;
+assert.equal(choice?.id, 'chainTarget');
+assert.ok(choice?.options.some(option => option.id === secondary.id));
+store.getState().resolveAbilityChoice(secondary.id);
+const next = store.getState().pendingAbilityChoice;
+assert.equal(next?.id, 'chainTarget');
+assert.ok(next?.options.some(option => option.id === target.id));
+store.getState().resolveAbilityChoice('marker-unit-captive');
 const state = store.getState();
+assert.equal(state.pendingAbilityChoice, null);
+assert.equal(state.pendingGroupAttack, null);
+assert.equal(state.units.find(u => u.id === target.id)?.hp, 14);
+assert.equal(state.units.find(u => u.id === secondary.id)?.hp, 16);
+
+if (state.scenarioMarkers.length || state.stats.player1.prisonersKilled !== 1) {
+  throw new Error('Гибель связанного Пленника не засчитана атакующему');
+}
 const targetAfter = state.units.find(unit => unit.id === target.id)!;
 const secondaryAfter = state.units.find(unit => unit.id === secondary.id)!;
 console.log(
@@ -168,4 +188,19 @@ if (!state.logs.some(entry => entry.text.includes('Цепь (1)'))) {
   throw new Error('Нет записи о первой цели Цепной атаки');
 }
 
+// Соседний союзник тоже может стать звеном. При полной защите цепь обрывается.
+store.setState({ ...before, units: before.units.map(u =>
+  u.id === secondary.id ? { ...u, player: 'player1', defensePool: { defense: 2, agility: 0 } } : u,
+) });
+store.getState().confirmAttack(target.id, { skipReactions: true });
+for (let step = 0; step < 12 && store.getState().pendingAttackStage; step++) {
+  store.getState().continueAttack(true);
+}
+assert.ok(store.getState().pendingAbilityChoice?.options.some(option => option.id === secondary.id));
+store.getState().resolveAbilityChoice(secondary.id);
+store.getState().resolveAbilityChoice('marker-unit-captive');
+assert.equal(store.getState().units.find(u => u.id === secondary.id)?.hp, 20);
+assert.equal(store.getState().scenarioMarkers[0]?.hp, 1);
+assert.equal(store.getState().stats.player1.prisonersKilled, 0);
+Math.random = random;
 console.log('OK chain attack');

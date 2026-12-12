@@ -147,6 +147,13 @@ store.setState({
     if (unit.id === ally.id) return ally;
     return { ...unit, deployed: false, reserve: false, hp: 1 };
   }),
+  scenarioMarkers: [{
+    id: 'captive', kind: 'prisoner', hp: 1, maxHp: 5, defense: 1,
+    position: hexesOfHexson(targetHexson).find(hex =>
+      ![center, targetHex, secondaryHex, allyHex].some(cell => cell.q === hex.q && cell.r === hex.r),
+    )!,
+    owner: 'player2', carrierUnitId: target.id,
+  }],
   whirlwinds: [],
   setupStage: 'complete',
   phase: 'activation',
@@ -194,6 +201,9 @@ for (
   store.getState().confirmAreaTarget();
 }
 const state = store.getState();
+if (state.scenarioMarkers.length || state.stats.player1.prisonersKilled !== 1) {
+  throw new Error('Гибель связанного Пленника не засчитана атакующему');
+}
 const targetAfter = state.units.find(unit => unit.id === target.id)!;
 const secondaryAfter = state.units.find(unit => unit.id === secondary.id)!;
 const allyAfter = state.units.find(unit => unit.id === ally.id)!;

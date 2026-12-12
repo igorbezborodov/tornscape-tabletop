@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 /**
  * Групповая Дистанционная Атака продолжается только по цели, стоящей
  * в соседнем Гексе от изначальной цели. Для Большой цели соседний Гексон
@@ -51,10 +52,11 @@ const run = (
   candidatePosition: { q: number; r: number },
   attackerPosition: { q: number; r: number },
   expectGroup: boolean,
+  prisonerPosition?: { q: number; r: number },
 ) => {
   useGameStore.getState().startGameWithRosters(
     [unit('group-attacker', 'infantry')],
-    [unit('group-primary', 'big'), unit('group-candidate', 'infantry')],
+    [unit('group-primary', prisonerPosition ? 'infantry' : 'big'), unit('group-candidate', 'infantry')],
     { scenario: 'meetingEngagement', hazard: 'none' },
   );
   const base = useGameStore.getState();
@@ -94,6 +96,10 @@ const run = (
       }
       return { ...entry, deployed: false, hp: 1 };
     }),
+    scenarioMarkers: prisonerPosition ? [{
+      id: 'captive', kind: 'prisoner', position: prisonerPosition,
+      hp: 1, maxHp: 5, defense: 1, carrierUnitId: primary.id, owner: 'player2',
+    }] : [],
     terrain: new Map(),
     whirlwinds: [],
     setupStage: 'complete',
@@ -128,9 +134,24 @@ const run = (
     useGameStore.getState().confirmAttack(primary.id, { skipReactions: true });
     for (
       let guard = 0;
-      guard < 24 && useGameStore.getState().pendingAttackStage;
+      guard < 24 && (useGameStore.getState().pendingAttackStage ||
+        useGameStore.getState().pendingAbilityChoice);
       guard += 1
     ) {
+      const choice = useGameStore.getState().pendingAbilityChoice;
+      if (choice) {
+        assert.ok(prisonerPosition);
+        assert.equal(choice.id, 'groupTarget');
+        assert.equal(choice.player, 'player1');
+        assert.equal(choice.options.length, 2);
+        assert.ok(choice.options.some(option => option.id === candidate.id));
+        const prisoner = choice.options.find(option => option.label === 'Пленник')!;
+        useGameStore.getState().resolveAbilityChoice('invalid');
+        assert.equal(useGameStore.getState().pendingAbilityChoice, choice);
+        Math.random = () => 0.6; // Успех атаки и пустой кубик защиты.
+        useGameStore.getState().resolveAbilityChoice(prisoner.id);
+        continue;
+      }
       if (useGameStore.getState().pendingAttackStage?.role === 'group') {
         sawGroupStage = true;
       }
@@ -138,6 +159,13 @@ const run = (
     }
   } finally {
     Math.random = originalRandom;
+  }
+  if (prisonerPosition) {
+    const after = useGameStore.getState();
+    assert.equal(after.stats.player1.prisonersKilled, 1);
+    assert.equal(after.scenarioMarkers.length, 0);
+    assert.equal(after.units.find(item => item.id === candidate.id)?.hp, 10);
+    assert.equal(after.pendingGroupAttack, null);
   }
   const grouped = useGameStore
     .getState()
@@ -196,5 +224,9 @@ const attackerHex = base.grid.find(
 run(centerA, adjacentHex, attackerHex, true);
 // Тот же соседний Гексон, но не соседний Гекс — продолжения быть не должно.
 run(centerA, farHex, attackerHex, false);
+
+// Два соседа в одном Гексоне равноудалены. Игрок выбирает пленника.
+const neighbours = primaryHexes.filter(hex => hexDistance(centerA, hex) === 1);
+run(centerA, neighbours[0]!, centerB, true, neighbours[1]!);
 
 console.log('group-attack-adjacency-smoke: ok');

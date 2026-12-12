@@ -1,3 +1,5 @@
+import assert from 'node:assert/strict';
+import type { ScenarioMarker } from '../src/types/game';
 /**
  * Атакующие Карты Богов с кубиками должны бросать свой пул Атаки,
  * давать цели Бросок Защиты, наносить урон по значению карты и не давать
@@ -306,4 +308,108 @@ const expectAttackerFaithUnchanged = (state: ReturnType<typeof store.getState>) 
   expectAttackerFaithUnchanged(state);
 }
 
+const prisoner = (id: string, extra: Partial<ScenarioMarker> = {}): ScenarioMarker => ({
+  id, kind: 'prisoner', position: { q: 1, r: 0 }, owner: null, carrierUnitId: null,
+  hp: 5, maxHp: 5, defense: 1, ...extra,
+});
+
+const hitMarkers = (markers: ScenarioMarker[], slug = 'fire_rain', target?: string) => {
+  setup([unit('a', 'player1'), unit('b', 'player2', { position: { q: 3, r: 0 } })], card(slug, slug));
+  store.setState({
+    scenario: markers[0].kind === 'bound' ? 'otraaksHarvest' : 'rescue',
+    scenarioMarkers: markers,
+  });
+  const random = Math.random;
+  Math.random = () => 0.25; // Обычный успех и на Атаке, и на Защите.
+  try {
+    store.getState().playGodCard(target);
+    completeGodAttack();
+  } finally {
+    Math.random = random;
+  }
+  return store.getState();
+};
+
+// Общий бросок атаки, разная защита. Связь с носителем не убирает пленника с поля.
+{
+  const state = hitMarkers([
+    prisoner('linked', { carrierUnitId: 'a', owner: 'player1' }),
+    prisoner('free', { position: { q: 2, r: 0 }, hp: 7, maxHp: 7 }),
+    prisoner('portable', { kind: 'portable', position: { q: 4, r: 0 } }),
+  ]);
+  assert.deepEqual(state.scenarioMarkers.map(m => [m.id, m.hp]), [['free', 2], ['portable', 5]]);
+  assert.equal(state.stats.player1.prisonersKilled, 1);
+  assert.equal(state.stats.player2.prisonersKilled, 0);
+}
+
+// Регион не задевает пленника за пределами треугольника.
+{
+  const state = hitMarkers([
+    prisoner('near', { position: { q: 4, r: 0 } }),
+    prisoner('far', { position: { q: 3, r: 1 } }),
+  ], 'hellfire', 'b');
+  assert.deepEqual(state.scenarioMarkers.map(m => m.id), ['far']);
+  assert.equal(state.stats.player1.prisonersKilled, 1);
+}
+
+// Два выбора подряд: погибший защитник больше не может принять второй удар.
+{
+  const bound = { kind: 'bound', homeOwner: 'player1', owner: 'player1' } as const;
+  const state = hitMarkers([
+    prisoner('one', bound),
+    prisoner('two', { ...bound, position: { q: 0, r: 1 } }),
+  ]);
+  assert.equal(state.pendingAbilityChoice?.id, 'markerGuard');
+  state.resolveAbilityChoice('a');
+  const after = store.getState();
+  assert.equal(after.pendingAbilityChoice, null);
+  assert.deepEqual(after.scenarioMarkers.map(m => m.id), ['one']);
+  assert.equal(after.stats.player1.prisonersKilled, 1);
+  assert.equal(after.stats.player1.prisonersLost, 1);
+}
+
+// При отказе от защиты урон получает маркер, а носитель остаётся жив.
+{
+  const state = hitMarkers([prisoner('guarded', {
+    kind: 'bound', homeOwner: 'player2', owner: 'player2',
+    position: { q: 2, r: 0 }, carrierUnitId: 'b',
+  })]);
+  assert.equal(state.pendingAbilityChoice?.player, 'player2');
+  state.resolveAbilityChoice('marker');
+  const after = store.getState();
+  assert.equal(after.scenarioMarkers.length, 0);
+  assert.equal(after.stats.player1.prisonersKilled, 1);
+  assert.equal(after.stats.player2.prisonersLost, 1);
+  expectHp(after, 'b', 4);
+}
+
+// Обычного пленника нельзя назначить целью даже прямым вызовом действия.
+{
+  const state = hitMarkers([prisoner('neutral')], 'hellfire', 'marker:neutral');
+  assert.equal(state.scenarioMarkers[0].hp, 5);
+  assert.equal(state.pendingGodCard, null);
+  assert.equal(state.stats.player1.godCardsPlayed, 0);
+}
+
+// Цепная Молния: ближайший пленник получает только второй бросок (2 кубика).
+// При одинаковой дальности третьим звеном можно вновь выбрать первую цель.
+{
+  const state = hitMarkers([prisoner('link')], 'chain_lightning', 'b');
+  assert.equal(state.pendingAbilityChoice?.id, 'chainTarget');
+  const original = Math.random;
+  Math.random = () => 0.25;
+  try {
+    state.resolveAbilityChoice('marker-unit-link');
+    assert.ok(store.getState().pendingAbilityChoice?.options.some(item => item.id === 'b'));
+    store.getState().resolveAbilityChoice('b');
+  } finally {
+    Math.random = original;
+  }
+  const after = store.getState();
+  assert.equal(after.pendingAbilityChoice, null);
+  assert.equal(after.pendingGodAttack, null);
+  expectHp(after, 'a', 10);
+  expectHp(after, 'b', 2);
+  assert.equal(after.scenarioMarkers[0].hp, 3);
+}
 console.log('god-attack-cards-smoke: ok');

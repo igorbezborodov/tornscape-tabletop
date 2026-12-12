@@ -157,6 +157,14 @@ Math.random = () => 0;
 try {
   store.getState().confirmAttack(primary.id, { skipReactions: true });
   for (let guard = 0; guard < 40; guard += 1) {
+    const choice = store.getState().pendingAbilityChoice;
+    if (choice?.id === 'chainTarget') {
+      // Охотник и отмеченная фигура стоят рядом с первой целью.
+      const id = choice.options.some(option => option.id === marked.id) ? marked.id : primary.id;
+      if (!choice.options.some(option => option.id === id)) throw new Error('Нет нужного звена цепи');
+      store.getState().resolveAbilityChoice(id);
+      continue;
+    }
     if (!store.getState().pendingAttackStage) break;
     store.getState().continueAttack(true);
   }
