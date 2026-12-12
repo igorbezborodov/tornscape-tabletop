@@ -2,7 +2,8 @@
  * Сценарий 18 «Прорыв»: ПО за союзника в Зоне Расстановки противника.
  */
 import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
-import { hexKey } from '../src/lib/hex';
+import assert from 'node:assert/strict';
+import { hexKey, hexesOfHexson, hexsonNeighbors } from '../src/lib/hex';
 import { useGameStore } from '../src/store/gameStore';
 
 const build = (tag: string): RosterSelection => {
@@ -84,6 +85,7 @@ store.setState({
 if (!store.getState().grid.some(hex => hexKey(hex) === hexKey(runnerHex))) {
   throw new Error('Зона противника вне поля');
 }
+const beforeScore = store.getState();
 store.getState().finishMatch();
 const after = store.getState();
 if (after.stats.player1.breakthroughLevel !== 3) {
@@ -91,5 +93,17 @@ if (after.stats.player1.breakthroughLevel !== 3) {
 }
 if ((after.score?.player1 ?? 0) < 3) {
   throw new Error(`Не начислены ПО за прорыв: ${JSON.stringify(after.score)}`);
+}
+const zoneKeys = new Set(enemyZone.hexsons.map(hexKey));
+const adjacent = enemyZone.hexsons.flatMap(hexsonNeighbors)
+  .find(cell => base.hexsonCenters.has(hexKey(cell)) && !zoneKeys.has(hexKey(cell)));
+assert.ok(adjacent);
+for (const position of hexesOfHexson(adjacent)) {
+  store.setState({
+    ...beforeScore,
+    units: beforeScore.units.map(unit => unit.id === runner.id ? { ...unit, position } : unit),
+  });
+  store.getState().finishMatch();
+  assert.equal(store.getState().stats.player1.breakthroughLevel, 2, hexKey(position));
 }
 console.log('OK breakthrough');

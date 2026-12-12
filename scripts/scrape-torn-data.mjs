@@ -2,6 +2,7 @@
 // из публичных JSON-эндпоинтов armybuilder.torn-world.com и сохраняет в data/torn-catalog.json.
 import { chromium } from "playwright";
 import fs from "node:fs";
+import TECH_ALIASES from "../data/catalog-slug-aliases.json" with { type: "json" };
 import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -30,14 +31,6 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * в репозитории привязаны к старым именам, поэтому при синхронизации
  * сохраняем канонический локальный слаг.
  */
-const TECH_ALIASES = {
-  stingray_seeman_two: "stingray_seeman_2",
-  keld_assassin_two: "keld_assassin_2",
-  stosskrieger_two: "stosskrieger_2",
-  stormtrooper_two: "stormtrooper_2",
-  blackthorn_assassin_two: "blackthorn_assassin_2",
-  "enchant weapon": "enchant_weapon",
-};
 const techName = (value) => TECH_ALIASES[value] ?? value;
 
 async function getJson(url) {

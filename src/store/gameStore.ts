@@ -950,6 +950,21 @@ const airdropLandingAllowed = (
   );
 };
 
+const KELLANTRA_TRANSFORMATION = 'ТРАНСФОРМАЦИЯ: КЕЛЛАНТРА, ЯРОСТЬ ЛЕСА';
+const isDismountedKellantra = (unit: Unit): boolean =>
+  unit.transformed === true && unit.name === summonTemplates.kellantra.name;
+
+const woundedLossPoints = (unit: Unit): number => {
+  if (isDismountedKellantra(unit)) return Math.floor(unit.points / 2);
+  // Пока Линдвурм жив, у пешей формы ещё остаётся весь запас Жизней.
+  const remainingFormHp = hasAbility(unit, KELLANTRA_TRANSFORMATION)
+    ? summonTemplates.kellantra.maxHp
+    : 0;
+  return 2 * (unit.hp + remainingFormHp) < unit.maxHp + remainingFormHp
+    ? Math.floor(unit.points / 2)
+    : 0;
+};
+
 /** После третьего Хода невыставленные «Высокие Полёты» уходят в потери. */
 const applyHighFlightLosses = (
   units: Unit[],
@@ -7471,11 +7486,11 @@ const damageUnit = (
 
   // «Трансформация: Келлантра, Ярость Леса»: избыточный урон пропадает.
   if (
-    hasAbility(target, 'ТРАНСФОРМАЦИЯ: КЕЛЛАНТРА, ЯРОСТЬ ЛЕСА') &&
+    hasAbility(target, KELLANTRA_TRANSFORMATION) &&
     !target.transformed
   ) {
     const kellantra = makeTransformedUnit(
-      summonTemplates.kellantra,
+      { ...summonTemplates.kellantra, points: target.points },
       target,
       target.position,
     );
@@ -18104,6 +18119,26 @@ export const useGameStore = create<GameState>((set, get) => ({
             ? { front: 3, left: 3, right: 2, rear: 2 }
             : { front: 3, left: 2, right: 2, rear: 2 },
         };
+      });
+    }
+    // Старые снимки сохраняли пешую форму Келлантры с ценой шаблона (0).
+    if (Array.isArray(data.units) && data.battleJournal && !data.matchFinished) {
+      const journal = data.battleJournal as BattleJournal;
+      data.units = (data.units as Unit[]).map(unit => {
+        if (unit.points !== 0 || !isDismountedKellantra(unit)) return unit;
+        const mounted = journal.players[unit.player]?.units.find(entry =>
+          entry.abilities?.includes(KELLANTRA_TRANSFORMATION),
+        );
+        if (!mounted) return unit;
+        if (unit.dead && data.stats) {
+          const stats = data.stats as Record<PlayerId, PlayerScenarioStats>;
+          const opponent = otherPlayer(unit.player);
+          data.stats = {
+            ...stats,
+            [opponent]: { ...stats[opponent], lossesPoints: stats[opponent].lossesPoints + mounted.points },
+          };
+        }
+        return { ...unit, points: mounted.points };
       });
     }
     // «Меткий выстрел» Верены: на карте напечатан эффект «Отравление»
@@ -39947,11 +39982,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           !unit.dead,
       );
     const halfDamagePoints = (player: PlayerId): number =>
-      onFieldOf(player).reduce(
-        (sum, unit) =>
-          unit.hp * 2 < unit.maxHp ? sum + Math.floor(unit.points / 2) : sum,
-        0,
-      );
+      onFieldOf(player).reduce((sum, unit) => sum + woundedLossPoints(unit), 0);
     const capturedWhirlwinds = (player: PlayerId): number => {
       const ownUnits = onFieldOf(player);
       const opponent = otherPlayer(player);
@@ -40025,15 +40056,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         )
           ? 1
           : 0;
-      const enemyZoneCells = enemyZone
-        ? enemyZone.hexsons.flatMap(center => hexesOfHexson(center))
-        : [];
       let breakthroughLevel: 0 | 1 | 2 | 3 = 0;
-      if (state.scenario === 'breakthrough' && enemyZoneCells.length > 0) {
+      if (state.scenario === 'breakthrough' && enemyZone) {
         for (const unit of onField) {
-          for (const hex of unitFootprint(unit, state.hexsonCenters).hexes) {
+          for (const center of unitFootprint(unit, state.hexsonCenters).hexsons) {
             const distance = Math.min(
-              ...enemyZoneCells.map(cell => hexDistance(hex, cell)),
+              ...enemyZone.hexsons.map(zone => hexsonStepDistance(center, zone)),
             );
             const level: 0 | 1 | 2 | 3 =
               distance === 0 ? 3 : distance === 1 ? 2 : distance === 2 ? 1 : 0;

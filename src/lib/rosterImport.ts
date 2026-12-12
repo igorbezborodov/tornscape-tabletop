@@ -1,9 +1,13 @@
+import slugAliases from '../../data/catalog-slug-aliases.json';
 import {
   addCompanion,
   addEquipment,
   addSpell,
   addUnit,
   assignEquipmentBearer,
+  canAddUnit,
+  canAddCompanion,
+  canAddEquipment,
   createEmptySelection,
   eligibleBearersFor,
   selectionProblems,
@@ -39,14 +43,24 @@ export type RosterImportResult = {
 const normalized = (value: string): string =>
   value.toLowerCase().replace(/[^a-z0-9а-яё]/gi, '');
 
+const aliases = new Map(
+  Object.entries(slugAliases).map(([source, target]) => [normalized(source), normalized(target)]),
+);
+
+const canonicalSlug = (slug: string): string => {
+  const key = normalized(slug);
+  return aliases.get(key) ?? key;
+};
+
 const matchSlug = <T extends { slug: string }>(
   items: T[],
   techName: string | null | undefined,
 ): T | undefined => {
   if (!techName) return undefined;
+  const canonical = canonicalSlug(techName);
   return (
     items.find(item => item.slug === techName) ??
-    items.find(item => normalized(item.slug) === normalized(techName))
+    items.find(item => canonicalSlug(item.slug) === canonical)
   );
 };
 
@@ -111,13 +125,20 @@ export const importOfficialRoster = async (
   selection.heroCard = heroCardFromDetail(heroDetail);
 
   const unmapped: string[] = [];
+  const importProblems: string[] = [];
+  const reportShortfall = (name: string, requested: number, added: number, reason: string | null) => {
+    importProblems.push(`«${name}»: запрошено ${requested}, добавлено ${added}. ${reason ?? ''}`.trim());
+  };
   let next = selection;
   for (const item of flattenOfficialItems(structure.units)) {
     const unit = matchSlug(heroDetail.units, item.tech_name);
     if (unit) {
       for (let index = 0; index < item.quantity; index += 1) {
         const added = addUnit(next, unit);
-        if (added === next) break;
+        if (added === next) {
+          reportShortfall(unit.name, item.quantity, index, canAddUnit(next, unit).reason);
+          break;
+        }
         next = added;
       }
       continue;
@@ -126,18 +147,21 @@ export const importOfficialRoster = async (
     if (companion) {
       for (let index = 0; index < item.quantity; index += 1) {
         const added = addCompanion(next, companion);
-        if (added === next) break;
+        if (added === next) {
+          reportShortfall(companion.name, item.quantity, index, canAddCompanion(next, companion).reason);
+          break;
+        }
         next = added;
       }
       continue;
     }
-    unmapped.push(`юнит ${item.tech_name}`);
+    unmapped.push(`юнит ${item.tech_name} (запрошено ${item.quantity}, добавлено 0)`);
   }
 
   for (const item of structure.spells) {
     const spell = matchSlug(heroDetail.spells, item.tech_name);
     if (!spell) {
-      unmapped.push(`карта ${item.tech_name}`);
+      unmapped.push(`карта ${item.tech_name} (запрошено ${item.quantity}, добавлено 0)`);
       continue;
     }
     for (let index = 0; index < item.quantity; index += 1) {
@@ -149,7 +173,10 @@ export const importOfficialRoster = async (
         next = added;
         continue;
       }
-      if (selectionSpellCount(next) >= SPELLS_PER_ROSTER) break;
+      if (selectionSpellCount(next) >= SPELLS_PER_ROSTER) {
+        reportShortfall(spell.name, item.quantity, index, `Колода заполнена (${SPELLS_PER_ROSTER} карт).`);
+        break;
+      }
       const existing = next.spells.find(entry => entry.slug === spell.slug);
       next = existing
         ? {
@@ -167,12 +194,15 @@ export const importOfficialRoster = async (
   for (const item of structure.equipment) {
     const equipment = matchSlug(heroDetail.equipment, item.tech_name);
     if (!equipment) {
-      unmapped.push(`снаряжение ${item.tech_name}`);
+      unmapped.push(`снаряжение ${item.tech_name} (запрошено ${item.quantity}, добавлено 0)`);
       continue;
     }
     for (let index = 0; index < item.quantity; index += 1) {
       const added = addEquipment(next, equipment);
-      if (added === next) break;
+      if (added === next) {
+        reportShortfall(equipment.name, item.quantity, index, canAddEquipment(next, equipment).reason);
+        break;
+      }
       const entry = added.equipment.find(entry => entry.slug === equipment.slug);
       const bearer =
         entry && entry.bearers.length === 0
@@ -191,7 +221,7 @@ export const importOfficialRoster = async (
   return {
     name: source.name || official.code,
     selection: next,
-    problems: selectionProblems(next),
+    problems: [...importProblems, ...selectionProblems(next)],
     unmapped,
     spellsAdded,
   };

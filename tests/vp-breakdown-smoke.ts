@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 /** Разбор ПО обязан складываться в тот же счёт, что и правила сценария. */
 import {
   SCENARIOS,
@@ -83,3 +84,12 @@ for (const scenario of Object.keys(SCENARIOS) as ScenarioId[]) {
 }
 
 console.log('OK: разбор ПО совпадает с правилами всех сценариев');
+
+for (const [crystals, expected] of [[0, 0], [2, 0], [3, 2], [4, 2], [5, 2], [6, 2]]) {
+  const own = { ...emptyStats(), crystals };
+  // Противник занимает портал, поэтому за прочие условия игрок получает 0.
+  const opp = { ...emptyStats(), portalOccupants: 1 };
+  assert.equal(SCENARIOS.portals.vp(own, opp), expected);
+  const parts = scenarioVpBreakdown('portals', own, opp);
+  assert.equal(parts.find(part => part.label === 'Кристаллы Эфира')?.points ?? 0, expected);
+}

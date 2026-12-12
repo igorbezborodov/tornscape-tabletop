@@ -282,7 +282,7 @@ export const scenarioVpBreakdown = (
             ? 2
             : 0,
       );
-      add(parts, 'Кристаллы Эфира', crystalsVp(own.crystals, 3, 2));
+      add(parts, 'Кристаллы Эфира', own.crystals >= 3 ? 2 : 0);
       break;
   }
   return parts;

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { importOfficialRoster } from '../src/lib/rosterImport';
 import {
   selectionPoints,
@@ -228,3 +229,19 @@ if (
 }
 
 console.log('OK: импорт отряда с готовой колодой Богов');
+
+const short = await importOfficialRoster({
+  ...official,
+  roster: {
+    ...official.roster,
+    structure: {
+      ...official.roster.structure,
+      units: [{ tech_name: 'stosskrieger_two', quantity: 3 }],
+    },
+  },
+}, catalog);
+assert.deepEqual(short.unmapped, []);
+assert.equal(short.selection.units[0]?.slug, 'stosskrieger_2');
+assert.equal(short.selection.units[0]?.quantity, 2);
+assert.equal(short.problems.length, 1);
+assert.match(short.problems[0]!, /запрошено 3, добавлено 2.*лимит: 2/i);

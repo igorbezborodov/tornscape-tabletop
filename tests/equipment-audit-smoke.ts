@@ -1,5 +1,8 @@
+import assert from 'node:assert/strict';
+import cards from '../data/option-cards.json';
 import {
   addEquipment,
+  canEquipmentBearer,
   createEmptySelection,
   expandUnitsForBattle,
   type RosterEquipmentOption,
@@ -220,3 +223,13 @@ if (state.pendingSealFaith || state.faithByDomain.player1.noktiis !== 1) {
 }
 
 console.log('OK equipment audit');
+
+const stone = cards.find(card => card.slug === 'portal_stone');
+assert.ok(stone);
+for (const rule of [stone, { tags: ['Абгорр или Чазз'] }]) {
+  const bearer = { slug: 'unit', kind: 'unit' as const, keywords: ['Персонаж'] };
+  for (const name of ['Абгорр', 'Чазз']) {
+    assert.equal(canEquipmentBearer(rule, { ...bearer, name }), true);
+  }
+  assert.equal(canEquipmentBearer(rule, { ...bearer, name: 'Чаззар' }), false);
+}

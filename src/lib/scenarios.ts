@@ -12,6 +12,7 @@
  * сценарии описываются декларативно и одинаково считаются в интерфейсе.
  */
 
+import { scenarioVpBreakdown } from './vpBreakdown';
 import type { PlayerId } from '../types/game';
 
 export const MAX_VP = 10;
@@ -587,13 +588,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+2 за каждые 3 Кристалла Эфира (максимум 2)',
     ],
     vp: (own, opp) =>
-      own.portalMarkersLost * 4 +
-      (own.portalOccupants === opp.portalOccupants
-        ? 1
-        : own.portalOccupants > opp.portalOccupants
-          ? 2
-          : 0) +
-      crystalsVp(own.crystals, 3, 2),
+      scenarioVpBreakdown('portals', own, opp).reduce((sum, part) => sum + part.points, 0),
   },
 };
 

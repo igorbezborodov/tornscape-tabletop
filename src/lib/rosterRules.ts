@@ -587,7 +587,7 @@ const normalizeTag = (value: string): string =>
     .toLowerCase()
     .replace(/ё/g, 'е')
     .replace(/[«»"'’`]/g, '')
-    .replace(/s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 
 /**
@@ -601,14 +601,14 @@ export const canEquipmentBearer = (
 ): boolean => {
   const tags = (item.tags ?? []).map(normalizeTag).filter(Boolean);
   if (tags.length === 0) return true;
-  const bearerName = normalizeTag(bearer.name.replace(/s*(к «[^»]+»)$/, ''));
+  const bearerName = normalizeTag(bearer.name.replace(/\s*\(к «[^»]+»\)$/, ''));
   const keywords = new Set(bearer.keywords.map(normalizeTag));
   const characterTag = tags.includes('персонаж');
   const specific = tags.filter(tag => tag !== 'персонаж');
   if (specific.length > 0) {
     return specific.some(tag =>
       tag
-        .split(/s+илиs+/)
+        .split(/\s+или\s+/)
         .map(normalizeTag)
         .some(name => bearerName === name || bearerName.startsWith(name + ',') || bearerName.startsWith(name + ' ')),
     );
