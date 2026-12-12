@@ -1,3 +1,4 @@
+import { shuffle } from './shuffle';
 import type { HexCoord, TerrainData } from '../types/game';
 
 export const HEX_SIZE = 60;
@@ -429,7 +430,7 @@ export const generateBattleTerrain = (
   });
 
   // Объёмный Ландшафт: целые Гексоны, никогда не в центре поля (расстановка)
-  const shuffled = [...centers].sort(() => Math.random() - 0.5);
+  const shuffled = shuffle(centers);
   const coverCount = options.coverCount ?? Math.max(2, Math.round(centers.length * 0.12));
   const coverCenters = shuffled.slice(0, coverCount);
 

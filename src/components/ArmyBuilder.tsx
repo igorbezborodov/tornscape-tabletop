@@ -61,6 +61,7 @@ import {
 } from '../agent/configStore';
 import { autoBuildRoster, type AutoRosterCatalog } from '../lib/autoRoster';
 import { importOfficialRoster } from '../lib/rosterImport';
+import { drawScenario } from '../lib/scenarioDraw';
 import { SCENARIO_LIST, scenarioById, type ScenarioId } from '../lib/scenarios';
 import type { HazardTerrainChoice } from '../lib/setup';
 import type { DomainSlug, PlayerId } from '../types/game';
@@ -197,6 +198,7 @@ const ArmyBuilder = ({
   const [scenario, setScenario] = useState<ScenarioId>(
     () => initialScenario ?? useGameStore.getState().scenario,
   );
+  const [drawnCard, setDrawnCard] = useState<string | null>(null);
   const [hazardField, setHazardField] = useState<HazardTerrainChoice>(
     () => initialHazard ?? 'none',
   );
@@ -760,6 +762,7 @@ const ArmyBuilder = ({
   })();
 
   const randomizeScenarioAndField = () => {
+    setDrawnCard(null);
     const scenarioEntry =
       SCENARIO_LIST[Math.floor(Math.random() * SCENARIO_LIST.length)];
     const fieldEntry =
@@ -2319,7 +2322,10 @@ const ArmyBuilder = ({
             <div style={{ fontWeight: 'bold', fontSize: 15 }}>Сценарий сражения</div>
             <select
               value={scenario}
-              onChange={event => setScenario(event.target.value as ScenarioId)}
+              onChange={event => {
+                setDrawnCard(null);
+                setScenario(event.target.value as ScenarioId);
+              }}
               style={{ padding: '8px 10px', fontSize: 15, borderRadius: 6 }}
             >
               {SCENARIO_LIST.map(item => (
@@ -2328,6 +2334,23 @@ const ArmyBuilder = ({
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={() => {
+                const draw = drawScenario();
+                setScenario(draw.scenario);
+                setDrawnCard(draw.cardName);
+              }}
+              style={{ padding: '7px 9px', borderRadius: 6, border: '1px solid #527b91',
+                background: '#203643', color: '#fff', cursor: 'pointer', fontSize: 13 }}
+            >
+              Вытянуть карту сценария (1–16)
+            </button>
+            {drawnCard && (
+              <div role="status" style={{ fontSize: 13, color: '#9ecbff' }}>
+                «{drawnCard}» → {scenarioById(scenario).name}
+              </div>
+            )}
             <div style={{ fontSize: 13, opacity: 0.8 }}>
               {scenarioById(scenario).summary}
             </div>

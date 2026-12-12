@@ -10,6 +10,7 @@
  *           запрет повторов Действий и не более одной Атаки.
  */
 
+import { shuffle } from '../lib/shuffle';
 import { create } from 'zustand';
 import type {
   ActionTile,
@@ -1339,11 +1340,9 @@ const assignScenarioRoles = (
 };
 
 /** Четыре маркера Утерянной Реликвии: по одному на Домен, один — Торгвар. */
-const shuffleCards = <T,>(items: T[]): T[] => [...items].sort(() => Math.random() - 0.5);
-
 const createRelicDeck = (): DomainSlug[] => {
   const domains: DomainSlug[] = ['torgvar', 'otraaks', 'rouna', 'noktiis'];
-  return [...domains].sort(() => Math.random() - 0.5);
+  return shuffle(domains);
 };
 
 /** Названия артефактов сценариев — для журнала и подсказок. */
@@ -12008,7 +12007,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (!hasAbility(unit, 'СЛУЧАЙНЫЕ ЭФИРНАЦИИ')) return unit;
         return {
           ...unit,
-          ethermationDeck: shuffleCards([...ETHERMATION_SLUGS]),
+          ethermationDeck: shuffle(ETHERMATION_SLUGS),
           ethermationCard: undefined,
           temporaryActionTiles: (unit.temporaryActionTiles ?? []).filter(
             tile => !isEthermationTile(tile),
@@ -12032,8 +12031,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
 
     const center = field.center;
-    const deck1 = shuffleCards(options.godCards?.player1 ?? []);
-    const deck2 = shuffleCards(options.godCards?.player2 ?? []);
+    const deck1 = shuffle(options.godCards?.player1 ?? []);
+    const deck2 = shuffle(options.godCards?.player2 ?? []);
     const hand1 = deck1.slice(0, 2);
     const hand2 = deck2.slice(0, 2);
     const army1 = grantDeploymentAbilities(
@@ -20602,7 +20601,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             if (next.ethermationCard) {
               deck.push(next.ethermationCard);
             }
-            if (deck.length === 0) deck = shuffleCards([...ETHERMATION_SLUGS]);
+            if (deck.length === 0) deck = shuffle(ETHERMATION_SLUGS);
             const card = deck.shift() as
               | keyof typeof ETHERMATION_CARDS
               | undefined;
@@ -20818,7 +20817,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           returnedCards.push(`«${unit.name}» возвращает «${ETHERMATION_CARDS[card as keyof typeof ETHERMATION_CARDS]?.name ?? card}» в колоду Эфирнаций.`);
           return {
             ...unit,
-            ethermationDeck: shuffleCards([
+            ethermationDeck: shuffle([
               ...(unit.ethermationDeck ?? []),
               card,
             ]),

@@ -7,6 +7,7 @@
  * Вихря и типу взаимодействия.
  */
 
+import { shuffle } from './shuffle';
 import type {
   DomainSlug,
   HexCoord,
@@ -257,8 +258,8 @@ export const makeEtherealDraw = (
   return { id: `eth-${drawCounter.toString(36)}`, card, side };
 };
 
-export const shuffleEtherealDeck = (deck = ETHEREAL_DECK): EtherealPhenomenonSlug[] =>
-  [...deck].sort(() => Math.random() - 0.5);
+export const shuffleEtherealDeck = (deck = ETHEREAL_DECK, random = Math.random): EtherealPhenomenonSlug[] =>
+  shuffle(deck, random);
 
 export const emptyEtherealState = (): EtherealState => ({
   deck: shuffleEtherealDeck(),
