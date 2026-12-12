@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 /**
  * Встречная Атака проходит отдельные окна этапов до основной атаки,
  * а после последней Встречной Атаки автоматически начинается основная.
@@ -156,6 +157,7 @@ store.setState({
   matchFinished: false,
 });
 
+const beforeCounter = store.getState();
 store.getState().confirmAttack(target.id, { skipReactions: true });
 
 let stage = store.getState().pendingAttackStage;
@@ -202,4 +204,31 @@ if (store.getState().pendingCounterPlan) {
   throw new Error('Очередь Встречных Атак не очищена после разрешения');
 }
 
+// Защита от источника блокирует и прямой маркер, и эффекты действия.
+const random = Math.random;
+try {
+  Math.random = () => 0;
+  for (const immune of [false, true]) {
+    store.setState({
+      ...beforeCounter,
+      units: beforeCounter.units.map(u => u.id === attacker.id
+        ? { ...u, defensePool: { defense: 0, agility: 0 }, damageImmunities: immune ? ['electric'] : [] }
+        : u.id === target.id ? { ...u, attackTiles: [{
+            ...counterTile, damageType: 'electric', effectOnCritical: 'poisoned',
+            targetMarkers: ['bleeding'],
+          }] } : u),
+    });
+    store.getState().confirmAttack(target.id, { skipReactions: true });
+    for (let i = 0; i < 24 && store.getState().pendingAttackStage; i++) {
+      store.getState().continueAttack(true);
+    }
+    const affected = store.getState().units.find(u => u.id === attacker.id)!;
+    assert.equal(affected.stateMarkers.includes('poisoned'), !immune);
+    assert.equal(affected.stateMarkers.includes('bleeding'), !immune);
+    assert.equal(affected.hp === 20, immune);
+    assert.equal(store.getState().pendingCounterPlan, null);
+  }
+} finally {
+  Math.random = random;
+}
 console.log('counter-stages-smoke: ok');

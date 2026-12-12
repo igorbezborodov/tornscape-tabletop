@@ -1251,7 +1251,7 @@ export const cardActionToTile = (
       }
     : undefined;
   const auraMatch = description.match(
-    /Аура:\s*(все Враги|все миниатюры|все)\b/i,
+    /Аура:\s*(все Враги|все миниатюры|все)(?![\p{L}\p{N}_])/iu,
   );
   const aura = auraMatch
     ? /Враг/i.test(auraMatch[1])

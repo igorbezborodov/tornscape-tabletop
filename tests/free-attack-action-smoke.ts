@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 /** Свободные Атаки перед действием: окно с выбором по каждому врагу. */
 import { hexNeighbors, hexKey } from '../src/lib/hex';
 import { useGameStore } from '../src/store/gameStore';
@@ -190,5 +191,25 @@ if (state.units.find(item => item.id === moverBase.id)!.hp >= 10) {
 if (!state.activation?.usage.actionIds.includes(heal.id)) {
   throw new Error('После Свободной Атаки действие не продолжилось автоматически');
 }
+
+// Иммунитет от карты не отменяет провокацию и продолжение действия.
+setup();
+store.setState({ units: store.getState().units.map(u => u.id === moverBase.id
+  ? { ...u, damageImmunities: ['electric'] }
+  : { ...u, attackTiles: [{ ...sword, damageType: 'electric', effectOnCritical: 'poisoned' }] }) });
+try {
+  Math.random = () => 0;
+  store.getState().selectAction(heal.id);
+  store.getState().resolveFreeAttackPlan('all');
+  completeFreeAttackStages();
+} finally {
+  Math.random = originalRandom;
+}
+state = store.getState();
+const protectedMover = state.units.find(u => u.id === moverBase.id)!;
+assert.equal(protectedMover.hp, 10);
+assert.ok(!protectedMover.stateMarkers.includes('poisoned'));
+assert.ok(state.units.find(u => u.id === enemyBase.id)?.freeAttacksUsed.includes(moverBase.id));
+assert.ok(state.activation?.usage.actionIds.includes(heal.id));
 
 console.log('OK: Свободные Атаки перед действием — выбор по каждому случаю');

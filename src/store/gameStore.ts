@@ -1835,7 +1835,7 @@ const resolveFreeAttack = (
   );
   if (!built) return null;
   const { tile, target, context } = built;
-  const result = options.result ?? resolveAttack(context, target.name);
+  const result = respectDamageImmunity(target, tile, options.result ?? resolveAttack(context, target.name));
 
   let units = state.units.map(item =>
     item.id === freeAttacker.id
@@ -3972,6 +3972,7 @@ export type AbilityChoice = {
     | 'markerGuard'
     | 'groupTarget'
     | 'chainTarget'
+    | 'thornTarget'
     | 'specialAction'
     | 'mineExplosion';
   unitId: string;
@@ -4631,6 +4632,7 @@ export type GameState = {
     unitId: string,
     reaction: 'defend' | 'counterAttack' | 'action',
     tileId?: string,
+    reactionTargetId?: string,
   ) => void;
   finishActivation: () => void;
   /** Завершить окно Шага 11: обработать смерти и закрыть Активацию. */
@@ -9010,6 +9012,27 @@ const guardCaptainAuraFor = (state: GameState, unit: Unit): boolean => {
 };
 
 /** Общие ограничения Реакций: не активирована, без маркеров, вихря и опасного ландшафта. */
+// Один перечень для меню и исполнения: неизвестная реакция не расходует ресурсы.
+function specialReactionKind(tile: ActionTile) {
+  const text = `${tile.name} ${tile.description ?? ''}`;
+  if (/Смертельный Финал/i.test(text)) return 'finale';
+  if (/Бегств/i.test(text)) return 'escape';
+  if (/Терновник/i.test(text)) return 'thorn';
+  if (/Засад/i.test(text)) return 'ambush';
+  if (/Лечен|Исцеляющая мелодия/i.test(text)) return 'heal';
+  if (/Тест на Панику|Жуткий крик/i.test(text)) return 'panicTest';
+  if (/Паник|Песнь ободрения/i.test(text)) return 'clearPanic';
+  if (/Бронебойн/i.test(text)) return 'armor';
+  return null;
+}
+
+function thornTargets(state: GameState, unit: Unit, tile: ActionTile) {
+  return deployedUnits(state.units).filter(candidate =>
+    candidate.player !== unit.player && !candidate.isItem && flightLevel(candidate) === 0 &&
+    unitDistance(unit, candidate, state.hexsonCenters) <= tile.range,
+  );
+}
+
 const reactionEligibilityFor = (
   state: GameState,
   unit: Unit,
@@ -9449,16 +9472,17 @@ type ChainStage = NonNullable<GameState['pendingAttackStage']> | ChargedStage | 
 
 type ChainPlan = { route: string[]; second?: AttackResult };
 
-// Карты и реакции применяют урон без Шага 11 основной атаки.
-function respectChainImmunity(target: Unit, action: ActionTile, result: AttackResult): AttackResult {
-  if (!action.chain || !target.damageImmunities?.includes(result.damageType)) return result;
+// Временный иммунитет от карт блокирует урон и эффекты, сохраняя броски и Веру.
+function respectDamageImmunity(target: Unit, action: ActionTile, result: AttackResult): AttackResult {
+  if (!target.damageImmunities?.includes(result.damageType)) return result;
   return {
     ...result,
+    immune: true,
     damageToDefender: 0,
     stateMarker: null,
     effectMarkers: [],
     effectStatuses: [],
-    summary: `«${target.name}»: Иммунитет к виду урона «${result.damageType}» — цепь прерывается.`,
+    summary: `«${target.name}»: Иммунитет к виду урона «${result.damageType}»${action.chain ? " — цепь прерывается" : ""}.`,
   };
 }
 
@@ -11144,6 +11168,7 @@ const applyCounterAttackResults = (
       {
         deferDeath: true,
         killer: counter.reactor,
+        attackCritical: dealtCriticalDamage(counter.result),
         fromAttack: true,
         attackKind:
           counter.tile.kind === 'rangedAttack' ? 'ranged' : 'melee',
@@ -11220,8 +11245,12 @@ const applyCounterAttackResults = (
     );
   }
 
+  // Для отложенных ударов повторно проверяем иммунитет к моменту применения.
+  const effectiveCounters = input.counters.filter(counter =>
+    !counter.result.immune && !attacker.damageImmunities?.includes(counter.result.damageType),
+  );
   // «Урон с эффектом» от Встречных Атак: Маркеры Состояний атакующему.
-  for (const counter of input.counters) {
+  for (const counter of effectiveCounters) {
     if (!counter.result.stateMarker || counter.result.damageToDefender <= 0) {
       continue;
     }
@@ -11248,7 +11277,7 @@ const applyCounterAttackResults = (
   }
 
   // Маркеры и Статусы из EffectDefinition Встречных Атак.
-  for (const counter of input.counters) {
+  for (const counter of effectiveCounters) {
     if (
       counter.result.effectMarkers.length === 0 &&
       counter.result.effectStatuses.length === 0
@@ -17331,7 +17360,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               pendingGodResult.targetId === primaryTarget.id
                 ? pendingGodResult.result
                 : null;
-            primaryResult = respectChainImmunity(
+            primaryResult = respectDamageImmunity(
               primaryTarget, attack, stagedGodResult ?? rollGodAttack(primaryTarget),
             );
             entries.push(
@@ -17435,7 +17464,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               if (!nearest) break;
               const chainAttack = chainLink(attack, step);
               if ((chainAttack.pool?.attack ?? 0) <= 0) break;
-              const result = respectChainImmunity(
+              const result = respectDamageImmunity(
                 nearest, chainAttack,
                 cachedChainRoll(pendingGodResult?.chainPlan, step, nearest) ?? rollGodAttack(nearest, chainAttack),
               );
@@ -23772,6 +23801,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       applyPrisonerHits([hit, ...remaining], optionId);
       if (isSideWiped(get().units)) get().finishMatch();
       else if (!get().pendingAbilityChoice && get().pendingGroupAttack) startGroupAttackStage();
+      return;
+    }
+    if (choice.id === 'thornTarget') {
+      if (!choice.options.some(option => option.id === optionId)) return;
+      const { tileId, activeId } = choice.payload as { tileId: string; activeId: string };
+      set({ pendingAbilityChoice: null });
+      if (state.activeUnitId === activeId) get().declareReaction(choice.unitId, 'action', tileId, optionId);
       return;
     }
     if (choice.id === 'chainTarget') {
@@ -31326,7 +31362,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   confirmAttack: (targetId, options = {}) => {
     const state = get();
-    if (state.pendingAbilityChoice?.id === 'chainTarget') return;
+    if (state.pendingAbilityChoice?.id === 'chainTarget' || state.pendingAbilityChoice?.id === 'thornTarget') return;
     if (state.pendingStep11) {
       log('Сначала завершите окно Шага 11.', 'Шаг 11');
       return;
@@ -32084,7 +32120,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         } => entry !== null,
       );
 
-    const counterResults = state.pendingCounterPlan
+    const rolledCounters = state.pendingCounterPlan
       ? state.pendingCounterPlan.results
       : declaredCounters.map(
       ({ reactor, tile: counterTile, spearWallBonus, firstStrike }) => {
@@ -32214,6 +32250,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         firstStrike,
       };
     });
+
+    // Учитываем защиту, полученную после броска. Не меняем сохранённую очередь.
+    const counterResults = rolledCounters.map(counter => ({
+      ...counter,
+      result: respectDamageImmunity(attacker, counter.tile, counter.result),
+    }));
 
     // «Последний удар»: участники Встречной Атаки без этого правила бьют
     // раньше. Если миниатюра с Последним Ударом получает смертельный урон
@@ -34146,9 +34188,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
-  declareReaction: (unitId, reaction, tileId) => {
+  declareReaction: (unitId, reaction, tileId, reactionTargetId) => {
     const state = get();
-    if (state.pendingAbilityChoice?.id === 'chainTarget') return;
+    if (state.pendingAbilityChoice?.id === 'chainTarget' || state.pendingAbilityChoice?.id === 'thornTarget') return;
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || unit.hp <= 0 || unit.dead) return;
 
@@ -34364,7 +34406,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           evasion: state.defenseChoice === 'evasion',
         },
       );
-      const result = respectChainImmunity(active, actionTile, resolveAttack(context, active.name));
+      const result = respectDamageImmunity(active, actionTile, resolveAttack(context, active.name));
       const chainPlan = chooseChainRoute(state, {
         role: 'reaction', attackerId: unit.id, targetId: active.id, ctx: context, player: unit.player,
       }, result);
@@ -34372,12 +34414,37 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    // Прочие Реакции: аура лечения, снятие Паники и пока не
-    // автоматизированные уникальные эффекты.
+    const special = specialReactionKind(actionTile);
+    if (!special) {
+      log(`«${actionTile.name}»: эффект реакции не распознан.`, 'Шаг 6');
+      return;
+    }
     let units = state.units;
+    let stats = state.stats;
     const entries: string[] = [
       `Шаг 6: «${unit.name}» объявляет Реакцию «${actionTile.name}».`,
     ];
+    let thornTarget: Unit | undefined;
+    if (special === 'thorn') {
+      const candidates = thornTargets(state, unit, actionTile);
+      if (reactionTargetId === undefined && candidates.length > 1) {
+        set({
+          pendingAbilityChoice: {
+            id: 'thornTarget', unitId: unit.id, player: unit.player,
+            title: actionTile.name, description: 'Выберите врага без Полёта.',
+            options: candidates.map(item => ({ id: item.id, label: item.name, detail: hexKey(item.position) })),
+            payload: { tileId: actionTile.id, activeId: active.id },
+          },
+        });
+        return;
+      }
+      thornTarget = reactionTargetId === undefined
+        ? candidates[0] : candidates.find(item => item.id === reactionTargetId);
+      if (!thornTarget) {
+        log('«Призыв Терновника»: нет подходящей цели.', 'Шаг 6');
+        return;
+      }
+    }
     const reactionFaithCosts = faithCostsOf(actionTile);
     if (Object.keys(reactionFaithCosts).length > 0) {
       if (!canPayDomainCost(unit.player, reactionFaithCosts, state.faithByDomain)) {
@@ -34407,7 +34474,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     }
     const range = actionTile.range ?? 0;
-    const text = `${actionTile.name} ${actionTile.description ?? ''}`;
+    const inAura = (item: Unit) => {
+      if (!item.deployed || item.reserve || item.dead || item.hp <= 0 || item.isItem) return false;
+      const side = actionTile.aura ?? (special === 'panicTest' ? 'enemies' : 'allies');
+      if (side === 'allies' && item.player !== unit.player) return false;
+      if (side === 'enemies' && item.player === unit.player) return false;
+      return unitDistance(unit, item, state.hexsonCenters) <= range;
+    };
     const movementProfileNow = movementProfile(state, unit);
     const safeMovementAnchors = (distance: number): HexCoord[] => {
       const anchors = reachableAnchors(
@@ -34446,7 +34519,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       return anchors.filter(pathIsSafe);
     };
 
-    if (/Бегств/i.test(text)) {
+    if (special === 'escape') {
       const zone = state.deploymentZones.find(
         item => item.player === unit.player,
       );
@@ -34490,38 +34563,14 @@ export const useGameStore = create<GameState>((set, get) => ({
               : `; Маркер «Паника» не применён${panic.reason ? `: ${panic.reason}` : '.'}`),
         );
       }
-    } else if (/Терновник/i.test(text)) {
-      const candidates = deployedUnits(units)
-        .filter(
-          item =>
-            item.player !== unit.player &&
-            flightLevel(item) === 0 &&
-            unitDistance(unit, item, state.hexsonCenters) <= range,
-        )
-        .sort(
-          (a, b) =>
-            unitDistance(unit, a, state.hexsonCenters) -
-            unitDistance(unit, b, state.hexsonCenters),
-        );
-      const target = candidates[0];
-      if (!target) {
-        entries.push(
-          '«Призыв Терновника»: в пределах 2 Гексонов нет врага без Полёта.',
-        );
-      } else {
-        const applied = addStateMarker(
-          { ...target, noStepRunUntilActivation: true },
-          'poisoned',
-        );
-        units = units.map(item =>
-          item.id === target.id ? applied.unit : item,
-        );
-        entries.push(
-          `«Призыв Терновника»: «${target.name}» не может совершать Шаг и Бег до конца Активации` +
-            (applied.applied ? ' и получает Маркер «Отравление».' : '.'),
-        );
-      }
-    } else if (/Засад/i.test(text)) {
+    } else if (thornTarget) {
+      const applied = addStateMarker({ ...thornTarget, noStepRunUntilActivation: true }, 'poisoned');
+      units = units.map(item => item.id === thornTarget.id ? applied.unit : item);
+      entries.push(
+        `«Призыв Терновника»: «${thornTarget.name}» не может совершать Шаг и Бег до конца Активации` +
+          (applied.applied ? ' и получает Маркер «Отравление».' : '.'),
+      );
+    } else if (special === 'ambush') {
       const anchors = safeMovementAnchors(
         Math.min(
           3,
@@ -34560,19 +34609,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           `«Засада»: «${unit.name}» перемещается в ${hexKey(destination)}.`,
         );
       }
-    } else if (/Лечен/i.test(text)) {
+    } else if (special === 'heal') {
       const roll = rollPool(
         actionTile.pool ?? { attack: 1, agility: 0, mastery: 0 },
       );
       const successes = countAnySuccess(roll);
       let healed = 0;
       units = units.map(item => {
-        if (item.player !== unit.player || item.dead || item.hp <= 0) {
-          return item;
-        }
-        if (unitDistance(unit, item, state.hexsonCenters) > range) {
-          return item;
-        }
+        if (!inAura(item)) return item;
         const amount = Math.min(successes, item.maxHp - item.hp);
         if (amount <= 0) return item;
         healed += 1;
@@ -34581,18 +34625,16 @@ export const useGameStore = create<GameState>((set, get) => ({
         return healedItem;
       });
       entries.push(
-        `Бросок: ${describeDice(roll)} — союзники в ауре восстанавливают до ${successes} Жизней; затронуто миниатюр: ${healed}.`,
+        `Бросок: ${describeDice(roll)} — миниатюры в ауре восстанавливают до ${successes} Жизней; затронуто миниатюр: ${healed}.`,
       );
-    } else if (/Тест на Панику/i.test(text)) {
-      const victims = deployedUnits(units).filter(
-        item =>
-          item.player !== unit.player &&
-          !item.dead &&
-          item.hp > 0 &&
-          unitDistance(unit, item, state.hexsonCenters) <= range,
-      );
+    } else if (special === 'panicTest') {
+      const victims = units.filter(inAura);
       let failed = 0;
       for (const enemy of victims) {
+        if (isPanicImmuneWithAura(enemy, units, state.hexsonCenters)) {
+          entries.push(`«${enemy.name}»: Тест на Панику автоматически пройден (иммунитет).`);
+          continue;
+        }
         const dice = rollPool({
           attack: 0,
           agility: 0,
@@ -34623,13 +34665,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           `«${actionTile.name}»: Тест провалили ${failed} из ${victims.length}.`,
         );
       }
-    } else if (/Паник/i.test(text)) {
+    } else if (special === 'clearPanic') {
       let cleared = 0;
       units = units.map(item => {
-        if (item.player !== unit.player || item.dead) return item;
-        if (unitDistance(unit, item, state.hexsonCenters) > range) {
-          return item;
-        }
+        if (!inAura(item)) return item;
         if (!item.stateMarkers.includes('panic')) return item;
         cleared += 1;
         return {
@@ -34638,9 +34677,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         };
       });
       entries.push(
-        `Снят Маркер «Паника» с союзников в ауре: ${cleared}.`,
+        `Снят Маркер «Паника» с миниатюр в ауре: ${cleared}.`,
       );
-    } else if (/Бронебойн/i.test(text)) {
+    } else if (special === 'armor') {
       units = units.map(item =>
         item.id === unit.id
           ? {
@@ -34652,10 +34691,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push(
         `«${actionTile.name}»: «${unit.name}» игнорирует Бронебойность до конца Активации.`,
       );
-    } else {
-      entries.push(
-        `«${actionTile.name}»: Реакция отыграна без дополнительного эффекта.`,
-      );
+    } else if (special === 'finale') {
+      // Свойство действия убивает исполнителя. Атака при гибели относится
+      // к свойству самой миниатюры и обрабатывается общим механизмом смерти.
+      const dying = units.map(item => item.id === unit.id ? { ...item, hp: 0 } : item);
+      const death = resolveDeathSave(get(), dying, unit.id, stats, []);
+      units = death.units;
+      stats = death.stats;
+      entries.push(...death.logs);
     }
     // «Засада», «Бегство» и подобные Реакции могут увести цель из
     // дистанции или видимости уже заявленной Атаки. Атакующий успел
@@ -34700,7 +34743,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           activeNow,
           reactingNow,
         ).visible;
-        if (distance > maxRange) {
+        if (reactingNow.dead || reactingNow.hp <= 0) {
+          cancelledAttack = { tile: attackTile, reason: `«${reactingNow.name}» выбыла.` };
+        } else if (distance > maxRange) {
           cancelledAttack = {
             tile: attackTile,
             reason: `«${reactingNow.name}» вышла из дистанции атаки «${attackTile.name}» (${distance} > ${maxRange}).`,
@@ -34779,6 +34824,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         : baseActivation;
     set({
       units,
+      stats,
       activation: nextActivation,
       ...(cancelledAttack
         ? {
@@ -34789,6 +34835,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           }
         : {}),
     });
+    if (special === 'finale') {
+      cancelAttackAfterReaction(active, unit);
+      if (!get().matchFinished && !get().pendingStep11 && !get().pendingDeathConduit && isSideWiped(units)) {
+        get().finishMatch();
+      }
+    }
     addLogs(entries.map(text => ({ text, step: 'Шаг 6' })));
     recordJournalEvent({
       type: 'reaction',
@@ -34996,7 +35048,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       finishAttackEffects(afterDeaths, pending, deathLogs);
       return;
     }
-    const result = respectChainImmunity(
+    const result = respectDamageImmunity(
       target, stage.ctx.action, resolveAttack(stage.ctx, target.name),
     );
     const plan = chooseChainRoute(afterDeaths, stage, result);
@@ -40282,9 +40334,8 @@ export const reactionChoicesFor = (state: GameState): ReactionChoice[] => {
         if (!tile.reaction) return false;
         if (tile.kind === 'defend') return true;
         if (tile.kind === 'reaction') {
-          return /Лечен|Паник|Бегств|Терновник|Засад/i.test(
-            `${tile.name} ${tile.description ?? ''}`,
-          );
+          const special = specialReactionKind(tile);
+          return special === 'thorn' ? thornTargets(state, unit, tile).length > 0 : special !== null;
         }
         // Атакующие Реакции доступны только защищающейся стороне.
         if (unit.player === active.player) return false;
@@ -40847,7 +40898,7 @@ function advanceGodAttackStage(
   }
 
   const target = state.units.find(unit => unit.id === plan.targetId);
-  const result = target ? respectChainImmunity(target, plan.action, advanced.result) : advanced.result;
+  const result = target ? respectDamageImmunity(target, plan.action, advanced.result) : advanced.result;
   const chainPlan = chooseChainRoute(state, stage, result);
   if (chainPlan) finishGodAttackStage(plan, result, chainPlan);
 }

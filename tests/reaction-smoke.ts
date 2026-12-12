@@ -513,7 +513,16 @@ if (!defenderAfter.stateMarkers.includes('panic')) {
 defender = prepare();
 store.getState().declareReaction(defender.id, 'action', thornlingReaction.id);
 state = store.getState();
-const rooted = state.units.find(unit => unit.id === attackerBase.id)!;
+assert.equal(state.pendingAbilityChoice?.id, 'thornTarget');
+assert.equal(state.pendingAbilityChoice.player, defender.player);
+assert.equal(state.units.find(u => u.id === defender.id)?.activated, false);
+assert.ok(state.pendingAbilityChoice.options.some(o => o.id === secondaryBase.id));
+state.resolveAbilityChoice(secondaryBase.id);
+state = store.getState();
+assert.equal(state.pendingAbilityChoice, null);
+assert.ok(!state.units.find(u => u.id === attackerBase.id)?.noStepRunUntilActivation);
+assert.equal(state.units.find(u => u.id === defender.id)?.activated, true);
+const rooted = state.units.find(unit => unit.id === secondaryBase.id)!;
 console.log(
   'thornling',
   rooted.noStepRunUntilActivation,
@@ -563,5 +572,88 @@ if (!counterNames.includes('Ближний бой')) {
 if (counterNames.includes('Встречный выстрел')) {
   throw new Error('Reaction-плитка попала в список Встречных Атак');
 }
+
+// Плитки с карточек Бойда и Кёфера. В ауре учитываются только фигуры на поле.
+const uniqueReaction = (name: string, range: number, properties: string[]) =>
+  cardActionToTile({
+    id: name, name, kind: 'reaction', source: 'front', row: 2, sortOrder: 1,
+    timeCost: null, range, damage: null, damageType: null,
+    pool: { attack: 1, mastery: 0, agility: 1 }, properties, text: null,
+  });
+const melody = uniqueReaction('ИСЦЕЛЯЮЩАЯ МЕЛОДИЯ', 3, ['Лечение: +1 за каждый успех', 'Аура: все миниатюры']);
+const song = uniqueReaction('ПЕСНЬ ОБОДРЕНИЯ', 1, ['Цель снимает маркер Паника', 'Аура: все миниатюры']);
+const finale = uniqueReaction('ВЗРЫВ', 1, ['Смертельный Финал']);
+const unsupported = uniqueReaction('Тестовая реакция', 1, []);
+assert.equal(melody.aura, 'both');
+assert.equal(song.aura, 'both');
+const scream = uniqueReaction('ЖУТКИЙ КРИК', 3, [
+  'Стоимость Веры: 3 (жизнь) + 3 (смерть)', 'Аура: все Враги', 'Цель проходит Тест на Панику.',
+]);
+assert.equal(scream.aura, 'enemies');
+defender = prepare();
+store.setState({
+  units: store.getState().units.map(u => u.id === defender.id ? { ...u, attackTiles: [scream] }
+    : u.id === attackerBase.id ? { ...u, abilities: [{ name: 'БЕССТРАШИЕ', text: '' }] } : u),
+  faithMarkers: { player1: 0, player2: 6 },
+  faithByDomain: {
+    ...base.faithByDomain,
+    player2: { torgvar: 0, otraaks: 0, rouna: 3, noktiis: 3 },
+  },
+});
+Math.random = () => 0.9;
+store.getState().declareReaction(defender.id, 'action', scream.id);
+Math.random = () => 0;
+state = store.getState();
+assert.equal(state.faithMarkers.player2, 0);
+assert.equal(state.faithByDomain.player2.rouna, 0);
+assert.equal(state.faithByDomain.player2.noktiis, 0);
+assert.ok(!state.units.find(u => u.id === attackerBase.id)?.stateMarkers.includes('panic'));
+assert.ok(state.units.find(u => u.id === secondaryBase.id)?.stateMarkers.includes('panic'));
+assert.ok(!state.units.find(u => u.id === defender.id)?.stateMarkers.includes('panic'));
+
+for (const tile of [melody, song]) {
+  defender = prepare();
+  store.setState({
+    units: store.getState().units.map(u => ({
+      ...u, hp: 5, maxHp: 10,
+      attackTiles: u.id === defender.id ? [tile] : [],
+      stateMarkers: tile === song && u.id !== defender.id ? ['panic'] : [],
+      position: u.id === captainBase.id ? defenderHex : u.position,
+    })),
+  });
+  assert.ok(tileNames().includes(tile.name));
+  store.getState().declareReaction(defender.id, 'action', tile.id);
+  const affected = store.getState().units;
+  const enemy = affected.find(u => u.id === attackerBase.id)!;
+  const reserve = affected.find(u => u.id === captainBase.id)!;
+  if (tile === melody) {
+    assert.equal(enemy.hp, 7);
+    assert.equal(affected.find(u => u.id === defender.id)?.hp, 7);
+    assert.equal(reserve.hp, 5);
+  } else {
+    assert.ok(!enemy.stateMarkers.includes('panic'));
+    assert.ok(reserve.stateMarkers.includes('panic'));
+  }
+}
+
+defender = prepare();
+store.setState({
+  units: store.getState().units.map(u => u.id === defender.id ? {
+    ...u, name: 'Кёфер Модификация С', isLeader: false, attackTiles: [finale, unsupported],
+    abilities: [{ name: 'СМЕРТЕЛЬНЫЙ ФИНАЛ', text: 'После смерти атакует всех в пределах дистанции 1 гекса' }],
+  } : u),
+});
+assert.ok(!tileNames().includes(unsupported.name));
+store.getState().declareReaction(defender.id, 'action', unsupported.id);
+assert.equal(store.getState().units.find(u => u.id === defender.id)?.activated, false);
+assert.ok(tileNames().includes(finale.name));
+store.getState().declareReaction(defender.id, 'action', finale.id);
+if (store.getState().pendingStep11) store.getState().finishStep11();
+state = store.getState();
+assert.ok(state.units.find(u => u.id === defender.id)?.dead);
+assert.equal(state.units.find(u => u.id === attackerBase.id)?.hp, 4);
+assert.equal(state.activation?.selectedTargetId, null);
+assert.equal(state.activation?.usage.timeSpent, attackTile.timeCost);
+assert.equal(state.logs.filter(l => l.text.includes('срабатывает «Смертельный Финал»')).length, 1);
 
 console.log('OK reactions');
