@@ -1,16 +1,4 @@
-/**
- * Сценарии и Победные Очки.
- *
- * Глава «Сценарии» задаёт 20 сценариев. Общие правила для всех:
- *  - максимум 10 Победных Очков (VP) у игрока;
- *  - Победные Очки не могут быть ниже 0;
- *  - «больше потерь» считается по сумме очков уничтоженных миниатюр;
- *  - при равенстве по спорному условию оба игрока получают указанные очки
- *    (в правилах — «оба игрока получают по 1»).
- *
- * Каждое условие начисления задаётся в `SCENARIOS[id].vp(own, opp)` — так
- * сценарии описываются декларативно и одинаково считаются в интерфейсе.
- */
+/** Сценарии используют те же начисления, что и разбор итогов партии. */
 
 import { scenarioVpBreakdown } from './vpBreakdown';
 import type { PlayerId } from '../types/game';
@@ -168,15 +156,8 @@ export type Scenario = {
   vp: (own: PlayerScenarioStats, opp: PlayerScenarioStats) => number;
 };
 
-/** Кристаллы: +1 VP за каждые N собранных (с ограничением максимума). */
-const crystalsVp = (crystals: number, per: number, max: number): number =>
-  Math.min(max, Math.floor(crystals / per));
-
-/** «Больше потерь»: +N VP тому, у кого сумма потерь противника выше. */
-const moreLossesVp = (own: PlayerScenarioStats, opp: PlayerScenarioStats, value: number): number => {
-  if (own.lossesPoints === opp.lossesPoints) return 0;
-  return own.lossesPoints > opp.lossesPoints ? value : 0;
-};
+const scoreFor = (id: ScenarioId): Scenario['vp'] => (own, opp) =>
+  scenarioVpBreakdown(id, own, opp).reduce((sum, part) => sum + part.points, 0);
 
 export const SCENARIOS: Record<ScenarioId, Scenario> = {
   meetingEngagement: {
@@ -190,11 +171,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+2 если ваш Лидер выжил',
       '+1 за каждые 3 Кристалла Эфира (максимум 3)',
     ],
-    vp: (own, opp) =>
-      moreLossesVp(own, opp, 3) +
-      (!opp.leaderAlive ? 2 : 0) +
-      (own.leaderAlive ? 2 : 0) +
-      crystalsVp(own.crystals, 3, 3),
+    vp: scoreFor('meetingEngagement'),
   },
 
   lostRelic: {
@@ -208,12 +185,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+1 если Лидер противника уничтожен',
       '+1 за каждые 3 Кристалла Эфира (максимум 3)',
     ],
-    vp: (own, opp) => {
-      const relic = own.controlledMarkers > 0 ? 4 : 0;
-      const crystalRace =
-        own.crystals === opp.crystals ? 1 : own.crystals > opp.crystals ? 2 : 0;
-      return relic + crystalRace + (!opp.leaderAlive ? 1 : 0) + crystalsVp(own.crystals, 3, 3);
-    },
+    vp: scoreFor('lostRelic'),
   },
 
   rescue: {
@@ -227,21 +199,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '-2 за каждого убитого вами Пленника',
       '+1 за каждые 3 Кристалла Эфира (максимум 3)',
     ],
-    vp: (own, opp) => {
-      const captured = own.capturedPrisoners * 2;
-      const race =
-        own.capturedPrisoners === opp.capturedPrisoners
-          ? 0
-          : own.capturedPrisoners > opp.capturedPrisoners
-            ? 2
-            : 0;
-      return (
-        captured +
-        race -
-        own.prisonersKilled * 2 +
-        crystalsVp(own.crystals, 3, 3)
-      );
-    },
+    vp: scoreFor('rescue'),
   },
 
   bloodAndFlame: {
@@ -256,12 +214,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+1 за уничтожение Сержанта противника',
       '+1 за каждые 3 Кристалла Эфира (максимум 3)',
     ],
-    vp: (own, opp) =>
-      moreLossesVp(own, opp, 1) +
-      (!opp.leaderAlive ? 3 : 0) +
-      own.lieutenantKills * 2 +
-      own.sergeantKills * 1 +
-      crystalsVp(own.crystals, 3, 3),
+    vp: scoreFor('bloodAndFlame'),
   },
 
   cursedArtifact: {
@@ -276,12 +229,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+2 если ваш Лидер выжил',
       '+1 за каждые 2 Кристалла Эфира (максимум 4)',
     ],
-    vp: (own, opp) => {
-      void opp;
-      // 3 — в зоне развёртывания противника, 2 — в 1 Гексоне, 1 — в 2 Гексонах.
-      const placement = [0, 2, 3, 4][own.artifactPlacement] ?? 0;
-      return placement + (own.leaderAlive ? 2 : 0) + crystalsVp(own.crystals, 2, 4);
-    },
+    vp: scoreFor('cursedArtifact'),
   },
 
   otraaksHarvest: {
@@ -295,13 +243,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+1 за каждого выжившего союзного пленника',
       '+2 если у противника не осталось миниатюр',
     ],
-    vp: (own, opp) => {
-      const lost = opp.prisonersLost * 2;
-      const race = opp.prisonersLost > own.prisonersLost ? 2 : 0;
-      const allied = own.alliedPrisonersAlive * 1;
-      const wipe = opp.hasSurvivors ? 0 : 2;
-      return lost + race + allied + wipe;
-    },
+    vp: scoreFor('otraaksHarvest'),
   },
 
   wildHunt: {
@@ -315,11 +257,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+2 за большее количество потерь',
       '+1 за каждые 3 Кристалла Эфира (максимум 3)',
     ],
-    vp: (own, opp) =>
-      own.targetKills * 3 +
-      (own.huntTargetAssigned && opp.targetKills === 0 ? 2 : 0) +
-      moreLossesVp(own, opp, 2) +
-      crystalsVp(own.crystals, 3, 3),
+    vp: scoreFor('wildHunt'),
   },
 
   ancientStones: {
@@ -335,11 +273,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+1 за большее количество потерь',
       '+1 за каждые 3 Кристалла Эфира (максимум 4)',
     ],
-    vp: (own, opp) => {
-      const table = [0, 2, 4, 6, 8];
-      const artifacts = table[Math.min(4, own.artifacts)] ?? 0;
-      return artifacts + moreLossesVp(own, opp, 1) + crystalsVp(own.crystals, 3, 4);
-    },
+    vp: scoreFor('ancientStones'),
   },
 
   exodus: {
@@ -353,11 +287,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '-2 за каждого убитого вами Пленника',
       '+1 за каждые 3 Кристалла Эфира (максимум 3)',
     ],
-    vp: (own, opp) =>
-      own.prisonersInDeployment * 3 +
-      (!opp.leaderAlive ? 2 : 0) -
-      own.prisonersKilled * 2 +
-      crystalsVp(own.crystals, 3, 3),
+    vp: scoreFor('exodus'),
   },
 
   godsHearUs: {
@@ -371,20 +301,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+1 за большее число снятых Вихрей',
       '+3 за большее количество потерь',
     ],
-    vp: (own, opp) => {
-      const markers =
-        own.faithEtherMarkers === opp.faithEtherMarkers
-          ? 0
-          : own.faithEtherMarkers > opp.faithEtherMarkers
-            ? 3
-            : 0;
-      const removed = Math.min(3, own.whirlwindsRemoved);
-      // «В случае равного количества оба игрока получают +1 ПО» —
-      // это относится и к нулевому счёту снятых Вихрей.
-      const race =
-        own.whirlwindsRemoved >= opp.whirlwindsRemoved ? 1 : 0;
-      return markers + removed + race + moreLossesVp(own, opp, 3);
-    },
+    vp: scoreFor('godsHearUs'),
   },
 
   embraceOfDeath: {
@@ -398,17 +315,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+2 если Лидер противника уничтожен',
       '+1 за каждые 2 Кристалла Эфира (максимум 3)',
     ],
-    vp: (own, opp) => {
-      const undead =
-        Math.max(own.etherUndeadKills, opp.etherUndeadKills) === 0
-          ? 0
-          : own.etherUndeadKills === opp.etherUndeadKills
-            ? 1
-            : own.etherUndeadKills > opp.etherUndeadKills
-              ? 2
-              : 0;
-      return moreLossesVp(own, opp, 3) + undead + (!opp.leaderAlive ? 2 : 0) + crystalsVp(own.crystals, 2, 3);
-    },
+    vp: scoreFor('embraceOfDeath'),
   },
 
   source: {
@@ -422,11 +329,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+3 за большее количество потерь',
       '+1 за каждые 2 Кристалла Эфира (максимум 3)',
     ],
-    vp: (own, opp) => {
-      const nodes = own.etherNodesCaptured;
-      const race = own.etherNodesCaptured > opp.etherNodesCaptured ? 2 : 0;
-      return nodes + race + moreLossesVp(own, opp, 3) + crystalsVp(own.crystals, 2, 3);
-    },
+    vp: scoreFor('source'),
   },
 
   domination: {
@@ -438,9 +341,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+1 за каждый союзный маркер в конце ходов 2, 4 и 6',
       '+1 за большее число Маркеров Веры и Эфирных Маркеров',
     ],
-    vp: (own, opp) =>
-      own.dominationPoints +
-      (own.faithEtherMarkers > opp.faithEtherMarkers ? 1 : 0),
+    vp: scoreFor('domination'),
   },
 
   sabotage: {
@@ -453,10 +354,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+1 за большее число разыгранных карт Богов',
       '+1 за каждые 3 Кристалла Эфира (максимум 3)',
     ],
-    vp: (own, opp) =>
-      own.enemyMarkersDestroyed * 3 +
-      (own.godCardsPlayed > opp.godCardsPlayed ? 1 : 0) +
-      crystalsVp(own.crystals, 3, 3),
+    vp: scoreFor('sabotage'),
   },
 
   whirlwindHunter: {
@@ -470,11 +368,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+1 за большее количество Кристаллов Эфира',
       '+1 за большее количество потерь',
     ],
-    vp: (own, opp) =>
-      own.whirlwindsCaptured * 2 +
-      (opp.whirlwindsCaptured === 0 ? 2 : 0) +
-      (own.crystals > opp.crystals ? 1 : 0) +
-      moreLossesVp(own, opp, 1),
+    vp: scoreFor('whirlwindHunter'),
   },
 
   etherealMaelstrom: {
@@ -488,11 +382,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+3 если Лидер противника уничтожен',
       '+2 за большее количество потерь',
     ],
-    vp: (own, opp) =>
-      (own.maelstromsRemoved ?? 0) * 3 +
-      (own.crystals > opp.crystals ? 2 : 0) +
-      (!opp.leaderAlive ? 3 : 0) +
-      moreLossesVp(own, opp, 2),
+    vp: scoreFor('etherealMaelstrom'),
   },
 
   etherPossession: {
@@ -508,22 +398,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+1 за большее количество Маркеров Эфира',
       '+1 за каждые 2 Кристалла Эфира (максимум 2)',
     ],
-    vp: (own, opp) => {
-      const whirlwinds =
-        own.whirlwindsRemoved === opp.whirlwindsRemoved
-          ? 1
-          : own.whirlwindsRemoved > opp.whirlwindsRemoved
-            ? 2
-            : 0;
-      return (
-        own.firstTargetKills +
-        own.secondTargetKills * 2 +
-        own.possessionUndeadKills * 2 +
-        whirlwinds +
-        (own.crystals > opp.crystals ? 1 : 0) +
-        crystalsVp(own.crystals, 2, 2)
-      );
-    },
+    vp: scoreFor('etherPossession'),
   },
 
   breakthrough: {
@@ -538,10 +413,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+1 если противник потерял больше миниатюр по стоимости',
       '+1 за каждые 3 Кристалла Эфира (максимум 3)',
     ],
-    vp: (own, opp) =>
-      own.breakthroughLevel +
-      moreLossesVp(own, opp, 1) +
-      crystalsVp(own.crystals, 3, 3),
+    vp: scoreFor('breakthrough'),
   },
 
   etherWells: {
@@ -555,26 +427,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+2 если ваш Лидер выжил',
       '+2 если у вас больше Маркеров Веры',
     ],
-    vp: (own, opp) => {
-      const wells =
-        own.wellCrystalsDeposited === opp.wellCrystalsDeposited
-          ? 2
-          : own.wellCrystalsDeposited > opp.wellCrystalsDeposited
-            ? 4
-            : 0;
-      const whirlwinds =
-        own.whirlwindsRemoved === opp.whirlwindsRemoved
-          ? 1
-          : own.whirlwindsRemoved > opp.whirlwindsRemoved
-            ? 2
-            : 0;
-      return (
-        wells +
-        whirlwinds +
-        (own.leaderAlive ? 2 : 0) +
-        (own.faithMarkers > opp.faithMarkers ? 2 : 0)
-      );
-    },
+    vp: scoreFor('etherWells'),
   },
 
   portals: {
@@ -587,8 +440,7 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       '+2 если на Порталах больше союзников (при равенстве — по 1)',
       '+2 за каждые 3 Кристалла Эфира (максимум 2)',
     ],
-    vp: (own, opp) =>
-      scenarioVpBreakdown('portals', own, opp).reduce((sum, part) => sum + part.points, 0),
+    vp: scoreFor('portals'),
   },
 };
 

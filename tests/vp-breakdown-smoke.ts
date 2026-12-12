@@ -69,21 +69,39 @@ const samples: PlayerScenarioStats[] = [
   },
 ];
 
-for (const scenario of Object.keys(SCENARIOS) as ScenarioId[]) {
-  for (const [index, own] of samples.entries()) {
-    const opp = samples[(index + 1) % samples.length]!;
-    const parts = scenarioVpBreakdown(scenario, own, opp);
-    const sum = parts.reduce((total, part) => total + part.points, 0);
-    const expected = SCENARIOS[scenario].vp(own, opp);
-    if (sum !== expected) {
-      throw new Error(
-        `${scenario}: разбор ПО даёт ${sum}, правила — ${expected} (${JSON.stringify(parts)})`,
-      );
-    }
-  }
-}
+// Сырые ПО для двух позиций выше и для ничьей с пустой статистикой.
+const expectedScores: Record<ScenarioId, [number, number, number]> = {
+  meetingEngagement: [9, 0, 2],
+  lostRelic: [9, 0, 1],
+  rescue: [8, 0, 0],
+  bloodAndFlame: [10, 1, 0],
+  cursedArtifact: [8, 3, 2],
+  otraaksHarvest: [12, 2, 0],
+  wildHunt: [9, 0, 0],
+  ancientStones: [9, 2, 0],
+  exodus: [7, -2, 0],
+  godsHearUs: [10, 2, 1],
+  embraceOfDeath: [10, 1, 0],
+  source: [10, 2, 0],
+  domination: [5, 2, 0],
+  sabotage: [9, 3, 0],
+  whirlwindHunter: [8, 0, 2],
+  etherealMaelstrom: [10, 0, 0],
+  etherPossession: [5, 1, 1],
+  breakthrough: [3, 0, 0],
+  etherWells: [6, 2, 5],
+  portals: [3, 1, 1],
+};
 
-console.log('OK: разбор ПО совпадает с правилами всех сценариев');
+for (const scenario of Object.keys(SCENARIOS) as ScenarioId[]) {
+  const positions = [[samples[0], samples[1]], [samples[1], samples[0]], [emptyStats(), emptyStats()]];
+  positions.forEach(([own, opp], index) => {
+    const expected = expectedScores[scenario][index];
+    const parts = scenarioVpBreakdown(scenario, own, opp);
+    assert.equal(parts.reduce((sum, part) => sum + part.points, 0), expected, scenario);
+    assert.equal(SCENARIOS[scenario].vp(own, opp), expected, scenario);
+  });
+}
 
 for (const [crystals, expected] of [[0, 0], [2, 0], [3, 2], [4, 2], [5, 2], [6, 2]]) {
   const own = { ...emptyStats(), crystals };
