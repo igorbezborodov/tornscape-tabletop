@@ -887,10 +887,8 @@ const withinHighFlightRange = (
   );
 };
 
-export const reservePlacementAnchors = (
-  state: GameState,
-  unit: Unit,
-): HexCoord[] => {  const zone = state.deploymentZones.find(item => item.player === unit.player);
+const reserveCandidates = (state: GameState, unit: Unit): HexCoord[] => {
+  const zone = state.deploymentZones.find(item => item.player === unit.player);
   if (!zone) return [];
   const highFlight = hasHighFlight(unit);
   const hexsonMover = isHexsonMover(unit.size);
@@ -926,7 +924,7 @@ export const reservePlacementAnchors = (
       footprint.hexes.some(hex =>
         state.scenarioMarkers.some(
           marker =>
-            marker.kind !== 'common' &&
+            (marker.kind !== 'common' || (state.scenario === 'etherWells' && marker.isWell)) &&
             markerOnField(marker) &&
             hexKey(marker.position) === hexKey(hex),
         ),
@@ -937,6 +935,99 @@ export const reservePlacementAnchors = (
     return true;
   });
 };
+function prioritizeSafeAnchors(state: GameState, unit: Unit, available: HexCoord[]) {
+  // Важен весь след, даже если на якоре нет опасного тайла.
+  const safe = available.filter(anchor =>
+    footprintAt(unit, anchor, state.hexsonCenters).hexes.every(hex => {
+      const terrain = terrainAt(state.terrain, hex);
+      return (!terrain || !isHazardTerrain(terrain.type)) &&
+        !state.whirlwinds.some(vortex => isInWhirlwind(vortex, hex));
+    }),
+  );
+  return {
+    anchors: safe.length ? safe : available,
+    canSkip: !safe.length || hasHighFlight(unit),
+  };
+}
+
+export function reservePlacementOptions(state: GameState, unit: Unit) {
+  const hasMembers = activationGroupOf(state.units, unit).some(member =>
+    member.id !== unit.id && member.reserve && !member.dead && member.hp > 0,
+  );
+  const candidates = reserveCandidates(state, unit);
+  if (!hasMembers) return prioritizeSafeAnchors(state, unit, candidates);
+
+  // Проверяем всю группу до выбора безопасной позиции для Лидера.
+  const available = candidates.filter(anchor => {
+    const leaderFootprint = footprintAt(unit, anchor, state.hexsonCenters);
+    const leader = { ...unit, deployed: true, reserve: false, position: leaderFootprint.anchor };
+    const units = state.units.map(item => item.id === unit.id ? leader : item);
+    return !placeReserveGroupMembers({ state, units, leader, leaderFootprint }).error;
+  });
+  return prioritizeSafeAnchors(state, unit, available);
+}
+
+export const reservePlacementAnchors = (state: GameState, unit: Unit): HexCoord[] =>
+  reservePlacementOptions(state, unit).anchors;
+
+/** Одинаковая передача очереди после обычной Активации и отказа от выхода. */
+function activationHandoff(state: GameState, units: Unit[], current: PlayerId, groupPending: boolean) {
+  const opponent = otherPlayer(current);
+  // В Фазе IV активируются и миниатюры на поле, и миниатюры в Резерве.
+  // Помощник без живого Лидера остаётся в очереди: он активируется сам,
+  // а не пропускает Ход и не блокирует Фазу IV.
+  const remaining = (player: PlayerId) =>
+    units.filter(
+      item =>
+        item.player === player &&
+        !item.isItem &&
+        (item.deployed || item.reserve || item.airborne) &&
+        item.hp > 0 &&
+        !item.dead &&
+        !item.activated,
+    );
+  const reconnaissance = state.cardEffects.some(
+    effect =>
+      effect.cardSlug === 'reconnaissance' &&
+      effect.trigger === 'activationEnd' &&
+      effect.player === opponent,
+  );
+
+  let nextPlayer = current;
+  if (groupPending) nextPlayer = current;
+  else if (remaining(opponent).length > 0) nextPlayer = opponent;
+  else if (remaining(current).length === 0) nextPlayer = opponent;
+  // «Разведка» возвращает очередь Активации действующему игроку.
+  if (reconnaissance && remaining(current).length > 0) nextPlayer = current;
+
+  const bothDone =
+    !groupPending &&
+    remaining('player1').length === 0 &&
+    remaining('player2').length === 0;
+  let firstFinishedPlayer = state.firstFinishedPlayer;
+  if (!firstFinishedPlayer) {
+    if (remaining(current).length === 0) firstFinishedPlayer = current;
+    else if (remaining(opponent).length === 0) firstFinishedPlayer = opponent;
+  }
+  const patch: Partial<GameState> = {
+    firstFinishedPlayer,
+    currentPlayer: bothDone ? current : nextPlayer,
+    phase: bothDone ? 'whirlwindMovement' : 'activation',
+    poisonClouds: bothDone ? [] : state.poisonClouds,
+    smokeCharges: bothDone ? [] : state.smokeCharges,
+    whirlwindMovement: bothDone
+      ? createWhirlwindMovementState({
+          whirlwinds: state.whirlwinds,
+          scenario: state.scenario,
+          initiativeWinner: state.initiativeWinner,
+          firstFinishedPlayer,
+          currentPlayer: current,
+        })
+      : null,
+  };
+  return { nextPlayer, bothDone, patch };
+}
+
 
 /** Посадка «Удар с небес» не может занять Укрытие даже частично. */
 const airdropLandingAllowed = (
@@ -4414,7 +4505,7 @@ export type GameState = {
   confirmMulLink: (candidateId: string) => void;
   /** Резерв: выставление миниатюры из Резерва при её Активации. */
   activateFromReserve: (unitId: string, hex: HexCoord) => boolean;
-  /** «Высокий Полёт»: активироваться, но не выставляться на поле. */
+  /** Завершить Активацию в Резерве, если безопасного выхода нет или разрешает Высокий Полёт. */
   skipReserveDeployment: (unitId: string) => boolean;
 
   advancePhase: () => void;
@@ -5388,7 +5479,10 @@ const placeReserveGroupMembers = (args: {
 
   for (const member of members) {
     const currentState = { ...state, units };
-    const anchors = reservePlacementAnchors(currentState, member);
+    const available = reserveCandidates(currentState, member).filter(anchor =>
+      !linked || minHexDistanceBetween(footprintAt(member, anchor, state.hexsonCenters), leaderFootprint) <= 1,
+    );
+    const { anchors } = prioritizeSafeAnchors(currentState, member, available);
     const candidate = anchors
       .map(anchor => ({
         anchor,
@@ -5398,10 +5492,7 @@ const placeReserveGroupMembers = (args: {
           state.hexsonCenters,
           member.orientation,
         ),
-      }))
-      .filter(({ footprint }) =>
-        linked ? minHexDistanceBetween(footprint, leaderFootprint) <= 1 : true,
-      )[0];
+      }))[0];
 
     if (!candidate) {
       return {
@@ -20142,7 +20233,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const unit = state.units.find(item => item.id === unitId);
-    if (!unit || !unit.reserve) return false;
+    if (!unit?.reserve || unit.activated || unit.dead || unit.hp <= 0 || state.matchFinished) return false;
     if (unit.linkRole === 'member') {
       const leader = linkedGroupLeader(state.units, unit);
       if (leader && leader.hp > 0 && !leader.dead) {
@@ -20173,20 +20264,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const zone = state.deploymentZones.find(item => item.player === unit.player);
     const footprint = footprintAt(unit, hex, state.hexsonCenters);
     const options = reservePlacementAnchors(state, unit);
-    if (options.length === 0) {
-      set({
-        units: state.units.map(item =>
-          item.id === unit.id ? { ...item, activated: true } : item,
-        ),
-      });
-      addLogs([
-        {
-          text: `«${unit.name}» в Резерве: в Зоне Расстановки нет ни одного свободного Гекса/Гексона — Активация заканчивается.`,
-          step: 'Резерв',
-        },
-      ]);
-      return true;
-    }
+    if (options.length === 0) return get().skipReserveDeployment(unitId);
     if (!footprint.hexes.every(inBounds)) {
       log('След Миниатюры выходит за пределы поля.', 'Шаг 3');
       return false;
@@ -20224,7 +20302,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (!options.some(anchor => hexKey(anchor) === hexKey(footprint.anchor))) {
       log(
-        'Этот Гекс/Гексон занят, находится под Объёмным Ландшафтом или вне Зоны Расстановки.',
+        'Выберите доступное место в зоне выхода. Если есть безопасный вариант, выход на опасный ландшафт запрещён.',
         'Резерв',
       );
       return false;
@@ -20257,29 +20335,17 @@ export const useGameStore = create<GameState>((set, get) => ({
         : item,
     );
     let stats = state.stats;
-    const reserveTerrain = terrainAt(state.terrain, footprint.anchor);
-    const reserveHazardCovered = Boolean(
-      reserveTerrain &&
-        isHazardTerrain(reserveTerrain.type) &&
-        whirlwindCoversHazardAt(state, footprint.anchor),
+    const contact = footprintHazardContacts(state, unit, footprint.anchor).find(
+      item => !whirlwindCoversHazardAt(state, item.hex),
     );
-    const hazardsTriggered =
-      reserveTerrain &&
-      isHazardTerrain(reserveTerrain.type) &&
-      !reserveHazardCovered
-        ? [reserveTerrain.type]
-        : [];
+    const reserveTerrain = flightLevel(unit) === 0 ? contact?.terrain : undefined;
+    const hazardsTriggered = reserveTerrain ? [reserveTerrain.type] : [];
     const reserveHazardLogs: string[] = [];
 
-    // Шаг 2 для Резерва: выставленная миниатюра сразу попадает на ландшафт.
-    if (
-      reserveTerrain &&
-      isHazardTerrain(reserveTerrain.type) &&
-      !reserveHazardCovered
-    ) {
+    if (reserveTerrain && contact) {
       const entering = units.find(item => item.id === unitId);
       if (entering) {
-        const effect = applyHazardEffect({ ...state, units }, entering, reserveTerrain);
+        const effect = applyHazardEffect({ ...state, units }, entering, reserveTerrain, contact.hex);
         reserveHazardLogs.push(...effect.logs);
         if (effect.died) {
           const result = damageUnit(
@@ -20310,6 +20376,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           { ...state, units, stats },
           effect.unit,
           reserveTerrain,
+          contact.hex,
         );
         if (hazardAttack) {
           units = hazardAttack.units;
@@ -20430,23 +20497,33 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
     const unit = state.units.find(item => item.id === unitId);
-    if (!unit || !unit.reserve || unit.dead || unit.hp <= 0) return false;
-    if (unit.player !== state.currentPlayer) return false;
-    if (!hasHighFlight(unit)) {
-      log(
-        'Не выставляться при Активации может только миниатюра с «Высоким Полётом».',
-        'Резерв',
-      );
+    if (!unit?.reserve || unit.dead || unit.hp <= 0 || unit.activated || state.matchFinished) return false;
+    if (unit.player !== state.currentPlayer || state.ethereal.context ||
+        state.pendingWhirlwindDomain || state.pendingFaithAction || state.pendingSurface) return false;
+    if (unit.linkRole === 'member') {
+      const leader = linkedGroupLeader(state.units, unit);
+      if (leader && !leader.dead && leader.hp > 0) return false;
+    }
+    const { anchors, canSkip } = reservePlacementOptions(state, unit);
+    if (!canSkip) {
+      log('Есть безопасное место — миниатюра обязана выйти из Резерва.', 'Резерв');
       return false;
     }
     if (state.activeUnitId) {
       log('Сначала завершите текущую Активацию.', 'Резерв');
       return false;
     }
+    const units = state.units.map(item =>
+      item.id === unit.id || (unit.linkRole === 'leader' && unit.linkGroupId &&
+        item.player === unit.player && item.linkGroupId === unit.linkGroupId && item.reserve && item.linkRole === 'member')
+        ? { ...item, activated: true, timeMarkers: 0 }
+        : item,
+    );
+    const { patch } = activationHandoff(state, units, unit.player, false);
     set({
-      units: state.units.map(item =>
-        item.id === unit.id ? { ...item, activated: true } : item,
-      ),
+      ...patch,
+      units,
+      pendingActivationGroupId: null,
       activeUnitId: null,
       activation: null,
       reachable: [],
@@ -20454,10 +20531,11 @@ export const useGameStore = create<GameState>((set, get) => ({
         request => request.payload?.purpose !== 'reserveHex',
       ),
     });
-    log(
-      `«${unit.name}» с «Высоким Полётом» остаётся в Резерве и пропускает эту Активацию.`,
-      'Резерв',
-    );
+    get().dispatchGameEvent({ type: 'activationEnd', turn: state.turn, unitId, player: unit.player });
+    set({ cardEffects: expireCardEffects(get().cardEffects, 'activation') });
+    const reason = !anchors.length ? 'нет свободного места'
+      : hasHighFlight(unit) ? 'Высокий Полёт' : 'все места опасны';
+    log(`«${unit.name}» остаётся в Резерве (${reason}). Активация завершена.`, 'Резерв');
     return true;
   },
 
@@ -39289,22 +39367,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     });
 
-    // В Фазе IV активируются и миниатюры на поле, и миниатюры в Резерве.
-    // Помощник без живого Лидера остаётся в очереди: он активируется сам,
-    // а не пропускает Ход и не блокирует Фазу IV.
-    const remaining = (player: PlayerId) =>
-      units.filter(
-        item =>
-          item.player === player &&
-          !item.isItem &&
-          (item.deployed || item.reserve || item.airborne) &&
-          item.hp > 0 &&
-          !item.dead &&
-          !item.activated,
-      );
-
     const current = activation.owner ?? state.currentPlayer;
-    const opponent = otherPlayer(current);
     const completedGroupUnit =
       units.find(item => item.id === activation.unitId) ??
       state.units.find(item => item.id === activation.unitId);
@@ -39341,35 +39404,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       }));
     }
 
-    const reconnaissance = state.cardEffects.some(
-      effect =>
-        effect.cardSlug === 'reconnaissance' &&
-        effect.trigger === 'activationEnd' &&
-        effect.player === opponent,
-    );
-
-    let nextPlayer = current;
-    if (groupPending) nextPlayer = current;
-    else if (remaining(opponent).length > 0) nextPlayer = opponent;
-    else if (remaining(current).length === 0) nextPlayer = opponent;
-    // «Разведка» возвращает очередь Активации действующему игроку.
-    if (reconnaissance && remaining(current).length > 0) nextPlayer = current;
-
-    const bothDone =
-      !groupPending &&
-      remaining('player1').length === 0 &&
-      remaining('player2').length === 0;
-    let firstFinishedPlayer = state.firstFinishedPlayer;
-    if (!firstFinishedPlayer) {
-      if (remaining(current).length === 0) firstFinishedPlayer = current;
-      else if (remaining(opponent).length === 0) firstFinishedPlayer = opponent;
-    }
+    const { nextPlayer, bothDone, patch } = activationHandoff(state, units, current, groupPending);
     const activationDomain = state.whirlwindDomainOverride;
 
     set({
       units,
       stats,
-      firstFinishedPlayer,
+      ...patch,
       pendingActivationGroupId: groupPending ? completedGroupId : null,
       scenarioMarkers: syncScenarioMarkers(
         state.scenarioMarkers,
@@ -39393,19 +39434,6 @@ export const useGameStore = create<GameState>((set, get) => ({
           request.payload?.purpose !== 'moveDestination',
       ),
       cardEffects,
-      currentPlayer: bothDone ? current : nextPlayer,
-      phase: bothDone ? 'whirlwindMovement' : 'activation',
-      poisonClouds: bothDone ? [] : state.poisonClouds,
-      smokeCharges: bothDone ? [] : state.smokeCharges,
-      whirlwindMovement: bothDone
-        ? createWhirlwindMovementState({
-            whirlwinds: state.whirlwinds,
-            scenario: state.scenario,
-            initiativeWinner: state.initiativeWinner,
-            firstFinishedPlayer,
-            currentPlayer: current,
-          })
-        : null,
     });
 
     get().dispatchGameEvent({

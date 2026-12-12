@@ -6,7 +6,7 @@ import {
   fitsInDeploymentZone,
   investigateReaches,
   pendingLinkedDeploymentIds,
-  reservePlacementAnchors,
+  reservePlacementOptions,
   sealSacrificeCandidatesFor,
   secondaryTargetCandidates,
   specialActionAvailable,
@@ -365,35 +365,15 @@ export const commandsForPrompt = (
           unitId: unit.id,
         })),
         ...fromReserve.flatMap(unit => {
-          const anchors = isHighFlight(unit)
-            ? reservePlacementAnchors(state, unit)
-            : deploymentPlacements(state, unit)
-                .filter(
-                  placement =>
-                    placement.orientation === (unit.orientation ?? 0),
-                )
-                .map(placement => placement.hex);
-          const seen = new Set<string>();
-          return anchors
-            .filter(hex => {
-              const key = hexKey(hex);
-              if (seen.has(key)) return false;
-              seen.add(key);
-              return true;
-            })
-            .slice(0, 40)
-            .map(hex => ({
-              type: 'activateFromReserve' as const,
-              unitId: unit.id,
-              hex,
-            }));
-        }),
-        ...fromReserve
-          .filter(isHighFlight)
-          .map(unit => ({
-            type: 'skipReserveDeployment' as const,
+          const { anchors, canSkip } = reservePlacementOptions(state, unit);
+          const choices: AgentCommand[] = anchors.slice(0, 40).map(hex => ({
+            type: 'activateFromReserve',
             unitId: unit.id,
-          })),
+            hex,
+          }));
+          if (canSkip) choices.push({ type: 'skipReserveDeployment', unitId: unit.id });
+          return choices;
+        }),
       ];
       return commands.length > 0
         ? commands

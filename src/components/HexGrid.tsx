@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import { ARTIFACT_NAME, attackForecastFor, attackForecastForTarget, autoMovePathFor, canSeeInState, movePathOptionsFor, pendingLinkedDeploymentIds, reservePlacementAnchors, useGameStore } from '../store/gameStore';
+import { ARTIFACT_NAME, attackForecastFor, attackForecastForTarget, autoMovePathFor, canSeeInState, movePathOptionsFor, pendingLinkedDeploymentIds, reservePlacementOptions, useGameStore } from '../store/gameStore';
 import { hasAbility } from '../lib/abilities';
 import { promptFor } from '../agent/prompts';
 import { deploymentPlacements } from '../agent/legal';
@@ -3766,61 +3766,67 @@ const HexGrid = () => {
           }}
         >
           <div style={{ fontWeight: 'bold', marginBottom: 6 }}>Резерв</div>
-          {reserveUnits.map(item => (
-            <div key={item.id} style={{ marginBottom: 6 }}>
-              <button
-                type="button"
-                onClick={() => {
-                  const options = reservePlacementAnchors(gameState, item);
-                  openSelection({
-                    kind: 'hex',
-                    title: `Резерв: выставьте «${item.name}»`,
-                    required: true,
-                    options: options.map(hex => ({
-                      id: hexKey(hex),
-                      label: `${hex.q},${hex.r}`,
-                    })),
-                    payload: { purpose: 'reserveHex', unitId: item.id },
-                  });
-                }}
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  textAlign: 'left',
-                  marginBottom: 4,
-                  padding: '6px 8px',
-                  borderRadius: 6,
-                  border: '1px solid #3a4a5d',
-                  background: '#1a2632',
-                  color: '#dbeafe',
-                  cursor: 'pointer',
-                  fontSize: 12,
-                }}
-              >
-                {item.name}
-              </button>
-              {hasAbility(item, 'ВЫСОКИЙ ПОЛЕТ') && (
+          {reserveUnits.map(item => {
+            const { anchors: options, canSkip } = reservePlacementOptions(gameState, item);
+            return (
+              <div key={item.id} style={{ marginBottom: 6 }}>
                 <button
                   type="button"
-                  onClick={() => skipReserveDeployment(item.id)}
+                  onClick={() => {
+                    if (!options.length) {
+                      skipReserveDeployment(item.id);
+                      return;
+                    }
+                    openSelection({
+                      kind: 'hex',
+                      title: `Резерв: выставьте «${item.name}»`,
+                      required: true,
+                      options: options.map(hex => ({
+                        id: hexKey(hex),
+                        label: `${hex.q},${hex.r}`,
+                      })),
+                      payload: { purpose: 'reserveHex', unitId: item.id },
+                    });
+                  }}
                   style={{
                     display: 'block',
                     width: '100%',
                     textAlign: 'left',
-                    padding: '5px 8px',
+                    marginBottom: 4,
+                    padding: '6px 8px',
                     borderRadius: 6,
-                    border: '1px solid #6a5a3a',
-                    background: '#3a2f1f',
-                    color: '#f0d9a0',
+                    border: '1px solid #3a4a5d',
+                    background: '#1a2632',
+                    color: '#dbeafe',
                     cursor: 'pointer',
-                    fontSize: 11,
+                    fontSize: 12,
                   }}
                 >
-                  Остаться в Резерве
+                  {item.name}{!options.length && ' — нет места, завершить активацию'}
                 </button>
-              )}
-            </div>
-          ))}
+                {canSkip && options.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => skipReserveDeployment(item.id)}
+                    style={{
+                      display: 'block',
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '5px 8px',
+                      borderRadius: 6,
+                      border: '1px solid #6a5a3a',
+                      background: '#3a2f1f',
+                      color: '#f0d9a0',
+                      cursor: 'pointer',
+                      fontSize: 11,
+                    }}
+                  >
+                    Остаться в Резерве
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -3841,7 +3847,7 @@ const HexGrid = () => {
           {reserveUnit && hasAbility(reserveUnit, 'ВЫСОКИЙ ПОЛЕТ')
             ? 'Кликните гекс в пределах 3 Гексонов от своей Зоны, чтобы выставить миниатюру.'
             : 'Кликните гекс в своей зоне, чтобы ввести миниатюру из Резерва.'}
-          {reserveUnit && hasAbility(reserveUnit, 'ВЫСОКИЙ ПОЛЕТ') && (
+          {reserveUnit && reservePlacementOptions(gameState, reserveUnit).canSkip && (
             <button
               type="button"
               onClick={() => skipReserveDeployment(reserveUnit.id)}
