@@ -370,6 +370,13 @@ if (!tileNames().includes('Встречный выстрел')) {
 // Реакционный выстрел должен сразу нанести урон атакующему и активировать стрелка.
 defender = prepare();
 Math.random = () => 0;
+store.setState({
+  scenario: 'rescue',
+  scenarioMarkers: [{
+    id: 'held', kind: 'prisoner', position: secondaryHex, owner: 'player1',
+    carrierUnitId: secondaryBase.id, hp: 3, maxHp: 3, defense: 0,
+  }],
+});
 store.getState().declareReaction(defender.id, 'action', counterShot.id);
 let state = store.getState();
 let defenderAfter = state.units.find(unit => unit.id === defender.id)!;
@@ -386,6 +393,54 @@ if (secondaryAfter.hp >= 10) {
 if (!state.logs.some(entry => entry.text.includes('вторичная цель'))) {
   throw new Error('Нет записи о вторичной цели');
 }
+
+assert.equal(state.scenarioMarkers.length, 0);
+assert.equal(state.stats[defender.player].prisonersKilled, 1);
+
+// Иммунитет носителя не защищает отдельную цель в том же гексе.
+defender = prepare();
+store.setState({
+  units: store.getState().units.map(u => u.id === secondaryBase.id
+    ? { ...u, damageImmunities: ['physical'] } : u),
+  scenario: 'rescue',
+  scenarioMarkers: [{
+    id: 'second', kind: 'prisoner', position: secondaryHex, owner: 'player1',
+    carrierUnitId: secondaryBase.id, hp: 10, maxHp: 10, defense: 0,
+  }],
+});
+store.getState().declareReaction(defender.id, 'action', counterShot.id);
+state = store.getState();
+assert.equal(state.units.find(u => u.id === secondaryBase.id)?.hp, 10);
+assert.equal(state.scenarioMarkers[0].hp, secondaryAfter.hp);
+// Защита Связанного Маркера после общей атаки. Соседний союзник
+// уже получил свой урон, реакцию нельзя оплатить повторно.
+defender = prepare();
+const field = { ...mappedCounterShot, area: 'field' as const };
+store.setState({
+  scenario: 'otraaksHarvest',
+  units: store.getState().units.map(u => u.id === defender.id
+    ? { ...u, attackTiles: [field] }
+    : u.id === secondaryBase.id ? { ...u, faithDomains: ['torgvar'], defensePool: { defense: 1, agility: 0 } } : u),
+  scenarioMarkers: [{
+    id: 'guard', kind: 'bound', homeOwner: 'player1', owner: 'player1',
+    position: captainHex, carrierUnitId: null, hp: 3, maxHp: 3, defense: 0,
+  }],
+});
+const faithBefore = store.getState().faithMarkers.player1;
+store.getState().declareReaction(defender.id, 'action', field.id);
+state = store.getState();
+assert.equal(state.pendingAbilityChoice?.id, 'markerGuard');
+assert.equal(state.pendingAbilityChoice.player, 'player1');
+assert.ok(state.pendingAbilityChoice.options.some(o => o.id === attackerBase.id));
+assert.equal(state.faithMarkers.player1, faithBefore + 1);
+assert.equal(state.units.find(u => u.id === defender.id)?.timeMarkers, 0);
+state.resolveAbilityChoice(attackerBase.id);
+state = store.getState();
+assert.equal(state.pendingAbilityChoice, null);
+assert.equal(state.scenarioMarkers[0].hp, 3);
+assert.equal(state.units.find(u => u.id === attackerBase.id)?.hp, 0);
+assert.equal(state.activeUnitId, null);
+store.setState({ scenarioMarkers: [], scenario: 'meetingEngagement' });
 
 // Защита добавляет кубики и активирует защитника.
 defender = prepare();

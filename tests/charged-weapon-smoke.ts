@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {
   createEmptySelection,
   expandUnitsForBattle,
@@ -109,6 +110,7 @@ store.setState({
   pendingRampageCancel: null,
   selectionStack: [], logs: [], matchFinished: false,
 });
+const beforeCharge = store.getState();
 const random = Math.random;
 Math.random = () => 0.1;
 try {
@@ -125,5 +127,46 @@ if (!state.logs.some(entry => entry.text.includes('Заряженное оруж
 }
 if (targetAfter.hp >= 10) {
   throw new Error('Заряженное оружие не нанесло урон');
+}
+// Пленник и союзник рядом с основной целью. Выбор сохраняет первый бросок.
+store.setState({
+  ...beforeCharge,
+  scenario: 'rescue',
+  scenarioMarkers: [{
+    id: 'charge', kind: 'prisoner', position: attackerHex,
+    carrierUnitId: attacker.id, owner: 'player1', hp: 1, maxHp: 1, defense: 0,
+  }],
+});
+try {
+  Math.random = () => 0.25;
+  store.getState().finishStep11();
+  const choice = store.getState().pendingAbilityChoice;
+  assert.equal(choice?.id, 'chainTarget');
+  assert.equal(choice.player, attacker.player);
+  assert.ok(choice.options.some(o => o.id === attacker.id));
+  assert.ok(choice.options.some(o => o.id === 'marker-unit-charge'));
+  assert.equal(store.getState().pendingStep11, null);
+  store.getState().finishStep11();
+  store.setState({ pendingAbilityChoice: JSON.parse(JSON.stringify(choice)) });
+  Math.random = () => 0.9;
+  store.getState().resolveAbilityChoice('marker-unit-charge');
+  const missed = store.getState();
+  assert.equal(missed.units.find(u => u.id === target.id)?.hp, 6);
+  assert.equal(missed.scenarioMarkers[0].hp, 1);
+  assert.equal(missed.activation?.usage.timeSpent, 1);
+
+  store.setState({ ...beforeCharge, scenario: 'rescue', scenarioMarkers: missed.scenarioMarkers });
+  Math.random = () => 0.25;
+  store.getState().finishStep11();
+  store.getState().resolveAbilityChoice('marker-unit-charge');
+  const hit = store.getState();
+  assert.equal(hit.pendingAbilityChoice, null);
+  assert.equal(hit.pendingStep11, null);
+  assert.equal(hit.scenarioMarkers.length, 0);
+  assert.equal(hit.stats.player1.prisonersKilled, 1);
+  assert.equal(hit.units.find(u => u.id === attacker.id)?.hp, attacker.hp);
+  assert.equal(hit.activation?.usage.timeSpent, 1);
+} finally {
+  Math.random = random;
 }
 console.log('OK charged weapon');

@@ -327,6 +327,11 @@ const runChargedWeapon = (
   Math.random = () => 0.1;
   try {
     store.getState().finishStep11();
+    const choice = store.getState().pendingAbilityChoice;
+    if (choice?.id === 'chainTarget') {
+      if (!choice.options.some(o => o.id === attackerId)) throw new Error('В цепи нет атакующего');
+      store.getState().resolveAbilityChoice(attackerId);
+    }
   } finally {
     Math.random = random;
   }
@@ -341,6 +346,11 @@ const runChargedWeapon = (
 const taggedAdjacent = runChargedWeapon(tagged.id, null, secondNeighborHex);
 if (!taggedAdjacent.charged || taggedAdjacent.targetAfter.hp >= 10) {
   throw new Error('«Заряженное оружие» не сработало у союзника с меткой в 1 Гексе');
+}
+
+if (taggedAdjacent.state.units.find(unit => unit.id === tagged.id)!.hp >= tagged.hp ||
+    taggedAdjacent.state.units.find(unit => unit.id === plain.id)!.hp !== plain.hp) {
+  throw new Error('Вторая цель цепи должна соответствовать выбору игрока');
 }
 
 const plainAdjacent = runChargedWeapon(plain.id, null, secondNeighborHex);
