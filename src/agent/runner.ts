@@ -72,6 +72,8 @@ const PROACTIVE_GOD_CARD_VALUE: Record<string, number> = {
 };
 
 export type AgentRunnerConfig = {
+  /** Подмена политики для сравнения версий при одинаковом движке. */
+  policies?: Partial<Record<PlayerId, AgentPolicy>>;
   controllers: Record<PlayerId, ControllerConfig>;
   /** Максимум шагов одного запуска; защита от бесконечного цикла. */
   maxSteps?: number;
@@ -126,6 +128,7 @@ export class AgentRunner {
       if (controller.kind !== 'bot') {
         return () => null;
       }
+      if (config.policies?.[player]) return config.policies[player];
       return controller.difficulty === 'easy'
         ? createRandomPolicy(controller.seed)
         : createHeuristicPolicy(

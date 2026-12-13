@@ -1,5 +1,5 @@
 import {
-  autoMovePathFor, canPerformFreeAttack, counterOptionsFor, freeAttackChoicesFor,
+  MAX_TURNS, autoMovePathFor, canPerformFreeAttack, counterOptionsFor, freeAttackChoicesFor,
   specialActionAvailable, type GameState,
 } from '../store/gameStore';
 import {
@@ -8,7 +8,7 @@ import {
 import { movementProfile, footprintHazardContacts } from '../lib/movementRules';
 import { effectiveMovement, effectiveRunMovement } from '../lib/stateMarkers';
 import { actionById, actionsFor, checkActionLegality } from '../lib/actions';
-import { hexDistance, hexKey } from '../lib/hex';
+import { hexDistance, hexKey, hexNeighbors, hexsonNeighbors } from '../lib/hex';
 import {
   anchorPathBetween, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
 } from '../lib/footprint';
@@ -108,6 +108,17 @@ export const threatAt = (
   ...args: Parameters<typeof positionRisk>
 ): number => positionRisk(...args).threat;
 
+// В начале партии не жертвуем материалом ради небольшого отставания.
+export const riskWeight = (lead: number, turnsLeft: number) => {
+  const urgency = turnsLeft <= 1 ? 1 : turnsLeft === 2 ? 0.6 : 0.15;
+  return 1 + Math.max(-1, Math.min(1, lead / 2)) * urgency * 0.45;
+};
+
+export const lossWeightFor = (state: GameState, player: PlayerId) => {
+  const vp = scoreMatch(state.scenario, state.stats);
+  return riskWeight(vp[player] - vp[other(player)], MAX_TURNS - state.turn + 1);
+};
+
 export type BattlePlanMode = 'pressure' | 'objective' | 'defend';
 export type BattlePlan = {
   mode: BattlePlanMode;
@@ -127,7 +138,7 @@ export const battlePlanFor = (
   const score = scoreMatch(state.scenario, state.stats);
   const ownVp = score[player] ?? 0;
   const opponentVp = score[other(player)] ?? 0;
-  const remainingTurns = Math.max(0, 6 - state.turn + 1);
+  const remainingTurns = Math.max(0, MAX_TURNS - state.turn + 1);
   const enemy = enemyProfileFor(state, player);
   const ownLeader = state.units.some(
     unit => unit.player === player && unit.isLeader && alive(unit),
@@ -255,6 +266,54 @@ const availableAttacks = (state: GameState, unit: Unit) => {
     checkActionLegality(actor, tile, usage).allowed,
   );
   return { actor, tiles, active, actions, usage };
+};
+
+type FieldCell = {
+  threat: number;
+  attackers: number;
+  exits: number;
+  nextAttack: number;
+  score: number;
+};
+
+// Ленивый расчёт только для рассматриваемых клеток. После смены состояния
+// маршруты, угрозы и доступные атаки вычисляются заново.
+const fields = new WeakMap<GameState, Map<Unit, Map<string, FieldCell>>>();
+export const fieldCell = (state: GameState, actor: Unit, to: HexCoord): FieldCell => {
+  let units = fields.get(state);
+  if (!units) fields.set(state, units = new Map());
+  let cells = units.get(actor);
+  if (!cells) units.set(actor, cells = new Map());
+  const key = hexKey(to);
+  const known = cells.get(key);
+  if (known) return known;
+  const { threat, attackers } = positionRisk(state, actor.player, actor, to);
+  const moved = { ...actor, position: to };
+  const path = movementProfile(state, moved);
+  const neighbors = path.step === 'hexson' ? hexsonNeighbors(to) : hexNeighbors(to);
+  const exits = neighbors.filter(h => path.isAnchor(h) && path.canPass(h) && path.canStop(h)).length;
+  let nextAttack = 0;
+  if (state.turn < MAX_TURNS) {
+    // Не переносим использованные действия текущей активации на следующий ход.
+    const fresh = { ...moved, timeMarkers: 0, activated: false };
+    fresh.timeMarkers = activationBudget(fresh);
+    const usage = { actionIds: [], attackUsed: false, timeSpent: 0 };
+    for (const tile of fresh.attackTiles) {
+      if (tile.reaction || !checkActionLegality(fresh, tile, usage).allowed) continue;
+      for (const enemy of state.units) {
+        if (enemy.player === actor.player || enemy.isItem || !alive(enemy)) continue;
+        const { kill, dealt } = forecast(attackLaw(state, fresh, enemy, tile), enemy.hp);
+        nextAttack = Math.max(nextAttack, Math.min(1, dealt / 4) + kill);
+      }
+    }
+  }
+  const weight = lossWeightFor(state, actor.player);
+  const trap = threat > 0 && actor.canStep ? Math.max(0, 3 - exits) * 0.45 : 0;
+  const focus = Math.min(2, Math.max(0, attackers - 1) * threat / Math.max(1, actor.hp));
+  const score = nextAttack * 0.65 - weight * (trap + focus);
+  const cell = { threat, attackers, exits, nextAttack, score };
+  cells.set(key, cell);
+  return cell;
 };
 
 const firePlans = new WeakMap<GameState, Map<PlayerId, FirePlan | null>>();
@@ -673,6 +732,7 @@ type Combination = {
   first: Strike;
   reply?: Pick<Strike, 'actor' | 'target' | 'damage'>;
   next?: Strike;
+  secondReply?: Pick<Strike, 'actor' | 'target' | 'damage'>;
   value: number;
   /** Выигрыш относительно другого первого бойца или другой цели в текущей активации. */
   advantage: number;
@@ -709,6 +769,19 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
       actor: enemy, target, source: actor, damage: enemyThreat(state, actor, target),
     }));
   });
+  const lossWeight = lossWeightFor(state, player);
+  // Считаем угрозу после Шага только один раз для пары враг/позиция.
+  const projected = new Map<string, number>();
+  const incoming = (reply: typeof replies[number], hit: Strike) => {
+    if (!hit.move || reply.target !== hit.actor) return reply.damage;
+    const key = [reply.actor.id, hit.actor.id, hexKey(hit.move.to)].join(':');
+    let value = projected.get(key);
+    if (value === undefined) {
+      value = enemyThreat(state, reply.source, { ...hit.actor, position: hit.move.to });
+      projected.set(key, value);
+    }
+    return value;
+  };
   const openings = new Map<Unit, Combination>();
   for (const first of attacks) {
     if (state.activation && first.actor.id !== state.activation.unitId) continue;
@@ -743,14 +816,14 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
         }
       }
       const score = extra - (hit.move ? 0.4 : 0) -
-        tradeValue(hit.actor, risk);
+        lossWeight * tradeValue(hit.actor, risk);
       const actor = first.prepared ? first.target : hit.actor;
       if (score > (choices.get(actor)?.score ?? 0)) choices.set(actor, { hit: { ...hit, actor, damage, law, risk }, score });
     }
     const [main, backup] = [...choices.values()].sort((a, b) => b.score - a.score);
     if (first.support && !main) continue;
     const opening = (first.support ? first.healing ?? 0 : firstValue) -
-      (first.move ? 0.4 : 0) - tradeValue(first.actor, first.risk ?? 0) +
+      (first.move ? 0.4 : 0) - lossWeight * tradeValue(first.actor, first.risk ?? 0) +
       (first.benefit ?? 0) - (first.cost ?? 0) * 0.4;
     const line: Combination = {
       first, next: main?.hit, value: opening + 0.8 * (main?.score ?? 0), advantage: 0,
@@ -758,8 +831,7 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
     for (const reply of grouped || immediate ? [] : replies) {
       const responseChance = reply.actor === first.target ? survival : 1;
       if (responseChance < 1e-9) continue;
-      const damage = moved && reply.target === first.actor
-        ? enemyThreat(state, reply.source, moved) : reply.damage;
+      const damage = incoming(reply, first);
       if (damage <= 0) continue;
       const hp = reply.target.hp + (reply.target === first.target ? first.healing ?? 0 : 0);
       const lost = damage >= hp;
@@ -769,15 +841,38 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
       const refund = (hit: Strike, counter: number) => counter ?
         tradeValue(hit.actor, hit.risk ?? 0) -
         tradeValue(hit.actor, (hit.risk ?? 0) - counterWeight * counter) : 0;
-      const onReply = opening + refund(first, skippedCounter) +
-        0.8 * ((next?.score ?? 0) + (next ? refund(next.hit, skippedNext) : 0)) -
-        tradeValue(reply.target, damage, hp) + Number(lost && reply.target === first.actor);
+      // Второй ответ происходит после продолжения союзника. Исключаем уже
+      // активированного врага и учитываем урон обеих сторон в первой паре.
+      let follow: Combination['secondReply'];
+      let danger = 0;
+      if (next) for (const second of replies) {
+        if (second.actor === reply.actor || first.counters?.has(second.actor.id) ||
+            next.hit.counters?.has(second.actor.id)) continue;
+        const remaining = second.target === reply.target ? hp - damage :
+          second.target.hp + (second.target === first.target ? first.healing ?? 0 : 0);
+        if (remaining <= 0) continue;
+        const harm = incoming(second, second.target === next.hit.actor ? next.hit : first);
+        if (harm <= 0) continue;
+        const prior = second.actor === first.target ? initial : miss;
+        const hits = second.actor === next.hit.target ? combineDamage(prior, next.hit.law ?? miss) : prior;
+        const chance = 1 - forecast(hits, second.actor.hp).kill;
+        const cost = chance * tradeValue(second.target, harm, remaining);
+        if (cost > danger) {
+          danger = cost;
+          follow = { actor: second.actor, target: second.target, damage: harm };
+        }
+      }
+      const onReply = opening + lossWeight * refund(first, skippedCounter) +
+        0.8 * ((next?.score ?? 0) + (next ? lossWeight * refund(next.hit, skippedNext) : 0)) -
+        lossWeight * (tradeValue(reply.target, damage, hp) + 0.45 * danger) +
+        Number(lost && reply.target === first.actor);
       const noReply = opening + 0.8 * (main?.score ?? 0);
       const value = noReply + responseChance * (onReply - noReply);
       if (value < line.value) {
         line.value = value;
         // В описании показываем наиболее вероятную ветку.
         line.reply = responseChance >= 0.5 ? { actor: reply.actor, target: reply.target, damage } : undefined;
+        line.secondReply = responseChance >= 0.5 ? follow : undefined;
         line.next = responseChance >= 0.5 ? next?.hit : main?.hit;
       }
     }

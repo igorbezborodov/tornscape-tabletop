@@ -8,6 +8,10 @@
  * Сравнивает эвристические профили на одинаковых сидах. Стороны меняются
  * местами, чтобы первое преимущество не искажало результат.
  */
+import { appendFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { scoreMatch } from '../src/lib/scenarios';
+import type { createHeuristicPolicy } from '../src/agent/policy/heuristic';
 import { AgentRunner } from '../src/agent/runner';
 import { createSeededRandom } from '../src/agent/policy/random';
 import type {
@@ -30,7 +34,13 @@ const readStringArg = (name: string, fallback: string): string => {
   const index = args.indexOf(`--${name}`);
   return index >= 0 ? (args[index + 1] ?? fallback) : fallback;
 };
-const games = Math.max(1, readArg('games', 20));
+// --tournament --pairs 10 --seed 1 --report results.jsonl
+// --baseline путь к policy/heuristic.ts из сравниваемой версии (один движок).
+const tournament = args.includes('--tournament');
+const report = readStringArg('report', '');
+const baselinePath = readStringArg('baseline', '');
+const games = tournament ? 2 * Math.max(1, Math.floor(readArg('pairs', 5))) :
+  Math.max(1, readArg('games', 20));
 const baseSeed = readArg('seed', 1);
 const matchupFilter = readStringArg('matchup', '').toLowerCase();
 const rosterFilter = readStringArg('roster', '').toLowerCase();
@@ -189,6 +199,7 @@ type Matchup = {
   name: string;
   a: BotControllerBase;
   b: BotControllerBase;
+  shooters?: number;
   roster?: 'duel' | 'tactical' | 'big' | 'huge';
   hazard?: HazardTerrainChoice;
 };
@@ -239,7 +250,7 @@ const matchups: Matchup[] = [
   },
 ];
 
-const run = (matchup: Matchup): MatchupResult => {
+const run = (matchup: Matchup, baseline?: typeof createHeuristicPolicy): MatchupResult => {
   const result: MatchupResult = {
     name:
       scenarioFilter || hazardFilter
@@ -252,11 +263,13 @@ const run = (matchup: Matchup): MatchupResult => {
     steps: 0,
   };
   for (let index = 0; index < games; index += 1) {
-    const seed = baseSeed + index * 1013;
+    const seed = baseSeed + (tournament ? Math.floor(index / 2) : index) * 1013;
     const originalRandom = Math.random;
     Math.random = createSeededRandom(seed);
     try {
-      const buildRoster =
+      const buildRoster = matchup.shooters !== undefined
+        ? (tag: string) => tacticalRoster(tag).map((u, i) => i === 0 ? u :
+          unit(u.id, u.name, false, i <= matchup.shooters! ? 'ranged' : 'melee')) :
         matchup.roster === 'huge'
           ? hugeRoster
           : matchup.roster === 'big'
@@ -274,7 +287,25 @@ const run = (matchup: Matchup): MatchupResult => {
         });
       const aFirst = index % 2 === 0;
       const trace: string[] | null = index === traceGame ? [] : null;
+      const bSide = aFirst ? 'player2' : 'player1';
+      const recent: unknown[] = [];
+      const history: { turn: number; vp: number; material: number; recent: unknown[]; casualties: string[] }[] = [];
+      const record = (board: ReturnType<typeof useGameStore.getState>) => {
+        if (!report) return;
+        const score = scoreMatch(board.scenario, board.stats);
+        const vp = (score.player1 - score.player2) * (aFirst ? 1 : -1);
+        const material = board.units.reduce((sum, u) => u.dead || u.isItem ? sum :
+          sum + (u.player === bSide ? -1 : 1) * u.points * u.hp / Math.max(1, u.maxHp), 0);
+        const last = history.at(-1);
+        if (!last || last.vp !== vp || last.material !== material || last.turn !== board.turn) {
+          const casualties = board.units.filter(u => u.dead && !u.isItem).map(u => u.id);
+          history.push({ turn: board.turn, vp, material, recent: [...recent], casualties });
+        }
+      };
+      record(useGameStore.getState());
+      const start = performance.now();
       const runner = new AgentRunner({
+        policies: baseline ? { [bSide]: baseline(seed, undefined, 'hard', 'balanced') } : undefined,
         controllers: {
           player1: aFirst
             ? controller(matchup.a.difficulty, matchup.a.profile, seed)
@@ -284,8 +315,14 @@ const run = (matchup: Matchup): MatchupResult => {
             : controller(matchup.a.difficulty, matchup.a.profile, seed),
         },
         maxSteps: 5000,
-        onDecision: trace
+        onDecision: trace || report
           ? (decision, before) => {
+              if (report) {
+                recent.push({ actor: before.activation?.unitId, command: decision.command });
+                if (recent.length > 6) recent.shift();
+                record(useGameStore.getState());
+              }
+              if (!trace) return;
               const active = before.activation
                 ? before.units.find(
                     unit => unit.id === before.activation?.unitId,
@@ -306,6 +343,24 @@ const run = (matchup: Matchup): MatchupResult => {
       const outcome = runner.run(5000);
       result.steps += outcome.steps;
       const state = useGameStore.getState();
+      if (report) {
+        record(state);
+        const winner = state.score?.winner;
+        const result = !state.matchFinished || !winner ? 'failed' :
+          winner === 'draw' ? 'draw' : winner === bSide ? 'loss' : 'win';
+        // Наибольшая просадка по ПО, при равенстве — по стоимости оставшихся жизней.
+        const swings = history.slice(1).map((point, i) => ({
+          ...point, vpDelta: point.vp - history[i]!.vp,
+          materialDelta: point.material - history[i]!.material,
+        })).filter(p => p.vpDelta < 0 || p.materialDelta < 0)
+          .sort((a, b) => a.vpDelta - b.vpDelta || a.materialDelta - b.materialDelta);
+        appendFileSync(report, JSON.stringify({
+          matchup: matchup.name, scenario: state.scenario, baseline: baselinePath || matchup.b.difficulty,
+          seed, aFirst, result, score: state.score, steps: outcome.steps,
+          ms: Math.round(performance.now() - start), reason: outcome.reason,
+          ...(result === 'loss' ? { worstSwing: swings[0] ?? null, history } : {}),
+        }) + '\n');
+      }
       if (trace) {
         console.log(`--- трассировка ${matchup.name} #${index + 1} ---`);
         for (const line of trace.slice(-40)) console.log(line);
@@ -382,6 +437,9 @@ const run = (matchup: Matchup): MatchupResult => {
       else result.bWins += 1;
     } catch (error) {
       result.failures += 1;
+      if (report) appendFileSync(report, JSON.stringify({
+        matchup: matchup.name, seed, aFirst: index % 2 === 0, result: 'failed', error: String(error),
+      }) + '\n');
       console.warn(
         `Исключение ${matchup.name} #${index + 1}: seed=${seed}, ${
           error instanceof Error ? error.message : String(error)
@@ -394,12 +452,17 @@ const run = (matchup: Matchup): MatchupResult => {
   return result;
 };
 
+const field: Matchup[] = tournament ? [1, 2, 3].map(shooters => ({
+  name: ['assault', 'mixed', 'ranged'][shooters - 1]!, roster: 'tactical', shooters,
+  a: { kind: 'bot', difficulty: 'hard', profile: 'balanced' },
+  b: { kind: 'bot', difficulty: baselinePath ? 'hard' : 'normal', profile: 'balanced' },
+})) : matchups;
 const selected = (
   matchupFilter
-    ? matchups.filter(matchup =>
+    ? field.filter(matchup =>
         matchup.name.toLowerCase().includes(matchupFilter),
       )
-    : matchups
+    : field
 ).filter(
   matchup =>
     !rosterFilter || (matchup.roster ?? 'duel') === rosterFilter,
@@ -412,7 +475,10 @@ if (selected.length === 0) {
   process.exit(1);
 }
 
-const results = selected.map(run);
+if (baselinePath && !tournament) throw new Error('--baseline требует --tournament');
+const baseline = baselinePath ? (await import(pathToFileURL(baselinePath).href)).createHeuristicPolicy : undefined;
+if (baselinePath && typeof baseline !== 'function') throw new Error('В модуле нет createHeuristicPolicy');
+const results = selected.map(match => run(match, baseline));
 for (const result of results) {
   console.log(
     `${result.name}: ${result.aWins} : ${result.bWins} (ничьих ${result.draws}, сбоев ${result.failures}, шагов ${result.steps})`,

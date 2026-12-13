@@ -10,7 +10,7 @@ import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
 import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
 import { forecast, miss } from './odds';
-import { activationCombination, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, tradeValue, threatAt as threatAtHex } from './tactics';
+import { activationCombination, fieldCell, lossWeightFor, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, tradeValue, threatAt as threatAtHex } from './tactics';
 import { specialActionTargets } from '../lib/specialActions';
 import { activationBudget, enemyThreat, planAttackSequence } from './sequence';
 import { portalAssignments } from './scenarioPlan';
@@ -202,11 +202,12 @@ const movementBonus = (
   const duel = ownCount <= 2;
   let bonus = 0;
   const routeRisk = agentRoute(state, to)?.risk ?? 0;
-  bonus -= tradeValue(active, routeRisk);
+  const lossWeight = lossWeightFor(state, active.player);
+  bonus -= lossWeight * tradeValue(active, routeRisk);
   if (remaining >= 1) {
     const plan = planAttackSequence(state, active, to, remaining);
     const attack = active.attackTiles.find(tile => tile.id === plan.sequence[0]?.tileId);
-    if (attack) bonus -= counterRisk(state, { ...active, position: to }, attack) * 0.5;
+    if (attack) bonus -= counterRisk(state, { ...active, position: to }, attack) * 0.5 * lossWeight;
     bonus +=
       plan.value *
       (duel
@@ -227,7 +228,8 @@ const movementBonus = (
     (duel ? HARD_THREAT_WEIGHT_DUEL : HARD_THREAT_WEIGHT_TACTICAL) *
       (active.isLeader ? 1.5 : active.hp <= 3 ? 1.25 : 1) +
     (!duel && active.isLeader ? HARD_TACTICAL_LEADER_THREAT : 0);
-  bonus -= threatAtHex(state, active.player, active, to) * threatScale;
+  const cell = fieldCell(state, active, to);
+  bonus += cell.score - cell.threat * threatScale * lossWeight;
   const adjacentEnemies = state.units.filter(
     enemy =>
       enemy.player !== active.player &&

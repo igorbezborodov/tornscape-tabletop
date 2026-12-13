@@ -11,7 +11,7 @@ import {
   planAttackSequence,
 } from '../src/agent/sequence';
 import {
-  enemyProfileFor, activationCombination, agentRoute, counterRisk, freeAttackRisk, positionRisk, squadFirePlan, tradeValue,
+  fieldCell, riskWeight, lossWeightFor, enemyProfileFor, activationCombination, agentRoute, counterRisk, freeAttackRisk, positionRisk, squadFirePlan, tradeValue,
 } from '../src/agent/tactics';
 import { combineDamage, forecast, damageLaw } from '../src/agent/odds';
 import { lookaheadBonus } from '../src/agent/evaluate';
@@ -19,7 +19,7 @@ import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
 import { observationFor } from '../src/agent/observation';
 import { hexKey, hexNeighbors, hexsonNeighbors, hexsonStepDistance } from '../src/lib/hex';
 import { defenseArcFor } from '../src/lib/technique';
-import { useGameStore } from '../src/store/gameStore';
+import { MAX_TURNS, useGameStore } from '../src/store/gameStore';
 import type { ActionTile, RosterUnitInput } from '../src/types/game';
 
 const melee: ActionTile = {
@@ -329,6 +329,35 @@ if (combo?.first.actor !== fragile || combo.advantage <= 0 || combo.first.target
     combo.reply?.actor !== rival || combo.reply.target !== fragile ||
     combo.next?.actor !== wing || combo.next.target !== spent) {
   throw new Error('Порядок активаций не сохраняет добивание после ответа противника');
+}
+// Два ответа должны принадлежать разным доступным противникам.
+const secondEnemy = { ...rival, id: 'second-enemy', position: hexsonAround[2]! };
+const doubleBoard = { ...exchange, units: [...exchange.units, secondEnemy] };
+const double = activationCombination(doubleBoard, 'player1');
+if (!double?.reply || !double.secondReply || double.reply.actor === double.secondReply.actor ||
+    double.secondReply.actor.activated || combo.secondReply) {
+  throw new Error('Второй ответ должен расходовать отдельную доступную активацию');
+}
+if (double.reply.target === fragile && double.secondReply.target === fragile) {
+  throw new Error('Второй ответ повторно уничтожает уже выбывшую цель');
+}
+if (riskWeight(0, 1) !== 1 || riskWeight(3, 1) <= riskWeight(3, 4) ||
+    riskWeight(-3, 1) >= riskWeight(-3, 4)) {
+  throw new Error('Разница ПО и остаток ходов не меняют оценку риска');
+}
+const end = { ...doubleBoard, turn: MAX_TURNS, stats: { ...doubleBoard.stats,
+  player2: { ...doubleBoard.stats.player2, leaderAlive: false },
+  player1: { ...doubleBoard.stats.player1, leaderAlive: true },
+} };
+if (lossWeightFor(end, 'player1') <= 1 || lossWeightFor(end, 'player2') >= 1) {
+  throw new Error('Оценка риска не учитывает сторону игрока');
+}
+const field = fieldCell(doubleBoard, firing, firing.position);
+if (field.attackers !== 2 || field.nextAttack <= 0 ||
+    fieldCell(doubleBoard, firing, firing.position) !== field ||
+    fieldCell(end, firing, firing.position).nextAttack !== 0 ||
+    fieldCell(exchange, firing, firing.position).attackers !== 1) {
+  throw new Error('Карта не пересчитала угрозы или планирует атаку после конца партии');
 }
 const initiative = (unitId: string) => lookaheadBonus(exchange,
   { id: 'pair', kind: 'activationSelect', player: 'player1', title: '', options: [], required: true },
