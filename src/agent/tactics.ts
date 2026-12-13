@@ -68,21 +68,28 @@ export const enemyProfileFor = (
  * Ожидаемая угроза Гексу: сколько урона враги смогут нанести сейчас или
  * следующим ходом, с учётом дальности, видимости и Укрытия.
  */
-export const threatAt = (
+export const positionRisk = (
   state: GameState,
   player: PlayerId,
   unit: Unit,
   hex: { q: number; r: number },
-): number => {
+) => {
   const hypothetical = { ...unit, position: hex };
   let threat = 0;
+  let attackers = 0;
   for (const enemy of state.units) {
     if (enemy.player !== player && alive(enemy)) {
-      threat += enemyThreat(state, enemy, hypothetical);
+      const damage = enemyThreat(state, enemy, hypothetical);
+      threat += damage;
+      if (damage > 0 && !enemy.activated) attackers++;
     }
   }
-  return threat;
+  return { threat, attackers };
 };
+
+export const threatAt = (
+  ...args: Parameters<typeof positionRisk>
+): number => positionRisk(...args).threat;
 
 export type BattlePlanMode = 'pressure' | 'objective' | 'defend';
 export type BattlePlan = {
@@ -202,8 +209,10 @@ type FirePlan = {
   damage: number;
   contributors: ReadonlySet<string>;
   shooters: ReadonlySet<string>;
-  /** Противник, уже связавший нашего стрелка ближним боем. */
+  /** Противник в контакте или способный атаковать стрелка после движения. */
   interceptor?: Unit;
+  protectedShooter?: Unit;
+  guard?: Unit;
   lethal: boolean;
 };
 
@@ -239,11 +248,30 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
     );
     return { actor, tiles };
   });
-  const interceptor = fighters.filter(foe =>
-    foe.player !== player && foe.attackTiles.some(tile => tile.kind === 'meleeAttack') &&
-    allies.some(ally => hasShot(ally) &&
-      unitDistance(foe, ally, state.hexsonCenters) <= 1),
-  ).sort((a, b) => Number(a.activated) - Number(b.activated) || a.hp - b.hp)[0];
+  let interceptor: Unit | undefined;
+  let protectedShooter: Unit | undefined;
+  let urgency = 0;
+  for (const ally of allies.filter(hasShot)) {
+    for (const foe of fighters) {
+      if (foe.player === player || !foe.attackTiles.some(tile => tile.kind === 'meleeAttack')) continue;
+      const contact = unitDistance(foe, ally, state.hexsonCenters) <= 1;
+      const damage = enemyThreat(state, foe, ally, true);
+      if (!contact && !damage) continue;
+      const danger = damage >= ally.hp ? 6 : contact ? 3 : 2 * damage / ally.hp;
+      if (danger > urgency) {
+        urgency = danger;
+        interceptor = foe;
+        protectedShooter = ally;
+      }
+    }
+  }
+  // Одного ближайшего бойца достаточно для прикрытия.
+  const foe = interceptor;
+  const guard = foe && allies.filter(ally => !hasShot(ally) &&
+    (!ally.activated || unitDistance(ally, foe, state.hexsonCenters) <= 1) &&
+    ally.attackTiles.some(tile => tile.kind === 'meleeAttack' && !tile.reaction))
+    .sort((a, b) => unitDistance(a, foe, state.hexsonCenters) -
+      unitDistance(b, foe, state.hexsonCenters))[0];
   let best: FirePlan | null = null;
   let bestScore = -Infinity;
   for (const target of fighters) {
@@ -267,12 +295,13 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
     const carrier = state.scenarioMarkers.some(marker => marker.carrierUnitId === target.id);
     const score =
       (lethal ? 8 : 0) + Math.min(1, damage / target.hp) * 4 +
-      (interceptor === target ? 3 : 0) + (shooter ? 3 : 0) + (target.isLeader ? 2 : 0) + (carrier ? 4 : 0) +
+      (interceptor === target ? urgency : 0) +
+      (damage > 0 ? 3 : 0) + (shooter ? 3 : 0) + (target.isLeader ? 2 : 0) + (carrier ? 4 : 0) +
       (target.activated ? 0 : 1) + (1 - target.hp / target.maxHp) * 2 +
       Math.min(2, target.points / 80);
     if (score > bestScore || (score === bestScore && best && target.id < best.target.id)) {
       bestScore = score;
-      best = { target, damage, contributors, shooters, lethal, interceptor };
+      best = { target, damage, contributors, shooters, lethal, interceptor, protectedShooter, guard };
     }
   }
   plans.set(player, best);

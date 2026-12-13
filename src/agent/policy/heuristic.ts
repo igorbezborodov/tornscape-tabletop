@@ -65,6 +65,7 @@ import {
   squadFirePlan,
   synergyScore,
   threatAt,
+  positionRisk,
   unitSupportValue,
 } from '../tactics';
 import {
@@ -589,8 +590,12 @@ const positionScore = (
     const closing = unitDistance(unit, team.target, state.hexsonCenters) - distance;
     teamwork += Math.max(-2, Math.min(2, closing * 0.6));
     if (distance <= 1 && isRangedUnit(team.target)) teamwork += 2;
-    if (team.interceptor && unitDistance(moved, team.interceptor, state.hexsonCenters) <= 1) {
-      teamwork += 3;
+    if (team.guard?.id === unit.id && team.interceptor && team.protectedShooter) {
+      const foe = unitDistance(moved, team.interceptor, state.hexsonCenters);
+      const ally = unitDistance(moved, team.protectedShooter, state.hexsonCenters);
+      const gap = unitDistance(team.interceptor, team.protectedShooter, state.hexsonCenters);
+      if (foe <= 1) teamwork += 3;
+      else if (ally <= 2 && foe < gap) teamwork += 1.5;
     }
   }
   if (team && ranged) {
@@ -651,7 +656,11 @@ const positionScore = (
   )
     ? 0.5
     : 0;
-  const threat = threatAt(state, player, unit, hex);
+  const { threat, attackers } = positionRisk(state, player, unit, hex);
+  // Выгодная дистанция выстрела не компенсирует риск потерять бойца под фокусом.
+  if (team && attackers >= 2) {
+    teamwork -= Math.min(3, (attackers - 1) * threat / unit.hp * (ranged ? 2 : 1));
+  }
   // Если позиция уже позволяет стрелять по главной цели, угроза от неё —
   // не повод отступать: иначе бот «прячется» вместо размена выстрелами.
   const safety = -threat * (

@@ -111,7 +111,9 @@ const movementToRange = (state: GameState, enemy: Unit, target: Unit, tile: Acti
 };
 
 /** Одна лучшая угроза от противника. Альтернативные атаки не складываются. */
-export const enemyThreat = (state: GameState, enemy: Unit, target: Unit): number => {
+export const enemyThreat = (
+  state: GameState, enemy: Unit, target: Unit, meleeOnly = false,
+): number => {
   if (enemy.isItem) return 0;
   let best = 0;
   const terrain = state.terrain.get(hexKey(target.position));
@@ -122,6 +124,7 @@ export const enemyThreat = (state: GameState, enemy: Unit, target: Unit): number
     if (tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack') continue;
     if (tile.oneShot && enemy.stateMarkers.includes('discharged')) continue;
     const melee = tile.kind === 'meleeAttack';
+    if (meleeOnly && (!melee || tile.reaction || enemy.activated)) continue;
     const distance = attackDistance(enemy, target, state.hexsonCenters, melee ? 'melee' : 'ranged');
     let weight = 1;
     if (enemy.activated) {

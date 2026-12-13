@@ -10,7 +10,7 @@ import {
   expectedDamageOf,
   planAttackSequence,
 } from '../src/agent/sequence';
-import { squadFirePlan } from '../src/agent/tactics';
+import { positionRisk, squadFirePlan } from '../src/agent/tactics';
 import { lookaheadBonus } from '../src/agent/evaluate';
 import { hexKey, hexNeighbors, hexsonNeighbors, hexsonStepDistance } from '../src/lib/hex';
 import { defenseArcFor } from '../src/lib/technique';
@@ -229,6 +229,39 @@ const contact = { ...firing, position: hexNeighbors(engaged.position)[0]! };
 const rescue = squadFirePlan({ ...state, units: [contact, guard, engaged] }, 'player1');
 if (rescue?.interceptor?.id !== engaged.id) {
   throw new Error('Боец не заметил противника рядом со своим стрелком');
+}
+// Противник ещё не в контакте, но ему хватает времени на Шаг и удар.
+const closing = { ...engaged, activated: false, timeMarkers: 0 };
+const fragile = { ...firing, hp: 1 };
+const advance = { ...state, units: [fragile, guard, closing, rival] };
+const cover = squadFirePlan(advance, 'player1');
+if (cover?.protectedShooter?.id !== fragile.id || cover.guard?.id !== guard.id ||
+    cover.target.id !== closing.id) {
+  throw new Error('Нет прикрытия стрелка до опасного сближения');
+}
+for (const safe of [
+  { ...closing, activated: true },
+  { ...closing, statuses: ['entangled' as const] },
+  { ...closing, attackTiles: [slow] },
+]) {
+  const quiet = { ...state, units: [fragile, guard, safe] };
+  if (squadFirePlan(quiet, 'player1')?.interceptor ||
+      positionRisk(quiet, 'player1', fragile, fragile.position).attackers) {
+    throw new Error('Бот ждёт сближения без доступного перемещения и удара');
+  }
+}
+const second = { ...closing, id: 'second', position: hexsonAround[2]! };
+const surrounded = { ...state, units: [fragile, closing, second] };
+if (positionRisk(surrounded, 'player1', fragile, fragile.position).attackers !== 2) {
+  throw new Error('Не учтена угроза с двух направлений');
+}
+// Недоступный стрелок-лидер вновь становится приоритетным, когда открывается выстрел.
+const leader = { ...rival, isLeader: true, position: threeAway };
+const decoy = { ...closing, hp: 7, activated: false, canRun: false, canStep: false };
+const switchPlan = (unit: typeof shooter) =>
+  squadFirePlan({ ...state, units: [unit, { ...guard, activated: true }, decoy, leader] }, 'player1');
+if (switchPlan(shooter)?.target.id !== decoy.id || switchPlan(firing)?.target.id !== leader.id) {
+  throw new Error('Общая цель не пересмотрена после изменения дальности');
 }
 const arcTile = { ...melee, range: 3 };
 let bigOrientation = 0;
