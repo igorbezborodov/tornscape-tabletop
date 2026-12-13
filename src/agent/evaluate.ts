@@ -199,6 +199,11 @@ const movementBonus = (
     }
   }
   const moved = { ...active, position: to };
+  const combo = activationCombination(state, active.player);
+  if (combo?.first.move && combo.value > 0 && combo.next &&
+      hexKey(combo.first.move.to) === hexKey(to)) {
+    bonus += combo.first.support ? 4 : 1.5;
+  }
   const threatScale =
     (duel ? HARD_THREAT_WEIGHT_DUEL : HARD_THREAT_WEIGHT_TACTICAL) *
       (active.isLeader ? 1.5 : active.hp <= 3 ? 1.25 : 1) +
@@ -387,6 +392,13 @@ export const lookaheadBonus = (
       const combo = activationCombination(state, unit.player);
       if (combo?.first.actor.id === unit.id && combo.value > 0) {
         bonus += Math.min(4, combo.advantage);
+        // У лекаря или вдохновителя нет очков за собственную атаку.
+        // Учитываем её результат у союзника, если поддержка меняет исход обмена.
+        if (combo.first.support && combo.next && combo.advantage > 0) {
+          const saved = combo.reply?.target === combo.next.actor &&
+            combo.reply.damage >= combo.next.actor.hp;
+          if (saved || combo.next.damage >= combo.next.target.hp) bonus += 6;
+        }
       }
       // Откладывая активацию под угрозой добивания, рискуем потерять весь ход.
       if (plan.sequence.length) {
@@ -424,8 +436,14 @@ export const lookaheadBonus = (
         { firstTileId: tile.id },
       );
       bonus += plan.value * HARD_SEQUENCE_ACTION_WEIGHT;
-      const combo = activationCombination(state, active.player);
-      if (combo?.first.tileId === tile.id && combo.value > 0) bonus += Math.min(0.8, combo.advantage);
+    }
+    const combo = activationCombination(state, active.player);
+    if (tile && combo && combo.value > 0) {
+      const { first } = combo;
+      if (combo.next && first.move?.id === tile.id) bonus += first.support ? 4 : 2;
+      if (!first.move && first.tileId === tile.id) {
+        bonus += first.support ? 4 : Math.min(0.8, combo.advantage);
+      }
     }
   }
   if (command.type === 'selectAttackTarget' && active) {
@@ -452,6 +470,11 @@ export const lookaheadBonus = (
   }
   if (command.type === 'promptOption') {
     const purpose = prompt.payload?.purpose;
+    if (active && prompt.kind === 'abilityChoice' && prompt.payload?.specialPayload) {
+      const combo = activationCombination(state, active.player);
+      if (combo?.first.support === 'heal' && combo.first.target.id === command.optionId &&
+          combo.value > 0) bonus += 4;
+    }
     if ((purpose === 'moveDestination' || prompt.kind === 'movement') && active) {
       const to = parseHexOption(command.optionId);
       if (to) bonus += movementBonus(state, active, to, profile);

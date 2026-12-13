@@ -1,11 +1,14 @@
-import type { GameState } from '../store/gameStore';
+import { specialActionAvailable, type GameState } from '../store/gameStore';
+import { specialActionCategory, specialActionTargets } from '../lib/specialActions';
+import { movementProfile, footprintHazardContacts } from '../lib/movementRules';
+import { effectiveMovement, effectiveRunMovement } from '../lib/stateMarkers';
 import { actionsFor, checkActionLegality } from '../lib/actions';
-import { hexKey } from '../lib/hex';
-import { unitDistance } from '../lib/footprint';
+import { hexDistance, hexKey } from '../lib/hex';
+import { footprintsOverlap, reachableAnchors, unitDistance, unitFootprint } from '../lib/footprint';
 import { activationBudget, enemyThreat, expectedDamageOf } from './sequence';
-import { hasAbility, hasKeyword } from '../lib/abilities';
+import { hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
 import { scoreMatch } from '../lib/scenarios';
-import type { PlayerId, Unit } from '../types/game';
+import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
 
 const alive = (unit: Unit): boolean =>
   !unit.dead && unit.hp > 0 && unit.deployed && !unit.reserve;
@@ -230,7 +233,7 @@ const availableAttacks = (state: GameState, unit: Unit) => {
     (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') &&
     checkActionLegality(actor, tile, usage).allowed,
   );
-  return { actor, tiles };
+  return { actor, tiles, active, actions, usage };
 };
 
 const firePlans = new WeakMap<GameState, Map<PlayerId, FirePlan | null>>();
@@ -310,7 +313,90 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
   return best;
 };
 
-type Strike = { actor: Unit; target: Unit; damage: number; tileId: string };
+type Strike = {
+  actor: Unit;
+  target: Unit;
+  damage: number;
+  tileId: string;
+  move?: { id: string; to: HexCoord };
+  support?: 'heal' | 'inspire';
+  healing?: number;
+  inspiredDamage?: number;
+};
+
+/** Учитываем только связки с одним перемещением и оплаченным действием после него. */
+const activationOptions = (state: GameState, unit: Unit, enemies: Unit[]) => {
+  const { actor, actions, active, usage } = availableAttacks(state, unit);
+  const declared = active?.selectedActionId;
+  const best = new Map<string, Strike>();
+  const afterRun = hasScenarioArtifact(actor, 'stoneOtraaks') ? [] :
+    (actor.specialAttackTiles ?? []).filter(tile => tile.requiresRunAction);
+  const usable = [...actions, ...afterRun].filter(tile => tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack' ||
+    (tile.kind === 'special' && ['heal', 'inspire'].includes(specialActionCategory(tile) ?? '')));
+  const consider = (from: Unit, tile: ActionTile, move?: Strike['move']) => {
+    const category = tile.kind === 'special' ? specialActionCategory(tile) : null;
+    if (category === 'heal' || category === 'inspire') {
+      if (!specialActionAvailable(state, from, tile)) return;
+      for (const target of specialActionTargets(state, from, tile)) {
+        if (target.id === unit.id || target.activated) continue;
+        const key = tile.id + ':' + target.id;
+        if (best.has(key)) continue;
+        const pool = tile.pool ?? { attack: 1, mastery: 0, agility: 0 };
+        const healing = category === 'heal' ? Math.min(target.maxHp - target.hp,
+          (2 * (pool.attack + Number(!!unit.inspiredUntilTurn)) + pool.mastery + pool.agility) / 3) : 0;
+        if (category === 'heal' && healing <= 0) continue;
+        best.set(key, { actor: unit, target, tileId: tile.id, support: category, healing, damage: 0, move });
+      }
+      return;
+    }
+    const pool = tile.pool ?? { attack: 0, mastery: 0, agility: 0 };
+    const bonus = tile.kind === 'rangedAttack' ? from.rangedAttackBonus : from.meleeAttackBonus;
+    const attack = bonus ? { ...tile, pool: { ...pool, attack: pool.attack + bonus } } : tile;
+    for (const target of enemies) {
+      const current = best.get(target.id);
+      if (current?.tileId === tile.id) continue;
+      const damage = expectedDamageOf(state, from, target, attack);
+      if (damage <= (current?.damage ?? 0)) continue;
+      const inspiredDamage = expectedDamageOf(state, from, target,
+        { ...tile, pool: { ...pool, attack: pool.attack + (bonus ?? 0) + 1 } });
+      best.set(target.id, { actor: unit, target, damage, tileId: tile.id, move, inspiredDamage });
+    }
+  };
+  for (const tile of usable) {
+    if ((!declared || declared === tile.id) && checkActionLegality(actor, tile, usage).allowed) {
+      consider(actor, tile);
+    }
+  }
+  for (const move of actions) {
+    if (move.kind !== 'step' && move.kind !== 'run') continue;
+    if ((declared && declared !== move.id) || !checkActionLegality(actor, move, usage).allowed) continue;
+    const after = { ...actor, timeMarkers: actor.timeMarkers - move.timeCost };
+    const terrain = state.terrain.get(hexKey(actor.position));
+    const range = (move.kind === 'run' ? effectiveRunMovement(actor, terrain) :
+      effectiveMovement(actor, terrain)) - (usage.rotationCost ?? 0);
+    const used = { ...usage, timeSpent: usage.timeSpent + move.timeCost, actionIds: [...usage.actionIds, move.id] };
+    const follow = usable.filter(tile => checkActionLegality(after, tile, used).allowed &&
+      (tile.kind === 'special' || enemies.some(enemy => {
+        if (best.get(enemy.id)?.tileId === tile.id) return false;
+        if (actor.size !== 'infantry' || enemy.size !== 'infantry') return true;
+        // Верхняя граница в Гексах, до дорогого поиска маршрутов по полю.
+        const reach = tile.kind === 'rangedAttack' ? tile.range * 3 + 2 : tile.range;
+        return hexDistance(actor.position, enemy.position) <= range + reach;
+      })));
+    if (!follow.length) continue;
+    const profile = movementProfile(state, actor);
+    const cells = declared && active ? active.reachable : reachableAnchors(actor.position,
+      Math.max(0, range), profile.step, profile.isAnchor,
+      profile.canPass, profile.canStop);
+    for (const to of cells) {
+      const moved = { ...after, position: to };
+      if (state.terrain.size && footprintHazardContacts(state, actor, to).length) continue;
+      for (const tile of follow) consider(moved, tile, { id: move.id, to });
+    }
+  }
+  return [...best.values()];
+};
+
 type Combination = {
   first: Strike;
   reply?: Pick<Strike, 'actor' | 'target' | 'damage'>;
@@ -335,17 +421,11 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
   const ready = allies.filter(unit => !unit.activated);
   if (ready.length < 2) return null;
   const enemies = fighters.filter(unit => unit.player !== player);
-  const attacks: Strike[] = [];
+  const active = ready.find(unit => unit.id === state.activation?.unitId);
+  const attacks = active ? activationOptions(state, active, enemies) : [];
+  if (state.activation && !attacks.length) return null;
   for (const unit of ready) {
-    const { actor, tiles } = availableAttacks(state, unit);
-    for (const target of enemies) {
-      let best: Strike | undefined;
-      for (const tile of tiles) {
-        const damage = expectedDamageOf(state, actor, target, tile);
-        if (damage > (best?.damage ?? 0)) best = { actor: unit, target, damage, tileId: tile.id };
-      }
-      if (best) attacks.push(best);
-    }
+    if (unit !== active) attacks.push(...activationOptions(state, unit, enemies));
   }
   if (new Set(attacks.map(hit => hit.actor.id)).size < 2) return null;
   const consecutive = state.cardEffects.some(effect => effect.cardSlug === 'reconnaissance' &&
@@ -354,8 +434,8 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
     const { tiles } = availableAttacks(state, enemy);
     const actor = { ...enemy, attackTiles: tiles };
     return allies.map(target => ({
-      actor: enemy, target, damage: enemyThreat(state, actor, target),
-    })).filter(hit => hit.damage > 0);
+      actor: enemy, target, source: actor, damage: enemyThreat(state, actor, target),
+    }));
   });
   const openings = new Map<Unit, Combination>();
   for (const first of attacks) {
@@ -364,30 +444,41 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
     if (state.pendingActivationGroupId && group !== state.pendingActivationGroupId) continue;
     const grouped = group && ready.some(ally => ally !== first.actor && groupOf(ally) === group);
     const remaining = first.target.hp - first.damage;
+    const moved = first.move && { ...first.actor, position: first.move.to };
     // Достаточно двух лучших продолжений от разных бойцов: за один ответ
     // противник может выбить только одного из них.
     const choices = new Map<Unit, { hit: Strike; score: number }>();
     for (const hit of attacks) {
-      if (hit.actor === first.actor || (grouped && groupOf(hit.actor) !== group)) continue;
+      if (hit.support || hit.actor === first.actor || (grouped && groupOf(hit.actor) !== group)) continue;
+      if (first.support && first.target !== hit.actor) continue;
+      if (moved && hit.move && footprintsOverlap(unitFootprint(moved, state.hexsonCenters),
+          unitFootprint({ ...hit.actor, position: hit.move.to }, state.hexsonCenters))) continue;
       const hp = hit.target === first.target ? remaining : hit.target.hp;
       if (hp <= 0) continue;
-      const score = strikeValue(hit.target, hit.damage, hp);
-      if (score > (choices.get(hit.actor)?.score ?? 0)) choices.set(hit.actor, { hit, score });
+      const damage = first.support === 'inspire' ? hit.inspiredDamage ?? hit.damage : hit.damage;
+      const score = strikeValue(hit.target, damage, hp) - (hit.move ? 0.4 : 0);
+      if (score > (choices.get(hit.actor)?.score ?? 0)) choices.set(hit.actor, { hit: { ...hit, damage }, score });
     }
     const [main, backup] = [...choices.values()].sort((a, b) => b.score - a.score);
-    const opening = strikeValue(first.target, first.damage);
+    if (first.support && !main) continue;
+    const opening = (first.support ? first.healing ?? 0 : strikeValue(first.target, first.damage)) -
+      (first.move ? 0.4 : 0);
     const line: Combination = {
       first, next: main?.hit, value: opening + 0.8 * (main?.score ?? 0), advantage: 0,
     };
     for (const reply of grouped ? [] : replies) {
       if (reply.actor === first.target && remaining <= 0) continue;
-      const lost = reply.damage >= reply.target.hp;
+      const damage = moved && reply.target === first.actor
+        ? enemyThreat(state, reply.source, moved) : reply.damage;
+      if (damage <= 0) continue;
+      const hp = reply.target.hp + (reply.target === first.target ? first.healing ?? 0 : 0);
+      const lost = damage >= hp;
       const next = lost && reply.target === main?.hit.actor ? backup : main;
       const value = opening + 0.8 * (next?.score ?? 0) -
-        strikeValue(reply.target, reply.damage) + Number(lost && reply.target === first.actor);
+        strikeValue(reply.target, damage, hp) + Number(lost && reply.target === first.actor);
       if (value < line.value) {
         line.value = value;
-        line.reply = reply;
+        line.reply = { actor: reply.actor, target: reply.target, damage };
         line.next = next?.hit;
       }
     }

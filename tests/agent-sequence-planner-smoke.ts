@@ -12,6 +12,8 @@ import {
 } from '../src/agent/sequence';
 import { activationCombination, positionRisk, squadFirePlan } from '../src/agent/tactics';
 import { lookaheadBonus } from '../src/agent/evaluate';
+import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
+import { observationFor } from '../src/agent/observation';
 import { hexKey, hexNeighbors, hexsonNeighbors, hexsonStepDistance } from '../src/lib/hex';
 import { defenseArcFor } from '../src/lib/technique';
 import { useGameStore } from '../src/store/gameStore';
@@ -274,6 +276,87 @@ if (prevent?.first.target !== woundedRival || prevent.reply?.actor === woundedRi
 }
 if (activationCombination({ ...exchange, units: [{ ...wing, activated: true }, fragile, rival] }, 'player1')) {
   throw new Error('Один оставшийся боец не может активироваться дважды');
+}
+// Шаг сокращает дистанцию до удара. На дорогую атаку после него времени нет.
+const runner = { ...unspent, position: hexsonCenter, movement: 3 };
+const stand = { ...rival, hp: 5, activated: true };
+const approach = activationCombination({ ...state, units: [wing, runner, stand] }, 'player1');
+const stepHit = [approach?.first, approach?.next].find(hit => hit?.actor === runner);
+if (stepHit?.move?.id !== 'step' || !expectedDamageOf(state,
+    { ...runner, position: stepHit.move.to }, stand, melee)) {
+  throw new Error('В связке нет Шага с выходом на дистанцию удара');
+}
+for (const unavailable of [{ ...runner, attackTiles: [slow] }, { ...runner, canStep: false }]) {
+  if (activationCombination({ ...state, units: [wing, unavailable, stand] }, 'player1')) {
+    throw new Error('Бот запланировал недоступную атаку после движения');
+  }
+}
+const charge = { ...runner, timeMarkers: 1, attackTiles: [], cardActions: true,
+  specialAttackTiles: [{ ...melee, id: 'follow-run', requiresRunAction: true }] };
+const sprint = activationCombination({ ...state, units: [wing, charge, stand] }, 'player1');
+if (![sprint?.first, sprint?.next].some(hit => hit?.move?.id === 'run' && hit.tileId === 'follow-run')) {
+  throw new Error('Потеряна специальная атака после Бега');
+}
+const inspire: ActionTile = { id: 'song', kind: 'special', name: 'Вдохновение', range: 1, timeCost: 1 };
+const musician = { ...wing, attackTiles: [inspire], canStep: false, canRun: false };
+const songState = { ...state, units: [musician, firing, { ...stand, hp: 4 }] };
+const song = activationCombination(songState, 'player1');
+if (song?.first.support !== 'inspire' || song.next?.actor !== firing || song.next.damage < 4) {
+  throw new Error('Вдохновение не открыло добивание стрелком');
+}
+const advanceTarget = { ...spent, hp: 4 };
+const chooseFirst = (board: typeof state) => createHeuristicPolicy(11, undefined, 'hard', 'balanced')({
+  state: board, observation: observationFor(board, 'player1'),
+  prompt: { id: 'support', kind: 'activationSelect', player: 'player1', title: '', options: [], required: true },
+  commands: board.units.filter(unit => unit.player === 'player1').map(unit =>
+    ({ type: 'beginActivation' as const, unitId: unit.id })),
+})?.command;
+const lead = chooseFirst(songState);
+if (lead?.type !== 'beginActivation' || lead.unitId !== musician.id) {
+  throw new Error('Hard не выбрал Вдохновение перед добивающим выстрелом');
+}
+const archer = { ...shooter, movement: 6 };
+const rangedSong = activationCombination({ ...state, units: [musician, archer, advanceTarget] }, 'player1');
+if (rangedSong?.first.support !== 'inspire' || rangedSong.next?.move?.id !== 'step' ||
+    rangedSong.next.damage < advanceTarget.hp) {
+  throw new Error('После Вдохновения стрелок не вышел на дистанцию выстрела');
+}
+const heal: ActionTile = { ...inspire, id: 'heal', name: 'Исцеление',
+  pool: { attack: 3, mastery: 0, agility: 0 } };
+const healer = { ...wing, movement: 3, attackTiles: [heal], defenseBonus: 2 };
+const patient = { ...fragile, hp: 2 };
+const healingState = { ...state, units: [healer, patient, rival] };
+const rescueShot = activationCombination(healingState, 'player1');
+if (rescueShot?.first.support !== 'heal' || rescueShot.first.move?.id !== 'step' ||
+    rescueShot.first.target !== patient || rescueShot.reply?.target !== patient ||
+    rescueShot.next?.actor !== patient) {
+  throw new Error('Лекарь не подошёл для спасения следующего стрелка');
+}
+const save = chooseFirst(healingState);
+if (save?.type !== 'beginActivation' || save.unitId !== healer.id) {
+  throw new Error('Hard не выбрал спасение следующего стрелка');
+}
+const actingHealer = { ...healer, timeMarkers: 2 };
+const walking: typeof state = {
+  ...healingState, activeUnitId: healer.id, units: [actingHealer, patient, rival],
+  activation: {
+    unitId: healer.id, selectedActionId: 'step', reachable: [rescueShot.first.move.to],
+    usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
+    targetIds: [], hazardsTriggered: [], selectedTargetId: null, counterOptions: [], pendingCounters: [],
+  },
+};
+const walkingPlan = activationCombination(walking, 'player1');
+if (walkingPlan?.first.move?.to !== rescueShot.first.move.to ||
+    activationCombination({ ...walking, activation: { ...walking.activation!, reachable: [] } }, 'player1')) {
+  throw new Error('План не учитывает фактически доступные клетки выбранного Шага');
+}
+const afterStep = { ...walking, units: [
+  { ...actingHealer, position: rescueShot.first.move.to, timeMarkers: 1 }, patient, rival,
+], activation: { ...walking.activation!, selectedActionId: null, reachable: [],
+  usage: { actionIds: ['step'], attackUsed: false, timeSpent: 1 } } };
+const treatment = activationCombination(afterStep, 'player1');
+if (treatment?.first.tileId !== heal.id || treatment.first.move || treatment.first.target !== patient) {
+  throw new Error('После Шага потеряна цель лечения');
 }
 const advance = { ...state, units: [fragile, guard, closing, rival] };
 const cover = squadFirePlan(advance, 'player1');
