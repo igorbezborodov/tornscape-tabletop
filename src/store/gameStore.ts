@@ -1508,7 +1508,7 @@ type FreeAttackChoice = {
 };
 
 /** Все допустимые Действия для Свободной Атаки по цели. */
-const freeAttackChoicesFor = (
+export const freeAttackChoicesFor = (
   state: GameState,
   unit: Unit,
   target: Unit,
@@ -1575,7 +1575,7 @@ const freeAttackChoiceFor = (
 };
 
 /** Ограничения Свободной Атаки: нет Маркеров Состояний, Вихря и Опасного Ландшафта. */
-const canPerformFreeAttack = (
+export const canPerformFreeAttack = (
   state: GameState,
   unit: Unit,
   activeUnitId: string,
@@ -9841,7 +9841,7 @@ export const secondaryTargetCandidates = (
 };
 
 /** Варианты Встречной Атаки по активной миниатюре (Шаг 6). */
-const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
+export const counterOptionsFor = (state: GameState, attacker: Unit): CounterOption[] =>
   attacker.equipmentBonuses?.noCounter
     ? []
     : deployedUnits(state.units)

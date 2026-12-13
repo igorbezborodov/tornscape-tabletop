@@ -10,7 +10,9 @@ import {
   expectedDamageOf,
   planAttackSequence,
 } from '../src/agent/sequence';
-import { activationCombination, positionRisk, squadFirePlan } from '../src/agent/tactics';
+import {
+  activationCombination, agentRoute, counterRisk, freeAttackRisk, positionRisk, squadFirePlan,
+} from '../src/agent/tactics';
 import { lookaheadBonus } from '../src/agent/evaluate';
 import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
 import { observationFor } from '../src/agent/observation';
@@ -357,6 +359,87 @@ const afterStep = { ...walking, units: [
 const treatment = activationCombination(afterStep, 'player1');
 if (treatment?.first.tileId !== heal.id || treatment.first.move || treatment.first.target !== patient) {
   throw new Error('После Шага потеряна цель лечения');
+}
+// Два пути одинаковой длины, только один из них провоцирует удар.
+const origin = { q: 0, r: 0 };
+const mid = { q: 1, r: 0 };
+const goal = { q: 2, r: -1 };
+const walker = { ...runner, position: origin, movement: 3, timeMarkers: 2 };
+const sentry = { ...closing, position: { q: 1, r: 1 }, attackTiles: [melee] };
+const passage = { ...walking, units: [walker, sentry], activeUnitId: walker.id,
+  activation: { ...walking.activation!, unitId: walker.id, reachable: [goal] } };
+const direct = [origin, mid, goal];
+const riskOnExit = freeAttackRisk(passage, walker, direct, 'step');
+const bypass = agentRoute(passage, goal);
+if (riskOnExit <= 0 || !bypass || bypass.risk !== 0 ||
+    freeAttackRisk(passage, walker, [origin, mid], 'step') !== 0 ||
+    freeAttackRisk(passage, walker, direct, 'leap') !== 0 ||
+    freeAttackRisk({ ...passage, units: [walker, { ...sentry, freeAttacksUsed: [walker.id] }] },
+      walker, direct, 'step') !== 0) {
+  throw new Error('Путь должен обходить Гекс, выход из которого провоцирует свободную атаку');
+}
+const contactWalker = { ...walker, position: mid };
+if (counterRisk(passage, contactWalker, melee) <= 0 ||
+    counterRisk(passage, contactWalker, firing.attackTiles[0]!) !== 0 ||
+    counterRisk({ ...passage, units: [walker, { ...sentry, activated: true }] }, contactWalker, melee) !== 0) {
+  throw new Error('Неверная оценка встречной атаки после подхода');
+}
+// Противник тратит активацию либо на встречный удар, либо на обычную атаку.
+const exchangeValue = (noCounter: boolean) => {
+  const left = { ...contactWalker, equipmentBonuses: { ...contactWalker.equipmentBonuses, noCounter } };
+  const right = { ...left, id: 'right', position: { q: 2, r: 0 } };
+  return activationCombination({ ...state, units: [left, right, { ...sentry, hp: 10 }] }, 'player1');
+};
+const withCounter = exchangeValue(false);
+const withoutCounter = exchangeValue(true);
+if (!withCounter?.reply || !withoutCounter?.reply || !withCounter.first.counters?.size ||
+    Math.abs(withCounter.value - withoutCounter.value) > 0.001) {
+  throw new Error('Встречный удар и обычная активация одного бойца посчитаны дважды');
+}
+const order: ActionTile = { ...inspire, id: 'order', name: 'Приказ!', description: 'Стоимость Веры: X' };
+const officer = { ...musician, attackTiles: [order], domain: 'torgvar' as const };
+const veteran = { ...firing, activated: true, hp: 2 };
+const orders = { ...state, units: [officer, veteran, rival], faithByDomain: {
+  ...state.faithByDomain, player1: { ...state.faithByDomain.player1, torgvar: 2 },
+} };
+const ordered = activationCombination(orders, 'player1');
+if (ordered?.first.support !== 'order' || ordered.first.cost !== 2 || ordered.reply ||
+    ordered.next?.actor !== veteran || activationCombination({ ...orders,
+      units: [officer, { ...veteran, hp: 3 }, rival] }, 'player1') ||
+    activationCombination({ ...orders,
+      units: [officer, { ...veteran, reactivations: 1 }, rival] }, 'player1')) {
+  throw new Error('Приказ должен учитывать Веру, очередь и лимит реактиваций');
+}
+const cruel = { ...officer, attackTiles: [{ ...inspire, name: 'Жестокий приказ' }] };
+const incubus = { ...veteran, name: 'Инкуб' };
+const repeat = activationCombination({ ...state, units: [cruel, incubus, rival] }, 'player1');
+if (repeat?.first.support !== 'reactivate' || repeat.first.prepared?.hp !== 1 || repeat.reply ||
+    activationCombination({ ...state, units: [cruel, { ...incubus, hp: 1 }, rival] }, 'player1')) {
+  throw new Error('Повторная активация не учитывает цену Жестокого приказа');
+}
+const loader = { ...musician, attackTiles: [{ ...inspire, name: 'Перезарядить', range: 4 }] };
+const empty = { ...firing, stateMarkers: ['discharged' as const, 'poisoned' as const],
+  attackTiles: [{ ...firing.attackTiles[0]!, oneShot: true }] };
+const reload = activationCombination({ ...state, units: [loader, empty, spent] }, 'player1');
+if (reload?.first.support !== 'cleanse' || reload.next?.actor !== empty ||
+    reload.first.prepared?.stateMarkers.join() !== 'poisoned' || empty.stateMarkers.length !== 2) {
+  throw new Error('Перезарядка не открыла доступный выстрел или сняла лишний маркер');
+}
+const aid = { ...loader, attackTiles: [{ ...inspire, name: 'Помощь', range: 4 }] };
+const sick = { ...firing, stateMarkers: ['bleeding' as const, 'poisoned' as const] };
+const relief = activationCombination({ ...state, units: [aid, sick, spent] }, 'player1');
+if (relief?.first.support !== 'cleanse' || relief.first.prepared?.stateMarkers.length !== 0 ||
+    relief.next?.actor !== sick) throw new Error('Помощь не сняла кровотечение и отравление');
+const givingOrder = { ...orders, activeUnitId: officer.id,
+  units: [{ ...officer, timeMarkers: 2 }, veteran, rival],
+  activation: { ...walking.activation!, unitId: officer.id, reachable: [], selectedActionId: null } };
+const orderDecision = createHeuristicPolicy(11, undefined, 'hard', 'balanced')({
+  state: givingOrder, observation: observationFor(givingOrder, 'player1'),
+  prompt: { id: 'command', kind: 'actionSelect', player: 'player1', title: '', options: [], required: true },
+  commands: [{ type: 'selectAction', actionId: order.id }, { type: 'finishActivation' }],
+})?.command;
+if (orderDecision?.type !== 'selectAction' || orderDecision.actionId !== order.id) {
+  throw new Error('Hard завершил активацию вместо приказа уже ходившему союзнику');
 }
 const advance = { ...state, units: [fragile, guard, closing, rival] };
 const cover = squadFirePlan(advance, 'player1');

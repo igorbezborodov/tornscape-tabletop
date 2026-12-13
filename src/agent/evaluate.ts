@@ -2,13 +2,15 @@ import {
   MAX_TURNS,
   activeActions,
   canSeeInState,
+  specialActionCategory,
   type GameState,
 } from '../store/gameStore';
 import { scoreMatch } from '../lib/scenarios';
 import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
 import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
-import { activationCombination, squadFirePlan, threatAt as threatAtHex } from './tactics';
+import { activationCombination, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, threatAt as threatAtHex } from './tactics';
+import { specialActionTargets } from '../lib/specialActions';
 import { activationBudget, enemyThreat, planAttackSequence } from './sequence';
 import { portalAssignments } from './scenarioPlan';
 import { footprintMobilityScore } from './footprintPosition';
@@ -186,8 +188,12 @@ const movementBonus = (
   ).length;
   const duel = ownCount <= 2;
   let bonus = 0;
+  const routeRisk = agentRoute(state, to)?.risk ?? 0;
+  bonus -= routeRisk + (routeRisk >= active.hp ? 8 : 0);
   if (remaining >= 1) {
     const plan = planAttackSequence(state, active, to, remaining);
+    const attack = active.attackTiles.find(tile => tile.id === plan.sequence[0]?.tileId);
+    if (attack) bonus -= counterRisk(state, { ...active, position: to }, attack) * 0.5;
     bonus +=
       plan.value *
       (duel
@@ -422,6 +428,10 @@ export const lookaheadBonus = (
     const tile = activeActions(state).find(
       item => item.id === command.actionId,
     );
+    if (tile?.kind === 'special' && ['order', 'reactivate'].includes(specialActionCategory(tile) ?? '') &&
+        !specialActionTargets(state, active, tile).some(target => safeOrderTarget(state, tile, target))) {
+      return -1000;
+    }
     if (
       tile &&
       (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack')
@@ -436,6 +446,7 @@ export const lookaheadBonus = (
         { firstTileId: tile.id },
       );
       bonus += plan.value * HARD_SEQUENCE_ACTION_WEIGHT;
+      bonus -= counterRisk(state, active, tile) * 0.5;
     }
     const combo = activationCombination(state, active.player);
     if (tile && combo && combo.value > 0) {
@@ -472,8 +483,17 @@ export const lookaheadBonus = (
     const purpose = prompt.payload?.purpose;
     if (active && prompt.kind === 'abilityChoice' && prompt.payload?.specialPayload) {
       const combo = activationCombination(state, active.player);
-      if (combo?.first.support === 'heal' && combo.first.target.id === command.optionId &&
-          combo.value > 0) bonus += 4;
+      const payload = prompt.payload.specialPayload as Record<string, unknown>;
+      if (payload.category === 'order' || payload.category === 'reactivate') {
+        const order = activeActions(state).find(tile => tile.id === payload.actionId);
+        const target = state.units.find(unit => unit.id === command.optionId);
+        if (order && target && !safeOrderTarget(state, order, target)) return -1000;
+      }
+      if (combo?.first.support && combo.first.support === payload.category && combo.value > 0) {
+        if (combo.first.target.id === command.optionId) bonus += 6;
+        if (payload.orderXTargetId === combo.first.target.id &&
+            command.optionId === `x:${combo.first.target.hp}`) bonus += 3;
+      }
     }
     if ((purpose === 'moveDestination' || prompt.kind === 'movement') && active) {
       const to = parseHexOption(command.optionId);

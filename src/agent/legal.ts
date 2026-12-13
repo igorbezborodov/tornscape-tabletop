@@ -1,6 +1,5 @@
 import {
   activeActions,
-  autoMovePathFor,
   battleMadnessAllowsAction,
   canSeeInState,
   fitsInDeploymentZone,
@@ -15,6 +14,7 @@ import {
   useGameStore,
   type GameState,
 } from '../store/gameStore';
+import { agentMovePath } from './tactics';
 import {
   attackDistance,
   footprintAt,
@@ -422,7 +422,7 @@ export const commandsForPrompt = (
     case 'movement': {
       const commands: AgentCommand[] = [];
       for (const hex of state.activation?.reachable ?? []) {
-        const path = autoMovePathFor(state, hex);
+        const path = agentMovePath(state, hex);
         if (!path) continue;
         commands.push({ type: 'move', to: hex, path });
       }
@@ -1520,7 +1520,7 @@ const applySelectionOption = (
   if (purpose === 'moveDestination') {
     const hex = parseHex(optionId);
     if (!hex) return false;
-    const path = autoMovePathFor(state, hex) ?? undefined;
+    const path = agentMovePath(state, hex) ?? undefined;
     return state.moveActiveUnit(hex, path);
   }
   if (purpose === 'displacementHex') {
