@@ -65,6 +65,7 @@ import {
   squadFirePlan,
   synergyScore,
   threatAt,
+  tradeValue,
   positionRisk,
   unitSupportValue,
 } from '../tactics';
@@ -386,9 +387,10 @@ const enemyFocusValue = (state: GameState, enemy: Unit): number => {
 const focusTargetFor = (
   state: GameState,
   player: PlayerId,
+  actor: Unit,
 ): Unit | undefined => {
   const team = squadFirePlan(state, player);
-  if (team) return team.target;
+  if (team) return team.assignments.get(actor.id) ?? team.target;
   let best: Unit | undefined;
   let bestValue = Number.NEGATIVE_INFINITY;
   for (const enemy of enemiesOf(state, player)) {
@@ -425,7 +427,7 @@ const rangedFocusPositionScore = (
   const moved = { ...unit, position: hex };
   const range = maxRangedRangeFor(unit);
   if (range <= 0) return 0;
-  const focus = focusTargetFor(state, player);
+  const focus = focusTargetFor(state, player, unit);
   if (!focus) return 0;
   const distance = attackDistance(
     moved,
@@ -599,21 +601,28 @@ const positionScore = (
     }
   }
   if (team && ranged) {
+    const assigned = team.assignments.get(unit.id) ?? team.target;
+    let cover = 0;
+    for (const [enemy, weight] of team.cover.get(unit.id) ?? []) {
+      if (attackDistance(moved, enemy, state.hexsonCenters, 'ranged') <= range &&
+          canSeeInState(state, moved, enemy).visible) cover = Math.max(cover, weight);
+    }
+    teamwork += cover * 0.6;
     const near = enemiesOf(state, player).some(enemy =>
       !enemy.isItem && enemy.attackTiles.some(tile => tile.kind === 'meleeAttack') &&
       unitDistance(moved, enemy, state.hexsonCenters) <= 1);
     if (near) teamwork -= 3;
     // Сохраняя общую цель в зоне огня, открываем вторую линию на стрелка.
-    if (!isRangedUnit(team.target) &&
-        attackDistance(moved, team.target, state.hexsonCenters, 'ranged') <= range &&
-        canSeeInState(state, moved, team.target).visible &&
+    if (!isRangedUnit(assigned) &&
+        attackDistance(moved, assigned, state.hexsonCenters, 'ranged') <= range &&
+        canSeeInState(state, moved, assigned).visible &&
         enemiesOf(state, player).some(enemy =>
-          enemy.id !== team.target.id && !enemy.isItem && isRangedUnit(enemy) &&
+          enemy.id !== assigned.id && !enemy.isItem && isRangedUnit(enemy) &&
           attackDistance(moved, enemy, state.hexsonCenters, 'ranged') <= range &&
           canSeeInState(state, moved, enemy).visible,
         )) teamwork += 2;
   }
-  const focus = ranged ? focusTargetFor(state, player) : undefined;
+  const focus = ranged ? focusTargetFor(state, player, unit) : undefined;
   const focusShot =
     Boolean(focus) &&
     attackDistance(
@@ -656,14 +665,19 @@ const positionScore = (
   )
     ? 0.5
     : 0;
-  const { threat, attackers } = positionRisk(state, player, unit, hex);
+  const { threat, attackers, unsupported } = positionRisk(
+    state, player, unit, hex, team?.coveredByPartner.get(unit.id),
+  );
+  // Если напарник может прикрыть только часть направлений, бережём дорогого стрелка.
+  if (unsupported > 0) teamwork -= Math.min(2, tradeValue(unit, unsupported) * 0.2);
   // Выгодная дистанция выстрела не компенсирует риск потерять бойца под фокусом.
   if (team && attackers >= 2) {
     teamwork -= Math.min(3, (attackers - 1) * threat / unit.hp * (ranged ? 2 : 1));
   }
   // Если позиция уже позволяет стрелять по главной цели, угроза от неё —
   // не повод отступать: иначе бот «прячется» вместо размена выстрелами.
-  const safety = -threat * (
+  const exposure = threat + Math.max(0, tradeValue(unit, threat) - threat) * 0.2;
+  const safety = -exposure * (
     unit.hp <= unit.maxHp / 2 ? 1.35 : focusShot ? 0.55 : 0.85
   );
   // Опасный ландшафт под не-якорной частью следа: для Крупной Пехоты
@@ -902,7 +916,7 @@ const attackScore = (
         }
       }
       const expected = damage * Math.max(0.5, (attackDice + 1) / 2 - defense * 0.3);
-      const kill = expected >= target.hp ? target.points * 2 : 0;
+      const kill = expected >= target.hp ? tradeValue(target, expected) : 0;
       const wounded = target.hp * 2 <= target.maxHp ? 2 : 0;
       const leader = target.isLeader ? 3 : 0;
       const firstStrike =
@@ -916,7 +930,7 @@ const attackScore = (
       const conduitKill =
         expected >= target.hp && targetDeathConduit > 0 ? 0.5 : 0;
       return (
-        expected +
+        Math.min(expected, target.hp) +
         kill +
         wounded +
         leader +
@@ -1271,6 +1285,11 @@ const scoreActivation = (
   const attack = bestEnemyAttackScore(state, player, unit);
   const attackValue = Number.isFinite(attack) ? attack * 0.8 : 0;
   const team = squadFirePlan(state, player);
+  const assigned = team?.assignments.get(unit.id);
+  // При разделении огня сначала закрываем доступное добивание, особенно
+  // если цель ещё может сорвать выстрел напарника.
+  const finishing = assigned && team && assigned.hp <= (team.shots.get(unit.id)?.get(assigned) ?? 0)
+    ? 2 + (team.cover.get(unit.id)?.get(assigned) ?? 0) : 0;
   const coordinated = team?.contributors.has(unit.id) && team.lethal && !team.target.activated
     ? 2 + Number(team.shooters.has(unit.id))
     : 0;
@@ -1298,6 +1317,7 @@ const scoreActivation = (
     (hasAbility(unit, 'ВОЗВРАТИТЬ К НЕ-ЖИЗНИ') ? 0.25 : 0);
   return (
     attackValue +
+    finishing +
     coordinated +
     carrier +
     health -
@@ -1592,7 +1612,7 @@ const scoreAction = (
     if (!canHitEnemy) return -4;
     const attack = bestEnemyAttackScore(state, player, unit);
     if (!Number.isFinite(attack)) return -4;
-    const focus = focusTargetFor(state, player);
+    const focus = focusTargetFor(state, player, unit);
     const focusInReach =
       Boolean(focus) &&
       attackDistance(unit, focus!, state.hexsonCenters, kind) <= tile.range &&
@@ -1732,15 +1752,17 @@ const scoreTarget = (
   // Фокус-огонь: приоритет у самой опасной цели, и тем сильнее, чем больше
   // союзных стрелков уже могут по ней работать. Это не даёт боту
   // распыляться между целями и уводить стрелков «в укрытие» поодиночке.
-  const focus = focusTargetFor(state, attacker.player);
+  const focus = focusTargetFor(state, attacker.player, attacker);
   const focusBonus = focus?.id === target.id ? 2.2 : 0;
   const team = squadFirePlan(state, attacker.player);
-  const combinedKill = team?.target.id === target.id && team.lethal &&
+  const assigned = team?.assignments.get(attacker.id);
+  const combinedKill = focus?.id === target.id && team?.target.id === target.id && team.lethal &&
     team.contributors.size > 1 && team.contributors.has(attacker.id);
   const support = team?.target.id === target.id
     ? team.shooters.size - Number(team.shooters.has(attacker.id))
     : 0;
-  const coordinatedBonus = combinedKill ? 6 : Math.min(1.4, support * 0.45);
+  const coordinatedBonus = (assigned?.id === target.id || combinedKill ? 6 : Math.min(1.4, support * 0.45)) +
+    (team?.cover.get(attacker.id)?.get(target) ?? 0);
   const baneMark = state.baneOfEvil[attacker.player];
   const baneBonus =
     baneMark?.turn === state.turn && baneMark.targetId === target.id

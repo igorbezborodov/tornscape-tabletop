@@ -11,7 +11,7 @@ import {
   planAttackSequence,
 } from '../src/agent/sequence';
 import {
-  activationCombination, agentRoute, counterRisk, freeAttackRisk, positionRisk, squadFirePlan,
+  activationCombination, agentRoute, counterRisk, freeAttackRisk, positionRisk, squadFirePlan, tradeValue,
 } from '../src/agent/tactics';
 import { lookaheadBonus } from '../src/agent/evaluate';
 import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
@@ -211,6 +211,40 @@ const exposed = { ...victim, id: 'exposed', hp: 5, maxHp: 10, position: threeAwa
 const rival = { ...victim, id: 'rival', hp: 10, maxHp: 10, position: hexsonAround[0]!,
   attackTiles: firing.attackTiles };
 const together = squadFirePlan({ ...state, units: [firing, wing, exposed, rival] }, 'player1');
+if (together?.assignments.get(firing.id) !== exposed || together.assignments.get(wing.id) !== exposed) {
+  throw new Error('Стрелки разделили огонь, хотя для добивания нужны оба');
+}
+const nearPrize = { ...rival, hp: 2, points: 120, activated: true };
+const closeFighter = { ...unspent, id: 'close', position: hexNeighbors(nearPrize.position)[0]! };
+const mixedFire = squadFirePlan({ ...state, units: [wing, firing, closeFighter, nearPrize, exposed] }, 'player1');
+if (mixedFire?.assignments.get(wing.id) !== exposed || mixedFire.assignments.get(firing.id) !== exposed) {
+  throw new Error('Оба выстрела нужны дальней цели, ближнюю уже добивает союзник');
+}
+const farPrize = { ...exposed, hp: 2, points: 30, activated: true };
+const sniper = { ...wing, timeMarkers: 2 };
+const splitBoard = { ...state, units: [shooter, sniper, nearPrize, farPrize] };
+const split = squadFirePlan(splitBoard, 'player1');
+if (split?.assignments.get(sniper.id) !== farPrize || split.assignments.get(shooter.id) !== nearPrize) {
+  throw new Error('Стрелку с малой дальностью не оставили его единственную цель');
+}
+if (tradeValue(nearPrize, 2) <= tradeValue(farPrize, 2) ||
+    tradeValue(nearPrize, 1) <= tradeValue(farPrize, 1) ||
+    tradeValue(nearPrize, 2) !== tradeValue(nearPrize, 10)) {
+  throw new Error('Оценка размена не учла стоимость или засчитала лишний урон');
+}
+const covered = squadFirePlan({ ...state, units: [firing, wing, rival] }, 'player1');
+if (!covered?.coveredByPartner.get(wing.id)?.has(rival) ||
+    !covered.coveredByPartner.get(firing.id)?.has(rival) ||
+    squadFirePlan({ ...state, units: [firing, { ...wing, activated: true }, rival] }, 'player1')
+      ?.coveredByPartner.get(firing.id)?.has(rival)) {
+  throw new Error('Взаимное прикрытие рассчитывает на недоступный выстрел');
+}
+const afterLoss = squadFirePlan({ ...state, units: [shooter, sniper, nearPrize, { ...farPrize, dead: true }] }, 'player1');
+if (afterLoss?.target.id !== nearPrize.id || [...afterLoss.assignments.values()].includes(farPrize)) {
+  throw new Error('Огонь не перенесён с выбывшей цели');
+}
+if (!covered?.cover.get(wing.id)?.has(rival) || !covered.cover.get(firing.id)?.has(rival) ||
+    split.cover.get(wing.id)?.has(nearPrize)) throw new Error('Неверные угрозы для взаимного прикрытия');
 if (!together?.lethal || together.target.id !== exposed.id || together.shooters.size !== 2) {
   throw new Error('Отряд не сосредоточил два доступных выстрела на общей цели');
 }
@@ -241,6 +275,13 @@ const fragile = { ...firing, hp: 1 };
 const spent = { ...exposed, activated: true };
 const exchange = { ...state, units: [wing, fragile, spent, rival] };
 const combo = activationCombination(exchange, 'player1');
+const exchangeAtCost = (own: number, enemy: number) => activationCombination({
+  ...exchange, units: [wing, { ...fragile, points: own }, { ...spent, points: enemy }, rival],
+}, 'player1')!.value;
+if (exchangeAtCost(120, 50) >= exchangeAtCost(30, 50) ||
+    exchangeAtCost(50, 120) <= exchangeAtCost(50, 30)) {
+  throw new Error('Выгодность связки должна зависеть от цены обеих потерь');
+}
 if (combo?.first.actor !== fragile || combo.advantage <= 0 || combo.first.target !== spent ||
     combo.reply?.actor !== rival || combo.reply.target !== fragile ||
     combo.next?.actor !== wing || combo.next.target !== spent) {
@@ -339,6 +380,24 @@ if (save?.type !== 'beginActivation' || save.unitId !== healer.id) {
   throw new Error('Hard не выбрал спасение следующего стрелка');
 }
 const actingHealer = { ...healer, timeMarkers: 2 };
+const aiming: typeof state = { ...splitBoard, activeUnitId: sniper.id, activation: {
+  unitId: sniper.id, usage: { actionIds: [], attackUsed: false, timeSpent: 0 },
+  selectedActionId: sniper.attackTiles[0]!.id, reachable: [], targetIds: [nearPrize.id, farPrize.id],
+  selectedTargetId: null, hazardsTriggered: [], counterOptions: [], pendingCounters: [],
+} };
+for (const selection of [true, false]) {
+  const chosen = createHeuristicPolicy(11, undefined, 'hard', 'balanced')({
+    state: aiming, observation: observationFor(aiming, 'player1'),
+    prompt: { id: 'split', kind: selection ? 'selection' : 'attackTarget', player: 'player1',
+      title: '', options: [], required: true, payload: { purpose: 'attackTarget' } },
+    commands: [nearPrize, farPrize].map(target => selection
+      ? { type: 'promptOption' as const, optionId: target.id }
+      : { type: 'selectAttackTarget' as const, targetId: target.id }),
+  })?.command;
+  const chosenId = chosen?.type === 'selectAttackTarget' ? chosen.targetId :
+    chosen?.type === 'promptOption' ? chosen.optionId : undefined;
+  if (chosenId !== farPrize.id) throw new Error('Hard дублирует выстрел и упускает второе добивание');
+}
 const walking: typeof state = {
   ...healingState, activeUnitId: healer.id, units: [actingHealer, patient, rival],
   activation: {

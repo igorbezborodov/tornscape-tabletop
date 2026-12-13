@@ -9,7 +9,7 @@ import { scoreMatch } from '../lib/scenarios';
 import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
 import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
-import { activationCombination, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, threatAt as threatAtHex } from './tactics';
+import { activationCombination, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, tradeValue, threatAt as threatAtHex } from './tactics';
 import { specialActionTargets } from '../lib/specialActions';
 import { activationBudget, enemyThreat, planAttackSequence } from './sequence';
 import { portalAssignments } from './scenarioPlan';
@@ -141,6 +141,8 @@ const HARD_LEADER_TARGET_BONUS = 6;
 // Hard не должен разрывать совместное добивание ради бонуса за атаку лидера.
 const targetPriorityBonus = (state: GameState, actor: Unit, target: Unit) => {
   const team = squadFirePlan(state, actor.player);
+  const assigned = team?.assignments.get(actor.id);
+  if (assigned) return target.id === assigned.id ? HARD_LEADER_TARGET_BONUS : 0;
   if (team?.lethal && team.contributors.size > 1 && team.contributors.has(actor.id)) {
     return target.id === team.target.id ? HARD_LEADER_TARGET_BONUS : 0;
   }
@@ -153,10 +155,20 @@ const HARD_SEQUENCE_WEIGHT_TACTICAL = 0.4;
 const HARD_SEQUENCE_ACTION_WEIGHT = 0.15;
 const HARD_SEQUENCE_TARGET_WEIGHT = 1.5;
 
+// При распределённом огне очки за гибель цели уже учтены в плане пары.
+// Ограничиваем влияние индивидуальной серии, чтобы дорогую цель не дублировали.
+const targetSequenceBonus = (state: GameState, actor: Unit, target: Unit, value: number) => {
+  const assignments = squadFirePlan(state, actor.player)?.assignments;
+  const assigned = assignments?.get(actor.id);
+  const split = assignments && assigned && [...assignments.values()].some(other => other !== assigned);
+  const sequence = split && value > 0 ? 3 * Math.log1p(value / 3) : value;
+  return sequence * HARD_SEQUENCE_TARGET_WEIGHT + targetPriorityBonus(state, actor, target);
+};
+
 /** Общая цель фокуса hard: раненый, затем Лидер, затем дешёвый враг. */
-const focusTargetFor = (state: GameState, player: PlayerId): string | null => {
+const focusTargetFor = (state: GameState, player: PlayerId, actor: Unit): string | null => {
   const team = squadFirePlan(state, player);
-  if (team) return team.target.id;
+  if (team) return team.assignments.get(actor.id)?.id ?? team.target.id;
   const enemies = state.units.filter(
     enemy => enemy.player !== player && !enemy.isItem && alive(enemy),
   );
@@ -189,7 +201,7 @@ const movementBonus = (
   const duel = ownCount <= 2;
   let bonus = 0;
   const routeRisk = agentRoute(state, to)?.risk ?? 0;
-  bonus -= routeRisk + (routeRisk >= active.hp ? 8 : 0);
+  bonus -= tradeValue(active, routeRisk);
   if (remaining >= 1) {
     const plan = planAttackSequence(state, active, to, remaining);
     const attack = active.attackTiles.find(tile => tile.id === plan.sequence[0]?.tileId);
@@ -199,7 +211,7 @@ const movementBonus = (
       (duel
         ? HARD_SEQUENCE_WEIGHT_DUEL
         : HARD_SEQUENCE_WEIGHT_TACTICAL);
-    const focusId = focusTargetFor(state, active.player);
+    const focusId = focusTargetFor(state, active.player, active);
     if (focusId && plan.sequence.some(step => step.targetId === focusId)) {
       bonus += 0.8;
     }
@@ -470,9 +482,7 @@ export const lookaheadBonus = (
         active.timeMarkers,
         { firstTargetId: target.id, firstTileId: tile.id },
       );
-      bonus +=
-        plan.value * HARD_SEQUENCE_TARGET_WEIGHT +
-        targetPriorityBonus(state, active, target);
+      bonus += targetSequenceBonus(state, active, target, plan.value);
       const combo = activationCombination(state, active.player);
       if (combo?.first.target.id === target.id && combo.value > 0) {
         bonus += Math.min(5, combo.advantage);
@@ -514,9 +524,7 @@ export const lookaheadBonus = (
           active.timeMarkers,
           { firstTargetId: target.id, firstTileId: tile.id },
         );
-        bonus +=
-          plan.value * HARD_SEQUENCE_TARGET_WEIGHT +
-          targetPriorityBonus(state, active, target);
+        bonus += targetSequenceBonus(state, active, target, plan.value);
       }
     }
     if (command.optionId.startsWith('target:') && active) {
