@@ -1,5 +1,8 @@
+import { AgentRunner } from '../src/agent/runner';
 import { useGameStore } from '../src/store/gameStore';
 import {
+  activationCombination,
+  leaderDanger,
   battlePlanFor,
   casualtySwing,
   enemyProfileFor,
@@ -122,6 +125,64 @@ if (synergyScore(state, 'player1', state.units.find(item => item.id === support.
 const plan = battlePlanFor(state, 'player1');
 if (plan.remainingTurns <= 0 || plan.remainingTurns > 6) {
   throw new Error('План не учитывает остаток партии');
+}
+
+
+// Два независимых выстрела по 2 урона. Одним выстрелом лидера не убить.
+const leader = { ...support, isLeader: true, activated: true, hp: 4, maxHp: 10,
+  deployed: true, reserve: false, position: start, defensePool: { defense: 0, agility: 0 } };
+const shot = { ...ranged, damage: 2, pool: { attack: 1, mastery: 0, agility: 0 } };
+const sniper = { ...shooter, activated: false, position: enemyHex, deployed: true,
+  reserve: false, hp: 1, attackTiles: [shot], defensePool: { defense: 0, agility: 0 } };
+const second = { ...sniper, id: 'enemy-2', position: openHex };
+const heal: ActionTile = { id: 'rescue', kind: 'special', name: 'ИСЦЕЛЕНИЕ', range: 6,
+  timeCost: 1, pool: { attack: 3, mastery: 0, agility: 0 }, description: 'Лечение +1 за каждый успех' };
+const medic = { ...own, activated: false, deployed: true, reserve: false,
+  position: coverHex, attackTiles: [heal] };
+const crisis = { ...state, terrain: new Map(), units: [leader, medic, sniper, second] };
+const danger = leaderDanger(crisis, leader);
+if (!danger || Math.abs(danger.kill - 4 / 9) > 1e-8 || danger.risk(5) !== 0 || danger.risk(4, sniper) !== 0) {
+  throw new Error('Не учтены накопление урона и спасение одной дополнительной жизнью');
+}
+const spent = { ...crisis, units: [leader, medic, sniper, { ...second, activated: true }] };
+if (leaderDanger(spent, leader)) throw new Error('Учтена повторная активация без приказа');
+const third = { ...sniper, id: 'enemy-3', position: centers[4]! };
+const backup = leaderDanger({ ...crisis, units: [...crisis.units, third] }, leader);
+if (!backup || Math.abs(backup.risk(4, sniper) - danger.kill) > 1e-8) {
+  throw new Error('Третий стрелок должен заменить выбывшего');
+}
+const rescue = activationCombination(crisis, 'player1');
+if (!rescue?.rescue || rescue.first.support !== 'heal' || rescue.first.target !== leader) {
+  throw new Error('Последний союзник должен спасти уже активированного лидера');
+}
+const defender = { ...medic, attackTiles: [{ ...ranged, range: 8 }] };
+const intercept = activationCombination({ ...crisis, units: [leader, defender, sniper, second] }, 'player1');
+if (!intercept?.rescue || intercept.first.actor !== defender || intercept.first.target.player !== 'player2') {
+  throw new Error('Не запланировано устранение одного из двух нападающих');
+}
+
+
+store.setState({ ...crisis, phase: 'activation', currentPlayer: 'player1',
+  activation: null, activeUnitId: null, selectionStack: [], whirlwinds: [],
+  smokeCharges: [], poisonClouds: [] });
+const runner = new AgentRunner({
+  controllers: {
+    player1: { kind: 'bot', difficulty: 'hard', profile: 'balanced', seed: 7 },
+    player2: { kind: 'bot', difficulty: 'hard', profile: 'balanced', seed: 8 },
+  },
+});
+const originalRandom = Math.random;
+try {
+  Math.random = () => 0;
+  for (let step = 0; step < 12; step++) {
+    if (store.getState().units.find(u => u.id === leader.id)!.hp > leader.hp) break;
+    if (!runner.step() || store.getState().currentPlayer !== 'player1') break;
+  }
+} finally {
+  Math.random = originalRandom;
+}
+if (store.getState().units.find(u => u.id === leader.id)!.hp <= leader.hp) {
+  throw new Error('План лечения лидера не исполнен');
 }
 
 console.log('OK: профиль оппонента, угрозы, укрытия, поддержка и план на партию');

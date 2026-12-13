@@ -12,7 +12,7 @@ import { hexDistance, hexKey, hexNeighbors, hexsonNeighbors } from '../lib/hex';
 import {
   anchorPathBetween, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
 } from '../lib/footprint';
-import { combineDamage, forecast, miss, type DamageLaw } from './odds';
+import { combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
 import { attackLaw, activationBudget, enemyThreat, expectedDamageOf } from './sequence';
 import { flightLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
 import { scoreMatch } from '../lib/scenarios';
@@ -682,12 +682,13 @@ type Strike = {
   benefit?: number;
   prepared?: Unit;
   healing?: number;
+  healLaw?: DamageLaw;
   law?: DamageLaw;
   inspiredLaw?: DamageLaw;
 };
 
 /** Учитываем только связки с одним перемещением и оплаченным действием после него. */
-const activationOptions = (state: GameState, unit: Unit, enemies: Unit[], allowSupport = true) => {
+const activationOptions = (state: GameState, unit: Unit, enemies: Unit[], allowSupport = true, patient?: Unit) => {
   const { actor, actions, active, usage } = availableAttacks(state, unit);
   const declared = active?.selectedActionId;
   const best = new Map<string, Strike>();
@@ -708,7 +709,7 @@ const activationOptions = (state: GameState, unit: Unit, enemies: Unit[], allowS
       const immediate = category === 'order' || category === 'reactivate';
       if (!specialActionAvailable(state, from, tile)) return;
       for (const target of specialActionTargets(state, from, tile)) {
-        if (target.id === unit.id || (immediate ? !safeOrderTarget(state, tile, target) : target.activated)) continue;
+        if (target.id === unit.id || (immediate ? !safeOrderTarget(state, tile, target) : target.activated && !(target === patient && category === 'heal'))) continue;
         const key = tile.id + ':' + target.id;
         if (best.get(key)?.risk === 0) continue;
         const risk = travelRisk();
@@ -733,6 +734,7 @@ const activationOptions = (state: GameState, unit: Unit, enemies: Unit[], allowS
           (2 * (pool.attack + Number(!!unit.inspiredUntilTurn)) + pool.mastery + pool.agility) / 3) : 0;
         if (category === 'heal' && healing <= 0) continue;
         best.set(key, { actor: unit, target, tileId: tile.id, support: category, healing,
+          healLaw: category === 'heal' && target === patient ? healingLaw(tile, unit) : undefined,
           damage: 0, move, risk, cost, prepared, benefit });
       }
       return;
@@ -789,7 +791,66 @@ const activationOptions = (state: GameState, unit: Unit, enemies: Unit[], allowS
   return [...best.values()];
 };
 
+/** Худшая пара разных активаций. При выбывании одного врага другой
+ * может занять его место. Одинаковую конечную клетку дважды не занимаем. */
+export const leaderDanger = (state: GameState, leader: Unit) => {
+  const candidates = state.units.filter(enemy => enemy.player !== leader.player &&
+    alive(enemy) && !enemy.activated && !enemy.isItem && enemyThreat(state, enemy, leader) > 0);
+  if (candidates.length < 2) return null;
+  const hits = candidates.flatMap(enemy => activationOptions(state, enemy, [leader], false));
+  const lines: { first: Strike; second?: Strike; law: DamageLaw }[] = [];
+  for (const [i, first] of hits.entries()) {
+    lines.push({ first, law: first.law! });
+    for (const second of hits.slice(i + 1)) {
+      if (first.move && second.move && footprintsOverlap(
+        unitFootprint({ ...first.actor, position: first.move.to }, state.hexsonCenters),
+        unitFootprint({ ...second.actor, position: second.move.to }, state.hexsonCenters))) continue;
+      lines.push({ first, second, law: combineDamage(first.law!, second.law!) });
+    }
+  }
+  if (!lines.some(line => line.second)) return null;
+  const risk = (hp: number, removed?: Unit) => {
+    let worst = 0;
+    for (const line of lines) {
+      if (removed && (line.first.actor === removed || line.second?.actor === removed)) continue;
+      worst = Math.max(worst, forecast(line.law, hp).kill);
+    }
+    return worst;
+  };
+  return { leader, kill: risk(leader.hp), risk };
+};
+
+type Danger = NonNullable<ReturnType<typeof leaderDanger>>;
+
+const rescueGain = (danger: Danger, hit: Strike) => {
+  const { leader, kill, risk } = danger;
+  if (hit.actor === leader) return 0;
+  if (hit.support === 'heal' && hit.target === leader && hit.healLaw) {
+    return hit.healLaw.reduce((sum, p, n) =>
+      sum + p * (kill - risk(Math.min(leader.maxHp, leader.hp + n))), 0);
+  }
+  if (!hit.law) return 0;
+  return forecast(hit.law, hit.target.hp).kill * (kill - risk(leader.hp, hit.target));
+};
+
+// При лечении любой успех, включая критический, восстанавливает одну жизнь.
+const healingLaw = (tile: ActionTile, actor: Unit) => {
+  const dice = tile.pool ?? { attack: 1, mastery: 0, agility: 0 };
+  let law = miss;
+  for (const type of ['attack', 'mastery', 'agility'] as const) {
+    const n = dice[type] + Number(type === 'attack' && !!actor.inspiredUntilTurn);
+    const outcomes: number[] = [];
+    for (const roll of pool(type, n)) {
+      const healed = roll.normal + roll.critical;
+      outcomes[healed] = (outcomes[healed] ?? 0) + roll.p;
+    }
+    law = combineDamage(law, outcomes);
+  }
+  return law;
+};
+
 type Combination = {
+  rescue?: number;
   first: Strike;
   reply?: Pick<Strike, 'actor' | 'target' | 'damage'>;
   next?: Strike;
@@ -809,18 +870,21 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
   const allies = fighters.filter(unit => unit.player === player);
   const ready = allies.filter(unit => !unit.activated);
   if (!ready.length || allies.length < 2) return null;
-  if (ready.length === 1 && ![...ready[0]!.attackTiles, ...(ready[0]!.temporaryActionTiles ?? [])]
+  const leader = allies.find(unit => unit.isLeader);
+  const forecastLeader = leader && leaderDanger(state, leader);
+  const danger = forecastLeader && forecastLeader.kill >= 0.25 ? forecastLeader : null;
+  if (!danger && ready.length === 1 && ![...ready[0]!.attackTiles, ...(ready[0]!.temporaryActionTiles ?? [])]
     .some(tile => tile.kind === 'special' && ['order', 'reactivate'].includes(specialActionCategory(tile) ?? ''))) {
     return null;
   }
   const enemies = fighters.filter(unit => unit.player !== player);
   const active = ready.find(unit => unit.id === state.activation?.unitId);
-  const attacks = active ? activationOptions(state, active, enemies) : [];
+  const attacks = active ? activationOptions(state, active, enemies, true, danger?.leader) : [];
   if (state.activation && !attacks.length) return null;
   for (const unit of ready) {
-    if (unit !== active) attacks.push(...activationOptions(state, unit, enemies));
+    if (unit !== active) attacks.push(...activationOptions(state, unit, enemies, true, danger?.leader));
   }
-  if (new Set(attacks.map(hit => hit.actor.id)).size < 2 && !attacks.some(hit => hit.prepared)) return null;
+  if (!danger && new Set(attacks.map(hit => hit.actor.id)).size < 2 && !attacks.some(hit => hit.prepared)) return null;
   const consecutive = state.cardEffects.some(effect => effect.cardSlug === 'reconnaissance' &&
     effect.trigger === 'activationEnd' && effect.player === other(player));
   const replies = enemies.filter(enemy => !enemy.activated && !consecutive).flatMap(enemy => {
@@ -882,7 +946,9 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
       if (score > (choices.get(actor)?.score ?? 0)) choices.set(actor, { hit: { ...hit, actor, damage, law, risk }, score });
     }
     const [main, backup] = [...choices.values()].sort((a, b) => b.score - a.score);
-    if (first.support && !main) continue;
+    const saved = danger ? rescueGain(danger, first) : 0;
+    const rescue = saved >= 0.1 ? saved * 15 * lossWeight : 0;
+    if (first.support && !main && !rescue) continue;
     const opening = (first.support ? first.healing ?? 0 : firstValue) -
       (first.move ? 0.4 : 0) - lossWeight * tradeValue(first.actor, first.risk ?? 0) +
       (first.benefit ?? 0) - (first.cost ?? 0) * 0.4;
@@ -936,6 +1002,10 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
         line.secondReply = responseChance >= 0.5 ? follow : undefined;
         line.next = responseChance >= 0.5 ? next?.hit : main?.hit;
       }
+    }
+    if (rescue) {
+      line.rescue = rescue;
+      line.value += rescue;
     }
     const key = state.activation ? first.target : first.actor;
     if (line.value > (openings.get(key)?.value ?? -Infinity)) openings.set(key, line);

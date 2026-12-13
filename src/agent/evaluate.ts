@@ -220,9 +220,9 @@ const movementBonus = (
   }
   const moved = { ...active, position: to };
   const combo = activationCombination(state, active.player);
-  if (combo?.first.move && combo.value > 0 && combo.next &&
+  if (combo?.first.move && combo.value > 0 && (combo.next || combo.rescue) &&
       hexKey(combo.first.move.to) === hexKey(to)) {
-    bonus += combo.first.support ? 4 : 1.5;
+    bonus += (combo.first.support ? 4 : 1.5) + Math.min(5, combo.rescue ?? 0);
   }
   const threatScale =
     (duel ? HARD_THREAT_WEIGHT_DUEL : HARD_THREAT_WEIGHT_TACTICAL) *
@@ -412,7 +412,7 @@ export const lookaheadBonus = (
       bonus += Math.max(0, plan.value) * 0.05;
       const combo = activationCombination(state, unit.player);
       if (combo?.first.actor.id === unit.id && combo.value > 0) {
-        bonus += Math.min(4, combo.advantage);
+        bonus += Math.min(4, combo.advantage) + Math.min(9, combo.rescue ?? 0);
         // У лекаря или вдохновителя нет очков за собственную атаку.
         // Учитываем её результат у союзника, если поддержка меняет исход обмена.
         if (combo.first.support && combo.next && combo.advantage > 0) {
@@ -467,9 +467,11 @@ export const lookaheadBonus = (
     const combo = activationCombination(state, active.player);
     if (tile && combo && combo.value > 0) {
       const { first } = combo;
-      if (combo.next && first.move?.id === tile.id) bonus += first.support ? 4 : 2;
+      if ((combo.next || combo.rescue) && first.move?.id === tile.id) {
+        bonus += (first.support ? 4 : 2) + Math.min(5, combo.rescue ?? 0);
+      }
       if (!first.move && first.tileId === tile.id) {
-        bonus += first.support ? 4 : Math.min(0.8, combo.advantage);
+        bonus += (first.support ? 4 : Math.min(0.8, combo.advantage)) + Math.min(5, combo.rescue ?? 0);
       }
     }
   }
@@ -489,7 +491,7 @@ export const lookaheadBonus = (
       bonus += targetSequenceBonus(state, active, target, plan.value);
       const combo = activationCombination(state, active.player);
       if (combo?.first.target.id === target.id && combo.value > 0) {
-        bonus += Math.min(5, combo.advantage);
+        bonus += Math.min(5, combo.advantage + (combo.rescue ?? 0));
       }
     }
   }
