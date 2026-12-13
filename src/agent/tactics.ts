@@ -219,6 +219,20 @@ type FirePlan = {
 const hasShot = (unit: Unit): boolean =>
   unit.attackTiles.some(tile => tile.kind === 'rangedAttack' && !tile.reaction);
 
+const availableAttacks = (state: GameState, unit: Unit) => {
+  const active = state.activation?.unitId === unit.id ? state.activation : null;
+  const actor = active ? unit : { ...unit, timeMarkers: activationBudget(unit) };
+  const usage = active?.usage ?? { actionIds: [], attackUsed: false, timeSpent: 0 };
+  const actions = actionsFor(actor, state.terrain.get(hexKey(actor.position)));
+  const declared = actions.find(tile => tile.id === active?.selectedActionId &&
+    (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack'));
+  const tiles = (declared ? [declared] : actions).filter(tile =>
+    (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') &&
+    checkActionLegality(actor, tile, usage).allowed,
+  );
+  return { actor, tiles };
+};
+
 const firePlans = new WeakMap<GameState, Map<PlayerId, FirePlan | null>>();
 
 export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | null => {
@@ -235,19 +249,7 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
     return null;
   }
 
-  const ready = allies.filter(unit => !unit.activated).map(unit => {
-    const active = state.activation?.unitId === unit.id ? state.activation : null;
-    const actor = active ? unit : { ...unit, timeMarkers: activationBudget(unit) };
-    const usage = active?.usage ?? { actionIds: [], attackUsed: false, timeSpent: 0 };
-    const actions = actionsFor(actor, state.terrain.get(hexKey(actor.position)));
-    const declared = actions.find(tile => tile.id === active?.selectedActionId &&
-      (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack'));
-    const tiles = (declared ? [declared] : actions).filter(tile =>
-      (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') &&
-      checkActionLegality(actor, tile, usage).allowed,
-    );
-    return { actor, tiles };
-  });
+  const ready = allies.filter(unit => !unit.activated).map(unit => availableAttacks(state, unit));
   let interceptor: Unit | undefined;
   let protectedShooter: Unit | undefined;
   let urgency = 0;
@@ -306,4 +308,105 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
   }
   plans.set(player, best);
   return best;
+};
+
+type Strike = { actor: Unit; target: Unit; damage: number; tileId: string };
+type Combination = {
+  first: Strike;
+  reply?: Pick<Strike, 'actor' | 'target' | 'damage'>;
+  next?: Strike;
+  value: number;
+  /** Выигрыш относительно другого первого бойца или другой цели в текущей активации. */
+  advantage: number;
+};
+
+const groupOf = (unit: Unit) => unit.temporaryActivationGroupId ?? unit.linkGroupId ??
+  unit.coActivationGroupId ?? (unit.compositeGroupId ? `composite:${unit.compositeGroupId}` : null);
+
+const strikeValue = (target: Unit, damage: number, hp = target.hp) =>
+  Math.min(hp, damage) + (damage >= hp ? 5 + Math.min(3, target.points / 50) +
+    Number(target.isLeader) + Number(!target.activated) : 0);
+
+/** Две разные активации. Для каждого начала ищем худший ответ с лучшим
+ * доступным продолжением. После реального действия расчёт строится заново. */
+const searchCombination = (state: GameState, player: PlayerId): Combination | null => {
+  const fighters = state.units.filter(unit => alive(unit) && !unit.isItem);
+  const allies = fighters.filter(unit => unit.player === player);
+  const ready = allies.filter(unit => !unit.activated);
+  if (ready.length < 2) return null;
+  const enemies = fighters.filter(unit => unit.player !== player);
+  const attacks: Strike[] = [];
+  for (const unit of ready) {
+    const { actor, tiles } = availableAttacks(state, unit);
+    for (const target of enemies) {
+      let best: Strike | undefined;
+      for (const tile of tiles) {
+        const damage = expectedDamageOf(state, actor, target, tile);
+        if (damage > (best?.damage ?? 0)) best = { actor: unit, target, damage, tileId: tile.id };
+      }
+      if (best) attacks.push(best);
+    }
+  }
+  if (new Set(attacks.map(hit => hit.actor.id)).size < 2) return null;
+  const consecutive = state.cardEffects.some(effect => effect.cardSlug === 'reconnaissance' &&
+    effect.trigger === 'activationEnd' && effect.player === other(player));
+  const replies = enemies.filter(enemy => !enemy.activated && !consecutive).flatMap(enemy => {
+    const { tiles } = availableAttacks(state, enemy);
+    const actor = { ...enemy, attackTiles: tiles };
+    return allies.map(target => ({
+      actor: enemy, target, damage: enemyThreat(state, actor, target),
+    })).filter(hit => hit.damage > 0);
+  });
+  const openings = new Map<Unit, Combination>();
+  for (const first of attacks) {
+    if (state.activation && first.actor.id !== state.activation.unitId) continue;
+    const group = groupOf(first.actor);
+    if (state.pendingActivationGroupId && group !== state.pendingActivationGroupId) continue;
+    const grouped = group && ready.some(ally => ally !== first.actor && groupOf(ally) === group);
+    const remaining = first.target.hp - first.damage;
+    // Достаточно двух лучших продолжений от разных бойцов: за один ответ
+    // противник может выбить только одного из них.
+    const choices = new Map<Unit, { hit: Strike; score: number }>();
+    for (const hit of attacks) {
+      if (hit.actor === first.actor || (grouped && groupOf(hit.actor) !== group)) continue;
+      const hp = hit.target === first.target ? remaining : hit.target.hp;
+      if (hp <= 0) continue;
+      const score = strikeValue(hit.target, hit.damage, hp);
+      if (score > (choices.get(hit.actor)?.score ?? 0)) choices.set(hit.actor, { hit, score });
+    }
+    const [main, backup] = [...choices.values()].sort((a, b) => b.score - a.score);
+    const opening = strikeValue(first.target, first.damage);
+    const line: Combination = {
+      first, next: main?.hit, value: opening + 0.8 * (main?.score ?? 0), advantage: 0,
+    };
+    for (const reply of grouped ? [] : replies) {
+      if (reply.actor === first.target && remaining <= 0) continue;
+      const lost = reply.damage >= reply.target.hp;
+      const next = lost && reply.target === main?.hit.actor ? backup : main;
+      const value = opening + 0.8 * (next?.score ?? 0) -
+        strikeValue(reply.target, reply.damage) + Number(lost && reply.target === first.actor);
+      if (value < line.value) {
+        line.value = value;
+        line.reply = reply;
+        line.next = next?.hit;
+      }
+    }
+    const key = state.activation ? first.target : first.actor;
+    if (line.value > (openings.get(key)?.value ?? -Infinity)) openings.set(key, line);
+  }
+  const [best, alternative] = [...openings.values()].sort((a, b) => b.value - a.value);
+  if (!best) return null;
+  if (alternative) best.advantage = best.value - alternative.value;
+  return best;
+};
+
+const combinations = new WeakMap<GameState, Map<PlayerId, Combination | null>>();
+export const activationCombination = (state: GameState, player: PlayerId): Combination | null => {
+  let plans = combinations.get(state);
+  if (!plans) {
+    plans = new Map();
+    combinations.set(state, plans);
+  }
+  if (!plans.has(player)) plans.set(player, searchCombination(state, player));
+  return plans.get(player)!;
 };

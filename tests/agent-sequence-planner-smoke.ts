@@ -10,7 +10,7 @@ import {
   expectedDamageOf,
   planAttackSequence,
 } from '../src/agent/sequence';
-import { positionRisk, squadFirePlan } from '../src/agent/tactics';
+import { activationCombination, positionRisk, squadFirePlan } from '../src/agent/tactics';
 import { lookaheadBonus } from '../src/agent/evaluate';
 import { hexKey, hexNeighbors, hexsonNeighbors, hexsonStepDistance } from '../src/lib/hex';
 import { defenseArcFor } from '../src/lib/technique';
@@ -233,6 +233,48 @@ if (rescue?.interceptor?.id !== engaged.id) {
 // Противник ещё не в контакте, но ему хватает времени на Шаг и удар.
 const closing = { ...engaged, activated: false, timeMarkers: 0 };
 const fragile = { ...firing, hp: 1 };
+// Первый стрелок погибнет от ответа. Если оставить его на потом, добивания не будет.
+const spent = { ...exposed, activated: true };
+const exchange = { ...state, units: [wing, fragile, spent, rival] };
+const combo = activationCombination(exchange, 'player1');
+if (combo?.first.actor !== fragile || combo.advantage <= 0 || combo.first.target !== spent ||
+    combo.reply?.actor !== rival || combo.reply.target !== fragile ||
+    combo.next?.actor !== wing || combo.next.target !== spent) {
+  throw new Error('Порядок активаций не сохраняет добивание после ответа противника');
+}
+const initiative = (unitId: string) => lookaheadBonus(exchange,
+  { id: 'pair', kind: 'activationSelect', player: 'player1', title: '', options: [], required: true },
+  { type: 'beginActivation', unitId }, 'hard', 'balanced');
+if (initiative(fragile.id) <= initiative(wing.id) + 2.5) {
+  throw new Error('План не повлиял на выбор первой активации сверх обычной срочности');
+}
+const pair = [wing, fragile].map(unit => ({ ...unit, coActivationGroupId: 'pair' }));
+const grouped = activationCombination({ ...exchange, pendingActivationGroupId: 'pair',
+  units: [...pair, exposed, rival] }, 'player1');
+if (!grouped?.next || grouped.reply || grouped.advantage !== 0 || grouped.next.actor === grouped.first.actor) {
+  throw new Error('Противник вклинился в совместную активацию');
+}
+const recon = activationCombination({ ...exchange, cardEffects: [{
+  id: 'recon', cardName: 'Разведка', cardSlug: 'reconnaissance', player: 'player2',
+  duration: 'activation', trigger: 'activationEnd',
+}] }, 'player1');
+if (!recon?.next || recon.reply) throw new Error('Потеряна активация после Разведки');
+const fallback = { ...wing, id: 'fallback', position: hexsonAround[2]! };
+const forced = { ...wing, temporaryActivationGroupId: 'last-member' };
+const replace = activationCombination({ ...exchange, pendingActivationGroupId: 'last-member',
+  units: [forced, fragile, fallback, spent, rival] }, 'player1');
+if (replace?.first.actor !== forced || replace.reply?.target !== fragile || replace.next?.actor !== fallback) {
+  throw new Error('Выбывшего участника связки не заменил доступный союзник');
+}
+const woundedRival = { ...rival, hp: 2 };
+const prevent = activationCombination({ ...exchange, units: [wing, fragile, spent, woundedRival] }, 'player1');
+if (prevent?.first.target !== woundedRival || prevent.reply?.actor === woundedRival ||
+    prevent.next?.target !== spent) {
+  throw new Error('Уничтоженная цель отвечает или повторно выбрана для атаки');
+}
+if (activationCombination({ ...exchange, units: [{ ...wing, activated: true }, fragile, rival] }, 'player1')) {
+  throw new Error('Один оставшийся боец не может активироваться дважды');
+}
 const advance = { ...state, units: [fragile, guard, closing, rival] };
 const cover = squadFirePlan(advance, 'player1');
 if (cover?.protectedShooter?.id !== fragile.id || cover.guard?.id !== guard.id ||

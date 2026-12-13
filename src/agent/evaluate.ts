@@ -8,7 +8,7 @@ import { scoreMatch } from '../lib/scenarios';
 import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
 import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
-import { squadFirePlan, threatAt as threatAtHex } from './tactics';
+import { activationCombination, squadFirePlan, threatAt as threatAtHex } from './tactics';
 import { activationBudget, enemyThreat, planAttackSequence } from './sequence';
 import { portalAssignments } from './scenarioPlan';
 import { footprintMobilityScore } from './footprintPosition';
@@ -384,6 +384,10 @@ export const lookaheadBonus = (
         { depthLimit: 2 },
       );
       bonus += Math.max(0, plan.value) * 0.05;
+      const combo = activationCombination(state, unit.player);
+      if (combo?.first.actor.id === unit.id && combo.value > 0) {
+        bonus += Math.min(4, combo.advantage);
+      }
       // Откладывая активацию под угрозой добивания, рискуем потерять весь ход.
       if (plan.sequence.length) {
         const urgent = state.units.some(enemy =>
@@ -420,6 +424,8 @@ export const lookaheadBonus = (
         { firstTileId: tile.id },
       );
       bonus += plan.value * HARD_SEQUENCE_ACTION_WEIGHT;
+      const combo = activationCombination(state, active.player);
+      if (combo?.first.tileId === tile.id && combo.value > 0) bonus += Math.min(0.8, combo.advantage);
     }
   }
   if (command.type === 'selectAttackTarget' && active) {
@@ -438,6 +444,10 @@ export const lookaheadBonus = (
       bonus +=
         plan.value * HARD_SEQUENCE_TARGET_WEIGHT +
         targetPriorityBonus(state, active, target);
+      const combo = activationCombination(state, active.player);
+      if (combo?.first.target.id === target.id && combo.value > 0) {
+        bonus += Math.min(5, combo.advantage);
+      }
     }
   }
   if (command.type === 'promptOption') {
