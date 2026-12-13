@@ -249,4 +249,15 @@ if (
   throw new Error('Прикрой Меня! не поменял позиции местами');
 }
 
+const redirected = state.pendingAttackStage;
+if (redirected?.targetId !== imp.id) throw new Error('Имп не стал целью атаки');
+store.getState().confirmAttack(covered.id, { skipReactions: true });
+if (store.getState().pendingAttackStage !== redirected) {
+  throw new Error('После броска нельзя вернуть исходную цель');
+}
+store.getState().continueAttack(true);
+if (store.getState().pendingAttackStage?.phase === redirected.phase) {
+  throw new Error('Атака остановилась на Импе вне исходного списка целей');
+}
+
 console.log('OK: Хадир-айн, Срочная доставка, Мастер Прорыва и Прикрой Меня!');

@@ -1163,23 +1163,19 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
   if (state.setupStage === 'deployment') {
+    const player = state.deployingPlayer ?? state.currentPlayer;
+    const pendingUnits = state.units
+      .filter(unit => unit.player === player && !unit.deployed && !unit.reserve && !unit.isItem)
+      .map(unit => unit.id);
     return makePrompt(state, {
       kind: 'deployment',
-      player: state.deployingPlayer ?? state.currentPlayer,
+      player,
+      // Когда соперник уже закончил, один игрок может выставить подряд всю армию.
+      suffix: String(pendingUnits.length),
       title: 'Расстановка: выставьте миниатюру или отправьте в Резерв',
       required: true,
       options: [],
-      payload: {
-        pendingUnits: state.units
-          .filter(
-            unit =>
-              unit.player === state.deployingPlayer &&
-              !unit.deployed &&
-              !unit.reserve &&
-              !unit.isItem,
-          )
-          .map(unit => unit.id),
-      },
+      payload: { pendingUnits },
     });
   }
 

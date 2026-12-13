@@ -1,6 +1,7 @@
 import { useGameStore } from '../src/store/gameStore';
 import {
   battlePlanFor,
+  casualtySwing,
   enemyProfileFor,
   synergyScore,
   threatAt,
@@ -92,6 +93,17 @@ store.setState({
 });
 
 const state = store.getState();
+// Смена преимущества по потерям даёт 6 разницы, гибель лидера — ещё 4.
+const close = { ...state, stats: {
+  player1: { ...state.stats.player1, lossesPoints: 10, leaderAlive: true },
+  player2: { ...state.stats.player2, lossesPoints: 0, leaderAlive: true },
+} };
+if (casualtySwing(close, { ...own, points: 15, isLeader: true }) !== 10 ||
+    casualtySwing(close, { ...own, points: 10, isLeader: false }) !== 3 ||
+    casualtySwing(close, { ...own, points: 5, isLeader: false }) !== 0 ||
+    casualtySwing(close, { ...shooter, points: 15, isLeader: false }) !== 0) {
+  throw new Error('Неверная оценка смены преимущества по потерям или гибели лидера');
+}
 const profile = enemyProfileFor(state, 'player1');
 if (profile.ranged !== 1 || profile.maxRangedRange !== 4) {
   throw new Error('Профиль оппонента не распознал стрелка');

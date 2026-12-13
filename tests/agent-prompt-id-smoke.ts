@@ -130,4 +130,21 @@ if (!windowFirst || !windowSecond || windowFirst.id === windowSecond.id) {
   throw new Error('ID окна Карт Богов не учитывает ключ окна');
 }
 
-console.log('OK: ID окон различают этапы атаки и окна Карт Богов');
+// Большой отряд выставляется подряд, когда у соперника кончились миниатюры.
+const deployment = {
+  ...base, setupStage: 'deployment' as const, deployingPlayer: 'player1' as const,
+  units: Array.from({ length: 12 }, (_, i) => ({
+    ...attacker, id: 'fighter-' + i, deployed: false, reserve: false,
+  })),
+};
+const seen = new Set<string>();
+for (const fighter of deployment.units) {
+  const prompt = promptFor(deployment);
+  if (prompt?.kind !== 'deployment' || seen.has(prompt.id) || promptFor(deployment)?.id !== prompt.id) {
+    throw new Error('ID расстановки должен меняться только при прогрессе');
+  }
+  seen.add(prompt.id);
+  if (seen.size % 2) fighter.deployed = true;
+  else fighter.reserve = true;
+}
+console.log('OK: ID окон различают этапы атаки, карты и прогресс расстановки');

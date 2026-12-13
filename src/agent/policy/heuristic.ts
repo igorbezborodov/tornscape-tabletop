@@ -74,6 +74,8 @@ import {
   threatAt,
   tradeValue,
   positionRisk,
+  casualtySwing,
+  lossWeightFor,
   unitSupportValue,
 } from '../tactics';
 import {
@@ -685,6 +687,11 @@ const positionScore = (
   // Если позиция уже позволяет стрелять по главной цели, угроза от неё —
   // не повод отступать: иначе бот «прячется» вместо размена выстрелами.
   const exposure = threat + Math.max(0, tradeValue(unit, threat) - threat) * 0.2;
+  // Не отдаём преимущество по ПО под фокусом. В конце при отставании риск оправдан.
+  if (attackers > 0 && threat > 0 && state.turn >= MAX_TURNS - 1 && lossWeightFor(state, player) >= 1) {
+    const pressure = Math.min(1, threat / Math.max(1, unit.hp));
+    teamwork -= casualtySwing(state, unit) * pressure ** 2 * lossWeightFor(state, player);
+  }
   const safety = -exposure * (
     unit.hp <= unit.maxHp / 2 ? 1.35 : focusShot ? 0.55 : 0.85
   );
@@ -908,7 +915,8 @@ const attackScore = (
     })
     .map(tile => {
       const { kill: chance, dealt } = forecast(damageLaw(state, attacker, target, tile), target.hp);
-      const kill = chance * tradeValue(target, target.hp);
+      const kill = chance * (tradeValue(target, target.hp) +
+        (state.turn >= MAX_TURNS - 1 ? casualtySwing(state, target) : 0));
       const gear = (equipmentAttackScore(attacker) - equipmentDefenseScore(target, tile.damageType)) * 0.2;
       const wounded = target.hp * 2 <= target.maxHp ? 2 : 0;
       const leader = target.isLeader ? 3 : 0;
@@ -3164,7 +3172,8 @@ const scoreCombatReroll = (state: GameState, player: PlayerId, ids: string[]) =>
   const gain = (attacking ? after - before : before - after);
   if (gain < 1e-8) return -1;
   // Продолжение без расхода имеет оценку 2. Второй кристалл должен окупиться сам.
-  return 2 + gain * (combatUnitValue(state, target) + 4) -
+  return 2 + gain * (combatUnitValue(state, target) + 4 +
+    (state.turn >= MAX_TURNS - 1 ? casualtySwing(state, target) : 0)) -
     crystalSpendCost(state, player, ids.length);
 };
 

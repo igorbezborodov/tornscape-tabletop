@@ -31467,7 +31467,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     let preAttackUnits: Unit[] | null = null;
     if (!attacker || (!target && !markerTarget)) return;
 
-    if (!activation.targetIds.includes(targetId)) {
+    // «Прикрой Меня!» может подставить Импа вне списка исходных целей.
+    // После броска разрешаем продолжать только уже начатую атаку.
+    const currentStage = state.pendingAttackStage;
+    if (currentStage
+      ? currentStage.attackerId !== attacker.id || currentStage.targetId !== targetId
+      : !activation.targetIds.includes(targetId)) {
       log(
         `«${target?.name ?? (markerTarget?.kind === 'undead' ? 'Эфирная Нежить' : 'Связанный Маркер')}» не является легальной целью.`,
         'Шаг 1',
@@ -31604,6 +31609,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // «Прикрой Меня!»: цель подменяется союзным Импом.
     if (
       target &&
+      !currentStage &&
       tile.kind === 'rangedAttack' &&
       hasAbility(target, 'ПРИКРОЙ МЕНЯ!')
     ) {

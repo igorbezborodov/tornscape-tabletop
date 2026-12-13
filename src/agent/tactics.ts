@@ -114,6 +114,20 @@ export const riskWeight = (lead: number, turnsLeft: number) => {
   return 1 + Math.max(-1, Math.min(1, lead / 2)) * urgency * 0.45;
 };
 
+/** Сдвиг разницы ПО при гибели бойца, включая смену преимущества по потерям. */
+export const casualtySwing = (state: GameState, unit: Unit): number => {
+  const owner = unit.player;
+  const foe = other(owner);
+  const stats = state.stats;
+  const before = scoreMatch(state.scenario, stats);
+  const after = scoreMatch(state.scenario, {
+    ...stats,
+    [owner]: { ...stats[owner], leaderAlive: stats[owner].leaderAlive && !unit.isLeader },
+    [foe]: { ...stats[foe], lossesPoints: stats[foe].lossesPoints + unit.points },
+  });
+  return Math.max(0, before[owner] - before[foe] - after[owner] + after[foe]);
+};
+
 export const lossWeightFor = (state: GameState, player: PlayerId) => {
   const vp = scoreMatch(state.scenario, state.stats);
   return riskWeight(vp[player] - vp[other(player)], MAX_TURNS - state.turn + 1);
