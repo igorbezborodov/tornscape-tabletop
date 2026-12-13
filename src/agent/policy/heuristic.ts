@@ -1,4 +1,5 @@
 import {
+  MAX_TURNS,
   ambushEntryHexes,
   boilerKindOf,
   canSeeInState,
@@ -22,8 +23,8 @@ import {
 } from '../../store/gameStore';
 import { actionById } from '../../lib/actions';
 import { itemRoleFit } from '../../lib/itemUtility';
-import { specialActionTargets } from '../../lib/specialActions';
-import { resolveAttack } from '../../lib/combat';
+import { specialActionTargets, specialCleanseMarkers, specialPanicRadius } from '../../lib/specialActions';
+import { previewDefensePool, resolveAttack } from '../../lib/combat';
 import { inBounds, isCoverCell } from '../../lib/boardHelpers';
 import {
   hexDistance,
@@ -37,6 +38,7 @@ import {
   footprintAt,
   footprintsOverlap,
   footprintTouchesHexes,
+  minHexsonDistanceBetween,
   regionAttackHexesForOrientation,
   unitDistance,
   unitFootprint,
@@ -48,8 +50,8 @@ import {
   footprintInWhirlwind,
   movementProfile,
 } from '../../lib/movementRules';
-import { hasAbility, hasKeyword } from '../../lib/abilities';
-import { damageLaw, forecast, miss } from '../odds';
+import { hasAbility, hasKeyword, isPanicImmuneWithAura, panicDefenseDice } from '../../lib/abilities';
+import { damageLaw, forecast, miss, pool } from '../odds';
 import { defenseArcFor } from '../../lib/technique';
 import {
   equipmentActionScore,
@@ -65,6 +67,9 @@ import {
 import {
   battlePlanFor,
   squadFirePlan,
+  safeOrderTarget,
+  supportTargetValue,
+  supportCardValue,
   synergyScore,
   threatAt,
   tradeValue,
@@ -1476,6 +1481,29 @@ const conduitHealBonus = (
   );
 };
 
+// Эффект проверяется по тем же целям, что и при разрешении действия.
+const panicValue = (state: GameState, target: Unit) => {
+  if (target.isItem || isPanicImmuneWithAura(target, state.units, state.hexsonCenters)) return 0;
+  const fail = 0.5 ** panicDefenseDice(target, state.units, state.hexsonCenters);
+  return fail * (target.stateMarkers.includes('panic') ? tradeValue(target, 1) :
+    2 + Number(!target.activated) + Number(target.isLeader));
+};
+
+const orderValue = (state: GameState, tile: NonNullable<ReturnType<typeof actionById>>, ally: Unit) => {
+  if (!safeOrderTarget(state, tile, ally)) return -100;
+  const attack = Math.max(0, bestEnemyAttackScore(state, ally.player, ally));
+  const cost = /ЖЕСТОКИЙ ПРИКАЗ/i.test(tile.name) ? tradeValue(ally, 1) : 0;
+  return (ally.activated ? 3 : 0) + Math.min(7, attack * 0.55) - cost;
+};
+
+const sacrificeValue = (state: GameState, victim: Unit) => {
+  if (victim.isLeader || state.scenarioMarkers.some(m => m.carrierUnitId === victim.id)) return -100;
+  const relief = state.units.filter(u => u !== victim && u.player === victim.player &&
+    !u.dead && u.deployed && !u.reserve && u.hp > 0 && u.stateMarkers.includes('panic'))
+    .reduce((sum, u) => sum + markerDangerFor(state, u, 'panic') + Number(!u.activated), 0);
+  return relief - tradeValue(victim, victim.hp);
+};
+
 const scoreSpecialAction = (
   state: GameState,
   player: PlayerId,
@@ -1501,7 +1529,7 @@ const scoreSpecialAction = (
     return unit.airborne ? -4 : scoreFlightAction(state, player, unit, tile);
   }
   if (category === 'heal') {
-    const wounded = allies.filter(ally => inRange(ally) && ally.hp < ally.maxHp);
+    const wounded = specialActionTargets(state, unit, tile).filter(ally => ally.hp < ally.maxHp);
     if (wounded.length === 0) return -4;
     const conduit = Math.max(
       0,
@@ -1522,19 +1550,40 @@ const scoreSpecialAction = (
     const missing = unit.maxHp - unit.hp;
     return missing > 0 ? 4 + Math.min(4, missing * 0.5) : -4;
   }
-  if (category === 'order') {
+  if (category === 'order' || category === 'reactivate') {
     const targets = specialActionTargets(state, unit, tile);
-    return targets.length > 0 ? 4 : -4;
+    return Math.max(-4, ...targets.map(ally => orderValue(state, tile, ally)));
   }
   if (category === 'cleanse') {
-    const marked = allies.filter(ally => inRange(ally) && ally.stateMarkers.length > 0);
-    return marked.length > 0 ? 5 + marked.length * 0.5 : -4;
+    const markers = specialCleanseMarkers(tile);
+    return Math.max(-4, ...specialActionTargets(state, unit, tile).map(ally =>
+      3 + markers.filter(m => ally.stateMarkers.includes(m))
+        .reduce((sum, m) => sum + markerDangerFor(state, ally, m), 0)));
   }
   if (category === 'damage') {
     return enemies.some(enemy => inRange(enemy)) ? 5 : -4;
   }
-  if (category === 'blind' || category === 'panic' || category === 'panicHex') {
-    return enemies.some(enemy => inRange(enemy)) ? 4 : -4;
+  if (category === 'blind') {
+    const affected = enemies.filter(enemy => inRange(enemy) && !enemy.statuses.includes('blinded') &&
+      [...(enemy.keywords ?? []), enemy.name].some(k => /ЖИВОЙ/i.test(k)));
+    return affected.length ? 2 + affected.reduce((sum, e) =>
+      sum + 1 + Number(!e.activated) + Number(isRangedUnit(e)), 0) : -4;
+  }
+  if (category === 'panicHex') {
+    const best = Math.max(0, ...enemies.filter(inRange).map(e => panicValue(state, e)));
+    return best > 0 ? 2 + best : -4;
+  }
+  if (category === 'panic') {
+    const radius = specialPanicRadius(tile);
+    const origin = unitFootprint(unit, state.hexsonCenters);
+    const nearby = (u: Unit) => minHexsonDistanceBetween(origin, unitFootprint(u, state.hexsonCenters)) <= radius;
+    const mass = /МЕССА РАЗРУШЕНИЯ/i.test(tile.name);
+    const relief = allies.filter(a => a.deployed && !a.reserve && (mass || nearby(a))).reduce((sum, ally) =>
+      sum + ally.stateMarkers.filter(m => mass ? m === 'panic' || m === 'stunned' :
+        ['burning', 'slowed', 'poisoned', 'stunned', 'bleeding', 'panic', 'discharged'].includes(m))
+        .reduce((score, m) => score + markerDangerFor(state, ally, m), 0), 0);
+    const benefit = relief + enemies.filter(nearby).reduce((sum, e) => sum + panicValue(state, e), 0);
+    return benefit > 0 ? 2 + Math.min(10, benefit) : -4;
   }
   if (category === 'swap') {
     return allies.some(
@@ -1545,9 +1594,6 @@ const scoreSpecialAction = (
     )
       ? 3
       : -4;
-  }
-  if (category === 'reactivate') {
-    return allies.some(ally => ally.id !== unit.id && inRange(ally)) ? 4 : -4;
   }
   if (category === 'moveAlly') {
     return allies.some(ally => ally.id !== unit.id && ally.size === 'infantry' && inRange(ally))
@@ -1560,8 +1606,7 @@ const scoreSpecialAction = (
       : -4;
   }
   if (category === 'sacrifice') {
-    const hasPanic = allies.some(ally => ally.stateMarkers.includes('panic'));
-    return hasPanic ? 5 : -2;
+    return Math.max(-4, ...specialActionTargets(state, unit, tile).map(v => sacrificeValue(state, v)));
   }
   if (category === 'whirlwind') return state.whirlwinds.length > 0 ? 2 : -4;
   if (category === 'telekinesis') {
@@ -2245,8 +2290,9 @@ const scoreSpecialChoice = (
       enemy =>
         enemy.player !== player &&
         enemy.deployed &&
-        hexKey(enemy.position) === optionId,
-    ).length * 2;
+        !enemy.dead && enemy.hp > 0 && !enemy.reserve &&
+        unitFootprint(enemy, state.hexsonCenters).hexes.some(hex => hexKey(hex) === optionId),
+    ).reduce((sum, enemy) => sum + panicValue(state, enemy), 0);
   }
   if (category === 'whirlwind' || category === 'whirlwindRotation') {
     return 1;
@@ -2275,8 +2321,13 @@ const scoreSpecialChoice = (
   if (category === 'heal') {
     return healTargetScore(state, player, target, unit);
   }
+  const action = unit && actionById(unit, String(payload.actionId ?? ''), state.terrain.get(hexKey(unit.position)));
+  if (category === 'sacrifice') return sacrificeValue(state, target);
+  if (action && (category === 'order' || category === 'reactivate')) return orderValue(state, action, target);
   if (category === 'cleanse') {
-    return 3 + target.stateMarkers.length * 2;
+    const allowed = action && specialCleanseMarkers(action);
+    return 3 + target.stateMarkers.filter(m => !allowed || allowed.includes(m))
+      .reduce((sum, m) => sum + markerDangerFor(state, target, m), 0);
   }
   if (category === 'damage') {
     return 3 + Math.max(0, target.maxHp - target.hp) * 0.5;
@@ -2661,6 +2712,9 @@ const brugmarCardPlayScore = (
     return armorGodCardPlayScore(state, slug);
   }
   if (slug === 'lightning') return lightningCardPlayScore(state, player);
+  const card = state.godHand[player].find(item => item.slug === slug);
+  const support = card && supportCardValue(state, player, card);
+  if (support !== undefined) return support > 0 ? support / 4 : -2;
   const allies = aliveAlliesOf(state, player);
   const brugmars = allies.filter(hasBrugmarKeyword);
   const zurbags = allies.filter(hasZurbagKeyword);
@@ -2913,6 +2967,10 @@ const scoreGodCardTarget = (
     typeof prompt.payload?.pendingSlug === 'string'
       ? prompt.payload.pendingSlug
       : null;
+  if (slug && ['healing', 'recovery', 'inspiration', 'accuracy', 'acceleration'].includes(slug)) {
+    const benefit = supportTargetValue(state, slug, target);
+    return benefit > 0 ? 2 + benefit : -2;
+  }
   if (slug === 'lightning') {
     return lightningTargetScore(state, prompt.player, target);
   }
@@ -3020,7 +3078,9 @@ const crystalSpendCost = (
   count: number,
 ): number => {
   const available = state.crystals[player] ?? 0;
-  return 1.2 + count * 0.4 + (available <= count ? 0.8 : 0);
+  const reserve = available <= count ? 0.8 : 0;
+  const late = state.turn >= MAX_TURNS ? 0.55 : state.turn === MAX_TURNS - 1 ? 0.85 : 1;
+  return (0.45 + count * 1.05 + reserve) * late;
 };
 
 const resolveStagedWithDice = (
@@ -3042,119 +3102,70 @@ const resolveStagedWithDice = (
   );
 };
 
-/**
- * Ожидаемый урон текущего броска Атаки до Броска Защиты. Для решения о
- * перебросе достаточно оценить, меняет ли он порог «цель выживает/погибает».
- */
-const expectedAttackDamage = (
-  state: GameState,
-  dice: DieResult[],
-): number => {
-  const stage = state.pendingAttackStage;
-  if (!stage || stage.staged.ctx.noDefense) return 0;
-  const damageValue = stage.staged.ctx.action.damage ?? 1;
-  const red = dice.filter(
-    die => die.type === 'attack' && die.face !== 'blank',
-  ).length;
-  const black = dice.filter(
-    die => die.type === 'mastery' && die.face !== 'blank',
-  ).length;
-  const hits = red + Math.min(red, black);
-  const defenseDice = stage.staged.ctx.evasion
-    ? 0
-    : (stage.staged.ctx.defender?.defensePool.defense ?? 0);
-  const defenseSuccesses = defenseDice * 0.5;
-  return Math.max(0, hits - defenseSuccesses) * damageValue;
-};
+// Известные кубики остаются как выпали. Перебираем исходы только выбранных
+// кубиков и ещё не брошенной защиты. Готовые пулы в resolveAttack не используют ГСЧ.
+const successes = (type: DieResult['type'], normal: number, critical: number): DieResult[] =>
+  Array.from({ length: normal + critical }, (_, i) => ({
+    type, id: 'preview-' + type + i, face: i < normal ? 'success' : 'critical',
+  }));
 
-const scoreAttackerCrystal = (
-  state: GameState,
-  player: PlayerId,
-  ids: string[],
-): number => {
-  const stage = state.pendingAttackStage;
-  if (!stage) return -Infinity;
-  const target = state.units.find(unit => unit.id === stage.targetId);
-  if (!target) return -Infinity;
-  const selected = stage.attackDice.filter(die => ids.includes(die.id));
-  if (
-    selected.length !== ids.length ||
-    selected.some(
-      die =>
-        (die.type !== 'attack' && die.type !== 'mastery') ||
-        die.face !== 'blank',
-    )
-  ) {
-    return -Infinity;
-  }
-  const damageNow = expectedAttackDamage(state, stage.attackDice);
-  if (damageNow >= target.hp) return -1;
-  const optimistic = stage.attackDice.map(die =>
-    selected.some(chosen => chosen.id === die.id)
-      ? { ...die, face: 'success' as const }
-      : die,
-  );
-  const damageAfter = expectedAttackDamage(state, optimistic);
-  if (damageAfter < target.hp) return -1;
-  const chance = selected.reduce(
-    (value, die) => value * (die.type === 'attack' ? 4 / 6 : 2 / 6),
-    1,
-  );
-  return (
-    3 +
-    chance * (combatUnitValue(state, target) + 2) -
-    crystalSpendCost(state, player, selected.length)
-  );
-};
-
-const scoreDefenderCrystal = (
-  state: GameState,
-  player: PlayerId,
-  ids: string[],
-): number => {
-  const stage = state.pendingAttackStage;
-  if (!stage) return -Infinity;
-  const defender = state.units.find(unit => unit.id === stage.targetId);
-  if (!defender) return -Infinity;
-  const defenseDice = stage.defenseDice ?? [];
-  const selected = defenseDice.filter(die => ids.includes(die.id));
-  if (
-    selected.length !== ids.length ||
-    selected.some(die => die.type !== 'defense' || die.face !== 'blank')
-  ) {
-    return -Infinity;
-  }
-  const current = resolveStagedWithDice(state, stage.attackDice, defenseDice);
-  if (!current || current.damageToDefender < defender.hp) return -1;
-  const bestDice = defenseDice.map(die =>
-    selected.some(chosen => chosen.id === die.id)
-      ? { ...die, face: 'success' as const }
-      : die,
-  );
-  const best = resolveStagedWithDice(state, stage.attackDice, bestDice);
-  if (!best || best.damageToDefender >= defender.hp) return -1;
-  // Белый кубик: 2 Успеха + 1 Крит = 3 непустые грани из 6.
-  const patterns = 1 << selected.length;
-  let survivalChance = 0;
-  for (let mask = 0; mask < patterns; mask += 1) {
-    const nextDice = defenseDice.map(die => {
-      const index = selected.findIndex(chosen => chosen.id === die.id);
-      if (index < 0) return die;
-      return {
-        ...die,
-        face: (mask & (1 << index)) !== 0 ? ('success' as const) : ('blank' as const),
-      };
-    });
-    const outcome = resolveStagedWithDice(state, stage.attackDice, nextDice);
-    if (outcome && outcome.damageToDefender < defender.hp) {
-      survivalChance += 1 / patterns;
+const crystalForecasts = new WeakMap<GameState, Map<string, number>>();
+const killAfterReroll = (state: GameState, target: Unit, ids: string[]) => {
+  const stage = state.pendingAttackStage!;
+  const ctx = stage.staged.ctx;
+  const attacking = stage.phase === 'attackerReroll';
+  const chosen = (attacking ? stage.attackDice : stage.defenseDice ?? []).filter(d => ids.includes(d.id));
+  const key = chosen.map(d => d.type).sort().join('/') || 'keep';
+  let cache = crystalForecasts.get(state);
+  if (!cache) crystalForecasts.set(state, cache = new Map());
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+  const count = (type: DieResult['type']) => chosen.filter(d => d.type === type).length;
+  const shield = previewDefensePool(ctx);
+  const blocks = attacking
+    ? shield.evasion ? pool('agility', shield.agility) : pool('defense', shield.defense, shield.agility)
+    : pool(shield.evasion ? 'agility' : 'defense', chosen.length);
+  const kept = attacking ? [] : (stage.defenseDice ?? []).filter(d => !ids.includes(d.id));
+  let chance = 0;
+  for (const red of pool('attack', count('attack'))) {
+    const crits = red.critical + stage.attackDice.filter(d => d.type === 'attack' && d.face === 'critical').length;
+    for (const extra of pool('attack', attacking && ctx.cleave ? crits : 0)) {
+      for (const black of pool('mastery', count('mastery'))) {
+        const attack = [...stage.attackDice.filter(d => !ids.includes(d.id)),
+          ...successes('attack', red.normal + extra.normal, red.critical + extra.critical),
+          ...successes('mastery', black.normal, 0)];
+        for (const block of blocks) {
+          const defense = [...kept, ...successes(shield.evasion ? 'agility' : 'defense', block.normal, block.critical)];
+          const result = resolveStagedWithDice(state, attack, defense);
+          if (result && result.damageToDefender >= target.hp) {
+            chance += red.p * extra.p * black.p * block.p;
+          }
+        }
+      }
     }
   }
-  return (
-    3 +
-    survivalChance * (combatUnitValue(state, defender) + 2) -
-    crystalSpendCost(state, player, selected.length)
-  );
+  cache.set(key, chance);
+  return chance;
+};
+
+const scoreCombatReroll = (state: GameState, player: PlayerId, ids: string[]) => {
+  const stage = state.pendingAttackStage!;
+  const attacking = stage.phase === 'attackerReroll';
+  const target = unitById(state, stage.targetId);
+  if (!target || stage.staged.ctx.noDefense) return -Infinity;
+  const dice = attacking ? stage.attackDice : stage.defenseDice ?? [];
+  const selected = dice.filter(d => ids.includes(d.id));
+  const evade = !attacking && previewDefensePool(stage.staged.ctx).evasion;
+  if (selected.length !== ids.length || selected.some(d => d.face !== 'blank' ||
+    (attacking ? d.type !== 'attack' && d.type !== 'mastery' :
+      d.type !== (evade ? 'agility' : 'defense')))) return -Infinity;
+  const before = killAfterReroll(state, target, []);
+  const after = killAfterReroll(state, target, ids);
+  const gain = (attacking ? after - before : before - after);
+  if (gain < 1e-8) return -1;
+  // Продолжение без расхода имеет оценку 2. Второй кристалл должен окупиться сам.
+  return 2 + gain * (combatUnitValue(state, target) + 4) -
+    crystalSpendCost(state, player, ids.length);
 };
 
 const actionDieSuccessChance = (type: DieResult['type']): number =>
@@ -3194,48 +3205,44 @@ const scoreActionReroll = (
   const [, source, idsRaw] = optionId.split(':');
   const ids = (idsRaw ?? '').split(',').filter(Boolean);
   const current = actionRollSuccesses(pending.dice);
-  let expected = current;
+  let selected: DieResult[];
   let cost = 0;
   if (source === 'fate') {
     const attackDice = pending.dice.filter(die => die.type === 'attack');
     if (attackDice.length === 0) return -1;
-    const selected =
+    selected =
       ids.length > 0
         ? attackDice.filter(die => ids.includes(die.id))
         : attackDice;
     if (ids.length > 0 && selected.length !== ids.length) return -1;
-    const selectedSuccesses = actionRollSuccesses(selected);
-    expected =
-      current -
-      selectedSuccesses +
-      selected.reduce(
-        (sum, die) => sum + actionDieSuccessChance(die.type),
-        0,
-      );
     cost = 1.2;
   } else {
     if (source !== 'agility' && source !== 'ether') return -1;
     if (ids.length === 0) return -1;
     if (source === 'agility' && pending.agilityUsed) return -1;
     if (source === 'ether' && pending.crystalUsed) return -1;
-    const selected = pending.dice.filter(die => ids.includes(die.id));
+    selected = pending.dice.filter(die => ids.includes(die.id));
     if (selected.length !== ids.length) return -1;
-    const selectedSuccesses = actionRollSuccesses(selected);
-    expected =
-      current -
-      selectedSuccesses +
-      selected.reduce(
-        (sum, die) => sum + actionDieSuccessChance(die.type),
-        0,
-      );
     if (source === 'ether') {
       const available = state.crystals[player] ?? 0;
       if (available < selected.length) return -Infinity;
       cost = crystalSpendCost(state, player, selected.length);
     }
   }
-  const gain =
-    actionRollMetric(state, pending, expected) -
+  // Оцениваем целые исходы, чтобы учесть порог добивания и предел лечения.
+  const kept = current - actionRollSuccesses(selected);
+  let chances = [1];
+  for (const die of selected) {
+    const chance = actionDieSuccessChance(die.type);
+    const next = Array<number>(chances.length + 1).fill(0);
+    chances.forEach((p, count) => {
+      next[count] += p * (1 - chance);
+      next[count + 1] += p * chance;
+    });
+    chances = next;
+  }
+  const gain = chances.reduce((sum, p, count) =>
+    sum + p * actionRollMetric(state, pending, kept + count), 0) -
     actionRollMetric(state, pending, current);
   if (gain <= 0) return 0;
   return 3 + gain - cost;
@@ -3258,12 +3265,12 @@ const scoreCrystalSpend = (
   if (stage.phase === 'attackerReroll') {
     const attacker = state.units.find(unit => unit.id === stage.attackerId);
     if (attacker?.player !== player) return -Infinity;
-    return scoreAttackerCrystal(state, player, ids);
+    return scoreCombatReroll(state, player, ids);
   }
   if (stage.phase === 'defenderDefenseReroll') {
     const defender = state.units.find(unit => unit.id === stage.targetId);
     if (defender?.player !== player) return -Infinity;
-    return scoreDefenderCrystal(state, player, ids);
+    return scoreCombatReroll(state, player, ids);
   }
   return -1;
 };

@@ -25,7 +25,7 @@ import { recommendedPhaseEquipment } from './phaseEquipment';
 import { hasKeyword } from '../lib/abilities';
 import { hexDistance } from '../lib/hex';
 import { unitDistance } from '../lib/footprint';
-import { threatAt } from './tactics';
+import { supportCardValue, threatAt } from './tactics';
 import type { AgentPriors } from '../lib/agentPriors';
 
 /**
@@ -643,13 +643,12 @@ export class AgentRunner {
         }
         return true;
       })
-      .sort(
-        (a, b) =>
-          (PROACTIVE_GOD_CARD_VALUE[b.slug] ?? 0) -
-          (PROACTIVE_GOD_CARD_VALUE[a.slug] ?? 0),
-      );
+      .map(card => ({ card, score: supportCardValue(state, prompt.player, card) ??
+        PROACTIVE_GOD_CARD_VALUE[card.slug] ?? 1 }))
+      .filter(entry => entry.score > 0)
+      .sort((a, b) => b.score - a.score);
 
-    for (const card of candidates) {
+    for (const { card, score } of candidates) {
       const command: AgentCommand = {
         type: 'prepareGodCard',
         slug: card.slug,
@@ -660,7 +659,7 @@ export class AgentRunner {
         promptId: `proactiveGodCard:${momentKey}:${card.slug}`,
         command,
         rationale: `Бот сам разыгрывает Карту Бога «${card.name}».`,
-        score: PROACTIVE_GOD_CARD_VALUE[card.slug] ?? 1,
+        score,
       };
       state.logAgentDecision(decision.rationale, {
         promptId: decision.promptId,
@@ -694,7 +693,8 @@ export class AgentRunner {
     ) {
       return null;
     }
-    if (state.pendingGodCard) return null;
+    if (state.pendingGodCard || (prompt.kind !== 'godCard' &&
+        this.proactiveGodHandled.has(`${state.turn}:${prompt.kind}:${state.activation?.unitId ?? 'none'}`))) return null;
     const ether = state.crystals[player] ?? 0;
     if (ether <= 0) return null;
 
@@ -793,7 +793,9 @@ export class AgentRunner {
           'dust_fist',
         ].includes(card.slug);
       if (damaging && !hasEnemies) continue;
-      const priority =
+      const benefit = supportCardValue(state, player, card);
+      if (benefit === 0) continue;
+      const priority = benefit !== undefined ? benefit - total * 1.5 :
         card.slug === 'denial' && state.godStack.length > 0
           ? 10
           : healing
@@ -803,7 +805,8 @@ export class AgentRunner {
               : card.slug === 'growth_of_faith'
                 ? 8
                 : 5;
-      const reserve = priority >= 9 ? 0 : ether > 1 ? 1 : 0;
+      if (priority <= 0) continue;
+      const reserve = priority >= 9 ? 0 : 1;
       if (total > ether - reserve) continue;
       candidates.push({ card, shortfalls, total, priority });
     }
@@ -886,10 +889,10 @@ export class AgentRunner {
     if (phaseEquipment) return phaseEquipment;
     const controller = this.config.controllers[prompt.player];
     if (controller.kind !== 'bot') return null;
-    const etherConversion = this.evaluateEtherConversion(prompt);
-    if (etherConversion) return etherConversion;
     const proactiveGodCard = this.evaluateProactiveGodCard(prompt);
     if (proactiveGodCard) return proactiveGodCard;
+    const etherConversion = this.evaluateEtherConversion(prompt);
+    if (etherConversion) return etherConversion;
 
     let commands = legalCommandsFor(state, prompt.player);
     // Блокировка «действие не дало целей» живёт только до следующего

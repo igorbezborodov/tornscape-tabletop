@@ -1,3 +1,5 @@
+import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
+import { observationFor } from '../src/agent/observation';
 import { AgentRunner } from '../src/agent/runner';
 import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, RosterUnitInput } from '../src/types/game';
@@ -65,6 +67,27 @@ store.setState({
 });
 
 store.getState().beginActivation(healer.id);
+const activeBoard = store.getState();
+const picksSpecial = (name: string, enemyKeyword: string, allyPanic = false) => {
+  const tile = { ...heal, name, id: 'ability-test', range: 8, description: '' };
+  const board = { ...activeBoard, units: activeBoard.units.map(u =>
+    u.id === healer.id ? { ...u, attackTiles: [tile] } :
+    u.id === enemy.id ? { ...u, keywords: [enemyKeyword] } :
+    allyPanic ? { ...u, stateMarkers: ['panic' as const] } : u) };
+  const decision = createHeuristicPolicy(7, undefined, 'normal', 'balanced')({
+    state: board, observation: observationFor(board, 'player1'),
+    prompt: { id: 'special', kind: 'actionSelect', player: 'player1', title: '', options: [], required: true },
+    commands: [{ type: 'selectAction', actionId: tile.id }, { type: 'finishActivation' }],
+  });
+  return decision?.command.type === 'selectAction';
+};
+if (picksSpecial('ВОЛНА СВЕТА', 'Машина') || !picksSpecial('ВОЛНА СВЕТА', 'Живой')) {
+  throw new Error('Волна света должна учитывать ключевое слово Живой');
+}
+if (!picksSpecial('МЕССА РАЗРУШЕНИЯ', 'Машина', true)) {
+  throw new Error('Месса не учла очищение союзника от паники');
+}
+if (picksSpecial('РЕМОНТ МАШИН', 'Живой')) throw new Error('Бот ремонтирует обычную пехоту');
 const runner = new AgentRunner({
   controllers: {
     player1: { kind: 'bot', difficulty: 'hard', profile: 'balanced', seed: 7 },

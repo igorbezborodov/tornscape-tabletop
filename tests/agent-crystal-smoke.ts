@@ -246,4 +246,35 @@ const choose = (state: ReturnType<typeof useGameStore.getState>, player: PlayerI
   }
 }
 
+// Обычный успех защиты крит не отменяет, но белая критическая грань спасает.
+{
+  const state = setupAttack('defenderDefenseReroll', [die('critical', 'attack', 'critical')],
+    [die('block', 'defense', 'blank')], { defenderCrystals: 2, defenderHp: 1 });
+  const { decision } = choose(state, 'player2');
+  if (decision.command.type !== 'promptOption' || decision.command.optionId !== 'spendCrystal:block') {
+    throw new Error('Бот не учёл возможность отмены критического успеха');
+  }
+}
+// Для добивания нужен один из двух успехов. Последний кристалл ценнее небольшого прироста.
+{
+  const state = setupAttack('attackerReroll',
+    [die('one', 'attack', 'blank'), die('two', 'attack', 'blank')],
+    [], { attackerCrystals: 2, defenderHp: 1 });
+  const board = { ...state, units: state.units.map(u =>
+    u.player === 'player2' ? { ...u, points: 15, isLeader: false } : u) };
+  const { command } = choose(board, 'player1').decision;
+  if (command.type !== 'promptOption' || !/^spendCrystal:(one|two)$/.test(command.optionId)) {
+    throw new Error('Не учтена убывающая выгода второго кристалла');
+  }
+}
+// Для четырёх жизней необходимы оба успеха.
+{
+  const state = setupAttack('attackerReroll',
+    [die('first', 'attack', 'blank'), die('second', 'attack', 'blank')],
+    [], { attackerCrystals: 2, defenderHp: 4 });
+  const { command } = choose(state, 'player1').decision;
+  if (command.type !== 'promptOption' || command.optionId !== 'spendCrystal:first,second') {
+    throw new Error('Бот не использовал совместный переброс для добивания');
+  }
+}
 console.log('agent-crystal-smoke: ok');

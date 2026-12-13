@@ -1,6 +1,6 @@
 import {
   MAX_TURNS, autoMovePathFor, canPerformFreeAttack, counterOptionsFor, freeAttackChoicesFor,
-  specialActionAvailable, type GameState,
+  godCardTargetCandidates, godCardCost, specialActionAvailable, type GameState,
 } from '../store/gameStore';
 import {
   specialActionCategory, specialActionCost, specialActionTargets, specialCleanseMarkers,
@@ -16,7 +16,7 @@ import { combineDamage, forecast, miss, type DamageLaw } from './odds';
 import { attackLaw, activationBudget, enemyThreat, expectedDamageOf } from './sequence';
 import { flightLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
 import { scoreMatch } from '../lib/scenarios';
-import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
+import type { ActionTile, GodCardInput, HexCoord, PlayerId, Unit } from '../types/game';
 
 const alive = (unit: Unit): boolean =>
   !unit.dead && unit.hp > 0 && unit.deployed && !unit.reserve;
@@ -603,6 +603,53 @@ export const agentRoute = (state: GameState, to: HexCoord): Route | null => {
 
 export const agentMovePath = (state: GameState, to: HexCoord) =>
   agentRoute(state, to)?.path ?? autoMovePathFor(state, to);
+
+/** Сравниваем карты и их цели одной оценкой, в том числе перед обменом Эфира. */
+export const supportTargetValue = (state: GameState, slug: string, ally: Unit) => {
+  if (!alive(ally) || ally.isItem) return 0;
+  if (slug === 'healing' || slug === 'recovery' || slug === 'wave_of_life') {
+    const restored = Math.min(slug === 'recovery' ? 2 : 1, ally.maxHp - ally.hp);
+    if (restored <= 0) return 0;
+    const threat = threatAt(state, ally.player, ally, ally.position);
+    const saves = threat >= ally.hp && threat < ally.hp + restored;
+    return restored * 2 + (saves ? 5 : 0) + Number(ally.isLeader) +
+      (ally.hp <= 2 ? 1 : 0) + Math.min(1, threat / 4);
+  }
+  if (ally.activated && ally.id !== state.activation?.unitId) return 0;
+  if (slug === 'acceleration') {
+    if ((!ally.canStep && !ally.canRun) || ally.statuses.includes('entangled') ||
+        ally.noStepRunUntilActivation || ally.noStepRunUntilTurn) return 0;
+    const distances = state.units.filter(e => alive(e) && !e.isItem && e.player !== ally.player)
+      .map(e => unitDistance(ally, e, state.hexsonCenters));
+    if (!distances.length || Math.min(...distances) <= 1) return 0;
+    return Math.min(...distances) > ally.movement + 1 ? 3 : 1;
+  }
+  const { actor, tiles } = availableAttacks(state, ally);
+  let gain = 0;
+  for (const tile of tiles) {
+    if (!tile.pool || (slug === 'accuracy' && tile.kind !== 'rangedAttack')) continue;
+    const boosted = { ...tile, pool: { ...tile.pool, attack: tile.pool.attack + (slug === 'inspiration' ? 2 : 1) } };
+    for (const enemy of state.units) {
+      if (!alive(enemy) || enemy.isItem || enemy.player === ally.player) continue;
+      const after = shotValue(enemy, attackLaw(state, actor, enemy, boosted));
+      if (after > 0) gain = Math.max(gain, after - shotValue(enemy, attackLaw(state, actor, enemy, tile)));
+    }
+  }
+  if (slug === 'inspiration') gain += Math.min(3, threatAt(state, ally.player, ally, ally.position));
+  return gain;
+};
+
+export const supportCardValue = (state: GameState, player: PlayerId, card: GodCardInput) => {
+  if (!['healing', 'recovery', 'wave_of_life', 'inspiration', 'accuracy', 'acceleration'].includes(card.slug)) {
+    return undefined;
+  }
+  const mass = card.slug === 'wave_of_life';
+  const targets = mass ? state.units : godCardTargetCandidates(state, card, player);
+  const values = targets.filter(u => u.player === player).map(u => supportTargetValue(state, card.slug, u));
+  const benefit = mass ? values.reduce((sum, v) => sum + v, 0) : Math.max(0, ...values);
+  if (benefit <= 0) return 0;
+  return Math.max(0, 6 + benefit * 1.8 - godCardCost(card) * 0.35);
+};
 
 export const safeOrderTarget = (state: GameState, tile: ActionTile, target: Unit) =>
   !state.pendingReactivation && !(target.activated && target.reactivations >= 1) &&

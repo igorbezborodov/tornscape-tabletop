@@ -31,7 +31,7 @@ export const forecast = (law: DamageLaw, hp: number) => {
 type Roll = { normal: number; critical: number; p: number };
 const pools = new Map<string, Roll[]>();
 // Сводим эквивалентные броски по числу успехов, без перебора 6^n комбинаций.
-const pool = (type: DieType, count: number, agility = 0): Roll[] => {
+export const pool = (type: DieType, count: number, agility = 0): Roll[] => {
   if (count <= 0) return [{ normal: 0, critical: 0, p: 1 }];
   const key = [type, count, agility].join('/');
   const cached = pools.get(key);
