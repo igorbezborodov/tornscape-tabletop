@@ -136,7 +136,7 @@ const nearestMarkerDistance = (
 // Веса подобраны self-play-регрессией hard vs normal.
 const HARD_ADJACENCY_PENALTY = 0.3;
 const HARD_THREAT_WEIGHT_DUEL = 0.2;
-const HARD_THREAT_WEIGHT_TACTICAL = 0;
+const HARD_THREAT_WEIGHT_TACTICAL = 0.08;
 const HARD_LEADER_TARGET_BONUS = 6;
 
 // Hard не должен разрывать совместное добивание ради бонуса за атаку лидера.
@@ -149,7 +149,7 @@ const targetPriorityBonus = (state: GameState, actor: Unit, target: Unit) => {
   }
   return target.isLeader ? HARD_LEADER_TARGET_BONUS : 0;
 };
-const HARD_TACTICAL_LEADER_THREAT = 0.8;
+const HARD_TACTICAL_LEADER_THREAT = 1.3;
 /** Веса поиска последовательностей hard (подобраны self-play). */
 const HARD_SEQUENCE_WEIGHT_DUEL = 0.8;
 const HARD_SEQUENCE_WEIGHT_TACTICAL = 0.4;

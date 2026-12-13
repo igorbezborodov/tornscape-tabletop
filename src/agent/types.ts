@@ -177,6 +177,7 @@ export type AgentCommand =
   | { type: 'confirmRegionAttack' }
   | {
       type: 'confirmAttack';
+      areaHexson?: HexCoord;
       targetId: string;
       evasion?: boolean;
       skipReactions?: boolean;

@@ -13,6 +13,7 @@ import {
   lifeConduitLevel,
   reflectorTargetAllowed,
   reservePlacementAnchors,
+  secondaryTargetCandidates,
   specialActionAvailable,
   specialActionCategory,
   takeItemCandidates,
@@ -1699,6 +1700,17 @@ const scoreConfirmAttack = (
   const primary = unitById(state, command.targetId);
   if (!attacker || !primary) return 2;
   let extra = 0;
+  if (command.areaHexson && activation.selectedActionId) {
+    const tile = actionById(attacker, activation.selectedActionId, state.terrain.get(hexKey(attacker.position)));
+    if (tile?.area === 'area') {
+      const board = { ...state, activation: { ...activation, areaHexson: command.areaHexson } };
+      for (const unit of secondaryTargetCandidates(board, attacker, primary, tile).area) {
+        const { dealt, kill } = forecast(damageLaw(board, attacker, unit, tile), unit.hp);
+        extra += (unit.player === attacker.player ? -1.25 : 1) *
+          (dealt + kill * tradeValue(unit, unit.hp));
+      }
+    }
+  }
   for (const targetId of command.secondaryMultiTargets ?? []) {
     if (targetId === primary.id) continue;
     const target = unitById(state, targetId);

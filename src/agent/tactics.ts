@@ -864,7 +864,7 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
       }
       const onReply = opening + lossWeight * refund(first, skippedCounter) +
         0.8 * ((next?.score ?? 0) + (next ? lossWeight * refund(next.hit, skippedNext) : 0)) -
-        lossWeight * (tradeValue(reply.target, damage, hp) + 0.45 * danger) +
+        lossWeight * (tradeValue(reply.target, damage, hp) + 0.3 * danger) +
         Number(lost && reply.target === first.actor);
       const noReply = opening + 0.8 * (main?.score ?? 0);
       const value = noReply + responseChance * (onReply - noReply);

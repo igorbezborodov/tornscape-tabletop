@@ -484,8 +484,13 @@ export const commandsForPrompt = (
         type: 'confirmAttack' as const,
         targetId,
       };
+      const centers = tile?.area === 'area' && target &&
+        activation?.selectedTargetId === targetId && !activation.targetConfirmed &&
+        (!activation.areaHexsonConfirmed || !activation.areaHexson)
+        ? unitFootprint(target, state.hexsonCenters).hexsons : [];
+      const variants = centers.length > 1 ? centers.map(areaHexson => ({ ...base, areaHexson })) : [base];
       if (!active || !target || !tile?.multi || tile.multi <= 1) {
-        return [base];
+        return variants;
       }
       const candidates = secondaryTargetCandidates(
         state,
@@ -493,7 +498,7 @@ export const commandsForPrompt = (
         target,
         tile,
       ).multi.slice(0, 8);
-      if (candidates.length === 0) return [base];
+      if (candidates.length === 0) return variants;
       const limit = Math.min(tile.multi - 1, candidates.length);
       const combinations: string[][] = [[]];
       const walk = (start: number, current: string[]) => {
@@ -505,10 +510,10 @@ export const commandsForPrompt = (
         }
       };
       walk(0, []);
-      return combinations.map(ids => ({
-        ...base,
+      return variants.flatMap(variant => combinations.map(ids => ({
+        ...variant,
         secondaryMultiTargets: ids,
-      }));
+      })));
     }
     case 'attackStage':
       return commandsForAttackStage(state);
@@ -1087,6 +1092,13 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
       store.confirmRegionAttack();
       return true;
     case 'confirmAttack':
+      if (command.areaHexson) {
+        if (store.activation?.selectedTargetId !== command.targetId) return false;
+        store.selectAreaAttackHexson(command.areaHexson);
+        const current = useGameStore.getState().activation;
+        if (!current?.areaHexsonConfirmed || !current.areaHexson ||
+            hexKey(current.areaHexson) !== hexKey(command.areaHexson)) return false;
+      }
       store.confirmAttack(command.targetId, {
         evasion: command.evasion,
         skipReactions: command.skipReactions,

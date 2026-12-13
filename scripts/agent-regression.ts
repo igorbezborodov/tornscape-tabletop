@@ -10,7 +10,7 @@
  */
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { scoreMatch } from '../src/lib/scenarios';
+import { SCENARIOS, scoreMatch, type ScenarioId } from '../src/lib/scenarios';
 import type { createHeuristicPolicy } from '../src/agent/policy/heuristic';
 import { AgentRunner } from '../src/agent/runner';
 import { createSeededRandom } from '../src/agent/policy/random';
@@ -36,7 +36,12 @@ const readStringArg = (name: string, fallback: string): string => {
 };
 // --tournament --pairs 10 --seed 1 --report results.jsonl
 // --baseline путь к policy/heuristic.ts из сравниваемой версии (один движок).
+// --tournament --factions engeln,krigmark --points 200 --pairs 1
+// --factions all проводит круговой турнир всех фракций.
 const tournament = args.includes('--tournament');
+const factionArg = readStringArg('factions', '');
+const points = readArg('points', 200);
+if (args.includes('--factions') && (!tournament || !factionArg)) throw new Error('Укажите --tournament --factions all');
 const report = readStringArg('report', '');
 const baselinePath = readStringArg('baseline', '');
 const games = tournament ? 2 * Math.max(1, Math.floor(readArg('pairs', 5))) :
@@ -44,7 +49,8 @@ const games = tournament ? 2 * Math.max(1, Math.floor(readArg('pairs', 5))) :
 const baseSeed = readArg('seed', 1);
 const matchupFilter = readStringArg('matchup', '').toLowerCase();
 const rosterFilter = readStringArg('roster', '').toLowerCase();
-const scenarioFilter = readStringArg('scenario', '');
+const scenarioFilter = readStringArg('scenario', '') as ScenarioId | '';
+if (scenarioFilter && !Object.hasOwn(SCENARIOS, scenarioFilter)) throw new Error('Неизвестный сценарий ' + scenarioFilter);
 const hazardFilter = readStringArg('hazard', '');
 const traceGame = readArg('trace-game', -1);
 const drawDetails = args.includes('--draw-details');
@@ -199,6 +205,7 @@ type Matchup = {
   name: string;
   a: BotControllerBase;
   b: BotControllerBase;
+  factions?: [string, string];
   shooters?: number;
   roster?: 'duel' | 'tactical' | 'big' | 'huge';
   hazard?: HazardTerrainChoice;
@@ -250,7 +257,8 @@ const matchups: Matchup[] = [
   },
 ];
 
-const run = (matchup: Matchup, baseline?: typeof createHeuristicPolicy): MatchupResult => {
+const real = factionArg ? await import('./tournament-rosters') : undefined;
+const run = async (matchup: Matchup, baseline?: typeof createHeuristicPolicy): Promise<MatchupResult> => {
   const result: MatchupResult = {
     name:
       scenarioFilter || hazardFilter
@@ -277,9 +285,16 @@ const run = (matchup: Matchup, baseline?: typeof createHeuristicPolicy): Matchup
             : matchup.roster === 'tactical'
               ? tacticalRoster
               : roster;
+      // В паре одинаковы обе армии, карта и стартовый seed. Меняются только политики.
+      const armies = real && matchup.factions ? await Promise.all(matchup.factions.map((slug, side) =>
+        real.factionRoster(slug, points, seed + side + 1,
+          scenarioFilter || 'meetingEngagement',
+          (hazardFilter || 'none') as HazardTerrainChoice))) : null;
+      Math.random = createSeededRandom(seed);
       useGameStore
         .getState()
-        .startGameWithRosters(buildRoster('p1'), buildRoster('p2'), {
+        .startGameWithRosters(armies?.[0].roster ?? buildRoster('p1'), armies?.[1].roster ?? buildRoster('p2'), {
+          godCards: armies ? { player1: armies[0]!.godCards, player2: armies[1]!.godCards } : undefined,
           scenario: scenarioFilter || 'meetingEngagement',
           hazard:
             (hazardFilter as HazardTerrainChoice) ||
@@ -288,6 +303,7 @@ const run = (matchup: Matchup, baseline?: typeof createHeuristicPolicy): Matchup
       const aFirst = index % 2 === 0;
       const trace: string[] | null = index === traceGame ? [] : null;
       const bSide = aFirst ? 'player2' : 'player1';
+      const leaders = useGameStore.getState().units.filter(u => u.isLeader);
       const recent: unknown[] = [];
       const history: { turn: number; vp: number; material: number; recent: unknown[]; casualties: string[] }[] = [];
       const record = (board: ReturnType<typeof useGameStore.getState>) => {
@@ -356,6 +372,9 @@ const run = (matchup: Matchup, baseline?: typeof createHeuristicPolicy): Matchup
           .sort((a, b) => a.vpDelta - b.vpDelta || a.materialDelta - b.materialDelta);
         appendFileSync(report, JSON.stringify({
           matchup: matchup.name, scenario: state.scenario, baseline: baselinePath || matchup.b.difficulty,
+          armies: armies?.map(a => a.summary),
+          leaders: leaders.map(u => ({ id: u.id, side: u.player, name: u.name,
+            lost: !state.units.some(v => v.id === u.id && v.hp > 0 && !v.dead) })),
           seed, aFirst, result, score: state.score, steps: outcome.steps,
           ms: Math.round(performance.now() - start), reason: outcome.reason,
           ...(result === 'loss' ? { worstSwing: swings[0] ?? null, history } : {}),
@@ -457,6 +476,19 @@ const field: Matchup[] = tournament ? [1, 2, 3].map(shooters => ({
   a: { kind: 'bot', difficulty: 'hard', profile: 'balanced' },
   b: { kind: 'bot', difficulty: baselinePath ? 'hard' : 'normal', profile: 'balanced' },
 })) : matchups;
+if (real) {
+  const ids = factionArg === 'all' ? real.factionIds : [...new Set(factionArg.split(',').map(s => s.trim()))];
+  if (ids.length < 2 || ids.some(id => !real.factionIds.includes(id))) {
+    throw new Error('Выберите минимум две фракции из ' + real.factionIds.join(', '));
+  }
+  const { a, b } = field[0]!;
+  field.length = 0;
+  ids.forEach((left, i) => {
+    for (const right of ids.slice(i + 1)) {
+      field.push({ name: left + ' vs ' + right, a, b, factions: [left, right] });
+    }
+  });
+}
 const selected = (
   matchupFilter
     ? field.filter(matchup =>
@@ -478,8 +510,10 @@ if (selected.length === 0) {
 if (baselinePath && !tournament) throw new Error('--baseline требует --tournament');
 const baseline = baselinePath ? (await import(pathToFileURL(baselinePath).href)).createHeuristicPolicy : undefined;
 if (baselinePath && typeof baseline !== 'function') throw new Error('В модуле нет createHeuristicPolicy');
-const results = selected.map(match => run(match, baseline));
-for (const result of results) {
+const results: MatchupResult[] = [];
+for (const match of selected) {
+  const result = await run(match, baseline);
+  results.push(result);
   console.log(
     `${result.name}: ${result.aWins} : ${result.bWins} (ничьих ${result.draws}, сбоев ${result.failures}, шагов ${result.steps})`,
   );

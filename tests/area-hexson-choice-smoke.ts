@@ -2,6 +2,10 @@
  * «Атака по Площади» по цели, занимающей несколько Гексонов: атакующий
  * выбирает, в каком Гексоне срабатывает зона.
  */
+import { legalCommandsFor, applyAgentCommand } from '../src/agent/legal';
+import { observationFor } from '../src/agent/observation';
+import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
+import { promptFor } from '../src/agent/prompts';
 import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
 import { hexDistance, hexKey, hexesOfHexson, hexsonOf } from '../src/lib/hex';
 import { footprintAt, unitFootprint } from '../src/lib/footprint';
@@ -186,5 +190,28 @@ const chosenCandidates = secondaryTargetCandidates(
 ).area.map(unit => unit.id);
 if (!chosenCandidates.includes(second.id) && !chosenCandidates.includes(third.id)) {
   throw new Error('Цель в выбранном Гексоне не попала в Атаку по Площади');
+}
+// В первом Гексоне союзник, во втором — противник.
+store.setState({ activation, units: state.units.map(u =>
+  u.id === second.id ? { ...u, player: 'player1' as const } : u) });
+state = store.getState();
+const prompt = promptFor(state);
+if (prompt?.kind !== 'attackConfirm') throw new Error('Потеряно окно атаки по площади');
+const commands = legalCommandsFor(state, prompt.player);
+if (commands.length !== 2 || commands.some(c => c.type !== 'confirmAttack' || !c.areaHexson)) {
+  throw new Error('Бот должен выбрать один из двух Гексонов до подтверждения');
+}
+const choice = createHeuristicPolicy(42, undefined, 'hard', 'balanced')({
+  state, observation: observationFor(state, prompt.player), prompt, commands,
+})?.command;
+if (choice?.type !== 'confirmAttack' || !choice.areaHexson || !same(choice.areaHexson, secondHexson)) {
+  throw new Error('Бот задел союзника при наличии безопасного варианта');
+}
+if (!applyAgentCommand(choice) || !store.getState().activation?.targetConfirmed ||
+    !store.getState().activation?.areaHexsonConfirmed) throw new Error('Цель или площадь не подтверждена');
+const follow = legalCommandsFor(store.getState(), prompt.player);
+if (follow.length !== 1 || follow[0]?.type !== 'confirmAttack' || follow[0].areaHexson ||
+    !applyAgentCommand(follow[0]) || promptFor(store.getState())?.id === prompt.id) {
+  throw new Error('Подтверждение зациклилось без выбора Гексона площади');
 }
 console.log('OK area hexson choice');
