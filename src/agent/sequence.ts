@@ -17,20 +17,19 @@ import {
 import { hexDistance, hexKey, hexsonStepDistance } from '../lib/hex';
 import { isCoverTerrain } from '../types/game';
 import { attackDistance, isHexsonMover, unitFootprint } from '../lib/footprint';
-import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
+import { combineDamage, damageLaw, forecast, miss, type DamageLaw } from './odds';
 import type { ActionTile, HexCoord, Unit } from '../types/game';
 
 const alive = (unit: Unit): boolean =>
   !unit.dead && unit.hp > 0 && unit.deployed && !unit.reserve;
 
-/** Ожидаемый урон одного удара без бонусов за добивание. */
-export const expectedDamageOf = (
+export const attackLaw = (
   state: GameState,
   attacker: Unit,
   target: Unit,
   tile: ActionTile,
-): number => {
-  if (tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack') return 0;
+): DamageLaw => {
+  if (tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack') return miss;
   const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
   const distance = attackDistance(
     attacker,
@@ -38,39 +37,20 @@ export const expectedDamageOf = (
     state.hexsonCenters,
     kind,
   );
-  if (distance > tile.range) return 0;
-  if (!canSeeInState(state, attacker, target).visible) return 0;
-  return damageOnHit(attacker, target, tile, state);
+  if (distance > tile.range) return miss;
+  if (!canSeeInState(state, attacker, target).visible) return miss;
+  return damageLaw(state, attacker, target, tile);
 };
 
-const damageOnHit = (attacker: Unit, target: Unit, tile: ActionTile, state: GameState) => {
-  const damage = tile.damage ?? 1;
-  const attackDice = (tile.pool?.attack ?? 0) + (tile.pool?.mastery ?? 0);
-  // Защита по арке: у Больших миниатюр и машин пул зависит от того,
-  // какой стороной они стоят к атакующему; след и ориентация влияют на урон.
-  const defenseDice = defenseDiceForArc(
-    target,
-    defenseArcFor(target, attacker, state.hexsonCenters),
-  );
-  let defense = defenseDice + (target.defenseBonus ?? 0);
-  if (!target.ignoreArmorRules && !target.ignoreArmorPiercing) {
-    if (tile.armorPiercing === 1 && defense > 0) {
-      defense = Math.max(1, defense - 1);
-    } else if (tile.armorPiercing === 2) {
-      defense = Math.max(0, defense - 2);
-    }
-  }
-  return Math.max(
-    0.3,
-    damage * ((attackDice + 1) / 2 - defense * 0.3),
-  );
-};
+export const expectedDamageOf = (...args: Parameters<typeof attackLaw>) =>
+  forecast(attackLaw(...args), Infinity).dealt;
 
 export type SequenceStep = {
   targetId: string;
   tileId: string;
   timeCost: number;
   damage: number;
+  killChance: number;
 };
 
 /** Ожидаемые маркеры после начала активации, без случайных бонусов. */
@@ -149,7 +129,7 @@ export const enemyThreat = (
       }
     }
     if (!canSeeInState(state, enemy, target).visible) continue;
-    const damage = damageOnHit(enemy, target, tile, state);
+    const damage = forecast(damageLaw(state, enemy, target, tile), Infinity).dealt;
     best = Math.max(best, damage * weight * (covered && !melee ? 0.55 : 1));
   }
   return best;
@@ -235,13 +215,13 @@ export const planAttackSequence = (
     targetId: enemy.id,
     tileId: tile.id,
     timeCost: tile.timeCost,
-    damage: expectedDamageOf(state, moved, enemy, tile),
-  }))).filter(option => option.damage > 0);
+    law: attackLaw(state, moved, enemy, tile),
+  }))).filter(option => option.law.length > 1);
   const replies = new Map(enemies.map(enemy => [enemy.id, enemyThreat(state, enemy, moved)]));
-  const replyAfter = (kills: Set<string>) => {
+  const replyAfter = (kills: Map<string, number>) => {
     let reply = 0;
     for (const [id, damage] of replies) {
-      if (!kills.has(id)) reply = Math.max(reply, damage);
+      reply = Math.max(reply, damage * (1 - (kills.get(id) ?? 0)));
     }
     return reply;
   };
@@ -249,7 +229,7 @@ export const planAttackSequence = (
     1,
     Math.min(options.depthLimit ?? SEQUENCE_MAX_DEPTH, 4),
   );
-  const initialReply = replyAfter(new Set());
+  const initialReply = replyAfter(new Map());
   let best: SequencePlan = {
     value: -initialReply * SEQUENCE_REPLY_WEIGHT,
     attackValue: 0,
@@ -262,15 +242,15 @@ export const planAttackSequence = (
     remaining: number,
     depth: number,
     value: number,
-    hp: Map<string, number>,
-    kills: Set<string>,
+    laws: Map<string, DamageLaw>,
+    kills: Map<string, number>,
     sequence: SequenceStep[],
     used: ActivationUsage,
   ): void => {
     const reply = replyAfter(kills);
     const net = value - reply * SEQUENCE_REPLY_WEIGHT;
     if (net > best.value) {
-      best = { value: net, attackValue: value, reply, kills: kills.size, sequence };
+      best = { value: net, attackValue: value, reply, kills: [...kills.values()].filter(p => p >= 0.5).length, sequence };
     }
     if (depth >= maxDepth) return;
     for (const option of candidates) {
@@ -294,33 +274,27 @@ export const planAttackSequence = (
       }
       const target = enemyById.get(option.targetId);
       if (!target) continue;
-      const currentHp = hp.get(target.id) ?? target.hp;
-      if (currentHp <= 0) continue;
-      const dealt = Math.min(option.damage, currentHp);
-      const lethal = option.damage >= currentHp;
-      let gain = dealt + (target.hp < target.maxHp ? 2 : 0);
-      if (lethal) {
-        gain +=
-          target.points * SEQUENCE_KILL_POINTS +
-          SEQUENCE_KILL_BONUS +
-          (replies.get(target.id) ?? 0) * 0.6;
-      } else if (
-        currentHp > target.maxHp / 2 &&
-        currentHp - option.damage <= target.maxHp / 2
-      ) {
-        gain += 0.7;
-      }
-      const nextHp = new Map(hp);
-      nextHp.set(target.id, Math.max(0, currentHp - option.damage));
-      const nextKills = new Set(kills);
-      if (lethal) nextKills.add(target.id);
+      const prior = laws.get(target.id) ?? miss;
+      const before = forecast(prior, target.hp);
+      if (before.kill >= 1 - 1e-9) continue;
+      const combined = combineDamage(prior, option.law);
+      const after = forecast(combined, target.hp);
+      const damage = after.dealt - before.dealt;
+      if (damage <= 0) continue;
+      // Повторный удар получает только прирост вероятности добивания.
+      const gain = damage + (target.hp < target.maxHp ? 2 * (1 - before.kill) : 0) +
+        (after.kill - before.kill) * (target.points * SEQUENCE_KILL_POINTS +
+          SEQUENCE_KILL_BONUS + (replies.get(target.id) ?? 0) * 0.6);
+      const nextLaws = new Map(laws).set(target.id, combined);
+      const nextKills = new Map(kills).set(target.id, after.kill);
       const decay = SEQUENCE_DECAY[Math.min(depth, SEQUENCE_DECAY.length - 1)]!;
-      const { tile, ...step } = option;
+      const { tile, targetId, tileId, timeCost } = option;
+      const step = { targetId, tileId, timeCost, damage, killChance: after.kill };
       walk(
         remaining - option.timeCost,
         depth + 1,
         value + gain * decay,
-        nextHp,
+        nextLaws,
         nextKills,
         [...sequence, step],
         {
@@ -332,7 +306,7 @@ export const planAttackSequence = (
     }
   };
 
-  if (budget >= 0) walk(budget, 0, 0, new Map(), new Set(), [], startUsage);
+  if (budget >= 0) walk(budget, 0, 0, new Map(), new Map(), [], startUsage);
   const plan = best;
   let bucket = sequencePlanCache.get(state);
   if (!bucket) {
@@ -355,13 +329,13 @@ export const describeSequencePlan = (
       ? plan.sequence
           .map(
             (step, index) =>
-              `${index + 1}. «${nameOf(step.targetId)}»: ${step.damage.toFixed(2)} урона за ${step.timeCost} МВ`,
+              `${index + 1}. «${nameOf(step.targetId)}»: ${step.damage.toFixed(2)} урона за ${step.timeCost} МВ, шанс добивания к этому шагу ${(step.killChance * 100).toFixed(1)}%`,
           )
           .join('\n')
       : 'ударов нет';
   return [
     `Серия: ${steps}`,
     `Атака ${plan.attackValue.toFixed(2)} − ответ ${plan.reply.toFixed(2)} × ${SEQUENCE_REPLY_WEIGHT} = ${plan.value.toFixed(2)}`,
-    `Добито целей: ${plan.kills}`,
+    `Целей с шансом добивания ≥50%: ${plan.kills}`,
   ].join('\n');
 };

@@ -9,6 +9,7 @@ import { scoreMatch } from '../lib/scenarios';
 import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
 import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
+import { forecast, miss } from './odds';
 import { activationCombination, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, tradeValue, threatAt as threatAtHex } from './tactics';
 import { specialActionTargets } from '../lib/specialActions';
 import { activationBudget, enemyThreat, planAttackSequence } from './sequence';
@@ -415,7 +416,8 @@ export const lookaheadBonus = (
         if (combo.first.support && combo.next && combo.advantage > 0) {
           const saved = combo.reply?.target === combo.next.actor &&
             combo.reply.damage >= combo.next.actor.hp;
-          if (saved || combo.next.damage >= combo.next.target.hp) bonus += 6;
+          const chance = forecast(combo.next.law ?? miss, combo.next.target.hp).kill;
+          bonus += saved ? 6 : 6 * chance + Math.min(6, combo.value * 0.85);
         }
       }
       // Откладывая активацию под угрозой добивания, рискуем потерять весь ход.
@@ -426,8 +428,8 @@ export const lookaheadBonus = (
         );
         if (urgent) bonus += 2.5;
         const first = state.units.find(enemy => enemy.id === plan.sequence[0]?.targetId);
-        if (first && !first.activated && plan.sequence[0]!.damage >= first.hp) {
-          bonus += 1.5;
+        if (first && !first.activated) {
+          bonus += 1.5 * plan.sequence[0]!.killChance;
         }
       }
       if (unit.isLeader) bonus += 0.1;

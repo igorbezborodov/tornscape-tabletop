@@ -12,7 +12,8 @@ import { hexDistance, hexKey } from '../lib/hex';
 import {
   anchorPathBetween, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
 } from '../lib/footprint';
-import { activationBudget, enemyThreat, expectedDamageOf } from './sequence';
+import { combineDamage, forecast, miss, type DamageLaw } from './odds';
+import { attackLaw, activationBudget, enemyThreat, expectedDamageOf } from './sequence';
 import { flightLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
 import { scoreMatch } from '../lib/scenarios';
 import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
@@ -24,6 +25,7 @@ const other = (player: PlayerId): PlayerId =>
   player === 'player1' ? 'player2' : 'player1';
 
 export type EnemyProfile = {
+  formation: 'ranged' | 'assault' | 'mixed';
   ranged: number;
   melee: number;
   maxRangedRange: number;
@@ -40,13 +42,13 @@ export const enemyProfileFor = (
   const enemies = state.units.filter(
     unit => unit.player !== player && !unit.isItem && alive(unit),
   );
-  const ranged = enemies.filter(unit =>
-    (unit.attackTiles ?? []).some(tile => tile.kind === 'rangedAttack'),
-  );
+  const ranged = enemies.filter(hasShot);
   const melee = enemies.filter(unit =>
     (unit.attackTiles ?? []).some(tile => tile.kind === 'meleeAttack'),
   );
   return {
+    formation: ranged.length * 2 > enemies.length ? 'ranged' :
+      melee.filter(unit => !hasShot(unit)).length * 2 > enemies.length ? 'assault' : 'mixed',
     ranged: ranged.length,
     melee: melee.length,
     maxRangedRange: ranged.reduce(
@@ -221,6 +223,8 @@ export const synergyScore = (
 /** Общая цель для отряда со стрелками. Учитываем только ещё доступные действия. */
 type FirePlan = {
   target: Unit;
+  formation: EnemyProfile['formation'];
+  killChance: number;
   assignments: ReadonlyMap<string, Unit>;
   shots: Shots;
   /** Для каждого стрелка — противники, угрожающие его напарникам. */
@@ -265,23 +269,25 @@ export const tradeValue = (target: Unit, damage: number, hp = target.hp) => {
     (damage >= hp ? 5 + cost + Number(target.isLeader) + Number(!target.activated) : 0);
 };
 
-type Shots = Map<string, Map<Unit, number>>;
+type Shots = Map<string, Map<Unit, DamageLaw>>;
+
+const shotValue = (target: Unit, law: DamageLaw) =>
+  law.reduce((sum, p, damage) => sum + p * tradeValue(target, damage), 0);
 
 /** Сначала распределяем стрелков с узким выбором, затем сравниваем
  * варианты пары. Пересчитываем оставшиеся жизни перед следующей парой. */
 const assignShots = (
-  shots: Shots, priority: Map<Unit, number>, plan: FirePlan, meleeDamage: number,
+  shots: Shots, priority: Map<Unit, number>, plan: FirePlan, meleeDamage: DamageLaw,
 ) => {
   const assigned = new Map<string, Unit>();
-  const remaining = new Map<Unit, number>();
-  // Ближние бойцы продолжают работать по общей цели. Резервируем только
-  // их урон, не считая дважды бойца с атакой обоих типов.
-  remaining.set(plan.target, plan.target.hp - meleeDamage);
-  const hp = (target: Unit) => remaining.get(target) ?? target.hp;
-  const value = (target: Unit, damage: number) => {
-    if (hp(target) <= 0) return 0;
-    return tradeValue(target, damage, hp(target)) + (priority.get(target) ?? 0) *
-      Math.min(1, damage / hp(target));
+  const reserved = new Map<Unit, DamageLaw>([[plan.target, meleeDamage]]);
+  const prior = (target: Unit) => reserved.get(target) ?? miss;
+  const value = (target: Unit, law: DamageLaw) => {
+    const before = prior(target);
+    const after = combineDamage(before, law);
+    const extra = forecast(after, target.hp).dealt - forecast(before, target.hp).dealt;
+    return shotValue(target, after) - shotValue(target, before) +
+      (priority.get(target) ?? 0) * extra / target.hp;
   };
   const queue = [...shots].sort(([a, x], [b, y]) => x.size - y.size || a.localeCompare(b));
   if (queue.length < 2) return assigned;
@@ -291,8 +297,8 @@ const assignShots = (
     let best = -Infinity;
     let selected: [Unit, Unit | undefined] | undefined;
     for (const [a, hit] of options) {
-      for (const [b, extra] of partner?.[1] ?? [[undefined, 0] as const]) {
-        const score = (b === a ? value(a, hit + extra) : value(a, hit) + (b ? value(b, extra) : 0)) +
+      for (const [b, extra] of partner?.[1] ?? [[undefined, miss] as const]) {
+        const score = (b === a ? value(a, combineDamage(hit, extra)) : value(a, hit) + (b ? value(b, extra) : 0)) +
           (plan.cover.get(id)?.get(a) ?? 0) * 0.5 +
           (partner && b ? (plan.cover.get(partner[0])?.get(b) ?? 0) * 0.5 : 0);
         if (score > best) {
@@ -303,10 +309,10 @@ const assignShots = (
     }
     if (!selected) continue;
     const [a, b] = selected;
-    const apply = (actor: string, target: Unit, damage: number) => {
-      if (hp(target) <= 0) return;
+    const apply = (actor: string, target: Unit, law: DamageLaw) => {
+      if (forecast(prior(target), target.hp).kill >= 1 - 1e-9) return;
       assigned.set(actor, target);
-      remaining.set(target, hp(target) - damage);
+      reserved.set(target, combineDamage(prior(target), law));
     };
     apply(id, a, options.get(a)!);
     if (partner && b) apply(partner[0], b, partner[1].get(b)!);
@@ -374,38 +380,47 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
     .sort((a, b) => unitDistance(a, foe, state.hexsonCenters) -
       unitDistance(b, foe, state.hexsonCenters))[0];
   let best: FirePlan | null = null;
-  let meleeDamage = 0;
+  const { formation } = enemyProfileFor(state, player);
+  let meleeDamage = miss;
   let bestScore = -Infinity;
   for (const target of fighters) {
     if (target.player === player) continue;
     const contributors = new Set<string>();
     const shooters = new Set<string>();
     let damage = 0;
-    let melee = 0;
+    let melee = miss;
+    let combined = miss;
     for (const { actor, tiles } of ready) {
-      let hit = 0;
+      let hit = miss;
+      let bestValue = 0;
       for (const tile of tiles) {
-        const value = expectedDamageOf(state, actor, target, tile);
-        if (value > 0 && tile.kind === 'rangedAttack') {
+        const law = attackLaw(state, actor, target, tile);
+        const value = shotValue(target, law);
+        if (value <= 0) continue;
+        if (tile.kind === 'rangedAttack') {
           shooters.add(actor.id);
-          const options = shots.get(actor.id) ?? new Map<Unit, number>();
-          options.set(target, Math.max(value, options.get(target) ?? 0));
+          const options = shots.get(actor.id) ?? new Map<Unit, DamageLaw>();
+          if (value > shotValue(target, options.get(target) ?? miss)) options.set(target, law);
           shots.set(actor.id, options);
         }
-        hit = Math.max(hit, value);
+        if (value > bestValue) { bestValue = value; hit = law; }
       }
-      if (hit <= 0) continue;
+      if (!bestValue) continue;
       contributors.add(actor.id);
-      damage += hit;
-      if (!shooters.has(actor.id)) melee += hit;
+      damage += forecast(hit, Infinity).dealt;
+      combined = combineDamage(combined, hit);
+      if (!shooters.has(actor.id)) melee = combineDamage(melee, hit);
     }
-    const lethal = damage >= target.hp;
+    const { kill: killChance, dealt } = forecast(combined, target.hp);
+    const lethal = killChance >= 0.5;
     const shooter = hasShot(target);
+    const pressure = formation === 'ranged' && shooter && !target.activated ? 2 :
+      formation === 'assault' && interceptor === target ? 2 : 0;
     const carrier = state.scenarioMarkers.some(marker => marker.carrierUnitId === target.id);
-    priority.set(target, (interceptor === target ? urgency : 0) + (shooter ? 3 : 0) +
+    priority.set(target, pressure + (interceptor === target ? urgency : 0) + (shooter ? 3 : 0) +
       (target.isLeader ? 2 : 0) + (carrier ? 4 : 0));
     const score =
-      (lethal ? 8 : 0) + Math.min(1, damage / target.hp) * 4 +
+      pressure + killChance * 8 + dealt / target.hp * 4 +
       (interceptor === target ? urgency : 0) +
       (damage > 0 ? 3 : 0) + (shooter ? 3 : 0) + (target.isLeader ? 2 : 0) + (carrier ? 4 : 0) +
       (target.activated ? 0 : 1) + (1 - target.hp / target.maxHp) * 2 +
@@ -413,7 +428,7 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
     if (score > bestScore || (score === bestScore && best && target.id < best.target.id)) {
       bestScore = score;
       meleeDamage = melee;
-      best = { target, damage, contributors, shooters, lethal, interceptor, protectedShooter, guard,
+      best = { target, formation, killChance, damage, contributors, shooters, lethal, interceptor, protectedShooter, guard,
         cover, shots, coveredByPartner: new Map(), assignments: new Map() };
     }
   }
@@ -547,7 +562,8 @@ type Strike = {
   benefit?: number;
   prepared?: Unit;
   healing?: number;
-  inspiredDamage?: number;
+  law?: DamageLaw;
+  inspiredLaw?: DamageLaw;
 };
 
 /** Учитываем только связки с одним перемещением и оплаченным действием после него. */
@@ -602,21 +618,20 @@ const activationOptions = (state: GameState, unit: Unit, enemies: Unit[], allowS
       return;
     }
     const pool = tile.pool ?? { attack: 0, mastery: 0, agility: 0 };
-    const bonus = tile.kind === 'rangedAttack' ? from.rangedAttackBonus : from.meleeAttackBonus;
-    const attack = bonus ? { ...tile, pool: { ...pool, attack: pool.attack + bonus } } : tile;
     for (const target of enemies) {
       const current = best.get(target.id);
       if (current?.tileId === tile.id && current.risk === 0) continue;
-      const damage = expectedDamageOf(state, from, target, attack);
+      const law = attackLaw(state, from, target, tile);
+      const damage = forecast(law, Infinity).dealt;
       if (!damage) continue;
       const travel = travelRisk();
       if (travel >= unit.hp) continue;
       const counters = counterDamage(state, from, tile);
       const risk = travel + totalDamage(counters) * counterWeight;
-      if (current && damage - risk <= current.damage - (current.risk ?? 0)) continue;
-      const inspiredDamage = expectedDamageOf(state, from, target,
-        { ...tile, pool: { ...pool, attack: pool.attack + (bonus ?? 0) + 1 } });
-      best.set(target.id, { actor: unit, target, damage, tileId: tile.id, move, inspiredDamage, risk, counters });
+      if (current && shotValue(target, law) - risk <= shotValue(target, current.law ?? miss) - (current.risk ?? 0)) continue;
+      const inspiredLaw = attackLaw(state, from, target,
+        { ...tile, pool: { ...pool, attack: pool.attack + 1 } });
+      best.set(target.id, { actor: unit, target, damage, tileId: tile.id, move, law, inspiredLaw, risk, counters });
     }
   };
   for (const tile of usable) {
@@ -700,7 +715,9 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
     const group = groupOf(first.actor);
     if (state.pendingActivationGroupId && group !== state.pendingActivationGroupId) continue;
     const grouped = group && ready.some(ally => ally !== first.actor && groupOf(ally) === group);
-    const remaining = first.target.hp - first.damage;
+    const initial = first.law ?? miss;
+    const survival = 1 - forecast(initial, first.target.hp).kill;
+    const firstValue = shotValue(first.target, initial);
     const moved = first.move && { ...first.actor, position: first.move.to };
     const immediate = first.support === 'order' || first.support === 'reactivate';
     const continuations = first.prepared
@@ -714,30 +731,33 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
       if (first.support && first.target.id !== hit.actor.id) continue;
       if (moved && hit.move && footprintsOverlap(unitFootprint(moved, state.hexsonCenters),
           unitFootprint({ ...hit.actor, position: hit.move.to }, state.hexsonCenters))) continue;
-      const hp = hit.target === first.target ? remaining : hit.target.hp;
-      if (hp <= 0) continue;
-      const damage = first.support === 'inspire' ? hit.inspiredDamage ?? hit.damage : hit.damage;
+      const law = (first.support === 'inspire' ? hit.inspiredLaw : hit.law) ?? miss;
+      const damage = forecast(law, Infinity).dealt;
+      const extra = hit.target === first.target
+        ? shotValue(hit.target, combineDamage(initial, law)) - firstValue
+        : shotValue(hit.target, law);
       let risk = hit.risk ?? 0;
       for (const [id, counter] of hit.counters ?? []) {
-        if (first.counters?.has(id) || (remaining <= 0 && id === first.target.id)) {
+        if (first.counters?.has(id) || (survival < 1e-9 && id === first.target.id)) {
           risk -= counter * counterWeight;
         }
       }
-      const score = tradeValue(hit.target, damage, hp) - (hit.move ? 0.4 : 0) -
+      const score = extra - (hit.move ? 0.4 : 0) -
         tradeValue(hit.actor, risk);
       const actor = first.prepared ? first.target : hit.actor;
-      if (score > (choices.get(actor)?.score ?? 0)) choices.set(actor, { hit: { ...hit, actor, damage, risk }, score });
+      if (score > (choices.get(actor)?.score ?? 0)) choices.set(actor, { hit: { ...hit, actor, damage, law, risk }, score });
     }
     const [main, backup] = [...choices.values()].sort((a, b) => b.score - a.score);
     if (first.support && !main) continue;
-    const opening = (first.support ? first.healing ?? 0 : tradeValue(first.target, first.damage)) -
+    const opening = (first.support ? first.healing ?? 0 : firstValue) -
       (first.move ? 0.4 : 0) - tradeValue(first.actor, first.risk ?? 0) +
       (first.benefit ?? 0) - (first.cost ?? 0) * 0.4;
     const line: Combination = {
       first, next: main?.hit, value: opening + 0.8 * (main?.score ?? 0), advantage: 0,
     };
     for (const reply of grouped || immediate ? [] : replies) {
-      if (reply.actor === first.target && remaining <= 0) continue;
+      const responseChance = reply.actor === first.target ? survival : 1;
+      if (responseChance < 1e-9) continue;
       const damage = moved && reply.target === first.actor
         ? enemyThreat(state, reply.source, moved) : reply.damage;
       if (damage <= 0) continue;
@@ -749,13 +769,16 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
       const refund = (hit: Strike, counter: number) => counter ?
         tradeValue(hit.actor, hit.risk ?? 0) -
         tradeValue(hit.actor, (hit.risk ?? 0) - counterWeight * counter) : 0;
-      const value = opening + refund(first, skippedCounter) +
+      const onReply = opening + refund(first, skippedCounter) +
         0.8 * ((next?.score ?? 0) + (next ? refund(next.hit, skippedNext) : 0)) -
         tradeValue(reply.target, damage, hp) + Number(lost && reply.target === first.actor);
+      const noReply = opening + 0.8 * (main?.score ?? 0);
+      const value = noReply + responseChance * (onReply - noReply);
       if (value < line.value) {
         line.value = value;
-        line.reply = { actor: reply.actor, target: reply.target, damage };
-        line.next = next?.hit;
+        // В описании показываем наиболее вероятную ветку.
+        line.reply = responseChance >= 0.5 ? { actor: reply.actor, target: reply.target, damage } : undefined;
+        line.next = responseChance >= 0.5 ? next?.hit : main?.hit;
       }
     }
     const key = state.activation ? first.target : first.actor;

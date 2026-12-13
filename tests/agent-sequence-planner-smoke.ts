@@ -11,8 +11,9 @@ import {
   planAttackSequence,
 } from '../src/agent/sequence';
 import {
-  activationCombination, agentRoute, counterRisk, freeAttackRisk, positionRisk, squadFirePlan, tradeValue,
+  enemyProfileFor, activationCombination, agentRoute, counterRisk, freeAttackRisk, positionRisk, squadFirePlan, tradeValue,
 } from '../src/agent/tactics';
+import { combineDamage, forecast, damageLaw } from '../src/agent/odds';
 import { lookaheadBonus } from '../src/agent/evaluate';
 import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
 import { observationFor } from '../src/agent/observation';
@@ -99,7 +100,7 @@ const withUnits = (hp: number) =>
     poisonClouds: [],
   } as never);
 
-withUnits(3);
+withUnits(2);
 const state = useGameStore.getState();
 const attacker = state.units.find(item => item.id === attackerBase.id)!;
 const plan = planAttackSequence(
@@ -119,7 +120,7 @@ if (plan.attackValue <= 0) {
 if (plan.sequence.length < 2) {
   throw new Error('План не сохранил порядок ударов для отладки');
 }
-if (!describeSequencePlan(state, plan).includes('Добито целей: 2')) {
+if (!describeSequencePlan(state, plan).includes('Целей с шансом добивания ≥50%: 2')) {
   throw new Error('Отладочный разбор плана не показывает добитые цели');
 }
 
@@ -146,6 +147,38 @@ if (priority.sequence[0]?.tileId !== melee.id) {
   throw new Error('Потеряна доступная атака с меньшим уроном');
 }
 const victim = state.units.find(item => item.id === enemies[0]!.id)!;
+const closeTo = (actual: number, expected: number) => {
+  if (Math.abs(actual - expected) > 1e-9 || !Number.isFinite(actual)) {
+    throw new Error(`Ожидалось ${expected}, получено ${actual}`);
+  }
+};
+const law = damageLaw(state, single, victim, melee);
+closeTo(forecast(law, 3).kill, 4 / 9);
+closeTo(forecast(law, 2).kill, 8 / 9);
+closeTo(forecast(law, 2).dealt, 16 / 9);
+closeTo(forecast(combineDamage(law, law), 5).kill, 16 / 27);
+const oneDie = { ...melee, pool: { attack: 1, mastery: 0, agility: 0 } };
+const defended = { ...victim, defensePool: { defense: 1, agility: 0 } };
+// Обычный успех проходит при пустой защите, крит — при любой, кроме критической.
+closeTo(forecast(damageLaw(state, single, defended, oneDie), 2).kill, 14 / 36);
+closeTo(forecast(damageLaw(state, single, defended, { ...oneDie, relic: true }), 2).kill, 15 / 36);
+closeTo(forecast(damageLaw(state, single, victim, {
+  ...oneDie, pool: { ...oneDie.pool, mastery: 1 },
+}), 4).kill, 2 / 9);
+closeTo(forecast(damageLaw(state, single, victim, {
+  ...oneDie, pool: { ...oneDie.pool, agility: 1 },
+}), 2).kill, 20 / 27);
+const risky = { ...oneDie, id: 'risky', damage: 4 };
+const chooser = { ...single, attackTiles: [risky, melee] };
+// Средний урон одинаковый, против 2 жизней надёжнее два кубика, против 3 — один.
+for (const hp of [2, 3]) {
+  const board = { ...state, units: [chooser, { ...victim, hp }] };
+  const first = planAttackSequence(board, chooser, center, 1).sequence[0];
+  if (first?.tileId !== (hp === 2 ? melee.id : risky.id)) {
+    throw new Error('Планировщик не различает разброс при равном среднем уроне');
+  }
+  closeTo(first.killChance, hp === 2 ? 8 / 9 : 2 / 3);
+}
 const unspent = { ...single, timeMarkers: 0, activated: false };
 const risk = enemyThreat(state, unspent, victim);
 const duplicate = { ...unspent, attackTiles: [melee, { ...melee, id: 'alternative' }] };
@@ -213,6 +246,16 @@ const rival = { ...victim, id: 'rival', hp: 10, maxHp: 10, position: hexsonAroun
 const together = squadFirePlan({ ...state, units: [firing, wing, exposed, rival] }, 'player1');
 if (together?.assignments.get(firing.id) !== exposed || together.assignments.get(wing.id) !== exposed) {
   throw new Error('Стрелки разделили огонь, хотя для добивания нужны оба');
+}
+closeTo(together.killChance, 16 / 27);
+const formation = (extra: typeof rival) => enemyProfileFor({
+  ...state, units: [wing, firing, exposed, rival, extra],
+}, 'player1').formation;
+if (formation({ ...rival, id: 'extra' }) !== 'ranged' ||
+    formation({ ...rival, id: 'extra', attackTiles: [melee] }) !== 'assault' ||
+    formation({ ...rival, id: 'extra', dead: true }) !== 'mixed' ||
+    formation({ ...rival, id: 'extra', reserve: true }) !== 'mixed') {
+  throw new Error('Профиль противника не соответствует действующим бойцам');
 }
 const nearPrize = { ...rival, hp: 2, points: 120, activated: true };
 const closeFighter = { ...unspent, id: 'close', position: hexNeighbors(nearPrize.position)[0]! };

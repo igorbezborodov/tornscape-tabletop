@@ -48,7 +48,8 @@ import {
   movementProfile,
 } from '../../lib/movementRules';
 import { hasAbility, hasKeyword } from '../../lib/abilities';
-import { defenseArcFor, defenseDiceForArc } from '../../lib/technique';
+import { damageLaw, forecast, miss } from '../odds';
+import { defenseArcFor } from '../../lib/technique';
 import {
   equipmentActionScore,
   equipmentAttackScore,
@@ -591,12 +592,12 @@ const positionScore = (
     const distance = unitDistance(moved, team.target, state.hexsonCenters);
     const closing = unitDistance(unit, team.target, state.hexsonCenters) - distance;
     teamwork += Math.max(-2, Math.min(2, closing * 0.6));
-    if (distance <= 1 && isRangedUnit(team.target)) teamwork += 2;
+    if (distance <= 1 && isRangedUnit(team.target)) teamwork += team.formation === 'ranged' ? 4 : 2;
     if (team.guard?.id === unit.id && team.interceptor && team.protectedShooter) {
       const foe = unitDistance(moved, team.interceptor, state.hexsonCenters);
       const ally = unitDistance(moved, team.protectedShooter, state.hexsonCenters);
       const gap = unitDistance(team.interceptor, team.protectedShooter, state.hexsonCenters);
-      if (foe <= 1) teamwork += 3;
+      if (foe <= 1) teamwork += team.formation === 'assault' ? 5 : 3;
       else if (ally <= 2 && foe < gap) teamwork += 1.5;
     }
   }
@@ -611,7 +612,7 @@ const positionScore = (
     const near = enemiesOf(state, player).some(enemy =>
       !enemy.isItem && enemy.attackTiles.some(tile => tile.kind === 'meleeAttack') &&
       unitDistance(moved, enemy, state.hexsonCenters) <= 1);
-    if (near) teamwork -= 3;
+    if (near) teamwork -= team.formation === 'assault' ? 5 : 3;
     // Сохраняя общую цель в зоне огня, открываем вторую линию на стрелка.
     if (!isRangedUnit(assigned) &&
         attackDistance(moved, assigned, state.hexsonCenters, 'ranged') <= range &&
@@ -671,6 +672,7 @@ const positionScore = (
   // Если напарник может прикрыть только часть направлений, бережём дорогого стрелка.
   if (unsupported > 0) teamwork -= Math.min(2, tradeValue(unit, unsupported) * 0.2);
   // Выгодная дистанция выстрела не компенсирует риск потерять бойца под фокусом.
+  if (team?.formation === 'ranged' && attackers >= 2) teamwork -= Math.min(2, threat * 0.35);
   if (team && attackers >= 2) {
     teamwork -= Math.min(3, (attackers - 1) * threat / unit.hp * (ranged ? 2 : 1));
   }
@@ -899,38 +901,23 @@ const attackScore = (
       return direct || reflectorTargetAllowed(state, attacker, target, tile);
     })
     .map(tile => {
-      const damage = tile.damage ?? 1;
-      const attackDice =
-        (tile.pool?.attack ?? 0) +
-        (tile.pool?.mastery ?? 0) +
-        equipmentAttackScore(attacker);
-      let defense =
-        defenseDiceForArc(target, defenseArcFor(target, attacker, state.hexsonCenters)) +
-        target.defenseBonus +
-        equipmentDefenseScore(target, tile.damageType);
-      if (!target.ignoreArmorRules && !target.ignoreArmorPiercing) {
-        if (tile.armorPiercing === 1 && defense > 0) {
-          defense = Math.max(1, defense - 1);
-        } else if (tile.armorPiercing === 2) {
-          defense = Math.max(0, defense - 2);
-        }
-      }
-      const expected = damage * Math.max(0.5, (attackDice + 1) / 2 - defense * 0.3);
-      const kill = expected >= target.hp ? tradeValue(target, expected) : 0;
+      const { kill: chance, dealt } = forecast(damageLaw(state, attacker, target, tile), target.hp);
+      const kill = chance * tradeValue(target, target.hp);
+      const gear = (equipmentAttackScore(attacker) - equipmentDefenseScore(target, tile.damageType)) * 0.2;
       const wounded = target.hp * 2 <= target.maxHp ? 2 : 0;
       const leader = target.isLeader ? 3 : 0;
       const firstStrike =
-        tile.firstStrike && expected >= target.hp ? 1 : 0;
+        tile.firstStrike ? chance : 0;
       const parry = tile.parry ? 0.25 : 0;
       const multi = tile.multi && tile.multi > 1 ? 0.4 : 0;
       const retaliation =
-        expected < target.hp && conduitRisk > 0
-          ? 0.6 + conduitRisk * 0.3 * Math.min(2, targetDeathConduit)
+        conduitRisk > 0
+          ? (1 - chance) * (0.6 + conduitRisk * 0.3 * Math.min(2, targetDeathConduit))
           : 0;
       const conduitKill =
-        expected >= target.hp && targetDeathConduit > 0 ? 0.5 : 0;
+        targetDeathConduit > 0 ? chance * 0.5 : 0;
       return (
-        Math.min(expected, target.hp) +
+        dealt + gear +
         kill +
         wounded +
         leader +
@@ -1288,8 +1275,9 @@ const scoreActivation = (
   const assigned = team?.assignments.get(unit.id);
   // При разделении огня сначала закрываем доступное добивание, особенно
   // если цель ещё может сорвать выстрел напарника.
-  const finishing = assigned && team && assigned.hp <= (team.shots.get(unit.id)?.get(assigned) ?? 0)
-    ? 2 + (team.cover.get(unit.id)?.get(assigned) ?? 0) : 0;
+  const finishing = assigned && team
+    ? forecast(team.shots.get(unit.id)?.get(assigned) ?? miss, assigned.hp).kill *
+      (2 + (team.cover.get(unit.id)?.get(assigned) ?? 0)) : 0;
   const coordinated = team?.contributors.has(unit.id) && team.lethal && !team.target.activated
     ? 2 + Number(team.shooters.has(unit.id))
     : 0;
