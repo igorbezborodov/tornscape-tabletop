@@ -408,6 +408,43 @@ if (JSON.stringify(rebuilt.selection) !== JSON.stringify(auto.selection)) {
   throw new Error('Авто должно начинать с пустого ростера независимо от ручного выбора');
 }
 
+// Разнообразие применяется только к полным, корректным составам.
+const recent: string[] = [];
+for (let index = 0; index < 3; index++) {
+  const options = {
+    mode: 'auto' as const, catalog, formatPoints: 300, seed: 1, recentHeroSlugs: recent,
+  };
+  const result = await autoBuildRoster(options);
+  const repeat = await autoBuildRoster(options);
+  const hero = result.selection.heroSlug;
+  if (!hero || result.problems.length || recent.includes(hero) || hero === 'hero-weak' ||
+      JSON.stringify(result.selection) !== JSON.stringify(repeat.selection)) {
+    throw new Error('Ротация должна быть воспроизводимой и выбирать разных сильных лидеров');
+  }
+  recent.unshift(hero);
+}
+const onlyDark = await autoBuildRoster({
+  mode: 'auto', catalog, formatPoints: 300, seed: 1, recentHeroSlugs: recent, factionSlug: 'dark',
+});
+if (onlyDark.selection.heroSlug !== 'hero-dark' || onlyDark.problems.length) {
+  throw new Error('История заблокировала единственного доступного лидера');
+}
+const pinned = await autoBuildRoster({
+  mode: 'fill', catalog, formatPoints: 300, seed: 1, recentHeroSlugs: recent, base: dark.selection,
+});
+if (pinned.selection.heroSlug !== 'hero-dark' || pinned.problems.length) {
+  throw new Error('При дополнении ротация сменила ручного лидера');
+}
+const seeded = new Set<string>();
+for (let seed = 1; seed <= 12; seed++) {
+  const result = await autoBuildRoster({ mode: 'auto', formatPoints: 300, catalog, seed });
+  if (result.problems.length || !result.selection.heroSlug || result.selection.heroSlug === 'hero-weak') {
+    throw new Error('Ради разнообразия взят слабый или недопустимый ростер');
+  }
+  seeded.add(result.selection.heroSlug);
+}
+if (seeded.size < 2) throw new Error('Сид не влияет на выбор лидера');
+
 const darkDetail = details.get('hero-dark')!;
 const requiredUnit = darkDetail.units[0]!;
 const manual = {

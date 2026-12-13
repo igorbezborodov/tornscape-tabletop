@@ -91,6 +91,11 @@ const PLAYER_META: Record<PlayerId, { title: string; side: string; accent: strin
   player2: { title: 'Игрок 2', side: 'Красные', accent: '#8a4a4a' },
 };
 
+// История действует до перезагрузки приложения, включая следующую партию.
+let recentAutoHeroes: string[] = [];
+const rememberAutoHero = (slug: string | null, history = recentAutoHeroes) =>
+  slug ? [slug, ...history.filter(previous => previous !== slug)].slice(0, 3) : history;
+
 const AUTO_ROSTER_CATALOG: AutoRosterCatalog = {
   listDomains: () => fetchDomains(),
   listFactions: domainSlug => fetchFactions(domainSlug),
@@ -771,11 +776,14 @@ const ArmyBuilder = ({
     if (fieldEntry) setHazardField(fieldEntry.id);
   };
 
-  const rosterPreferences = (player: PlayerId) => {
+  const rosterPreferences = (player: PlayerId, mode: RosterMode, history = recentAutoHeroes) => {
     const controller = controllers[player];
-    return controller.kind === 'bot'
+    const preferences = controller.kind === 'bot'
       ? { profile: controller.profile, seed: controller.seed }
       : {};
+    return mode === 'auto'
+      ? { ...preferences, seed: preferences.seed ?? 1, recentHeroSlugs: history }
+      : preferences;
   };
 
   const runAutoRoster = async (mode: 'fill' | 'auto') => {
@@ -789,13 +797,14 @@ const ArmyBuilder = ({
         mode,
         formatPoints: selection.formatPoints,
         catalog: AUTO_ROSTER_CATALOG,
-        ...rosterPreferences(activePlayer),
+        ...rosterPreferences(activePlayer, mode),
         base: mode === 'fill' ? selection : undefined,
         scenario,
         hazard: hazardField,
         priors,
       });
       if (result.problems.length === 0) {
+        if (mode === 'auto') recentAutoHeroes = rememberAutoHero(result.selection.heroSlug);
         setRosters(previous =>
           previous[activePlayer] === selection
             ? { ...previous, [activePlayer]: result.selection }
@@ -875,7 +884,7 @@ const ArmyBuilder = ({
             mode,
             formatPoints: finalSelection.formatPoints,
             catalog: AUTO_ROSTER_CATALOG,
-            ...rosterPreferences(singlePlayer),
+            ...rosterPreferences(singlePlayer, mode),
             base: mode === 'fill' ? finalSelection : undefined,
             scenario,
             hazard: hazardField,
@@ -906,8 +915,10 @@ const ArmyBuilder = ({
           [singlePlayer]: finalSelection,
         }));
         onNetworkReady(finalSelection, scenario, hazardField);
+        if (mode === 'auto') recentAutoHeroes = rememberAutoHero(finalSelection.heroSlug);
         return;
       }
+      let history = recentAutoHeroes;
       const finalRosters: RosterMap = { ...rosters };
       for (const player of ['player1', 'player2'] as const) {
         const mode = rosterModes[player];
@@ -917,7 +928,7 @@ const ArmyBuilder = ({
           mode,
           formatPoints: base.formatPoints,
           catalog: AUTO_ROSTER_CATALOG,
-          ...rosterPreferences(player),
+          ...rosterPreferences(player, mode, history),
           base: mode === 'fill' ? base : undefined,
           scenario,
           hazard: hazardField,
@@ -929,6 +940,7 @@ const ArmyBuilder = ({
           );
         }
         finalRosters[player] = result.selection;
+        if (mode === 'auto') history = rememberAutoHero(result.selection.heroSlug, history);
       }
 
       setRosters(finalRosters);
@@ -945,6 +957,7 @@ const ArmyBuilder = ({
         },
       );
       onStart(finalRosters);
+      recentAutoHeroes = history;
     } catch (error) {
       setStartError(
         error instanceof Error ? error.message : 'Не удалось начать партию.',
@@ -2093,7 +2106,7 @@ const ArmyBuilder = ({
             </div>
             <div style={{ fontSize: 11, opacity: 0.55 }}>
               «Дополнить» сохраняет ручной выбор и добирает состав в пределах бюджета.
-              «Авто» выбирает домен, фракцию, лидера и весь состав с нуля.
+              «Авто» собирает с нуля и по возможности меняет лидера при повторной сборке.
             </div>
             {autoLoading && (
               <div style={{ fontSize: 12, opacity: 0.75 }}>

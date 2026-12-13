@@ -1,6 +1,8 @@
 import type { GameState } from '../store/gameStore';
+import { actionsFor, checkActionLegality } from '../lib/actions';
+import { hexKey } from '../lib/hex';
 import { unitDistance } from '../lib/footprint';
-import { enemyThreat } from './sequence';
+import { activationBudget, enemyThreat, expectedDamageOf } from './sequence';
 import { hasAbility, hasKeyword } from '../lib/abilities';
 import { scoreMatch } from '../lib/scenarios';
 import type { PlayerId, Unit } from '../types/game';
@@ -192,4 +194,87 @@ export const synergyScore = (
     }
   }
   return value;
+};
+
+/** Общая цель для отряда со стрелками. Учитываем только ещё доступные действия. */
+type FirePlan = {
+  target: Unit;
+  damage: number;
+  contributors: ReadonlySet<string>;
+  shooters: ReadonlySet<string>;
+  /** Противник, уже связавший нашего стрелка ближним боем. */
+  interceptor?: Unit;
+  lethal: boolean;
+};
+
+const hasShot = (unit: Unit): boolean =>
+  unit.attackTiles.some(tile => tile.kind === 'rangedAttack' && !tile.reaction);
+
+const firePlans = new WeakMap<GameState, Map<PlayerId, FirePlan | null>>();
+
+export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | null => {
+  let plans = firePlans.get(state);
+  if (!plans) {
+    plans = new Map();
+    firePlans.set(state, plans);
+  }
+  if (plans.has(player)) return plans.get(player)!;
+  const fighters = state.units.filter(unit => alive(unit) && !unit.isItem);
+  const allies = fighters.filter(unit => unit.player === player);
+  if (allies.length < 2 || !fighters.some(hasShot)) {
+    plans.set(player, null);
+    return null;
+  }
+
+  const ready = allies.filter(unit => !unit.activated).map(unit => {
+    const active = state.activation?.unitId === unit.id ? state.activation : null;
+    const actor = active ? unit : { ...unit, timeMarkers: activationBudget(unit) };
+    const usage = active?.usage ?? { actionIds: [], attackUsed: false, timeSpent: 0 };
+    const actions = actionsFor(actor, state.terrain.get(hexKey(actor.position)));
+    const declared = actions.find(tile => tile.id === active?.selectedActionId &&
+      (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack'));
+    const tiles = (declared ? [declared] : actions).filter(tile =>
+      (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') &&
+      checkActionLegality(actor, tile, usage).allowed,
+    );
+    return { actor, tiles };
+  });
+  const interceptor = fighters.filter(foe =>
+    foe.player !== player && foe.attackTiles.some(tile => tile.kind === 'meleeAttack') &&
+    allies.some(ally => hasShot(ally) &&
+      unitDistance(foe, ally, state.hexsonCenters) <= 1),
+  ).sort((a, b) => Number(a.activated) - Number(b.activated) || a.hp - b.hp)[0];
+  let best: FirePlan | null = null;
+  let bestScore = -Infinity;
+  for (const target of fighters) {
+    if (target.player === player) continue;
+    const contributors = new Set<string>();
+    const shooters = new Set<string>();
+    let damage = 0;
+    for (const { actor, tiles } of ready) {
+      let hit = 0;
+      for (const tile of tiles) {
+        const value = expectedDamageOf(state, actor, target, tile);
+        if (value > 0 && tile.kind === 'rangedAttack') shooters.add(actor.id);
+        hit = Math.max(hit, value);
+      }
+      if (hit <= 0) continue;
+      contributors.add(actor.id);
+      damage += hit;
+    }
+    const lethal = damage >= target.hp;
+    const shooter = hasShot(target);
+    const carrier = state.scenarioMarkers.some(marker => marker.carrierUnitId === target.id);
+    const score =
+      (lethal ? 8 : 0) + Math.min(1, damage / target.hp) * 4 +
+      (interceptor === target ? 3 : 0) + (shooter ? 3 : 0) + (target.isLeader ? 2 : 0) + (carrier ? 4 : 0) +
+      (target.activated ? 0 : 1) + (1 - target.hp / target.maxHp) * 2 +
+      Math.min(2, target.points / 80);
+    if (score > bestScore || (score === bestScore && best && target.id < best.target.id)) {
+      bestScore = score;
+      best = { target, damage, contributors, shooters, lethal, interceptor };
+    }
+  }
+  plans.set(player, best);
+  return best;
 };

@@ -8,7 +8,7 @@ import { scoreMatch } from '../lib/scenarios';
 import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
 import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
-import { threatAt as threatAtHex } from './tactics';
+import { squadFirePlan, threatAt as threatAtHex } from './tactics';
 import { activationBudget, enemyThreat, planAttackSequence } from './sequence';
 import { portalAssignments } from './scenarioPlan';
 import { footprintMobilityScore } from './footprintPosition';
@@ -135,6 +135,15 @@ const HARD_ADJACENCY_PENALTY = 0.3;
 const HARD_THREAT_WEIGHT_DUEL = 0.2;
 const HARD_THREAT_WEIGHT_TACTICAL = 0;
 const HARD_LEADER_TARGET_BONUS = 6;
+
+// Hard не должен разрывать совместное добивание ради бонуса за атаку лидера.
+const targetPriorityBonus = (state: GameState, actor: Unit, target: Unit) => {
+  const team = squadFirePlan(state, actor.player);
+  if (team?.lethal && team.contributors.size > 1 && team.contributors.has(actor.id)) {
+    return target.id === team.target.id ? HARD_LEADER_TARGET_BONUS : 0;
+  }
+  return target.isLeader ? HARD_LEADER_TARGET_BONUS : 0;
+};
 const HARD_TACTICAL_LEADER_THREAT = 0.8;
 /** Веса поиска последовательностей hard (подобраны self-play). */
 const HARD_SEQUENCE_WEIGHT_DUEL = 0.8;
@@ -144,6 +153,8 @@ const HARD_SEQUENCE_TARGET_WEIGHT = 1.5;
 
 /** Общая цель фокуса hard: раненый, затем Лидер, затем дешёвый враг. */
 const focusTargetFor = (state: GameState, player: PlayerId): string | null => {
+  const team = squadFirePlan(state, player);
+  if (team) return team.target.id;
   const enemies = state.units.filter(
     enemy => enemy.player !== player && !enemy.isItem && alive(enemy),
   );
@@ -426,7 +437,7 @@ export const lookaheadBonus = (
       );
       bonus +=
         plan.value * HARD_SEQUENCE_TARGET_WEIGHT +
-        (target.isLeader ? HARD_LEADER_TARGET_BONUS : 0);
+        targetPriorityBonus(state, active, target);
     }
   }
   if (command.type === 'promptOption') {
@@ -452,7 +463,7 @@ export const lookaheadBonus = (
         );
         bonus +=
           plan.value * HARD_SEQUENCE_TARGET_WEIGHT +
-          (target.isLeader ? HARD_LEADER_TARGET_BONUS : 0);
+          targetPriorityBonus(state, active, target);
       }
     }
     if (command.optionId.startsWith('target:') && active) {

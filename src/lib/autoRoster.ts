@@ -28,6 +28,7 @@ import type {
   HeroDetailHeroDto,
   HeroSummaryDto,
 } from './api';
+import { createSeededRandom } from '../agent/policy/random';
 import type { AgentProfile } from '../agent/types';
 import type { ScenarioId } from './scenarios';
 import { godCardTimingsFor } from './godCardWindowMatrix';
@@ -67,7 +68,9 @@ export type AutoRosterOptions = {
   hazard?: HazardTerrainChoice;
   /** Приоры из прошлых партий, если аналитика уже построена. */
   priors?: AgentPriors;
-  /** Сид для воспроизводимого выбора среди равных кандидатов. */
+  /** Последние автоматические выборы, от нового к старому. */
+  recentHeroSlugs?: readonly string[];
+  /** Сид для воспроизводимого выбора среди сильных составов. */
   seed?: number;
 };
 
@@ -886,12 +889,19 @@ const chooseHeroCandidates = async (options: AutoRosterOptions): Promise<HeroCho
     (!factionSlug || faction.slug === factionSlug) &&
     (!domainSlug || !faction.domainSlug || faction.domainSlug === domainSlug),
   );
+  const rotate = options.mode === 'auto' && options.seed !== undefined;
+  const recent = rotate ? options.recentHeroSlugs ?? [] : [];
   const perFaction = await Promise.all(allowed.map(async faction => {
     const summaries = await catalog.listHeroes(faction.slug);
-    return summaries
-      .filter(hero => hero.points < options.formatPoints)
-      .sort((a, b) => heroSummaryScore(b) - heroSummaryScore(a))
-      .slice(0, allowed.length > 1 ? 3 : summaries.length);
+    const affordable = summaries.filter(hero => hero.points < options.formatPoints)
+      .sort((a, b) => heroSummaryScore(b) - heroSummaryScore(a));
+    if (allowed.length === 1 || affordable.length <= 3) return affordable;
+    if (!rotate) return affordable.slice(0, 3);
+    const rest = affordable.slice(2).sort((a, b) =>
+      Number(recent.includes(a.slug)) - Number(recent.includes(b.slug)) ||
+      seededTieBreak(a.slug, options.seed) - seededTieBreak(b.slug, options.seed),
+    );
+    return [...affordable.slice(0, 2), rest[0]!];
   }));
   const ranked = await Promise.all(perFaction.flat().map(async summary => {
     const detail = await catalog.loadHero(summary.slug);
@@ -915,7 +925,46 @@ const chooseHeroCandidates = async (options: AutoRosterOptions): Promise<HeroCho
       }
     }
   }
+  // Ещё два места оставляем для лидеров, не попавших в первые строки по карточке.
+  if (rotate) {
+    const alternatives = ranked.filter(entry =>
+      entry.playable && !finalists.includes(entry) && !recent.includes(entry.detail.hero.slug),
+    ).sort((a, b) => a.tie - b.tie);
+    finalists.push(...alternatives.slice(0, 2));
+  }
   return finalists;
+};
+
+type RatedRoster = { selection: RosterSelection; problems: string[]; score: number };
+
+const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): RatedRoster => {
+  const ranked = rosters.sort((a, b) =>
+    Number(Boolean(a.problems.length)) - Number(Boolean(b.problems.length)) ||
+    b.score - a.score ||
+    seededTieBreak(a.selection.heroSlug ?? '', options.seed) -
+      seededTieBreak(b.selection.heroSlug ?? '', options.seed),
+  );
+  const first = ranked[0];
+  if (!first) throw new Error('Автоподбор не нашёл ни одного лидера.');
+  if (options.mode !== 'auto' || options.seed === undefined || first.problems.length) return first;
+
+  // Один аномально высокий балл у массового отряда не должен исключать весь каталог.
+  const runnerUp = ranked.find((entry, index) => index > 0 && !entry.problems.length);
+  const reference = ranked.filter(entry => !entry.problems.length).length >= 3 && runnerUp
+    ? Math.min(first.score, runnerUp.score * 1.1)
+    : first.score;
+  const threshold = reference - Math.abs(reference) * 0.15;
+  const pool = ranked.filter(entry => !entry.problems.length && entry.score >= threshold);
+  const recent = options.recentHeroSlugs ?? [];
+  const fresh = pool.filter(entry => !recent.includes(entry.selection.heroSlug!));
+  if (!fresh.length) {
+    return pool.reduce((a, b) =>
+      recent.indexOf(a.selection.heroSlug!) > recent.indexOf(b.selection.heroSlug!) ? a : b,
+    );
+  }
+  // Вероятность убывает с рангом, количество вариантов одного героя её не меняет.
+  const roll = 1 - createSeededRandom(options.seed)();
+  return fresh[Math.min(fresh.length - 1, Math.floor(roll * roll * fresh.length))]!;
 };
 
 /**
@@ -931,6 +980,9 @@ export const autoBuildRoster = async (
   const base = options.mode === 'fill' ? options.base : undefined;
   const fillOptions = {
     ...options,
+    seed: options.mode === 'auto' && options.seed !== undefined && options.recentHeroSlugs?.length
+      ? seededTieBreak(options.recentHeroSlugs.join('|'), options.seed)
+      : options.seed,
     formatPoints,
     base,
     domainSlug: options.base ? base?.domainSlug : options.domainSlug,
@@ -939,9 +991,7 @@ export const autoBuildRoster = async (
   };
   const candidates = await chooseHeroCandidates(fillOptions);
   let compared = 0;
-  let best:
-    | { selection: RosterSelection; problems: string[]; score: number }
-    | null = null;
+  const rosters: RatedRoster[] = [];
   for (const chosen of candidates) {
     const fresh = selectionForHero(chosen.detail, formatPoints, chosen.domain, chosen.faction);
     if (
@@ -965,32 +1015,21 @@ export const autoBuildRoster = async (
           heroCard: base.heroCard ?? fresh.heroCard,
         }
       : fresh;
+    let best: RatedRoster | undefined;
     for (const squad of unitFinalists(initial, chosen.detail, fillOptions)) {
       compared += 1;
       const withSpells = fillSpells(squad, chosen.detail, options.priors);
       const selection = fillEquipment(withSpells, chosen.detail, options.priors);
       const problems = selectionProblems(selection);
       const score = selectionScore(selection, fillOptions) - problems.length * 100;
-      const valid = problems.length === 0;
-      const bestValid = best?.problems.length === 0;
-      if (
-        !best ||
-        (valid && !bestValid) ||
-        (valid === bestValid &&
-          (score > best.score ||
-            (score === best.score &&
-              seededTieBreak(selection.heroSlug ?? '', options.seed) <
-                seededTieBreak(best.selection.heroSlug ?? '', options.seed))))
-      ) {
+      if (!best || (best.problems.length > 0 && problems.length === 0) ||
+          (Boolean(best.problems.length) === Boolean(problems.length) && score > best.score)) {
         best = { selection, problems, score };
       }
     }
+    if (best) rosters.push(best);
   }
-  if (!best) {
-    throw new Error('Автоподбор не нашёл ни одного лидера.');
-  }
-  const selection = best.selection;
-  const problems = best.problems;
+  const { selection, problems } = chooseRoster(rosters, fillOptions);
   const explanation = [
     `Лидер: ${selection.heroName ?? '—'} (${selection.heroPoints} очк.).`,
     `Юниты (${selectionUnitCount(selection)}): ${
@@ -1025,6 +1064,9 @@ export const autoBuildRoster = async (
     })(),
   ];
   explanation.push(`Проверено вариантов состава с колодой и снаряжением — ${compared}.`);
+  if (options.mode === 'auto' && options.seed !== undefined && rosters.length > 1) {
+    explanation.push(`Сравнили ростеры ${rosters.length} лидеров. При выборе учитываются сила состава и недавние автосборки.`);
+  }
   if (base) {
     explanation.push(`Добавлено миниатюр — ${selectionUnitCount(selection) - selectionUnitCount(base)}, карт Богов — ${selectionSpellCount(selection) - selectionSpellCount(base)}.`);
   }

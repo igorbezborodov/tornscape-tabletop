@@ -10,6 +10,7 @@ import {
   expectedDamageOf,
   planAttackSequence,
 } from '../src/agent/sequence';
+import { squadFirePlan } from '../src/agent/tactics';
 import { lookaheadBonus } from '../src/agent/evaluate';
 import { hexKey, hexNeighbors, hexsonNeighbors, hexsonStepDistance } from '../src/lib/hex';
 import { defenseArcFor } from '../src/lib/technique';
@@ -198,6 +199,36 @@ const distant = { ...victim, position: threeAway };
 if (!threeAway || enemyThreat(state, shooter, distant) !== 0 ||
     enemyThreat(state, { ...shooter, movement: 7 }, distant) <= 0) {
   throw new Error('Возможность выстрела после Шага рассчитана в неверных единицах');
+}
+// Для добивания нужны два разных стрелка. Вторая плитка одного не даёт второй выстрел.
+const firing = { ...shooter, attackTiles: [{ ...shooter.attackTiles[0]!, range: 4 }] };
+const wing = { ...firing, id: 'wing', position: hexsonAround[1]! };
+const exposed = { ...victim, id: 'exposed', hp: 5, maxHp: 10, position: threeAway };
+const rival = { ...victim, id: 'rival', hp: 10, maxHp: 10, position: hexsonAround[0]!,
+  attackTiles: firing.attackTiles };
+const together = squadFirePlan({ ...state, units: [firing, wing, exposed, rival] }, 'player1');
+if (!together?.lethal || together.target.id !== exposed.id || together.shooters.size !== 2) {
+  throw new Error('Отряд не сосредоточил два доступных выстрела на общей цели');
+}
+for (const unavailable of [
+  { ...wing, activated: true },
+  { ...wing, attackTiles: [{ ...wing.attackTiles[0]!, reaction: true }] },
+  { ...wing, attackTiles: [{ ...wing.attackTiles[0]!, timeCost: 4 }] },
+]) {
+  const alone = squadFirePlan({ ...state, units: [
+    { ...firing, attackTiles: [...firing.attackTiles, { ...firing.attackTiles[0]!, id: 'alt' }] },
+    unavailable, exposed,
+  ] }, 'player1');
+  if (!alone || alone.lethal || alone.contributors.size !== 1 || alone.shooters.has(wing.id)) {
+    throw new Error('План рассчитывает на недоступный второй выстрел');
+  }
+}
+const engaged = { ...exposed, position: hexsonNeighbors(hexsonCenter)[0]! };
+const guard = { ...single, position: threeAway };
+const contact = { ...firing, position: hexNeighbors(engaged.position)[0]! };
+const rescue = squadFirePlan({ ...state, units: [contact, guard, engaged] }, 'player1');
+if (rescue?.interceptor?.id !== engaged.id) {
+  throw new Error('Боец не заметил противника рядом со своим стрелком');
 }
 const arcTile = { ...melee, range: 3 };
 let bigOrientation = 0;

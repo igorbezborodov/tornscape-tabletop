@@ -62,6 +62,7 @@ import {
 } from '../phaseEquipment';
 import {
   battlePlanFor,
+  squadFirePlan,
   synergyScore,
   threatAt,
   unitSupportValue,
@@ -95,7 +96,6 @@ import type {
   AgentProfile,
   AgentPrompt,
 } from '../types';
-import { activationBudget } from '../sequence';
 import { lookaheadBonus, profileBonus } from '../evaluate';
 import {
   createSeededRandom,
@@ -386,6 +386,8 @@ const focusTargetFor = (
   state: GameState,
   player: PlayerId,
 ): Unit | undefined => {
+  const team = squadFirePlan(state, player);
+  if (team) return team.target;
   let best: Unit | undefined;
   let bestValue = Number.NEGATIVE_INFINITY;
   for (const enemy of enemiesOf(state, player)) {
@@ -442,19 +444,6 @@ const rangedFocusPositionScore = (
   // Это тянет стрелков вперёд на дистанцию выстрела, а не в укрытие.
   return -Math.min(3, Math.max(0, distance - range) * 0.45);
 };
-
-/** Поддержка огнём только от тех, кто ещё может активироваться и выстрелить. */
-const rangedAlliesCanHit = (state: GameState, attacker: Unit, target: Unit): number =>
-  state.units.filter(ally =>
-    ally.player === attacker.player && ally.id !== attacker.id &&
-    !ally.activated && !ally.isItem && ally.deployed && !ally.reserve && !ally.dead && ally.hp > 0 &&
-    ally.attackTiles.some(tile =>
-      tile.kind === 'rangedAttack' && !tile.reaction && !tile.requiresRunAction &&
-      !(tile.oneShot && ally.stateMarkers.includes('discharged')) &&
-      tile.timeCost <= activationBudget(ally) &&
-      attackDistance(ally, target, state.hexsonCenters, 'ranged') <= tile.range,
-    ) && canSeeInState(state, ally, target).visible,
-  ).length;
 
 /**
  * Ценность позиции для цепочек Проводников.
@@ -587,12 +576,38 @@ const positionScore = (
           : 0;
       })();
   const ranged = isRangedUnit(unit);
-  const desired = ranged
-    ? Math.max(2, Math.min(3, maxRangedRangeFor(unit) - 1))
-    : 1;
+  const team = squadFirePlan(state, player);
+  const range = maxRangedRangeFor(unit);
+  const desired = ranged && team ? Math.max(1, range) :
+    ranged ? Math.max(2, Math.min(3, range - 1)) : 1;
   const approach =
     -Math.abs(enemyDistance - desired) * (ranged ? 1.8 : 2.5);
   const objective = -nearestObjectiveDistance(state, hex) * 0.6;
+  let teamwork = 0;
+  if (team && !ranged) {
+    const distance = unitDistance(moved, team.target, state.hexsonCenters);
+    const closing = unitDistance(unit, team.target, state.hexsonCenters) - distance;
+    teamwork += Math.max(-2, Math.min(2, closing * 0.6));
+    if (distance <= 1 && isRangedUnit(team.target)) teamwork += 2;
+    if (team.interceptor && unitDistance(moved, team.interceptor, state.hexsonCenters) <= 1) {
+      teamwork += 3;
+    }
+  }
+  if (team && ranged) {
+    const near = enemiesOf(state, player).some(enemy =>
+      !enemy.isItem && enemy.attackTiles.some(tile => tile.kind === 'meleeAttack') &&
+      unitDistance(moved, enemy, state.hexsonCenters) <= 1);
+    if (near) teamwork -= 3;
+    // Сохраняя общую цель в зоне огня, открываем вторую линию на стрелка.
+    if (!isRangedUnit(team.target) &&
+        attackDistance(moved, team.target, state.hexsonCenters, 'ranged') <= range &&
+        canSeeInState(state, moved, team.target).visible &&
+        enemiesOf(state, player).some(enemy =>
+          enemy.id !== team.target.id && !enemy.isItem && isRangedUnit(enemy) &&
+          attackDistance(moved, enemy, state.hexsonCenters, 'ranged') <= range &&
+          canSeeInState(state, moved, enemy).visible,
+        )) teamwork += 2;
+  }
   const focus = ranged ? focusTargetFor(state, player) : undefined;
   const focusShot =
     Boolean(focus) &&
@@ -660,6 +675,7 @@ const positionScore = (
       : 0;
   return (
     approach +
+    teamwork +
     objective +
     terrainScore(state, hex) +
     vortex +
@@ -1245,6 +1261,10 @@ const scoreActivation = (
 ): number => {
   const attack = bestEnemyAttackScore(state, player, unit);
   const attackValue = Number.isFinite(attack) ? attack * 0.8 : 0;
+  const team = squadFirePlan(state, player);
+  const coordinated = team?.contributors.has(unit.id) && team.lethal && !team.target.activated
+    ? 2 + Number(team.shooters.has(unit.id))
+    : 0;
   const carrier = state.scenarioMarkers.some(
     marker => marker.carrierUnitId === unit.id,
   )
@@ -1269,6 +1289,7 @@ const scoreActivation = (
     (hasAbility(unit, 'ВОЗВРАТИТЬ К НЕ-ЖИЗНИ') ? 0.25 : 0);
   return (
     attackValue +
+    coordinated +
     carrier +
     health -
     distance * 0.1 +
@@ -1704,9 +1725,13 @@ const scoreTarget = (
   // распыляться между целями и уводить стрелков «в укрытие» поодиночке.
   const focus = focusTargetFor(state, attacker.player);
   const focusBonus = focus?.id === target.id ? 2.2 : 0;
-  const coordinatedBonus = focusBonus > 0
-    ? Math.min(1.4, rangedAlliesCanHit(state, attacker, target) * 0.45)
+  const team = squadFirePlan(state, attacker.player);
+  const combinedKill = team?.target.id === target.id && team.lethal &&
+    team.contributors.size > 1 && team.contributors.has(attacker.id);
+  const support = team?.target.id === target.id
+    ? team.shooters.size - Number(team.shooters.has(attacker.id))
     : 0;
+  const coordinatedBonus = combinedKill ? 6 : Math.min(1.4, support * 0.45);
   const baneMark = state.baneOfEvil[attacker.player];
   const baneBonus =
     baneMark?.turn === state.turn && baneMark.targetId === target.id

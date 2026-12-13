@@ -2,6 +2,7 @@
  * Бот должен фокусировать стрелков на ценной дальней цели (Тяжёлый
  * Стреломет), а не прятаться, и ценить «Молнию» за Оглушение, а не за 1 урон.
  */
+import { lookaheadBonus } from '../src/agent/evaluate';
 import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
 import { observationFor } from '../src/agent/observation';
 import { emptyStats } from '../src/lib/scenarios';
@@ -218,10 +219,36 @@ const targetPrompt = (pendingSlug: string | null, stage: string): AgentPrompt =>
   }
 }
 
-// 2. Стрелок идёт на позицию, откуда достаёт Стреломет, а не отступает.
+// Привлекательный лидер не должен отвлекать Hard от совместного добивания.
 {
+  const units = baseUnits().map(entry => entry.id === 'decoy'
+    ? { ...entry, isLeader: true, hp: 10, maxHp: 10 } : entry);
+  setup(units);
+  const state = store.getState();
+  const aiming = {
+    ...state,
+    activation: { ...state.activation!, selectedActionId: 'shooter-1-shot' },
+  };
+  const bonus = (targetId: string) => lookaheadBonus(
+    aiming,
+    { kind: 'attackTarget', player: 'player1', title: '', required: true, options: [], id: 'team' },
+    { type: 'selectAttackTarget', targetId }, 'hard', 'balanced',
+  );
+  if (bonus('crossbow') <= bonus('decoy')) {
+    throw new Error('Hard отвлёкся от общей цели на лидера');
+  }
+}
+
+// 2. Стрелок идёт на позицию, откуда достаёт Стреломет, а не отступает.
+for (const board of [
+  centers,
+  // На полной линии оба варианта оставляют пехоту в пределах дальности,
+  // но только движение вперёд даёт выстрел и по Стреломету.
+  new Set([...centers, '-3,1', '9,-3', '12,-4', '15,-5']),
+]) {
   const units = baseUnits({ q: 15, r: -5 });
   setup(units);
+  store.setState({ hexsonCenters: board });
   const state = store.getState();
   const prompt: AgentPrompt = {
     kind: 'movement',
