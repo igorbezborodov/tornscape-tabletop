@@ -10,7 +10,7 @@ import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
 import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
 import { damageLaw, forecast, miss } from './odds';
-import { finishValue, leaderGuard, activationCombination, fieldCell, lossWeightFor, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, tradeValue, threatAt as threatAtHex } from './tactics';
+import { deploymentSafety, finishValue, leaderGuard, activationCombination, fieldCell, lossWeightFor, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, tradeValue, threatAt as threatAtHex } from './tactics';
 import { specialActionTargets } from '../lib/specialActions';
 import { activationBudget, enemyThreat, planAttackSequence } from './sequence';
 import { portalAssignments } from './scenarioPlan';
@@ -397,6 +397,11 @@ export const lookaheadBonus = (
   profile: AgentProfile,
 ): number => {
   if (difficulty !== 'hard') return 0;
+  if (command.type === 'deployUnit') {
+    const unit = state.units.find(u => u.id === command.unitId);
+    return unit ? deploymentSafety(state, { ...unit, position: command.hex,
+      orientation: command.orientation ?? unit.orientation, deployed: true, reserve: false }) : 0;
+  }
   const activation = state.activation;
   const active = activation
     ? state.units.find(unit => unit.id === activation.unitId)

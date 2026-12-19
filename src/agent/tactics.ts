@@ -10,7 +10,7 @@ import { effectiveMovement, effectiveRunMovement } from '../lib/stateMarkers';
 import { actionById, actionsFor, checkActionLegality } from '../lib/actions';
 import { hexDistance, hexKey, hexNeighbors, hexsonNeighbors } from '../lib/hex';
 import {
-  anchorPathBetween, regionAttackHexesForOrientation, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
+  anchorPathBetween, minHexDistanceBetween, regionAttackHexesForOrientation, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
 } from '../lib/footprint';
 import { damageLaw, combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
 import { attackLaw, activationBudget, replyLaw, enemyThreat, expectedDamageOf } from './sequence';
@@ -328,7 +328,7 @@ export const fieldCell = (state: GameState, actor: Unit, to: HexCoord): FieldCel
   const trap = threat > 0 && actor.canStep ? Math.max(0, 3 - exits) * 0.45 : 0;
   const focus = Math.min(2, Math.max(0, attackers - 1) * threat / Math.max(1, actor.hp));
   const premium = lethal ? lossPremium(actor, lethal, casualtySwing(state, actor)) : 0;
-  const score = nextAttack * 0.65 - weight * (trap + focus + premium + salvoRisk(state, moved));
+  const score = nextAttack * 0.65 + escortValue(state, moved) - weight * (trap + focus + premium + salvoRisk(state, moved));
   const cell = { threat, attackers, exits, nextAttack, score };
   cells.set(key, cell);
   return cell;
@@ -405,6 +405,81 @@ export const salvoRisk = (state: GameState, moved: Unit) => {
     }
   }
   return worst;
+};
+
+const bombardment = (tile: ActionTile) => tile.kind === 'rangedAttack' &&
+  !tile.reaction && (tile.area === 'region' || tile.area === 'area');
+const artillery = (unit: Unit) => unit.attackTiles.some(tile => bombardment(tile) &&
+  !(tile.oneShot && unit.stateMarkers.includes('discharged')));
+
+/** Отдельные активации: выстрел и последующее добивание другим бойцом.
+ * Сохраняем вероятность не успеть выйти на дистанцию каждого удара. */
+export const combinedAssault = (state: GameState, leader: Unit) => {
+  const guns: { actor: Unit; law: DamageLaw }[] = [];
+  const blades: typeof guns = [];
+  for (const actor of state.units) {
+    if (actor.player === leader.player || actor.activated || actor.isItem || !alive(actor)) continue;
+    for (const group of [guns, blades]) {
+      const tiles = actor.attackTiles.filter(t => group === guns ? bombardment(t) :
+        t.kind === 'meleeAttack' && !t.reaction);
+      if (!tiles.length) continue;
+      const law = replyLaw(state, { ...actor, attackTiles: tiles }, leader);
+      if (law !== miss) group.push({ actor, law });
+    }
+  }
+  let worst = 0;
+  let gun: Unit | undefined;
+  let finisher: Unit | undefined;
+  for (const shot of guns) for (const hit of blades) {
+    if (shot.actor === hit.actor) continue;
+    const kill = forecast(combineDamage(shot.law, hit.law), leader.hp).kill;
+    if (kill > worst) {
+      worst = kill;
+      gun = shot.actor;
+      finisher = hit.actor;
+    }
+  }
+  return { kill: worst, gun, finisher };
+};
+
+const spacing = (state: GameState, a: Unit, b: Unit) => minHexDistanceBetween(
+  unitFootprint(a, state.hexsonCenters), unitFootprint(b, state.hexsonCenters));
+
+/** При закрытой расстановке учитываем состав, а не координаты ещё не выставленных врагов. */
+export const deploymentSafety = (state: GameState, placed: Unit) => {
+  const guns = state.units.filter(u => u.player !== placed.player && !u.dead && artillery(u));
+  if (!guns.length) return 0;
+  const allies = state.units.filter(u => u.id !== placed.id && u.player === placed.player &&
+    !u.isItem && alive(u));
+  const guard = allies.find(u => u.isLeader);
+  const clustered = allies.some(u => spacing(state, u, placed) <= 1 &&
+    (u.isLeader || placed.isLeader || placed.points >= 30));
+  const zone = state.deploymentZones.find(z => z.player !== placed.player);
+  const depth = zone?.hexsons.length ? Math.min(...zone.hexsons.map(h => hexDistance(placed.position, h))) : 0;
+  const rear = placed.isLeader ? depth * 0.85 - 4 : 0;
+  const escort = guard && !placed.isLeader && placed.attackTiles.some(t => t.kind === 'meleeAttack') &&
+    spacing(state, guard, placed) === 2 ? 0.9 : 0;
+  return rear + escort - (clustered ? 2 : 0) - salvoRisk(state, placed) -
+    (placed.isLeader ? 7 * combinedAssault(state, placed).kill : 0);
+};
+
+/** Перестраиваем охрану при смене угрозы. Второй сопровождающий
+ * не получает бонуса за ту же позицию между врагом и лидером. */
+export const escortValue = (state: GameState, moved: Unit) => {
+  if (!state.units.some(u => u.player !== moved.player && alive(u) && !u.activated && artillery(u))) return 0;
+  if (moved.isLeader) return -7 * combinedAssault(state, moved).kill;
+  if (!moved.attackTiles.some(t => t.kind === 'meleeAttack')) return 0;
+  const leader = state.units.find(u => u.player === moved.player && u.isLeader && alive(u));
+  if (!leader || spacing(state, moved, leader) > 3) return 0;
+  const { kill, finisher } = combinedAssault(state, leader);
+  if (!finisher) return 0;
+  const between = (u: Unit) => {
+    const gap = spacing(state, u, leader);
+    return gap >= 2 && gap <= 3 && spacing(state, u, finisher) < spacing(state, leader, finisher);
+  };
+  if (!between(moved) || state.units.some(u => u.player === moved.player && u.id !== moved.id &&
+      !u.isLeader && !u.isItem && alive(u) && u.attackTiles.some(t => t.kind === 'meleeAttack') && between(u))) return 0;
+  return Math.min(3, 0.75 + 5 * kill);
 };
 
 type Shots = Map<string, Map<Unit, DamageLaw>>;
@@ -519,6 +594,9 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
       unitDistance(b, foe, state.hexsonCenters))[0];
   let best: FirePlan | null = null;
   const { formation } = enemyProfileFor(state, player);
+  const leader = allies.find(u => u.isLeader);
+  const assault = leader && fighters.some(u => u.player !== player && artillery(u))
+    ? combinedAssault(state, leader) : null;
   let meleeDamage = miss;
   let bestScore = -Infinity;
   for (const target of fighters) {
@@ -552,8 +630,12 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
     const { kill: killChance, dealt } = forecast(combined, target.hp);
     const lethal = killChance >= 0.5;
     const shooter = hasShot(target);
-    const pressure = formation === 'ranged' && shooter && !target.activated ? 2 :
-      formation === 'assault' && interceptor === target ? 2 : 0;
+    // Подавление назначается только тем, у кого есть реальный выстрел.
+    const counterBattery = shooters.size && !target.activated && artillery(target) ?
+      (assault?.gun === target ? 2 + 5 * assault.kill :
+        leader && enemyThreat(state, target, leader) > 0 ? 2 : 0.75) : 0;
+    const pressure = counterBattery + (formation === 'ranged' && shooter && !target.activated ? 2 :
+      formation === 'assault' && interceptor === target ? 2 : 0);
     const carrier = state.scenarioMarkers.some(marker => marker.carrierUnitId === target.id);
     priority.set(target, pressure + (interceptor === target ? urgency : 0) + (shooter ? 3 : 0) +
       (target.isLeader ? 2 : 0) + (carrier ? 4 : 0));
@@ -572,6 +654,9 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
   }
   if (best) {
     best.assignments = assignShots(shots, priority, best, meleeDamage);
+    if (shots.size === 1 && artillery(best.target) && !best.target.activated) {
+      for (const [id, options] of shots) if (options.has(best.target)) best.assignments.set(id, best.target);
+    }
     const support = new Map<string, Set<Unit>>();
     for (const ally of marksmen) {
       const reachable = new Set<Unit>();

@@ -1,7 +1,7 @@
 import { AgentRunner } from '../src/agent/runner';
 import { MAX_TURNS, useGameStore } from '../src/store/gameStore';
 import {
-  salvoRisk, lossPremium,
+  salvoRisk, lossPremium, combinedAssault, deploymentSafety, escortValue, squadFirePlan,
   leaderGuard,
   activationCombination,
   leaderDanger,
@@ -123,6 +123,24 @@ if (casualtySwing(close, { ...own, points: 15, isLeader: true }) !== 10 ||
   if (!(salvoRisk({ ...board, units: [actor, leader, { ...gun,
       attackTiles: [{ ...ranged, area: 'area' }] }] }, near) > 0))
     throw new Error('Не учтено попадание по соседу в одном гексоне');
+  const blade = { ...gun, id: 'finisher', position: { q: start.q + 3, r: start.r },
+    attackTiles: [{ ...melee, range: 3 }] };
+  const exposed = { ...leader, hp: 4 };
+  const attack = { ...board, units: [actor, exposed, gun, blade] };
+  const line = combinedAssault(attack, exposed);
+  if (!line.kill || line.gun !== gun || line.finisher !== blade ||
+      combinedAssault({ ...attack, units: [exposed, gun, { ...blade, activated: true }] }, exposed).kill ||
+      combinedAssault({ ...attack, units: [exposed,
+        { ...gun, attackTiles: [...gun.attackTiles, ...blade.attackTiles] }] }, exposed).kill)
+    throw new Error('В связке залпа с добиванием нужны два разных готовых бойца');
+  const escort = { ...actor, position: { q: start.q + 2, r: start.r } };
+  if (!(escortValue(attack, escort) > 0) || escortValue(attack, near) ||
+      !(deploymentSafety(board, escort) > deploymentSafety(board, near)))
+    throw new Error('Охрана должна прикрывать лидера вне общего региона залпа');
+  const sniper = { ...actor, attackTiles: [{ ...ranged, range: 10 }], activated: false };
+  const team = squadFirePlan({ ...board, units: [leader, sniper, gun] }, actor.player);
+  if (team?.assignments.get(sniper.id) !== gun)
+    throw new Error('Свободному стрелку не назначена доступная артиллерия');
   const spent = { ...gun, attackTiles: [{ ...gun.attackTiles[0]!, oneShot: true }],
     stateMarkers: [...gun.stateMarkers, 'discharged' as const] };
   const immune = { ...leader, damageImmunities: ['physical' as const] };
