@@ -1111,7 +1111,8 @@ export const cardActionToTile = (
       ? 'small'
       : 'large'
     : undefined;
-  const multiMatch = description.match(/Мультиатака\s*:\s*(\d+)/i);
+  // Карта Шас-Шадар печатает «Мультиатака: Ур.2», остальные — «Мультиатака: 2».
+  const multiMatch = description.match(/Мультиатака\s*:\s*(?:Ур\.?\s*)?(\d+)/i);
   const multi = multiMatch ? Math.max(1, Number(multiMatch[1])) : undefined;
   const summonName = description.match(/Призвать\s+([^.]+)/i)?.[1]?.trim();
   const summonKind = /мародер/i.test(summonName ?? '')

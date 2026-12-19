@@ -1,6 +1,6 @@
 {
   "source": "https://assets.torn-world.com/images/cards/units/<slug>.webp (+ back_images)",
-  "generatedAt": "2026-12-11T10:19:37.930Z",
+  "generatedAt": "2026-12-19T18:58:58.174Z",
   "units": [
     {
       "slug": "swordsman",
@@ -41962,6 +41962,1615 @@
       "notes": [
         "Both grenade tiles have range 1; the gas grenade has no damage starburst and applies «Ядовитое облако: Ур.1».",
         "Faith emblem is the black skull, interpreted as death."
+      ]
+    },
+    {
+      "slug": "mahir_shadar_halberd",
+      "catalogName": "Махир-Шадар с алебардой",
+      "name": "Махир-Шадар с глефой и световыми пистолями",
+      "health": 7,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": "infantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР ГЛЕФОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [
+            "Контроль"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ЗАЛП ПИСТОЛЕЙ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 1,
+          "damageType": null,
+          "pool": {
+            "attack": 3,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Быстрая Атака",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        }
+      ],
+      "abilities": [
+        {
+          "name": "УЛУЧШЕННЫЙ ОПТИЧЕСКИЙ КОНТРОЛЕР",
+          "text": "Может быть выбран в качестве союзника для правила Хадир-айн: Оптический Манипулятор любого уровня. Если выбран в качестве союзника для правила Хадир-айн: Оптический Манипулятор Ур.1/Ур.2, то количество Маркеров Времени у миниатюр, участвующих в отыгрыше этого правила, не уменьшается."
+        },
+        {
+          "name": "МЕХАНИЗМ",
+          "text": "Иммунитет к ментальным источникам. Не может получать Маркеры Отравление и Кровотечение."
+        }
+      ],
+      "keywords": [
+        "Машина",
+        "Дома Галиата",
+        "Воин",
+        "Меч",
+        "Световое"
+      ],
+      "notes": [
+        "Catalog calls the unit «Махир-Шадар с алебардой», but the printed card reads «Махир-Шадар с глефой и световыми пистолями».",
+        "Profile: white 2 defense, red 7 health, move 3 / run 5. No green agility die is printed, so agilityDice left null.",
+        "УДАР ГЛЕФОЙ has range 2, damage 2 and pool 2 red + 1 black (Мастерство).",
+        "ЗАЛП ПИСТОЛЕЙ is a light ranged attack: range 2, damage 1, pool 3 red, properties «Быстрая Атака» and «Световое»; light has no damageType in the schema, so null.",
+        "Back has only КОНЦЕНТРАЦИЯ (+1 red) and ЗАЩИТА (+1 white); there is no ВЗЯТЬ ПРЕДМЕТ tile.",
+        "УЛУЧШЕННЫЙ ОПТИЧЕСКИЙ КОНТРОЛЕР replaces the usual ОПТИЧЕСКИЙ КОНТРОЛЕР ability.",
+        "Faith emblem is a gold crown on gold: creation. No «Линейная Пехота» keyword; size matches other Махир-Шадар infantry constructs."
+      ]
+    },
+    {
+      "slug": "mahir_shadar_swords",
+      "catalogName": "Махир-Шадар с мечами",
+      "name": "Махир-Шадар с мечами",
+      "health": 7,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": "infantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ГРАД УДАРОВ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [
+            "Мультиатака: Ур.2",
+            "Контроль"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 2,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        }
+      ],
+      "abilities": [
+        {
+          "name": "УЛУЧШЕННЫЙ ОПТИЧЕСКИЙ КОНТРОЛЕР",
+          "text": "Может быть выбран в качестве союзника для правила Хадир-айн: Оптический Манипулятор любого уровня. Если выбран в качестве союзника для правила Хадир-айн: Оптический Манипулятор Ур.1/Ур.2, то количество Маркеров Времени у миниатюр, участвующих в отыгрыше этого правила, не уменьшается."
+        },
+        {
+          "name": "МЕХАНИЗМ",
+          "text": "Иммунитет к ментальным источникам. Не может получать Маркеры Отравление и Кровотечение."
+        }
+      ],
+      "keywords": [
+        "Машина",
+        "Дома Галиата",
+        "Воин",
+        "Меч"
+      ],
+      "notes": [
+        "Profile: white 2 defense, red 7 health, move 3 / run 5. No green agility die is printed, so agilityDice left null.",
+        "Single attack ГРАД УДАРОВ: range 1, damage 2, pool 4 red + 1 black (Мастерство), prints «Мультиатака: Ур.2» and «Контроль».",
+        "КОНЦЕНТРАЦИЯ (+1 red) and ЗАЩИТА (+1 white) are printed on the front bottom, with no other back tiles.",
+        "УЛУЧШЕННЫЙ ОПТИЧЕСКИЙ КОНТРОЛЕР replaces the usual ОПТИЧЕСКИЙ КОНТРОЛЕР ability.",
+        "Faith emblem is a gold crown on gold: creation. No «Линейная Пехота» keyword; size matches other Махир-Шадар infantry constructs."
+      ]
+    },
+    {
+      "slug": "mahir_shadar_shields",
+      "catalogName": "Махир-Шадар с мечами и щитами",
+      "name": "Махир-Шадар с мечами и щитами",
+      "health": 7,
+      "defenseDice": 3,
+      "agilityDice": null,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": "infantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ГРАД УДАРОВ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [
+            "Контроль"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 2,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        }
+      ],
+      "abilities": [
+        {
+          "name": "УЛУЧШЕННЫЙ ОПТИЧЕСКИЙ КОНТРОЛЕР",
+          "text": "Может быть выбран в качестве союзника для правила Хадир-айн: Оптический Манипулятор любого уровня. Если выбран в качестве союзника для правила Хадир-айн: Оптический Манипулятор Ур.1/Ур.2, то количество Маркеров Времени у миниатюр, участвующих в отыгрыше этого правила, не уменьшается."
+        },
+        {
+          "name": "МЕХАНИЗМ",
+          "text": "Иммунитет к ментальным источникам. Не может получать Маркеры Отравление и Кровотечение."
+        }
+      ],
+      "keywords": [
+        "Машина",
+        "Дома Галиата",
+        "Воин",
+        "Меч",
+        "Щит"
+      ],
+      "notes": [
+        "Profile: white 3 defense (shield), red 7 health, move 3 / run 5. No green agility die is printed, so agilityDice left null.",
+        "Single attack ГРАД УДАРОВ: range 1, damage 2, pool 3 red + 1 black (Мастерство), only «Контроль» (no Мультиатака).",
+        "КОНЦЕНТРАЦИЯ (+1 red) and ЗАЩИТА (+1 white) are printed on the front bottom, with no other back tiles.",
+        "УЛУЧШЕННЫЙ ОПТИЧЕСКИЙ КОНТРОЛЕР replaces the usual ОПТИЧЕСКИЙ КОНТРОЛЕР ability.",
+        "Faith emblem is a gold crown on gold: creation. No «Линейная Пехота» keyword; size matches other Махир-Шадар infantry constructs."
+      ]
+    },
+    {
+      "slug": "shas_shadar_halberd",
+      "catalogName": "Шас-Шадар с алебардой",
+      "name": "Шас-Шадар с глефой",
+      "health": 8,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 5,
+      "moveRun": 8,
+      "size": "largeInfantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР ГЛЕФОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Контроль"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "АТАКА ПО КРУГУ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Контроль",
+            "Круговая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МЕХАНИЗМ",
+          "text": "Иммунитет к ментальным источникам. Не может получать Маркеры Отравление и Кровотечение."
+        },
+        {
+          "name": "ОПТИЧЕСКИЙ КОНТРОЛЕР",
+          "text": "Может быть выбран в качестве союзника для правила Хадир-айн: Оптический Манипулятор любого уровня."
+        },
+        {
+          "name": "ПОЛЁТ - УРОВЕНЬ 1",
+          "text": "При движении может перемещаться через элементы Ландшафта, не получая от них эффектов."
+        }
+      ],
+      "keywords": [
+        "Машина",
+        "Дома Галиата",
+        "Воин",
+        "Древковое"
+      ],
+      "notes": [
+        "Catalog calls the unit «Шас-Шадар с алебардой», but the printed card reads «Шас-Шадар с глефой».",
+        "Profile: white 2 defense, red 8 health, move 5 / run 8. No green agility die is printed, so agilityDice left null.",
+        "УДАР ГЛЕФОЙ has range 3, damage 2 and pool 2 red; АТАКА ПО КРУГУ has range 1, damage 2 and pool 2 red.",
+        "Back has only КОНЦЕНТРАЦИЯ (+1 red) and ВЗЯТЬ ПРЕДМЕТ (range 1); there is no ЗАЩИТА tile.",
+        "Same construct frame as Шас-Шадар с мечами: size largeInfantry, abilities МЕХАНИЗМ, ОПТИЧЕСКИЙ КОНТРОЛЕР, ПОЛЁТ - УРОВЕНЬ 1.",
+        "Faith emblem is a gold crown on gold: creation."
+      ]
+    },
+    {
+      "slug": "shas_shadar_shield",
+      "catalogName": "Шас-Шадар с мечом и щитом",
+      "name": "Шас-Шадар с мечом и щитом",
+      "health": 8,
+      "defenseDice": 3,
+      "agilityDice": null,
+      "moveStep": 5,
+      "moveRun": 8,
+      "size": "largeInfantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Контроль"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УДАР ЩИТОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Толчок: 2 Гекса",
+            "Быстрая Атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МЕХАНИЗМ",
+          "text": "Иммунитет к ментальным источникам. Не может получать Маркеры Отравление и Кровотечение."
+        },
+        {
+          "name": "ОПТИЧЕСКИЙ КОНТРОЛЕР",
+          "text": "Может быть выбран в качестве союзника для правила Хадир-айн: Оптический Манипулятор любого уровня."
+        },
+        {
+          "name": "ПОЛЁТ - УРОВЕНЬ 1",
+          "text": "При движении может перемещаться через элементы Ландшафта, не получая от них эффектов."
+        }
+      ],
+      "keywords": [
+        "Машина",
+        "Дома Галиата",
+        "Воин",
+        "Меч",
+        "Щит"
+      ],
+      "notes": [
+        "Profile: white 3 defense (shield), red 8 health, move 5 / run 8. No green agility die is printed, so agilityDice left null.",
+        "УДАР МЕЧОМ has range 2, damage 3 and pool 2 red.",
+        "УДАР ЩИТОМ prints no damage starburst (damage null) and gives «Толчок: 2 Гекса» plus «Быстрая Атака», same as Тур-Рамхас с мечами и щитами.",
+        "Back has only КОНЦЕНТРАЦИЯ (+1 red) and ВЗЯТЬ ПРЕДМЕТ (range 1); there is no ЗАЩИТА tile.",
+        "Same construct frame as Шас-Шадар с мечами: size largeInfantry, abilities МЕХАНИЗМ, ОПТИЧЕСКИЙ КОНТРОЛЕР, ПОЛЁТ - УРОВЕНЬ 1.",
+        "Faith emblem is a gold crown on gold: creation."
+      ]
+    },
+    {
+      "slug": "tur_ramhas_halberd",
+      "catalogName": "Тур-Рамхас с алебардой",
+      "name": "Тур-Рамхас с глефой и пистолями",
+      "health": 12,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 1,
+      "moveRun": 2,
+      "size": "big",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР ГЛЕФОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 3,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Контроль"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "СВЕТОВОЙ ПИСТОЛЬ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 1,
+          "damageType": null,
+          "pool": {
+            "attack": 4,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Быстрая Атака",
+            "Световое"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МЕХАНИЗМ",
+          "text": "Иммунитет к ментальным источникам. Не может получать Маркеры Отравление и Кровотечение."
+        },
+        {
+          "name": "ОПТИЧЕСКИЙ КОНТРОЛЕР",
+          "text": "Может быть выбран в качестве союзника для правила Хадир-айн: Оптический Манипулятор любого уровня."
+        },
+        {
+          "name": "ГРАД УДАРОВ",
+          "text": "Враги не используют кубики чёрный кубик и зелёный кубик при совершении Встречных Атак по миниатюре с этим правилом."
+        },
+        {
+          "name": "УГРОЗА",
+          "text": "Враги не используют кубики Мастерства чёрный кубик и Ловкости зелёный кубик при совершении Свободных Атак, когда становятся целью Выталкивания этой миниатюры."
+        }
+      ],
+      "keywords": [
+        "Машина",
+        "Дома Галиата",
+        "Воин",
+        "Меч",
+        "Световое",
+        "Древковое"
+      ],
+      "notes": [
+        "Catalog calls the unit «Тур-Рамхас с алебардой», but the printed card reads «Тур-Рамхас с глефой и пистолями».",
+        "Machine profile: white 2 defense, dark-metal health 12, move 1 / run 2. No green agility die is printed, so agilityDice left null.",
+        "УДАР ГЛЕФОЙ has range 4, damage 2 and pool 3 red.",
+        "СВЕТОВОЙ ПИСТОЛЬ is a light ranged attack: range 2, damage 1, pool 4 red, properties «Быстрая Атака» and «Световое»; light has no damageType in the schema, so null.",
+        "Back has КОНЦЕНТРАЦИЯ (+1 red), ЗАЩИТА (+1 white) and ВЗЯТЬ ПРЕДМЕТ (range 1).",
+        "Heavy construct frame like Тур-Рамхас с мечами и щитами: size big, abilities МЕХАНИЗМ, ОПТИЧЕСКИЙ КОНТРОЛЕР, ГРАД УДАРОВ, УГРОЗА.",
+        "Faith emblem is the gold medallion: creation."
+      ]
+    },
+    {
+      "slug": "tur_ramhas_swords",
+      "catalogName": "Тур-Рамхас с мечами",
+      "name": "Тур-Рамхас с мечами",
+      "health": 12,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 1,
+      "moveRun": 2,
+      "size": "big",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 4,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Мультиатака: 2",
+            "Контроль"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 2,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МЕХАНИЗМ",
+          "text": "Иммунитет к ментальным источникам. Не может получать Маркеры Отравление и Кровотечение."
+        },
+        {
+          "name": "ОПТИЧЕСКИЙ КОНТРОЛЕР",
+          "text": "Может быть выбран в качестве союзника для правила Хадир-айн: Оптический Манипулятор любого уровня."
+        },
+        {
+          "name": "ГРАД УДАРОВ",
+          "text": "Враги не используют кубики чёрный кубик и зелёный кубик при совершении Встречных Атак по миниатюре с этим правилом."
+        },
+        {
+          "name": "УГРОЗА",
+          "text": "Враги не используют кубики Мастерства чёрный кубик и Ловкости зелёный кубик при совершении Свободных Атак, когда становятся целью Выталкивания этой миниатюры."
+        }
+      ],
+      "keywords": [
+        "Машина",
+        "Дома Галиата",
+        "Воин",
+        "Меч"
+      ],
+      "notes": [
+        "Machine profile: white 2 defense, dark-metal health 12, move 1 / run 2. No green agility die is printed, so agilityDice left null.",
+        "Single attack УДАР МЕЧОМ: range 1, damage 3, pool 4 red, prints «Мультиатака: 2» and «Контроль».",
+        "КОНЦЕНТРАЦИЯ (+1 red) and ЗАЩИТА (+1 white) are printed on the front bottom; the back has only ВЗЯТЬ ПРЕДМЕТ (range 1).",
+        "Heavy construct frame like Тур-Рамхас с мечами и щитами: size big, abilities МЕХАНИЗМ, ОПТИЧЕСКИЙ КОНТРОЛЕР, ГРАД УДАРОВ, УГРОЗА.",
+        "Faith emblem is the gold medallion: creation."
+      ]
+    },
+    {
+      "slug": "saah_zalt_sniper",
+      "catalogName": "Саах-Залт с длинной лучевой винтовкой",
+      "name": "Саах-Залт с длинной лучевой винтовкой",
+      "health": 5,
+      "defenseDice": null,
+      "agilityDice": 2,
+      "moveStep": 3,
+      "moveRun": 7,
+      "size": "infantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ЛУЧЕВОЙ ЗАЛП",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 6,
+          "damage": 2,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Луч"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УСИЛЕННЫЙ ЛУЧ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 5,
+          "damage": 3,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Луч"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "УДАР ПРИКЛАДОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 2
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Ловкости"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "СКРЫТНОСТЬ",
+          "text": "Дальность дистанционных Атак по миниатюре со Скрытностью снижается на 1 Гексон."
+        },
+        {
+          "name": "ДИТЯ ПУСТЫНИ",
+          "text": "Игнорирует эффект Зыбучих песков."
+        },
+        {
+          "name": "ХАДИР-АЙН: ЭФИРНЫЙ КОМПАС",
+          "text": "Один раз за активацию может перебросить 1 красный кубик при совершении действия Исследовать."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Альб",
+        "Дома Галиата",
+        "Воин",
+        "Стрелок",
+        "Лучевое"
+      ],
+      "notes": [
+        "Profile: no white defense die is printed — the shield shows only the green 2 agility die, so defenseDice is null and agilityDice 2. Red health 5, move 3 / run 7.",
+        "ЛУЧЕВОЙ ЗАЛП: range 6, damage 2, pool 1 red + 1 black + 2 green, property «Луч».",
+        "УСИЛЕННЫЙ ЛУЧ: range 5, damage 3, pool 1 red + 1 black + 2 green, property «Луч».",
+        "Back УДАР ПРИКЛАДОМ: range 1, damage 1, pool 1 red + 2 green, no properties.",
+        "Back ЗАЩИТА prints +1 green die, so the tile has only «+1 Кубик Ловкости».",
+        "ИССЛЕДОВАТЬ prints range 1 and one red die; ВЗЯТЬ is the short tile name printed on the card.",
+        "abilities: СКРЫТНОСТЬ, ДИТЯ ПУСТЫНИ (ignores Зыбучие Пески), ХАДИР-АЙН: ЭФИРНЫЙ КОМПАС (reroll one red die on Исследовать once per activation).",
+        "В отличие от старых Саах, у Саах-Залт нет белого кубика Защиты и нет свойства «Световое» — все лучи несут новое свойство «Луч».",
+        "Faith emblem is the gold crown on gold: creation. No «Линейная Пехота» keyword; size matches old Саах infantry."
+      ]
+    },
+    {
+      "slug": "saah_zalt_long_rifle",
+      "catalogName": "Саах-Залт с лучевой винтовкой",
+      "name": "Саах-Залт с лучевой винтовкой",
+      "health": 5,
+      "defenseDice": null,
+      "agilityDice": 2,
+      "moveStep": 3,
+      "moveRun": 7,
+      "size": "infantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ЛУЧЕВОЙ ЗАЛП",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 5,
+          "damage": 2,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Луч"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УСИЛЕННЫЙ ЛУЧ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 3,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Луч"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "УДАР ПРИКЛАДОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 2
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Ловкости"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "СКРЫТНОСТЬ",
+          "text": "Дальность дистанционных Атак по миниатюре со Скрытностью снижается на 1 Гексон."
+        },
+        {
+          "name": "ДИТЯ ПУСТЫНИ",
+          "text": "Игнорирует эффект Зыбучих песков."
+        },
+        {
+          "name": "ХАДИР-АЙН: ЭФИРНЫЙ КОМПАС",
+          "text": "Один раз за активацию может перебросить 1 красный кубик при совершении действия Исследовать."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Альб",
+        "Дома Галиата",
+        "Воин",
+        "Стрелок",
+        "Лучевое"
+      ],
+      "notes": [
+        "Profile: no white defense die is printed — the shield shows only the green 2 agility die, so defenseDice is null and agilityDice 2. Red health 5, move 3 / run 7.",
+        "ЛУЧЕВОЙ ЗАЛП: range 5, damage 2, pool 1 red + 1 black + 2 green, property «Луч».",
+        "УСИЛЕННЫЙ ЛУЧ: range 4, damage 3, pool 1 red + 1 black + 2 green, property «Луч».",
+        "Back УДАР ПРИКЛАДОМ: range 1, damage 1, pool 1 red + 2 green, no properties.",
+        "Back ЗАЩИТА prints +1 green die, so the tile has only «+1 Кубик Ловкости».",
+        "ИССЛЕДОВАТЬ prints range 1 and one red die; ВЗЯТЬ is the short tile name printed on the card.",
+        "abilities: СКРЫТНОСТЬ, ДИТЯ ПУСТЫНИ (ignores Зыбучие Пески), ХАДИР-АЙН: ЭФИРНЫЙ КОМПАС (reroll one red die on Исследовать once per activation).",
+        "Faith emblem is the gold crown on gold: creation. No «Линейная Пехота» keyword; size matches old Саах infantry."
+      ]
+    },
+    {
+      "slug": "saah_zalt_cannon",
+      "catalogName": "Саах-Залт с лучевой пушкой",
+      "name": "Саах-Залт с лучевой пушкой",
+      "health": 5,
+      "defenseDice": null,
+      "agilityDice": 2,
+      "moveStep": 3,
+      "moveRun": 7,
+      "size": "infantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ЛУЧЕВОЙ ЗАЛП",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 5,
+          "damage": 2,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Луч"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УСИЛЕННЫЙ ЛУЧ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 3,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Луч"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "УДАР ПРИКЛАДОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 1,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 2
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Ловкости"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "СКРЫТНОСТЬ",
+          "text": "Дальность дистанционных Атак по миниатюре со Скрытностью снижается на 1 Гексон."
+        },
+        {
+          "name": "ДИТЯ ПУСТЫНИ",
+          "text": "Игнорирует эффект Зыбучих песков."
+        },
+        {
+          "name": "ХАДИР-АЙН: ЭФИРНЫЙ КОМПАС",
+          "text": "Один раз за активацию может перебросить 1 красный кубик при совершении действия Исследовать."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Альб",
+        "Дома Галиата",
+        "Воин",
+        "Стрелок",
+        "Лучевое"
+      ],
+      "notes": [
+        "Profile: no white defense die is printed — the shield shows only the green 2 agility die, so defenseDice is null and agilityDice 2. Red health 5, move 3 / run 7.",
+        "ЛУЧЕВОЙ ЗАЛП: range 5, damage 2, pool 2 red + 1 black + 2 green, property «Луч».",
+        "УСИЛЕННЫЙ ЛУЧ: range 4, damage 3, pool 2 red + 1 black + 2 green, property «Луч».",
+        "Back УДАР ПРИКЛАДОМ: range 1, damage 1, pool 1 red + 2 green, no properties.",
+        "Back ЗАЩИТА prints +1 green die, so the tile has only «+1 Кубик Ловкости».",
+        "ИССЛЕДОВАТЬ prints range 1 and one red die; ВЗЯТЬ is the short tile name printed on the card.",
+        "abilities: СКРЫТНОСТЬ, ДИТЯ ПУСТЫНИ (ignores Зыбучие Пески), ХАДИР-АЙН: ЭФИРНЫЙ КОМПАС (reroll one red die on Исследовать once per activation).",
+        "Faith emblem is the gold crown on gold: creation. No «Линейная Пехота» keyword; size matches old Саах infantry."
+      ]
+    },
+    {
+      "slug": "saah_zalt_rifle",
+      "catalogName": "Саах-Залт с лучевым ружьем",
+      "name": "Саах-Залт с лучевым ружьём",
+      "health": 5,
+      "defenseDice": null,
+      "agilityDice": 2,
+      "moveStep": 3,
+      "moveRun": 7,
+      "size": "infantry",
+      "faith": [
+        "creation"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ЛУЧЕВОЙ ЗАЛП",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 2,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Луч"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УСИЛЕННЫЙ ЛУЧ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 3,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [
+            "Луч"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "УДАР КЛИНКОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 2,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 2
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "+1 красный кубик"
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Ловкости"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Успешно исследовать элемент"
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "СКРЫТНОСТЬ",
+          "text": "Дальность дистанционных Атак по миниатюре со Скрытностью снижается на 1 Гексон."
+        },
+        {
+          "name": "ДИТЯ ПУСТЫНИ",
+          "text": "Игнорирует эффект Зыбучих песков."
+        },
+        {
+          "name": "ХАДИР-АЙН: ЭФИРНЫЙ КОМПАС",
+          "text": "Один раз за активацию может перебросить 1 красный кубик при совершении действия Исследовать."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Альб",
+        "Дома Галиата",
+        "Воин",
+        "Стрелок",
+        "Лучевое"
+      ],
+      "notes": [
+        "Profile: no white defense die is printed — the shield shows only the green 2 agility die, so defenseDice is null and agilityDice 2. Red health 5, move 3 / run 7.",
+        "ЛУЧЕВОЙ ЗАЛП: range 4, damage 2, pool 1 red + 1 black + 2 green, property «Луч».",
+        "УСИЛЕННЫЙ ЛУЧ: range 3, damage 3, pool 1 red + 1 black + 2 green, property «Луч».",
+        "Back УДАР КЛИНКОМ: range 1, damage 2, pool 1 red + 1 black + 2 green, no properties (unlike the other Саах-Залт, which have УДАР ПРИКЛАДОМ with 1 damage).",
+        "Back ЗАЩИТА prints +1 green die, so the tile has only «+1 Кубик Ловкости».",
+        "ИССЛЕДОВАТЬ prints range 1 and one red die; ВЗЯТЬ is the short tile name printed on the card.",
+        "Card subtitle prints «с лучевым ружьём» with ё and is transcribed as printed.",
+        "abilities: СКРЫТНОСТЬ, ДИТЯ ПУСТЫНИ (ignores Зыбучие Пески), ХАДИР-АЙН: ЭФИРНЫЙ КОМПАС (reroll one red die on Исследовать once per activation).",
+        "Faith emblem is the gold crown on gold: creation. No «Линейная Пехота» keyword; size matches old Саах infantry."
       ]
     }
   ]

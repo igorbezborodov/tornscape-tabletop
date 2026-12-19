@@ -22593,8 +22593,19 @@ export const useGameStore = create<GameState>((set, get) => ({
                 }
               : item,
           );
+          // Ур.3 не уменьшает Маркеры Времени; «Улучшенный оптический
+          // контролер» отменяет штраф и на Ур.1/Ур.2.
+          const controllerNoPenalty =
+            level >= 3 ||
+            (controller.abilities ?? []).some(candidate =>
+              candidate.name
+                .toUpperCase()
+                .includes('УЛУЧШЕННЫЙ ОПТИЧЕСКИЙ КОНТРОЛЕР'),
+            );
           notes.push(
-            `«Хадир-айн»: «${controller.name}» получает −1 Маркер Времени и бонусы Контроля.`,
+            controllerNoPenalty
+              ? `«Хадир-айн»: «${controller.name}» получает бонусы Контроля; Маркеры Времени участников не уменьшаются.`
+              : `«Хадир-айн»: «${controller.name}» получает бонусы Контроля; одна из моделей потеряет 1 Маркер Времени по выбору.`,
           );
         }
       }
@@ -23553,6 +23564,23 @@ export const useGameStore = create<GameState>((set, get) => ({
           candidate.name.toUpperCase().includes('ОПТИЧЕСКИЙ КОНТРОЛЕР'),
         ),
     );
+    const improvedOpticalController = Boolean(
+      opticalController &&
+        (opticalController.abilities ?? []).some(candidate =>
+          candidate.name.toUpperCase().includes('УЛУЧШЕННЫЙ ОПТИЧЕСКИЙ КОНТРОЛЕР'),
+        ),
+    );
+    // Ур.3 не уменьшает Маркеры Времени: штраф напечатан только у Ур.1/Ур.2.
+    // «Улучшенный оптический контролёр» отменяет штраф и на Ур.1/Ур.2.
+    const hadirNoPenalty =
+      manipulatorLevel >= 3 ||
+      (improvedOpticalController && manipulatorLevel <= 2);
+    const hadirBonusText =
+      manipulatorLevel >= 3
+        ? '+1 Кубик Атаки, +1 Кубик Мастерства и +1 Кубик Ловкости'
+        : manipulatorLevel === 2
+          ? '+1 Кубик Мастерства и +1 Кубик Ловкости'
+          : '+1 Кубик Мастерства';
     if (manipulatorAbility && opticalController && !breathAbility) {
       set({
         pendingAbilityChoice: {
@@ -23560,27 +23588,43 @@ export const useGameStore = create<GameState>((set, get) => ({
           unitId: working.id,
           player: working.player,
           title: 'Хадир-айн: совместная активация',
-          description:
-            'Выберите, какая из связанных моделей теряет 1 Маркер Времени.',
-          options: [
-            {
-              id: working.id,
-              label: `«${working.name}»`,
-              detail: 'Оптический манипулятор теряет 1 Маркер Времени',
-            },
-            {
-              id: opticalController.id,
-              label: `«${opticalController.name}»`,
-              detail: 'Оптический контролёр теряет 1 Маркер Времени',
-            },
-            {
-              id: 'cancel',
-              label: 'Отменить совместную активацию',
-            },
-          ],
+          description: hadirNoPenalty
+            ? manipulatorLevel >= 3
+              ? `Ур.3: действия Контролёра с правилом Контроль получают ${hadirBonusText}. Маркеры Времени участников не уменьшаются.`
+              : `Улучшенный оптический контролёр: Маркеры Времени участников не уменьшаются. Действия Контролёра с правилом Контроль получают ${hadirBonusText}.`
+            : `Выберите, какая из связанных моделей теряет 1 Маркер Времени. Действия Контролёра с правилом Контроль получают ${hadirBonusText}.`,
+          options: hadirNoPenalty
+            ? [
+                {
+                  id: working.id,
+                  label: 'Подтвердить совместную активацию',
+                  detail: 'Маркеры Времени не уменьшаются',
+                },
+                {
+                  id: 'cancel',
+                  label: 'Отменить совместную активацию',
+                },
+              ]
+            : [
+                {
+                  id: working.id,
+                  label: `«${working.name}»`,
+                  detail: 'Оптический манипулятор теряет 1 Маркер Времени',
+                },
+                {
+                  id: opticalController.id,
+                  label: `«${opticalController.name}»`,
+                  detail: 'Оптический контролёр теряет 1 Маркер Времени',
+                },
+                {
+                  id: 'cancel',
+                  label: 'Отменить совместную активацию',
+                },
+              ],
           payload: {
             level: manipulatorLevel,
             groupId: working.temporaryActivationGroupId,
+            noPenalty: hadirNoPenalty,
           },
         },
       });
@@ -25935,6 +25979,17 @@ export const useGameStore = create<GameState>((set, get) => ({
           pendingAbilityChoice: null,
         });
         log('«Хадир-айн»: совместная активация отменена.', 'Фаза IV');
+        return;
+      }
+      if (choice.payload?.noPenalty) {
+        const level = Number(choice.payload?.level ?? 1);
+        set({ pendingAbilityChoice: null });
+        log(
+          level >= 3
+            ? '«Хадир-айн» Ур.3: действия Контролёра с правилом Контроль получают +1 Кубик Атаки, +1 Кубик Мастерства и +1 Кубик Ловкости; Маркеры Времени участников не уменьшаются.'
+            : '«Улучшенный оптический контролёр»: Маркеры Времени участников совместной Активации не уменьшаются.',
+          'Фаза IV',
+        );
         return;
       }
       const isManipulator = optionId === unit.id;
@@ -28877,7 +28932,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         } else {
           dice = rollPool(pool);
           if (
-            hasEquipmentSlug(unit, 'aether_compass') &&
+            (hasEquipmentSlug(unit, 'aether_compass') ||
+              hasAbility(unit, 'ЭФИРНЫЙ КОМПАС') ||
+              hasAbility(unit, 'ХАДИР-АЙН: ЭФИРНЫЙ КОМПАС')) &&
             !unit.aetherCompassUsed
           ) {
             const blankAttack = dice.findIndex(
@@ -28898,6 +28955,17 @@ export const useGameStore = create<GameState>((set, get) => ({
               actionId: tile.id,
               dice,
             },
+            // Переброс Компаса расходуется сразу, до подтверждения броска:
+            // иначе флаг терялся между окном броска и разрешением действия.
+            ...(aetherCompassUsed
+              ? {
+                  units: state.units.map(item =>
+                    item.id === unit.id
+                      ? { ...item, aetherCompassUsed: true }
+                      : item,
+                  ),
+                }
+              : {}),
           });
           entries.push(`Бросок действия «${tile.name}»: ${describeDice(dice)}.`);
           if (hasConcentration) {
@@ -34325,9 +34393,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         return;
       }
       const defendText = defendTile.description ?? '';
-      const baseBonus = Number(
-        defendText.match(/\+(\d+)\s*Кубик\S*\s+Защиты/i)?.[1] ?? 2,
-      );
+      // Плитка «Защита» добавляет ровно напечатанные кубики: у Саах-Залт и
+      // Гомункулов это только «+1 Кубик Ловкости» без белых. Значение по
+      // умолчанию (+2 белых) остаётся лишь для синтетических плиток без описания.
+      const baseMatch = defendText.match(/\+(\d+)\s*Кубик\S*\s+Защиты/i);
+      const baseBonus = baseMatch
+        ? Number(baseMatch[1])
+        : defendText.trim() === ''
+          ? 2
+          : 0;
       const agilityBonus = Number(
         defendText.match(/\+(\d+)\s*Кубик\S*\s+Ловкости/i)?.[1] ?? 0,
       );

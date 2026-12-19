@@ -223,9 +223,10 @@ const movementWithModifiers = (
 
   total -= unit.slowPenalty ?? 0;
 
-  // Полёт игнорирует эффекты ландшафта при движении, включая Зыбучие Пески.
+  // Полёт и «Дитя Пустыни» игнорируют эффекты Зыбучих Песков.
   if (
     flightLevel(unit) === 0 &&
+    !hasAbility(unit, 'ДИТЯ ПУСТЫНИ') &&
     terrain?.type === 'quicksand' &&
     isInfantryLike(unit)
   ) {
@@ -256,9 +257,16 @@ export const effectiveRunMovement = (unit: Unit, terrain?: TerrainData): number 
     terrain,
   );
 
-/** Разрешены ли Кубики Ловкости на Зыбучих Песках (для Пехотной/Крупной — нет). */
+/**
+ * Разрешены ли Кубики Ловкости на Зыбучих Песках (для Пехотной/Крупной — нет).
+ * «Дитя Пустыни» игнорирует эффект Зыбучих Песков целиком.
+ */
 export const agilityDiceAllowed = (unit: Unit, terrain?: TerrainData): boolean =>
-  !(terrain?.type === 'quicksand' && isInfantryLike(unit));
+  !(
+    terrain?.type === 'quicksand' &&
+    isInfantryLike(unit) &&
+    !hasAbility(unit, 'ДИТЯ ПУСТЫНИ')
+  );
 
 /** Разгул даёт +1 Кубик Защиты. */
 export const statusDefenseBonus = (unit: Unit): number =>
@@ -467,11 +475,17 @@ export const terrainActivationEffect = (
   }
 
   if (terrain.type === 'quicksand') {
-    logs.push(
-      isInfantryLike(current)
-        ? `Зыбучие Пески: «${current.name}» теряет 1 гекс движения и не может использовать Кубики Ловкости.`
-        : `Зыбучие Пески: «${current.name}» не испытывает затруднений.`,
-    );
+    if (hasAbility(current, 'ДИТЯ ПУСТЫНИ')) {
+      logs.push(
+        `«Дитя Пустыни»: «${current.name}» игнорирует эффекты Зыбучих Песков.`,
+      );
+    } else {
+      logs.push(
+        isInfantryLike(current)
+          ? `Зыбучие Пески: «${current.name}» теряет 1 гекс движения и не может использовать Кубики Ловкости.`
+          : `Зыбучие Пески: «${current.name}» не испытывает затруднений.`,
+      );
+    }
   }
 
   if (terrain.type === 'deepWater') {
