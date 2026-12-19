@@ -8672,6 +8672,7 @@ let activationStartSnapshot: GameState | null = null;
 let activationStartUnitId: string | null = null;
 let moveAnimationSeq = 0;
 let etherealCopyReturn: {
+  phase: GameState['phase'];
   copyId: string;
   activation: ActivationState | null;
   activeUnitId: string | null;
@@ -36744,6 +36745,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     etherealCopyReturn = {
+      phase: state.phase,
       copyId: copy.id,
       activation: state.activation,
       activeUnitId: state.activeUnitId,
@@ -36751,6 +36753,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingActivationGroupId: state.pendingActivationGroupId,
     };
     set({
+      // Копия может появиться и при движении Вихрей в фазе V.
+      phase: 'activation',
       units: [...state.units, copy],
       activeUnitId: copy.id,
       currentPlayer: copy.player,
@@ -38926,6 +38930,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
       set({
         units: state.units.filter(unit => unit.id !== saved.copyId),
+        phase: saved.phase,
         activation: saved.activation,
         activeUnitId: saved.activeUnitId,
         currentPlayer: saved.currentPlayer,

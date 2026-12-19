@@ -259,15 +259,15 @@ const spawnRequest = store.getState().selectionStack.find(
 if (!spawnRequest?.options[0]) {
   throw new Error('Кристальный Двойник: не открылся выбор места без Активации');
 }
-store.setState({ activation: null, activeUnitId: null });
+store.setState({ phase: 'whirlwindMovement', activation: null, activeUnitId: null });
 store.getState().chooseEtherealOption(spawnRequest.options[0].id);
 state = store.getState();
-if (!state.ethereal.copyActivation) {
+if (state.phase !== 'activation' || !state.ethereal.copyActivation) {
   throw new Error('Кристальный Двойник: копия не активировалась без исходной Активации');
 }
 store.getState().finishActivation();
 state = store.getState();
-if (state.ethereal.context || state.ethereal.copyActivation) {
+if (state.phase !== 'whirlwindMovement' || state.ethereal.context || state.ethereal.copyActivation) {
   throw new Error('Кристальный Двойник: эффект не завершился без исходной Активации');
 }
 
