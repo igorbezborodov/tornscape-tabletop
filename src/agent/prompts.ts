@@ -1093,6 +1093,15 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
 
   const selection = currentSelection(state.selectionStack);
   const selectionPurpose = selection?.payload?.purpose;
+  // «Воздуховорот» может ждать перемещения при открытии окна начала активации.
+  // Сначала завершаем розыгрыш карты, иначе повторный выбор Гекса заново
+  // провоцирует свободную атаку под тем же окном.
+  if (selectionPurpose === 'ethereal' && selection?.payload?.stage === 'move' &&
+      (state.godReactionWindow?.timing === 'activationStart' || state.godStack.length > 0 ||
+       state.resolvingGodCardPlayer) && !state.pendingGodAttack) {
+    const card = godCardPromptFor(state);
+    if (card) return card;
+  }
   const godCardPending =
     Boolean(state.pendingGodCard) || state.godStack.length > 0;
   // Выбор цели/Гекса самой Активации не должен перекрывать ожидающую

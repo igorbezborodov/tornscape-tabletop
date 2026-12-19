@@ -130,6 +130,27 @@ if (!windowFirst || !windowSecond || windowFirst.id === windowSecond.id) {
   throw new Error('ID окна Карт Богов не учитывает ключ окна');
 }
 
+// Выбор Гекса не должен повторно провоцировать атаку, пока разыгрывается «Молния».
+useGameStore.setState({
+  pendingGodCard: { slug: 'lightning', name: 'Молния', effectText: '' },
+  pendingGodCardPlayer: 'player2',
+  selectionStack: [{ id: 'vortex', title: 'Воздуховорот', kind: 'hex',
+    payload: { purpose: 'ethereal', stage: 'move', player: 'player1' }, options: [] }],
+} as never);
+const lightning = promptFor(useGameStore.getState());
+if (lightning?.kind !== 'godCard' || lightning.payload?.pendingSlug !== 'lightning') {
+  throw new Error('Перемещение перекрыло выбор карты в начале активации');
+}
+useGameStore.setState({ pendingGodCard: null, godReactionWindow: null,
+  godStack: [{ slug: 'lightning' }], godHand: { player1: [], player2: [] } } as never);
+if (promptFor(useGameStore.getState())?.payload?.stackSize !== 1) {
+  throw new Error('Эфирное перемещение не дождалось разрешения стека карт');
+}
+useGameStore.setState({ godStack: [] });
+if (promptFor(useGameStore.getState())?.payload?.selectionId !== 'vortex') {
+  throw new Error('После карты потерян выбор Гекса');
+}
+
 // Большой отряд выставляется подряд, когда у соперника кончились миниатюры.
 const deployment = {
   ...base, setupStage: 'deployment' as const, deployingPlayer: 'player1' as const,
