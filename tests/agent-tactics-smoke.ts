@@ -1,6 +1,7 @@
 import { AgentRunner } from '../src/agent/runner';
 import { MAX_TURNS, useGameStore } from '../src/store/gameStore';
 import {
+  salvoRisk, lossPremium,
   leaderGuard,
   activationCombination,
   leaderDanger,
@@ -108,6 +109,30 @@ if (casualtySwing(close, { ...own, points: 15, isLeader: true }) !== 10 ||
     casualtySwing(close, { ...own, points: 5, isLeader: false }) !== 0 ||
     casualtySwing(close, { ...shooter, points: 15, isLeader: false }) !== 0) {
   throw new Error('Неверная оценка смены преимущества по потерям или гибели лидера');
+}
+{
+  const actor = state.units.find(u => u.id === own.id)!;
+  const leader = state.units.find(u => u.id === support.id)!;
+  const gun = { ...state.units.find(u => u.id === shooter.id)!, activated: false,
+    attackTiles: [{ ...ranged, range: 10, area: 'region' as const }] };
+  const board = { ...state, units: [actor, leader, gun] };
+  const near = { ...actor, position: { q: start.q + 1, r: start.r } };
+  if (!(salvoRisk(board, near) > 0) || salvoRisk(board, { ...actor, position: openHex }) ||
+      salvoRisk({ ...board, units: [actor, leader, { ...gun, activated: true }] }, near) ||
+      salvoRisk(state, near)) throw new Error('Неверная оценка совместного попадания в регион');
+  if (!(salvoRisk({ ...board, units: [actor, leader, { ...gun,
+      attackTiles: [{ ...ranged, area: 'area' }] }] }, near) > 0))
+    throw new Error('Не учтено попадание по соседу в одном гексоне');
+  const spent = { ...gun, attackTiles: [{ ...gun.attackTiles[0]!, oneShot: true }],
+    stateMarkers: [...gun.stateMarkers, 'discharged' as const] };
+  const immune = { ...leader, damageImmunities: ['physical' as const] };
+  if (salvoRisk({ ...board, units: [actor, leader, spent] }, near) ||
+      salvoRisk({ ...board, units: [actor, immune, gun] }, near) ||
+      salvoRisk({ ...board, units: [actor, gun] }, near))
+    throw new Error('Нет совместного риска без заряда либо уязвимого союзника');
+  if (!(lossPremium(leader, 0.25, 6) > lossPremium(actor, 0.25, 0)) ||
+      lossPremium(leader, 0, 6) || lossPremium(leader, 1, 6))
+    throw new Error('Доплата за риск должна учитывать неопределённость и цену потери');
 }
 const profile = enemyProfileFor(state, 'player1');
 if (profile.ranged !== 1 || profile.maxRangedRange !== 4) {

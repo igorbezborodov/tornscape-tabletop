@@ -1,5 +1,5 @@
 import {
-  MAX_TURNS, canSeeInState, autoMovePathFor, canPerformFreeAttack, counterOptionsFor, freeAttackChoicesFor,
+  MAX_TURNS, attackZone, canSeeInState, autoMovePathFor, canPerformFreeAttack, counterOptionsFor, freeAttackChoicesFor,
   godCardTargetCandidates, godCardCost, specialActionAvailable, type GameState,
 } from '../store/gameStore';
 import {
@@ -10,9 +10,9 @@ import { effectiveMovement, effectiveRunMovement } from '../lib/stateMarkers';
 import { actionById, actionsFor, checkActionLegality } from '../lib/actions';
 import { hexDistance, hexKey, hexNeighbors, hexsonNeighbors } from '../lib/hex';
 import {
-  anchorPathBetween, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
+  anchorPathBetween, regionAttackHexesForOrientation, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
 } from '../lib/footprint';
-import { combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
+import { damageLaw, combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
 import { attackLaw, activationBudget, replyLaw, enemyThreat, expectedDamageOf } from './sequence';
 import { flightLevel, highPlatformLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
 import { scoreMatch } from '../lib/scenarios';
@@ -91,9 +91,12 @@ export const positionRisk = (
   let threat = 0;
   let attackers = 0;
   let unsupported = 0;
+  let lethal = 0;
   for (const enemy of state.units) {
     if (enemy.player !== player && alive(enemy)) {
-      const damage = enemyThreat(state, enemy, hypothetical);
+      const damage = enemyThreat(state, enemy, hypothetical, false, (law, reach) => {
+        if (!enemy.activated) lethal = Math.max(lethal, reach * forecast(law, unit.hp).kill);
+      });
       threat += damage;
       if (damage > 0 && !enemy.activated) {
         attackers++;
@@ -101,7 +104,7 @@ export const positionRisk = (
       }
     }
   }
-  return { threat, attackers, unsupported };
+  return { threat, attackers, unsupported, lethal };
 };
 
 export const threatAt = (
@@ -301,7 +304,7 @@ export const fieldCell = (state: GameState, actor: Unit, to: HexCoord): FieldCel
   const key = hexKey(to);
   const known = cells.get(key);
   if (known) return known;
-  const { threat, attackers } = positionRisk(state, actor.player, actor, to);
+  const { threat, attackers, lethal } = positionRisk(state, actor.player, actor, to);
   const moved = { ...actor, position: to };
   const path = movementProfile(state, moved);
   const neighbors = path.step === 'hexson' ? hexsonNeighbors(to) : hexNeighbors(to);
@@ -324,7 +327,8 @@ export const fieldCell = (state: GameState, actor: Unit, to: HexCoord): FieldCel
   const weight = lossWeightFor(state, actor.player);
   const trap = threat > 0 && actor.canStep ? Math.max(0, 3 - exits) * 0.45 : 0;
   const focus = Math.min(2, Math.max(0, attackers - 1) * threat / Math.max(1, actor.hp));
-  const score = nextAttack * 0.65 - weight * (trap + focus);
+  const premium = lethal ? lossPremium(actor, lethal, casualtySwing(state, actor)) : 0;
+  const score = nextAttack * 0.65 - weight * (trap + focus + premium + salvoRisk(state, moved));
   const cell = { threat, attackers, exits, nextAttack, score };
   cells.set(key, cell);
   return cell;
@@ -357,6 +361,51 @@ export const finishValue = (state: GameState, victim: Unit): number => {
 export const exchangeValue = (target: Unit, law: DamageLaw, finish: number, hp = target.hp) =>
   law.reduce((sum, p, damage) => sum + p * (tradeValue(target, damage, hp) +
     (damage >= hp ? finish : 0)), 0);
+
+/** Доплата за риск потери дорогой фигуры либо резкого сдвига ПО.
+ * Средний ущерб уже учтён. Здесь важен разброс исхода «жив / погиб». */
+export const lossPremium = (unit: Unit, kill: number, swing: number) => {
+  const stakes = Math.min(7, swing * 0.55 + Number(unit.isLeader) * 2 +
+    Math.max(0, unit.points - 25) / 20);
+  return stakes * kill * (1 - kill);
+};
+
+/** Оцениваем один лучший залп, включая выстрел по соседу вне прямой
+ * видимости перемещаемой фигуры. Взаимоисключающие повороты не суммируем. */
+export const salvoRisk = (state: GameState, moved: Unit) => {
+  let worst = 0;
+  for (const enemy of state.units) {
+    if (enemy.player === moved.player || enemy.activated || !alive(enemy)) continue;
+    for (const tile of enemy.attackTiles) {
+      if (tile.kind !== 'rangedAttack' || (tile.area !== 'region' && tile.area !== 'area')) continue;
+      const gun = { ...enemy, attackTiles: [tile] };
+      for (const ally of state.units) {
+        if (ally.id === moved.id || ally.player !== moved.player || ally.isItem || !alive(ally)) continue;
+        if (tile.area === 'region' && unitDistance(ally, moved, state.hexsonCenters) > 1) continue;
+        const kind = tile.damageType ?? 'physical';
+        if (ally.damageImmunities?.includes(kind) || moved.damageImmunities?.includes(kind)) continue;
+        for (const primary of [ally, moved]) {
+          const secondary = primary === ally ? moved : ally;
+          const overlaps = tile.area === 'region'
+            ? [0, 1, 2, 3, 4, 5].some(i => attackZone(state, tile, primary.position,
+                regionAttackHexesForOrientation(primary, i)).unit(secondary))
+            : unitFootprint(primary, state.hexsonCenters).hexsons.some(center =>
+                attackZone(state, tile, center, []).unit(secondary));
+          if (!overlaps) continue;
+          enemyThreat(state, gun, primary, false, (law, reach) => {
+            const extra = damageLaw(state, gun, secondary, tile);
+            const direct = exchangeValue(primary, law, 0);
+            const splash = exchangeValue(secondary, extra, 0);
+            if (!direct || !splash) return;
+            const stakes = Number(secondary.isLeader) + Math.min(2, secondary.points / 50);
+            worst = Math.max(worst, reach * Math.min(5, splash * 0.65 + stakes * 0.45));
+          });
+        }
+      }
+    }
+  }
+  return worst;
+};
 
 type Shots = Map<string, Map<Unit, DamageLaw>>;
 
@@ -914,8 +963,10 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
   // Считаем угрозу после Шага только один раз для пары враг/позиция.
   const projected = new Map<string, DamageLaw>();
   const finish = new Map(fighters.map(u => [u, finishValue(state, u)]));
+  const stakes = new Map(allies.map(u => [u, casualtySwing(state, u)]));
   const price = (u: Unit, law: DamageLaw, hp = u.hp) =>
-    exchangeValue(u, law, finish.get(u) ?? 0, hp);
+    exchangeValue(u, law, finish.get(u) ?? 0, hp) + (u.player === player
+      ? lossPremium(u, forecast(law, hp).kill, stakes.get(u) ?? 0) : 0);
   const incoming = (reply: typeof replies[number], hit: Strike) => {
     if (!hit.move || reply.target !== hit.actor) return reply.law;
     const key = [reply.actor.id, hit.actor.id, hexKey(hit.move.to)].join(':');

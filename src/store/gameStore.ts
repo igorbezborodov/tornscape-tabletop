@@ -9144,7 +9144,7 @@ const withoutUnitCounter = (
 
 // Одна зона для обычной атаки и реакции. Маркер занимает один гекс,
 // даже если находится у носителя с большим основанием.
-function attackZone(
+export function attackZone(
   state: GameState, tile: ActionTile, center: HexCoord, region: HexCoord[],
 ) {
   const cells = tile.area === 'area' ? areaHexesForLevel(center, tile.areaLevel) : region;
