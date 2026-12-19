@@ -13,7 +13,7 @@ import {
   anchorPathBetween, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
 } from '../lib/footprint';
 import { combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
-import { attackLaw, activationBudget, enemyThreat, expectedDamageOf } from './sequence';
+import { attackLaw, activationBudget, replyLaw, enemyThreat, expectedDamageOf } from './sequence';
 import { flightLevel, highPlatformLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
 import { scoreMatch } from '../lib/scenarios';
 import type { ActionTile, GodCardInput, HexCoord, PlayerId, Unit } from '../types/game';
@@ -341,6 +341,22 @@ export const tradeValue = (target: Unit, damage: number, hp = target.hp) => {
   return lost + cost * lost / Math.max(1, target.maxHp) +
     (damage >= hp ? 5 + cost + Number(target.isLeader) + Number(!target.activated) : 0);
 };
+
+/** Цена добивания растёт к концу партии, особенно если оно меняет победителя. */
+export const finishValue = (state: GameState, victim: Unit): number => {
+  const swing = casualtySwing(state, victim);
+  if (!swing) return 0;
+  const score = scoreMatch(state.scenario, state.stats);
+  const deficit = score[victim.player] - score[other(victim.player)];
+  const turns = MAX_TURNS - state.turn;
+  const decisive = deficit >= 0 && swing > deficit;
+  return (swing + (decisive ? 3 : 0)) * (turns <= 0 ? 1.5 : turns === 1 ? 0.85 : 0.25);
+};
+
+/** Одна и та же потеря оплачивается только один раз даже при двух попаданиях. */
+export const exchangeValue = (target: Unit, law: DamageLaw, finish: number, hp = target.hp) =>
+  law.reduce((sum, p, damage) => sum + p * (tradeValue(target, damage, hp) +
+    (damage >= hp ? finish : 0)), 0);
 
 type Shots = Map<string, Map<Unit, DamageLaw>>;
 
@@ -891,18 +907,21 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
     const { tiles } = availableAttacks(state, enemy);
     const actor = { ...enemy, attackTiles: tiles };
     return allies.map(target => ({
-      actor: enemy, target, source: actor, damage: enemyThreat(state, actor, target),
+      actor: enemy, target, source: actor, law: replyLaw(state, actor, target),
     }));
   });
   const lossWeight = lossWeightFor(state, player);
   // Считаем угрозу после Шага только один раз для пары враг/позиция.
-  const projected = new Map<string, number>();
+  const projected = new Map<string, DamageLaw>();
+  const finish = new Map(fighters.map(u => [u, finishValue(state, u)]));
+  const price = (u: Unit, law: DamageLaw, hp = u.hp) =>
+    exchangeValue(u, law, finish.get(u) ?? 0, hp);
   const incoming = (reply: typeof replies[number], hit: Strike) => {
-    if (!hit.move || reply.target !== hit.actor) return reply.damage;
+    if (!hit.move || reply.target !== hit.actor) return reply.law;
     const key = [reply.actor.id, hit.actor.id, hexKey(hit.move.to)].join(':');
     let value = projected.get(key);
     if (value === undefined) {
-      value = enemyThreat(state, reply.source, { ...hit.actor, position: hit.move.to });
+      value = replyLaw(state, reply.source, { ...hit.actor, position: hit.move.to });
       projected.set(key, value);
     }
     return value;
@@ -915,7 +934,7 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
     const grouped = group && ready.some(ally => ally !== first.actor && groupOf(ally) === group);
     const initial = first.law ?? miss;
     const survival = 1 - forecast(initial, first.target.hp).kill;
-    const firstValue = shotValue(first.target, initial);
+    const firstValue = price(first.target, initial);
     const moved = first.move && { ...first.actor, position: first.move.to };
     const immediate = first.support === 'order' || first.support === 'reactivate';
     const continuations = first.prepared
@@ -932,8 +951,8 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
       const law = (first.support === 'inspire' ? hit.inspiredLaw : hit.law) ?? miss;
       const damage = forecast(law, Infinity).dealt;
       const extra = hit.target === first.target
-        ? shotValue(hit.target, combineDamage(initial, law)) - firstValue
-        : shotValue(hit.target, law);
+        ? price(hit.target, combineDamage(initial, law)) - firstValue
+        : price(hit.target, law);
       let risk = hit.risk ?? 0;
       for (const [id, counter] of hit.counters ?? []) {
         if (first.counters?.has(id) || (survival < 1e-9 && id === first.target.id)) {
@@ -947,7 +966,9 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
     }
     const [main, backup] = [...choices.values()].sort((a, b) => b.score - a.score);
     const saved = danger ? rescueGain(danger, first) : 0;
-    const rescue = saved >= 0.1 ? saved * 15 * lossWeight : 0;
+    const benefit = saved * (8 + (leader ? finish.get(leader) ?? 0 : 0)) * lossWeight;
+    const sacrifice = first.support ? tradeValue(first.actor, first.risk ?? 0) + (first.cost ?? 0) * 0.4 : 0;
+    const rescue = saved >= 0.1 && benefit > sacrifice ? benefit : 0;
     if (first.support && !main && !rescue) continue;
     const opening = (first.support ? first.healing ?? 0 : firstValue) -
       (first.move ? 0.4 : 0) - lossWeight * tradeValue(first.actor, first.risk ?? 0) +
@@ -958,41 +979,54 @@ const searchCombination = (state: GameState, player: PlayerId): Combination | nu
     for (const reply of grouped || immediate ? [] : replies) {
       const responseChance = reply.actor === first.target ? survival : 1;
       if (responseChance < 1e-9) continue;
-      const damage = incoming(reply, first);
-      if (damage <= 0) continue;
+      const response = incoming(reply, first);
+      if (response === miss) continue;
       const hp = reply.target.hp + (reply.target === first.target ? first.healing ?? 0 : 0);
-      const lost = damage >= hp;
-      const next = lost && reply.target === main?.hit.actor ? backup : main;
+      const { kill, dealt: damage } = forecast(response, hp);
+      if (!damage) continue;
       const skippedCounter = first.counters?.get(reply.actor.id) ?? 0;
-      const skippedNext = skippedCounter ? 0 : next?.hit.counters?.get(reply.actor.id) ?? 0;
       const refund = (hit: Strike, counter: number) => counter ?
         tradeValue(hit.actor, hit.risk ?? 0) -
         tradeValue(hit.actor, (hit.risk ?? 0) - counterWeight * counter) : 0;
-      // Второй ответ происходит после продолжения союзника. Исключаем уже
-      // активированного врага и учитываем урон обеих сторон в первой паре.
-      let follow: Combination['secondReply'];
-      let danger = 0;
-      if (next) for (const second of replies) {
-        if (second.actor === reply.actor || first.counters?.has(second.actor.id) ||
-            next.hit.counters?.has(second.actor.id)) continue;
-        const remaining = second.target === reply.target ? hp - damage :
-          second.target.hp + (second.target === first.target ? first.healing ?? 0 : 0);
-        if (remaining <= 0) continue;
-        const harm = incoming(second, second.target === next.hit.actor ? next.hit : first);
-        if (harm <= 0) continue;
-        const prior = second.actor === first.target ? initial : miss;
-        const hits = second.actor === next.hit.target ? combineDamage(prior, next.hit.law ?? miss) : prior;
-        const chance = 1 - forecast(hits, second.actor.hp).kill;
-        const cost = chance * tradeValue(second.target, harm, remaining);
-        if (cost > danger) {
-          danger = cost;
-          follow = { actor: second.actor, target: second.target, damage: harm };
+      // Третья активация зависит от того, пережил ли союзник первый ответ.
+      // В четвёртой учитываем накопленный урон и вероятность гибели атакующего.
+      const continuation = (lost: boolean) => {
+        const next = lost && reply.target === main?.hit.actor ? backup : main;
+        const skipped = skippedCounter ? 0 : next?.hit.counters?.get(reply.actor.id) ?? 0;
+        let follow: Combination['secondReply'];
+        let danger = 0;
+        if (next) for (const second of replies) {
+          if (second.actor === reply.actor || first.counters?.has(second.actor.id) ||
+              next.hit.counters?.has(second.actor.id)) continue;
+          const same = second.target === reply.target;
+          if (same && lost) continue;
+          const harm = incoming(second, second.target === next.hit.actor ? next.hit : first);
+          if (harm === miss) continue;
+          const prior = second.actor === first.target ? initial : miss;
+          const hits = second.actor === next.hit.target ? combineDamage(prior, next.hit.law ?? miss) : prior;
+          const chance = 1 - forecast(hits, second.actor.hp).kill;
+          // При гибели после первого удара прирост нулевой. Нормируем на ветку выживания.
+          const cost = chance * (same
+            ? (price(reply.target, combineDamage(response, harm), hp) -
+              price(reply.target, response, hp)) / Math.max(1e-9, 1 - kill)
+            : price(second.target, harm, second.target.hp +
+              (second.target === first.target ? first.healing ?? 0 : 0)));
+          if (cost > danger) {
+            danger = cost;
+            follow = { actor: second.actor, target: second.target, damage: forecast(harm, Infinity).dealt };
+          }
         }
-      }
-      const onReply = opening + lossWeight * refund(first, skippedCounter) +
-        0.8 * ((next?.score ?? 0) + (next ? lossWeight * refund(next.hit, skippedNext) : 0)) -
-        lossWeight * (tradeValue(reply.target, damage, hp) + 0.3 * danger) +
-        Number(lost && reply.target === first.actor);
+        const score = 0.8 * (next ? next.score + lossWeight * refund(next.hit, skipped) : 0) -
+          lossWeight * 0.45 * danger;
+        return { next, follow, score };
+      };
+      const aliveBranch = continuation(false);
+      const deadBranch = kill > 0 ? continuation(true) : aliveBranch;
+      const { next, follow } = kill >= 0.5 ? deadBranch : aliveBranch;
+      const onReply = opening + lossWeight * (refund(first, skippedCounter) - price(reply.target, response, hp)) +
+        (1 - kill) * aliveBranch.score + kill * deadBranch.score +
+        // Стоимость ещё не сыгравшей активации уже реализована первым бойцом.
+        (reply.target === first.actor ? kill * lossWeight : 0);
       const noReply = opening + 0.8 * (main?.score ?? 0);
       const value = noReply + responseChance * (onReply - noReply);
       if (value < line.value) {
@@ -1035,7 +1069,8 @@ const guards = new WeakMap<GameState, Map<PlayerId, GuardMove | null>>();
 const planGuard = (state: GameState, player: PlayerId): GuardMove | null => {
   const leader = state.units.find(u => u.player === player && u.isLeader && alive(u));
   if (!leader) return null;
-  const enemies = state.units.filter(u => u.player !== player && alive(u) && !u.isItem && !u.activated);
+  const targets = state.units.filter(u => u.player !== player && alive(u) && !u.isItem);
+  const enemies = targets.filter(u => !u.activated);
   const threats = enemies.filter(u => enemyThreat(state, u, leader) > 0);
   if (!threats.length) return null;
   const incoming = (board: GameState, target: Unit, foes: Unit[]) =>
@@ -1044,7 +1079,7 @@ const planGuard = (state: GameState, player: PlayerId): GuardMove | null => {
   const danger = (attacks: Strike[]) => {
     const law = attacks.reduce((sum, hit) => combineDamage(sum, hit.law ?? miss), miss);
     const { kill, dealt } = forecast(law, leader.hp);
-    return dealt + kill * 8;
+    return dealt + kill * (6 + finishValue(state, leader));
   };
   const before = danger(hits);
   if (before < 1.5) return null;
@@ -1076,6 +1111,22 @@ const planGuard = (state: GameState, player: PlayerId): GuardMove | null => {
     const range = effectiveMovement(actor, state.terrain.get(hexKey(actor.position))) - (usage.rotationCost ?? 0);
     const cells = active?.selectedActionId ? active.reachable : reachableAnchors(actor.position,
       range, profile.step, profile.isAnchor, profile.canPass, profile.canStop);
+    // Сравниваем доступное добивание с тем, которое останется после шага.
+    const attackValue = (board: GameState, from: Unit, spent: boolean) => {
+      const used = spent ? { ...usage, timeSpent: usage.timeSpent + move.timeCost,
+        actionIds: [...usage.actionIds, move.id] } : usage;
+      let value = 0;
+      for (const tile of actions) {
+        if (tile.reaction || (tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack') ||
+            !checkActionLegality(from, tile, used).allowed) continue;
+        for (const target of targets) {
+          const chance = forecast(attackLaw(board, from, target, tile), target.hp).kill;
+          if (chance > 0) value = Math.max(value, chance * (3 + finishValue(state, target)));
+        }
+      }
+      return value;
+    };
+    const now = attackValue(state, actor, false);
     const options: { to: HexCoord; board: GameState; cost: number; estimate: number }[] = [];
     for (const to of cells) {
       const moved = { ...unit, position: to };
@@ -1100,7 +1151,9 @@ const planGuard = (state: GameState, player: PlayerId): GuardMove | null => {
       const target = retreat ? board.units.find(u => u.id === leader.id)! : leader;
       const after = danger(incoming(board, target, enemies));
       const gain = before - after;
-      const value = Math.min(9, gain * 1.4 * lossWeightFor(state, player) - cost);
+      const remaining = { ...actor, position: to, timeMarkers: actor.timeMarkers - move.timeCost };
+      const missed = now > 0 ? Math.max(0, now - attackValue(board, remaining, true)) : 0;
+      const value = Math.min(9, gain * 1.4 * lossWeightFor(state, player) - cost - missed);
       if (gain >= 1 && value > (best?.value ?? 1)) best = { unitId: unit.id, actionId: move.id, to, value };
     }
   }

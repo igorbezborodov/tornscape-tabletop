@@ -93,6 +93,7 @@ const movementToRange = (state: GameState, enemy: Unit, target: Unit, tile: Acti
 /** Одна лучшая угроза от противника. Альтернативные атаки не складываются. */
 export const enemyThreat = (
   state: GameState, enemy: Unit, target: Unit, meleeOnly = false,
+  onBest?: (law: DamageLaw, weight: number) => void,
 ): number => {
   if (enemy.isItem) return 0;
   let best = 0;
@@ -129,10 +130,24 @@ export const enemyThreat = (
       }
     }
     if (!canSeeInState(state, enemy, target).visible) continue;
-    const damage = forecast(damageLaw(state, enemy, target, tile), Infinity).dealt;
-    best = Math.max(best, damage * weight * (covered && !melee ? 0.55 : 1));
+    const law = damageLaw(state, enemy, target, tile);
+    const reach = weight * (covered && !melee ? 0.55 : 1);
+    const damage = forecast(law, Infinity).dealt * reach;
+    if (damage > best) {
+      best = damage;
+      onBest?.(law, reach);
+    }
   }
   return best;
+};
+
+/** Вес выхода на дистанцию и укрытия переносим в вероятность нулевого урона. */
+export const replyLaw = (state: GameState, enemy: Unit, target: Unit): DamageLaw => {
+  let result = miss;
+  enemyThreat(state, enemy, target, false, (law, reach) => {
+    result = reach === 1 ? law : law.map((p, i) => p * reach + (i === 0 ? 1 - reach : 0));
+  });
+  return result;
 };
 
 export type SequencePlan = {

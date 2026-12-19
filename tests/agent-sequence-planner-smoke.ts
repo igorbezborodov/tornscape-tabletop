@@ -7,11 +7,12 @@ import {
   activationBudget,
   describeSequencePlan,
   enemyThreat,
+  replyLaw,
   expectedDamageOf,
   planAttackSequence,
 } from '../src/agent/sequence';
 import {
-  fieldCell, riskWeight, lossWeightFor, enemyProfileFor, activationCombination, agentRoute, counterRisk, freeAttackRisk, positionRisk, squadFirePlan, tradeValue,
+  exchangeValue as expectedLoss, fieldCell, riskWeight, lossWeightFor, enemyProfileFor, activationCombination, agentRoute, counterRisk, freeAttackRisk, positionRisk, squadFirePlan, tradeValue,
 } from '../src/agent/tactics';
 import { combineDamage, forecast, damageLaw } from '../src/agent/odds';
 import { lookaheadBonus } from '../src/agent/evaluate';
@@ -358,6 +359,18 @@ if (field.attackers !== 2 || field.nextAttack <= 0 ||
     fieldCell(end, firing, firing.position).nextAttack !== 0 ||
     fieldCell(exchange, firing, firing.position).attackers !== 1) {
   throw new Error('Карта не пересчитала угрозы или планирует атаку после конца партии');
+}
+// Промах и смертельный удар равновероятны. Второй удар полезен только после промаха.
+const coin = [0.5, 0.5];
+const loss = expectedLoss(fragile, coin, 4);
+const both = expectedLoss(fragile, combineDamage(coin, coin), 4);
+if (Math.abs(both - 1.5 * loss) > 1e-8 || loss <= 0) {
+  throw new Error('При повторном ударе дважды начислена гибель одной цели');
+}
+const replyDice = replyLaw(exchange, rival, fragile);
+if (Math.abs(forecast(replyDice, Infinity).dealt - enemyThreat(exchange, rival, fragile)) > 1e-8 ||
+    Math.abs(replyDice.reduce((sum, p) => sum + p, 0) - 1) > 1e-8) {
+  throw new Error('Распределение ответа не соответствует вероятности выхода на атаку');
 }
 const initiative = (unitId: string) => lookaheadBonus(exchange,
   { id: 'pair', kind: 'activationSelect', player: 'player1', title: '', options: [], required: true },

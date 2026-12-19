@@ -9,8 +9,8 @@ import { scoreMatch } from '../lib/scenarios';
 import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
 import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
-import { forecast, miss } from './odds';
-import { leaderGuard, activationCombination, fieldCell, lossWeightFor, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, tradeValue, threatAt as threatAtHex } from './tactics';
+import { damageLaw, forecast, miss } from './odds';
+import { finishValue, leaderGuard, activationCombination, fieldCell, lossWeightFor, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, tradeValue, threatAt as threatAtHex } from './tactics';
 import { specialActionTargets } from '../lib/specialActions';
 import { activationBudget, enemyThreat, planAttackSequence } from './sequence';
 import { portalAssignments } from './scenarioPlan';
@@ -163,7 +163,10 @@ const targetSequenceBonus = (state: GameState, actor: Unit, target: Unit, value:
   const assigned = assignments?.get(actor.id);
   const split = assignments && assigned && [...assignments.values()].some(other => other !== assigned);
   const sequence = split && value > 0 ? 3 * Math.log1p(value / 3) : value;
-  return sequence * HARD_SEQUENCE_TARGET_WEIGHT + targetPriorityBonus(state, actor, target);
+  const tile = activeActions(state).find(item => item.id === state.activation?.selectedActionId);
+  const kill = tile ? forecast(damageLaw(state, actor, target, tile), target.hp).kill : 0;
+  return sequence * HARD_SEQUENCE_TARGET_WEIGHT + targetPriorityBonus(state, actor, target) +
+    kill * finishValue(state, target);
 };
 
 /** Общая цель фокуса hard: раненый, затем Лидер, затем дешёвый враг. */
@@ -413,7 +416,7 @@ export const lookaheadBonus = (
       );
       bonus += Math.max(0, plan.value) * 0.05;
       const combo = activationCombination(state, unit.player);
-      if (combo?.first.actor.id === unit.id && combo.value > 0) {
+      if (combo?.first.actor.id === unit.id && (combo.value > 0 || combo.advantage > 0)) {
         bonus += Math.min(4, combo.advantage) + Math.min(9, combo.rescue ?? 0);
         // У лекаря или вдохновителя нет очков за собственную атаку.
         // Учитываем её результат у союзника, если поддержка меняет исход обмена.
@@ -421,7 +424,7 @@ export const lookaheadBonus = (
           const saved = combo.reply?.target === combo.next.actor &&
             combo.reply.damage >= combo.next.actor.hp;
           const chance = forecast(combo.next.law ?? miss, combo.next.target.hp).kill;
-          bonus += saved ? 6 : 6 * chance + Math.min(6, combo.value * 0.85);
+          bonus += saved ? 6 : 6 * chance + Math.max(0, Math.min(6, combo.value * 0.85));
         }
       }
       // Откладывая активацию под угрозой добивания, рискуем потерять весь ход.

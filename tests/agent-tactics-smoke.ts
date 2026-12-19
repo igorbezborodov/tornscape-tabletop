@@ -1,11 +1,12 @@
 import { AgentRunner } from '../src/agent/runner';
-import { useGameStore } from '../src/store/gameStore';
+import { MAX_TURNS, useGameStore } from '../src/store/gameStore';
 import {
   leaderGuard,
   activationCombination,
   leaderDanger,
   battlePlanFor,
   casualtySwing,
+  finishValue,
   enemyProfileFor,
   synergyScore,
   threatAt,
@@ -215,6 +216,23 @@ const screen = defend([exposed, wall, gun]);
 if (screen?.unitId !== guard.id || defend([exposed, guard, gun]) ||
     defend([exposed, wall, { ...gun, abilities: [{ name: 'ВЫСОКИЙ', text: '' }] }])) {
   throw new Error('Прикрытие должно учитывать реальные правила видимости');
+}
+
+// Последний ход. Стрелок может перекрыть путь, но тогда не успеет сделать
+// двухмаркерный выстрел. При равном счёте добивание меняет победителя.
+const marksman = { ...guard, timeMarkers: 0, attackTiles: [{ ...ranged, range: 8, timeCost: 2,
+  pool: { attack: 5, mastery: 0, agility: 0 } }] };
+const prize = { ...sniper, id: 'prize', hp: 1, activated: true, isLeader: true,
+  position: { q: 3, r: 1 } };
+const lesser = { ...raider, attackTiles: [melee] };
+const last = { ...guardBoard, turn: MAX_TURNS, units: [boss, marksman, lesser, prize] };
+const early = { ...last, turn: 1 };
+if (finishValue(last, prize) <= finishValue(early, prize)) {
+  throw new Error('В концовке не выросла ценность решающего добивания');
+}
+if (leaderGuard(last, 'player1') || !leaderGuard(early, 'player1') ||
+    !leaderGuard({ ...last, units: [boss, guard, lesser, prize] }, 'player1')) {
+  throw new Error('Не учтена цена пропущенного добивания при прикрытии лидера');
 }
 
 console.log('OK: профиль оппонента, угрозы, укрытия, поддержка и план на партию');
