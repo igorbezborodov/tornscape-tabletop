@@ -1,6 +1,7 @@
 import { AgentRunner } from '../src/agent/runner';
 import { useGameStore } from '../src/store/gameStore';
 import {
+  leaderGuard,
   activationCombination,
   leaderDanger,
   battlePlanFor,
@@ -183,6 +184,37 @@ try {
 }
 if (store.getState().units.find(u => u.id === leader.id)!.hp <= leader.hp) {
   throw new Error('План лечения лидера не исполнен');
+}
+
+const boss = { ...leader, hp: 3, position: { q: 4, r: 1 } };
+const guard = { ...medic, position: { q: 4, r: 3 }, attackTiles: [melee], abilities: [] };
+const raider = { ...sniper, position: { q: 8, r: 1 }, hp: 10, movement: 3,
+  attackTiles: [{ ...melee, pool: { attack: 3, agility: 0, mastery: 0 } }] };
+const guardBoard = { ...crisis, units: [boss, guard, raider], whirlwinds: [], smokeCharges: [] };
+const defend = (units: typeof guardBoard.units) => leaderGuard({ ...guardBoard, units }, 'player1');
+
+const block = leaderGuard(guardBoard, 'player1');
+if (block?.unitId !== guard.id || block.to.r !== 1 || block.to.q <= 4 || block.to.q >= 8) {
+  throw new Error('Союзник не перекрыл кратчайший путь к лидеру');
+}
+if (defend([boss, guard, { ...raider, movement: 5 }])) {
+  throw new Error('Противник может обойти заслон и ударить');
+}
+if (defend([boss, guard, { ...raider, activated: true }])) {
+  throw new Error('Заслон против уже активированного врага');
+}
+const retreat = defend([{ ...boss, activated: false }, raider]);
+if (retreat?.unitId !== boss.id || retreat.actionId !== 'step') {
+  throw new Error('Лидер не запланировал заблаговременный отход');
+}
+const exposed = { ...boss, position: { q: 5, r: 1 } };
+const gun = { ...raider, position: { q: 9, r: -3 }, attackTiles: [{ ...ranged, timeCost: 2 }],
+  timeMarkers: 0, movement: 0, canRun: false, canStep: false };
+const wall = { ...guard, abilities: [{ name: 'ЖИВАЯ СТЕНА', text: '' }] };
+const screen = defend([exposed, wall, gun]);
+if (screen?.unitId !== guard.id || defend([exposed, guard, gun]) ||
+    defend([exposed, wall, { ...gun, abilities: [{ name: 'ВЫСОКИЙ', text: '' }] }])) {
+  throw new Error('Прикрытие должно учитывать реальные правила видимости');
 }
 
 console.log('OK: профиль оппонента, угрозы, укрытия, поддержка и план на партию');

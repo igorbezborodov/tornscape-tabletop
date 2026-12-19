@@ -10,7 +10,7 @@ import { hexDistance, hexKey, hexsonOf } from '../lib/hex';
 import { attackDistance, footprintAt, unitDistance } from '../lib/footprint';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
 import { forecast, miss } from './odds';
-import { activationCombination, fieldCell, lossWeightFor, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, tradeValue, threatAt as threatAtHex } from './tactics';
+import { leaderGuard, activationCombination, fieldCell, lossWeightFor, agentRoute, counterRisk, safeOrderTarget, squadFirePlan, tradeValue, threatAt as threatAtHex } from './tactics';
 import { specialActionTargets } from '../lib/specialActions';
 import { activationBudget, enemyThreat, planAttackSequence } from './sequence';
 import { portalAssignments } from './scenarioPlan';
@@ -201,6 +201,8 @@ const movementBonus = (
   ).length;
   const duel = ownCount <= 2;
   let bonus = 0;
+  const guard = leaderGuard(state, active.player);
+  if (guard?.unitId === active.id && hexKey(guard.to) === hexKey(to)) bonus += guard.value;
   const routeRisk = agentRoute(state, to)?.risk ?? 0;
   const lossWeight = lossWeightFor(state, active.player);
   bonus -= lossWeight * tradeValue(active, routeRisk);
@@ -434,6 +436,8 @@ export const lookaheadBonus = (
           bonus += 1.5 * plan.sequence[0]!.killChance;
         }
       }
+      const guard = leaderGuard(state, unit.player);
+      if (guard?.unitId === unit.id) bonus += guard.value;
       if (unit.isLeader) bonus += 0.1;
     }
   }
@@ -444,6 +448,10 @@ export const lookaheadBonus = (
     const tile = activeActions(state).find(
       item => item.id === command.actionId,
     );
+    if (tile?.kind === 'step') {
+      const guard = leaderGuard(state, active.player);
+      if (guard?.unitId === active.id && guard.actionId === tile.id) bonus += guard.value;
+    }
     if (tile?.kind === 'special' && ['order', 'reactivate'].includes(specialActionCategory(tile) ?? '') &&
         !specialActionTargets(state, active, tile).some(target => safeOrderTarget(state, tile, target))) {
       return -1000;

@@ -1,5 +1,5 @@
 import {
-  MAX_TURNS, autoMovePathFor, canPerformFreeAttack, counterOptionsFor, freeAttackChoicesFor,
+  MAX_TURNS, canSeeInState, autoMovePathFor, canPerformFreeAttack, counterOptionsFor, freeAttackChoicesFor,
   godCardTargetCandidates, godCardCost, specialActionAvailable, type GameState,
 } from '../store/gameStore';
 import {
@@ -14,7 +14,7 @@ import {
 } from '../lib/footprint';
 import { combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
 import { attackLaw, activationBudget, enemyThreat, expectedDamageOf } from './sequence';
-import { flightLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
+import { flightLevel, highPlatformLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
 import { scoreMatch } from '../lib/scenarios';
 import type { ActionTile, GodCardInput, HexCoord, PlayerId, Unit } from '../types/game';
 
@@ -1024,5 +1024,92 @@ export const activationCombination = (state: GameState, player: PlayerId): Combi
     combinations.set(state, plans);
   }
   if (!plans.has(player)) plans.set(player, searchCombination(state, player));
+  return plans.get(player)!;
+};
+
+type GuardMove = { unitId: string; actionId: string; to: HexCoord; value: number };
+const guards = new WeakMap<GameState, Map<PlayerId, GuardMove | null>>();
+
+// Сравниваем позиции по лучшей доступной атаке каждого врага.
+// После перестроения заново ищем обходы и выстрелы с другой позиции.
+const planGuard = (state: GameState, player: PlayerId): GuardMove | null => {
+  const leader = state.units.find(u => u.player === player && u.isLeader && alive(u));
+  if (!leader) return null;
+  const enemies = state.units.filter(u => u.player !== player && alive(u) && !u.isItem && !u.activated);
+  const threats = enemies.filter(u => enemyThreat(state, u, leader) > 0);
+  if (!threats.length) return null;
+  const incoming = (board: GameState, target: Unit, foes: Unit[]) =>
+    foes.flatMap(u => activationOptions(board, u, [target], false));
+  const hits = incoming(state, leader, threats);
+  const danger = (attacks: Strike[]) => {
+    const law = attacks.reduce((sum, hit) => combineDamage(sum, hit.law ?? miss), miss);
+    const { kill, dealt } = forecast(law, leader.hp);
+    return dealt + kill * 8;
+  };
+  const before = danger(hits);
+  if (before < 1.5) return null;
+  const lanes = new Set<string>();
+  for (const hit of hits) {
+    if (!hit.move) continue;
+    const move = availableAttacks(state, hit.actor).actions.find(m => m.id === hit.move!.id);
+    if (!move) continue;
+    const route = routeFor(state, hit.actor, move, hit.move.to, hit.move.range);
+    for (const cell of route?.path.slice(1) ?? []) {
+      for (const hex of unitFootprint({ ...hit.actor, position: cell }, state.hexsonCenters).hexes) {
+        lanes.add(hexKey(hex));
+      }
+    }
+  }
+  let best: GuardMove | null = null;
+  for (const unit of state.units) {
+    if (unit.player !== player || !alive(unit) || unit.isItem || unit.activated ||
+        (state.activation && state.activation.unitId !== unit.id) ||
+        (state.pendingActivationGroupId && groupOf(unit) !== state.pendingActivationGroupId)) continue;
+    const retreat = unit === leader;
+    const screen = hasAbility(unit, 'ЖИВАЯ СТЕНА') || hasAbility(unit, 'ИСПОЛИН') || highPlatformLevel(unit) > 0;
+    if (!retreat && !screen && !lanes.size) continue;
+    const { actor, actions, active, usage } = availableAttacks(state, unit);
+    const move = actions.find(m => m.kind === 'step');
+    if (!move || (active?.selectedActionId && active.selectedActionId !== move.id) ||
+        !checkActionLegality(actor, move, usage).allowed) continue;
+    const profile = movementProfile(state, actor);
+    const range = effectiveMovement(actor, state.terrain.get(hexKey(actor.position))) - (usage.rotationCost ?? 0);
+    const cells = active?.selectedActionId ? active.reachable : reachableAnchors(actor.position,
+      range, profile.step, profile.isAnchor, profile.canPass, profile.canStop);
+    const options: { to: HexCoord; board: GameState; cost: number; estimate: number }[] = [];
+    for (const to of cells) {
+      const moved = { ...unit, position: to };
+      const footprint = unitFootprint(moved, state.hexsonCenters);
+      const blocks = footprint.hexes.some(hex => lanes.has(hexKey(hex)));
+      if (!retreat && !blocks && !screen) continue;
+      if (footprintHazardContacts(state, actor, to).length ||
+          footprint.hexes.some(hex => state.whirlwinds.some(v => hexKey(v.position) === hexKey(hex))) ||
+          state.units.some(u => u !== unit && alive(u) && !u.isItem &&
+            footprintsOverlap(footprint, unitFootprint(u, state.hexsonCenters)))) continue;
+      const board = { ...state, units: state.units.map(u => u === unit ? moved : u) };
+      if (!retreat && !blocks && !hits.some(hit =>
+        !canSeeInState(board, hit.move ? { ...hit.actor, position: hit.move.to } : hit.actor, leader).visible)) continue;
+      const risk = routeFor(state, unit, move, to, range)?.risk ?? Infinity;
+      if (risk >= unit.hp) continue;
+      const exposure = threatAt(board, player, moved, to);
+      const cost = tradeValue(unit, risk) + (retreat ? 0 : 0.45 * tradeValue(unit, exposure));
+      options.push({ to, board, cost, estimate: cost + (retreat ? exposure : 0) });
+    }
+    // Ограничиваем дорогой пересчёт путей, особенно для больших отрядов.
+    for (const { to, board, cost } of options.sort((a, b) => a.estimate - b.estimate).slice(0, 3)) {
+      const target = retreat ? board.units.find(u => u.id === leader.id)! : leader;
+      const after = danger(incoming(board, target, enemies));
+      const gain = before - after;
+      const value = Math.min(9, gain * 1.4 * lossWeightFor(state, player) - cost);
+      if (gain >= 1 && value > (best?.value ?? 1)) best = { unitId: unit.id, actionId: move.id, to, value };
+    }
+  }
+  return best;
+};
+
+export const leaderGuard = (state: GameState, player: PlayerId) => {
+  let plans = guards.get(state);
+  if (!plans) guards.set(state, plans = new Map());
+  if (!plans.has(player)) plans.set(player, planGuard(state, player));
   return plans.get(player)!;
 };
