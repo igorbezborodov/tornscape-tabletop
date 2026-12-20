@@ -10,7 +10,7 @@ import { effectiveMovement, effectiveRunMovement } from '../lib/stateMarkers';
 import { actionById, actionsFor, checkActionLegality } from '../lib/actions';
 import { hexDistance, hexKey, hexNeighbors, hexsonNeighbors } from '../lib/hex';
 import {
-  anchorPathBetween, minHexDistanceBetween, regionAttackHexesForOrientation, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
+  attackDistance, anchorPathBetween, minHexDistanceBetween, regionAttackHexesForOrientation, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
 } from '../lib/footprint';
 import { damageLaw, combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
 import { attackLaw, activationBudget, replyLaw, enemyThreat, expectedDamageOf } from './sequence';
@@ -363,7 +363,7 @@ export const fieldCell = (state: GameState, actor: Unit, to: HexCoord): FieldCel
     }
     if (firstShot) carry = firstShot * (1 - initiativeChance(state, actor.player)) * (3 + finishValue(state, actor));
   }
-  const score = nextAttack * 0.65 + escortValue(state, moved) - (blocksLeaderExit(state, moved) ? 2 : 0) - weight * (trap + focus + premium + carry + salvoRisk(state, moved));
+  const score = nextAttack * 0.65 + escortValue(state, moved) - (blocksLeaderExit(state, moved) ? 2 : 0) - weight * (trap + focus + premium + Math.max(carry, batteryRisk(state, moved)) + salvoRisk(state, moved));
   const cell = { threat, attackers, exits, nextAttack, score };
   cells.set(key, cell);
   return cell;
@@ -446,6 +446,68 @@ const bombardment = (tile: ActionTile) => tile.kind === 'rangedAttack' &&
   !tile.reaction && (tile.area === 'region' || tile.area === 'area');
 const artillery = (unit: Unit) => unit.attackTiles.some(tile => bombardment(tile) &&
   !(tile.oneShot && unit.stateMarkers.includes('discharged')));
+
+// У мобильной батареи картечь и ядро конкурируют за одну атаку.
+// Проверяем видимость из точки выстрела, а не только до шага орудия.
+const batteries = new WeakMap<GameState, Map<string, number>>();
+export const batteryRisk = (state: GameState, leader: Unit): number => {
+  if (!leader.isLeader || !alive(leader)) return 0;
+  let cache = batteries.get(state);
+  if (!cache) batteries.set(state, cache = new Map());
+  const key = [leader.id, hexKey(leader.position), leader.orientation, leader.hp].join('/');
+  const known = cache.get(key);
+  if (known !== undefined) return known;
+  const board = { ...state, units: state.units.map(u => u.id === leader.id ? leader : u) };
+  let worst = 0;
+  for (const gun of board.units) {
+    if (gun.player === leader.player || !alive(gun) || gun.isItem || !artillery(gun)) continue;
+    if (gun.activated && state.turn >= MAX_TURNS) continue;
+    const fresh = gun.activated ? { ...gun, activated: false, timeMarkers: 0 } : gun;
+    const { actor, actions, usage, tiles } = availableAttacks(board, fresh);
+    const shots = tiles.filter(t => t.kind === 'rangedAttack' && !t.reaction && t.damage);
+    if (!shots.length) continue;
+    const step = actions.find(t => t.kind === 'step' && checkActionLegality(actor, t, usage).allowed);
+    const range = Math.max(...shots.map(t => t.range));
+    const distance = attackDistance(actor, leader, state.hexsonCenters, 'ranged');
+    if (distance > range + (step?.range ?? 0)) continue;
+    const value = (from: Unit, options: ActionTile[]) => {
+      if (attackDistance(from, leader, state.hexsonCenters, 'ranged') > range ||
+          !canSeeInState(board, from, leader).visible) return 0;
+      const engaged = board.units.some(u => u.player !== gun.player && alive(u) && !u.isItem &&
+        unitsAdjacent(from, u, state.hexsonCenters));
+      let best = 0;
+      for (const tile of options) {
+        if (engaged && !tile.assault) continue;
+        if (attackDistance(from, leader, state.hexsonCenters, 'ranged') > tile.range) continue;
+        const { kill, dealt } = forecast(damageLaw(board, from, leader, tile), leader.hp);
+        best = Math.max(best, dealt * 0.65 + 7 * kill);
+      }
+      return best;
+    };
+    let danger = value(actor, shots);
+    if (step && danger < 3) {
+      const after = { ...actor, timeMarkers: actor.timeMarkers - step.timeCost };
+      const used = { ...usage, timeSpent: usage.timeSpent + step.timeCost, actionIds: [...usage.actionIds, step.id] };
+      const follow = shots.filter(t => checkActionLegality(after, t, used).allowed);
+      if (follow.length) {
+        const path = movementProfile(board, actor);
+        const cells = reachableAnchors(actor.position, step.range, path.step, path.isAnchor, path.canPass, path.canStop);
+        for (const position of cells) {
+          const moved = { ...after, position };
+          const footprint = unitFootprint(moved, board.hexsonCenters);
+          if (board.units.some(u => u.id !== gun.id && alive(u) && !u.isItem &&
+            footprintsOverlap(footprint, unitFootprint(u, board.hexsonCenters)))) continue;
+          danger = Math.max(danger, value(moved, follow) * 0.8);
+          if (danger >= 3) break;
+        }
+      }
+    }
+    const timing = gun.activated ? 1 - initiativeChance(state, leader.player) : 1;
+    worst = Math.max(worst, danger * timing);
+  }
+  cache.set(key, worst);
+  return worst;
+};
 
 /** Отдельные активации: выстрел и последующее добивание другим бойцом.
  * Сохраняем вероятность не успеть выйти на дистанцию каждого удара. */
@@ -1280,7 +1342,8 @@ const planGuard = (state: GameState, player: PlayerId): GuardMove | null => {
   const targets = state.units.filter(u => u.player !== player && alive(u) && !u.isItem);
   const enemies = targets.filter(u => !u.activated);
   const threats = enemies.filter(u => enemyThreat(state, u, leader) > 0);
-  if (!threats.length) return null;
+  const battery = batteryRisk(state, leader);
+  if (!threats.length && battery < 1.5) return null;
   const incoming = (board: GameState, target: Unit, foes: Unit[]) =>
     foes.flatMap(u => activationOptions(board, u, [target], false));
   const hits = incoming(state, leader, threats);
@@ -1296,7 +1359,7 @@ const planGuard = (state: GameState, player: PlayerId): GuardMove | null => {
     const { kill, dealt } = forecast(law, leader.hp);
     return dealt + kill * ((protectLead ? 10 : 6) + finishValue(state, leader));
   };
-  const before = danger(hits);
+  const before = Math.max(danger(hits), battery);
   if (before < 1.5) return null;
   const lanes = new Set<string>();
   for (const hit of hits) {
@@ -1359,12 +1422,13 @@ const planGuard = (state: GameState, player: PlayerId): GuardMove | null => {
       if (risk >= unit.hp) continue;
       const exposure = threatAt(board, player, moved, to);
       const cost = tradeValue(unit, risk) + (retreat ? 0 : 0.45 * tradeValue(unit, exposure));
-      options.push({ to, board, cost, estimate: cost + (retreat ? exposure : 0) });
+      options.push({ to, board, cost, estimate: cost + (retreat ? exposure + batteryRisk(state, moved) : 0) });
     }
     // Ограничиваем дорогой пересчёт путей, особенно для больших отрядов.
     for (const { to, board, cost } of options.sort((a, b) => a.estimate - b.estimate).slice(0, 3)) {
       const target = retreat ? board.units.find(u => u.id === leader.id)! : leader;
-      const after = danger(incoming(board, target, enemies));
+      const after = Math.max(danger(incoming(board, target, enemies)),
+        retreat ? batteryRisk(state, target) : batteryRisk(board, target));
       const gain = before - after;
       const remaining = { ...actor, position: to, timeMarkers: actor.timeMarkers - move.timeCost };
       const missed = now > 0 ? Math.max(0, now - attackValue(board, remaining, true)) : 0;

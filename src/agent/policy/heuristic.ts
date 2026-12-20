@@ -76,7 +76,7 @@ import {
   supportCardValue,
   synergyScore,
   threatAt,
-  formationValue, officerPlan, tradeValue,
+  formationValue, officerPlan, tradeValue, batteryRisk,
   positionRisk,
   casualtySwing,
   lossWeightFor,
@@ -596,8 +596,22 @@ const positionScore = (
   const range = maxRangedRangeFor(unit);
   const desired = ranged && team ? Math.max(1, range) :
     ranged ? Math.max(2, Math.min(3, range - 1)) : 1;
-  const approach =
-    -Math.abs(enemyDistance - desired) * (ranged ? 1.8 : 2.5);
+  let approach = -Math.abs(enemyDistance - desired) * (ranged ? 1.8 : 2.5);
+  if (unit.isLeader && state.activation?.unitId === unit.id) {
+    // Без команды на сближение дистанция не цель сама по себе.
+    // Сравниваем клетки одной активации с общей точкой отсчёта.
+    const current = batteryRisk(state, unit);
+    const exposed = batteryRisk(state, moved);
+    const spent = state.activation.usage.attackUsed;
+    const urgency = lossWeightFor(state, player);
+    if (current > 0) {
+      const relief = Math.min(1, current / 2);
+      approach *= 1 - Math.min(0.9, relief * (spent ? 0.9 : 0.65) * urgency);
+    }
+    // Не выходить из укрытия под картечь ради одного шага вперёд.
+    // Реальные атаки и сценарные цели оцениваются отдельно.
+    approach -= Math.min(8, exposed * (spent ? 2.8 : 1.9)) * urgency;
+  }
   const objective = -nearestObjectiveDistance(state, hex) * 0.6;
   let teamwork = 0;
   if (team && !ranged) {
