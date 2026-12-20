@@ -3769,10 +3769,7 @@ const scoreCommandBase = (
       if (prompt.kind === 'setupAttacker') {
         return command.optionId === player ? 2 : 1;
       }
-      if (prompt.kind === 'setupZone') {
-        const preferred = player === 'player1' ? 'west' : 'east';
-        return command.optionId === preferred ? 2 : 1;
-      }
+      if (prompt.kind === 'setupZone') return 0;
       if (prompt.kind === 'godCard') {
         const pending = typeof prompt.payload?.pendingSlug === 'string';
         const stage = prompt.payload?.stage;

@@ -1,3 +1,4 @@
+import { deploymentZoneScore, leaderPositionScore } from './deployment';
 import {
   MAX_TURNS,
   activeActions,
@@ -396,11 +397,20 @@ export const lookaheadBonus = (
   difficulty: AgentDifficulty,
   profile: AgentProfile,
 ): number => {
+  if (prompt.kind === 'setupZone' && command.type === 'promptOption') {
+    const preferred = prompt.player === 'player1' ? 'west' : 'east';
+    const fallback = command.optionId === preferred ? 2 : 1;
+    return difficulty === 'hard'
+      ? deploymentZoneScore(state, prompt.player, command.optionId) + fallback * 0.01
+      : fallback;
+  }
   if (difficulty !== 'hard') return 0;
   if (command.type === 'deployUnit') {
     const unit = state.units.find(u => u.id === command.unitId);
-    return unit ? deploymentSafety(state, { ...unit, position: command.hex,
-      orientation: command.orientation ?? unit.orientation, deployed: true, reserve: false }) : 0;
+    if (!unit) return 0;
+    const placed = { ...unit, position: command.hex,
+      orientation: command.orientation ?? unit.orientation, deployed: true, reserve: false };
+    return deploymentSafety(state, placed) + leaderPositionScore(state, placed);
   }
   const activation = state.activation;
   const active = activation

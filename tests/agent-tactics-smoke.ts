@@ -1,3 +1,5 @@
+import { hexesOfHexson, hexKey } from '../src/lib/hex';
+import { leaderPositionScore, deploymentZoneScore } from '../src/agent/deployment';
 import { AgentRunner } from '../src/agent/runner';
 import { MAX_TURNS, useGameStore } from '../src/store/gameStore';
 import {
@@ -99,6 +101,38 @@ store.setState({
 });
 
 const state = store.getState();
+{
+  const leader = { ...support, deployed: true, reserve: false };
+  const pending = { ...shooter, deployed: false, reserve: false };
+  const zones = state.deploymentZones.map(zone => ({ ...zone, player: null }));
+  const withRuins = (q: number, r: number) => ({
+    ...state, units: [leader, pending], deploymentZones: zones, whirlwinds: [],
+    terrain: new Map(hexesOfHexson({ q, r }).map(h => [hexKey(h), { type: 'ruins' as const, coverBonus: 0 }])),
+  });
+  const upper = withRuins(14, -7);
+  const lower = withRuins(6, 5);
+  const swapped = { ...upper, units: [
+    { ...leader, player: 'player2' as const }, { ...pending, player: 'player1' as const },
+  ] };
+  if (deploymentZoneScore(upper, 'player1', 'west') <= deploymentZoneScore(upper, 'player1', 'east') ||
+      deploymentZoneScore(lower, 'player1', 'east') <= deploymentZoneScore(lower, 'player1', 'west') ||
+      deploymentZoneScore(upper, 'player1', 'west') !== deploymentZoneScore(swapped, 'player2', 'west'))
+    throw new Error('Сторону нужно выбирать по укрытиям независимо от номера игрока');
+
+  const board = { ...upper, deploymentZones: zones.map(zone => ({
+    ...zone, player: zone.id === 'west' ? 'player1' as const : 'player2' as const,
+  })) };
+  const placed = { ...leader, position: { q: 15, r: -12 }, movement: 3 };
+  const fast = leaderPositionScore(board, placed);
+  if (!(fast > leaderPositionScore(board, { ...placed, movement: 1 })) ||
+      !(fast > leaderPositionScore(board, { ...placed, canStep: false, canRun: false })) ||
+      !(fast > leaderPositionScore({ ...board, terrain: new Map() }, placed)) ||
+      leaderPositionScore(board, { ...placed, isLeader: false }) !== 0)
+    throw new Error('Бонус выхода в укрытие должен учитывать подвижность лидера и ландшафт');
+  const hidden = { ...board, units: [leader, { ...pending, position: placed.position }] };
+  if (leaderPositionScore(hidden, placed) !== fast)
+    throw new Error('Скрытые координаты стрелка не должны влиять на оценку');
+}
 // Смена преимущества по потерям даёт 6 разницы, гибель лидера — ещё 4.
 const close = { ...state, stats: {
   player1: { ...state.stats.player1, lossesPoints: 10, leaderAlive: true },
