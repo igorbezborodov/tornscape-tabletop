@@ -1,4 +1,6 @@
-import { hasWalkingArmor } from '../lib/abilities';
+import { unitInPoorVisibilityZone } from '../store/gameStore';
+import { effectOperationsFor, poolBonusFromOperations } from '../lib/effectRuntime';
+import { hasAbility, hasOculars, hasWalkingArmor } from '../lib/abilities';
 import { DIE_FACES } from '../lib/dice';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
 import type { GameState } from '../store/gameStore';
@@ -61,18 +63,64 @@ export const pool = (type: DieType, count: number, agility = 0): Roll[] => {
   return rolls;
 };
 
+// При плохой видимости успешные красные кубики после Ловкости
+// перебрасываются один раз. Неуспехи остаются на столе.
+const obscuredPools = new Map<string, Roll[]>();
+const redPool = (attack: number, agility: number, poor: boolean) => {
+  if (!poor) return pool('attack', attack, agility);
+  const key = attack + '/' + agility;
+  let outcomes = obscuredPools.get(key);
+  if (!outcomes) {
+    outcomes = pool('attack', attack, agility).flatMap(first =>
+      pool('attack', first.normal + first.critical).map(r => ({ ...r, p: first.p * r.p })));
+    obscuredPools.set(key, outcomes);
+  }
+  return outcomes;
+};
+
+export const attackModifiers = (actor: Unit, target: Unit, tile: ActionTile) =>
+  poolBonusFromOperations(effectOperationsFor(actor.effects, {
+    trigger: 'onAttackRoll', attackKind: tile.kind === 'meleeAttack' ? 'melee' : 'ranged',
+    damageType: tile.damageType ?? 'physical', ether: Boolean(tile.ether), range: tile.range,
+    targetKeywords: target.keywords ?? [], targetWounded: target.hp < target.maxHp,
+    targetStatuses: target.statuses, targetStateMarkers: target.stateMarkers,
+  }));
+
+const poorShot = (state: GameState, actor: Unit, target: Unit, tile: ActionTile) =>
+  tile.kind === 'rangedAttack' && !tile.area && !hasOculars(actor) &&
+  (unitInPoorVisibilityZone(state, actor) || unitInPoorVisibilityZone(state, target));
+
+export const effectHitChance = (state: GameState, actor: Unit, target: Unit, tile: ActionTile) => {
+  if (target.damageImmunities?.includes(tile.damageType ?? 'physical')) return 0;
+  const mods = attackModifiers(actor, target, tile);
+  const count = (tile.pool?.attack ?? 0) + mods.attack + (tile.kind === 'rangedAttack'
+    ? actor.rangedAttackBonus ?? 0 : actor.meleeAttackBonus ?? 0);
+  const agility = (tile.pool?.agility ?? 0) + mods.agility + (actor.equipmentBonuses?.attackAgility ?? 0);
+  return redPool(count, agility, poorShot(state, actor, target, tile))
+    .reduce((sum, r) => sum + (r.normal + r.critical ? r.p : 0), 0);
+};
+
 const cache = new Map<string, DamageLaw>();
 /** Базовый бросок без добровольных эффектов и затрат кристаллов. Дальность проверяет вызывающий код. */
 export const damageLaw = (state: GameState, actor: Unit, target: Unit, tile: ActionTile): DamageLaw => {
   const bonus = tile.kind === 'rangedAttack' ? actor.rangedAttackBonus : actor.meleeAttackBonus;
-  const attack = (tile.pool?.attack ?? 0) + (bonus ?? 0);
+  if (tile.poisonCloud && !tile.damage) {
+    if (hasAbility(target, 'ЗАЩИТНАЯ МАСКА')) return miss;
+    const chance = effectHitChance(state, actor, target, tile);
+    const law = Array<number>(tile.poisonCloud + 1).fill(0);
+    law[0] = 1 - chance;
+    law[tile.poisonCloud] = chance;
+    return law;
+  }
+  const mods = actor.effects?.length ? attackModifiers(actor, target, tile) : null;
+  const attack = (tile.pool?.attack ?? 0) + (bonus ?? 0) + (mods?.attack ?? 0);
   const damage = tile.damage ?? 0;
   if (attack <= 0 || damage <= 0) return miss;
-  const mastery = tile.pool?.mastery ?? 0;
-  const agility = (tile.pool?.agility ?? 0) + (actor.equipmentBonuses?.attackAgility ?? 0);
+  const mastery = (tile.pool?.mastery ?? 0) + (mods?.mastery ?? 0);
+  const agility = (tile.pool?.agility ?? 0) + (mods?.agility ?? 0) + (actor.equipmentBonuses?.attackAgility ?? 0);
   const shield = defenseDiceForArc(target, defenseArcFor(target, actor, state.hexsonCenters)) +
     (target.defenseBonus ?? 0) + (target.equipmentBonuses?.defenseVsType?.[tile.damageType ?? 'physical'] ?? 0);
-  return rollDamageLaw(target, tile, attack, mastery, agility, shield);
+  return rollDamageLaw(target, tile, attack, mastery, agility, shield, poorShot(state, actor, target, tile));
 };
 
 // У Карты Бога нет атакующей миниатюры, её снаряжения и направления удара.
@@ -82,7 +130,7 @@ export const cardDamageLaw = (target: Unit, tile: ActionTile, shield: number): D
 };
 
 const rollDamageLaw = (target: Unit, tile: ActionTile, attack: number, mastery: number,
-  agility: number, shield: number): DamageLaw => {
+  agility: number, shield: number, poor = false): DamageLaw => {
   const damage = tile.damage ?? 0;
   const bound = target.statuses.includes('entangled');
   const piercing = target.ignoreArmorRules || target.ignoreArmorPiercing ? 0 :
@@ -91,12 +139,12 @@ const rollDamageLaw = (target: Unit, tile: ActionTile, attack: number, mastery: 
   const defense = evade || shield <= 0 ? 0 : Math.max(1, shield - piercing);
   const dodge = bound ? 0 : target.defensePool.agility;
   const armored = Boolean(target.technique && damage === 1);
-  const key = [attack, mastery, agility, damage, defense, dodge, evade, armored, tile.relic, tile.cleave].join('/');
+  const key = [attack, mastery, agility, damage, defense, dodge, evade, armored, poor, tile.relic, tile.cleave].join('/');
   const cached = cache.get(key);
   if (cached) return cached;
   const law: number[] = [0];
   const blocks = evade ? pool('agility', dodge) : pool('defense', defense, dodge);
-  for (const a of pool('attack', attack, agility)) {
+  for (const a of redPool(attack, agility, poor)) {
     for (const extra of pool('attack', tile.cleave ? a.critical : 0)) {
       for (const b of blocks) {
         const crit = a.critical + extra.critical;

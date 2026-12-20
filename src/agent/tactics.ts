@@ -1,5 +1,5 @@
 import {
-  MAX_TURNS, attackZone, canSeeInState, autoMovePathFor, canPerformFreeAttack, counterOptionsFor, freeAttackChoicesFor,
+  MAX_TURNS, masterOfTricksBonus, officerCandidatesFor, autoActivationCompanionsFor, rushFollowUpTiles, attackZone, canSeeInState, autoMovePathFor, canPerformFreeAttack, counterOptionsFor, freeAttackChoicesFor,
   godCardTargetCandidates, godCardCost, specialActionAvailable, type GameState,
 } from '../store/gameStore';
 import {
@@ -14,7 +14,7 @@ import {
 } from '../lib/footprint';
 import { damageLaw, combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
 import { attackLaw, activationBudget, replyLaw, enemyThreat, expectedDamageOf } from './sequence';
-import { flightLevel, highPlatformLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
+import { officerKeywords, flightLevel, highPlatformLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
 import { scoreMatch } from '../lib/scenarios';
 import type { ActionTile, GodCardInput, HexCoord, PlayerId, Unit } from '../types/game';
 
@@ -296,6 +296,30 @@ type FieldCell = {
 // Ленивый расчёт только для рассматриваемых клеток. После смены состояния
 // маршруты, угрозы и доступные атаки вычисляются заново.
 const fields = new WeakMap<GameState, Map<Unit, Map<string, FieldCell>>>();
+// Сохраняем хотя бы один свободный выход для ещё не активированного лидера.
+const escapeCells = new WeakMap<GameState, Map<PlayerId, ReturnType<typeof unitFootprint>[]>>();
+export const blocksLeaderExit = (state: GameState, moved: Unit) => {
+  if (moved.isLeader || moved.isItem) return false;
+  const leader = state.units.find(u => u.player === moved.player && u.isLeader && alive(u) && !u.activated);
+  if (!leader || leader.canStep === false || hexDistance(leader.position, moved.position) > 8) return false;
+  let board = escapeCells.get(state);
+  if (!board) escapeCells.set(state, board = new Map());
+  let exits = board.get(leader.player);
+  if (!exits) {
+    const route = movementProfile(state, leader);
+    const cells = route.step === 'hexson' ? hexsonNeighbors(leader.position) : hexNeighbors(leader.position);
+    const occupied = state.units.filter(u => u !== leader && alive(u) && !u.isItem)
+      .map(u => unitFootprint(u, state.hexsonCenters));
+    exits = cells.filter(h => route.isAnchor(h) && route.canStop(h) &&
+      !footprintHazardContacts(state, leader, h).length)
+      .map(position => unitFootprint({ ...leader, position }, state.hexsonCenters))
+      .filter(fp => !occupied.some(other => footprintsOverlap(fp, other)) &&
+        !state.whirlwinds.some(w => fp.hexsons.some(h => hexKey(h) === hexKey(w.position))));
+    board.set(leader.player, exits);
+  }
+  return exits.length > 0 && exits.every(fp => footprintsOverlap(fp, unitFootprint(moved, state.hexsonCenters)));
+};
+
 export const fieldCell = (state: GameState, actor: Unit, to: HexCoord): FieldCell => {
   let units = fields.get(state);
   if (!units) fields.set(state, units = new Map());
@@ -328,7 +352,18 @@ export const fieldCell = (state: GameState, actor: Unit, to: HexCoord): FieldCel
   const trap = threat > 0 && actor.canStep ? Math.max(0, 3 - exits) * 0.45 : 0;
   const focus = Math.min(2, Math.max(0, attackers - 1) * threat / Math.max(1, actor.hp));
   const premium = lethal ? lossPremium(actor, lethal, casualtySwing(state, actor)) : 0;
-  const score = nextAttack * 0.65 + escortValue(state, moved) - weight * (trap + focus + premium + salvoRisk(state, moved));
+  let carry = 0;
+  if (actor.isLeader && state.turn < MAX_TURNS && state.units.some(u => u.player !== actor.player && alive(u) && u.activated)) {
+    // Уже походивший стрелок может открыть следующий ход до отхода лидера.
+    let firstShot = 0;
+    for (const foe of state.units) {
+      if (!foe.activated || !alive(foe) || foe.player === actor.player || foe.isItem) continue;
+      const hit = forecast(replyLaw(state, { ...foe, activated: false, timeMarkers: 0 }, moved), moved.hp);
+      firstShot = Math.max(firstShot, hit.kill);
+    }
+    if (firstShot) carry = firstShot * (1 - initiativeChance(state, actor.player)) * (3 + finishValue(state, actor));
+  }
+  const score = nextAttack * 0.65 + escortValue(state, moved) - (blocksLeaderExit(state, moved) ? 2 : 0) - weight * (trap + focus + premium + carry + salvoRisk(state, moved));
   const cell = { threat, attackers, exits, nextAttack, score };
   cells.set(key, cell);
   return cell;
@@ -635,7 +670,11 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
     const counterBattery = shooters.size && !target.activated && artillery(target) ?
       (assault?.gun === target ? 2 + 5 * assault.kill :
         leader && enemyThreat(state, target, leader) > 0 ? 2 : 0.75) : 0;
-    const pressure = counterBattery + (formation === 'ranged' && shooter && !target.activated ? 2 :
+    // Слабому лидеру за линией стрелков (в т.ч. Ангельн и Приорат)
+    // опасен даже один залп. Подавляем только реально достижимую батарею.
+    const saveLeader = counterBattery && leader && leader.hp <= 6 ?
+      forecast(replyLaw(state, target, leader), leader.hp).kill * (2 + 5 * killChance) : 0;
+    const pressure = saveLeader + counterBattery + (formation === 'ranged' && shooter && !target.activated ? 2 :
       formation === 'assault' && interceptor === target ? 2 : 0);
     const carrier = state.scenarioMarkers.some(marker => marker.carrierUnitId === target.id);
     priority.set(target, pressure + (interceptor === target ? urgency : 0) + (shooter ? 3 : 0) +
@@ -914,14 +953,16 @@ const activationOptions = (state: GameState, unit: Unit, enemies: Unit[], allowS
     }
   }
   for (const move of actions) {
-    if (move.kind !== 'step' && move.kind !== 'run') continue;
+    if (move.kind !== 'step' && move.kind !== 'run' && move.kind !== 'rush') continue;
     if ((declared && declared !== move.id) || !checkActionLegality(actor, move, usage).allowed) continue;
     const after = { ...actor, timeMarkers: actor.timeMarkers - move.timeCost };
     const terrain = state.terrain.get(hexKey(actor.position));
-    const range = (move.kind === 'run' ? effectiveRunMovement(actor, terrain) :
+    const range = (move.kind === 'rush' ? move.range : move.kind === 'run' ? effectiveRunMovement(actor, terrain) :
       effectiveMovement(actor, terrain)) - (usage.rotationCost ?? 0);
     const used = { ...usage, timeSpent: usage.timeSpent + move.timeCost, actionIds: [...usage.actionIds, move.id] };
-    const follow = usable.filter(tile => checkActionLegality(after, tile, used).allowed &&
+    const subsequent = move.kind === 'rush' ? rushFollowUpTiles(actor, move)
+      .filter(t => t.kind === 'meleeAttack' || t.kind === 'rangedAttack') : usable;
+    const follow = subsequent.filter(tile => checkActionLegality(after, tile, used).allowed &&
       (tile.kind === 'special' || enemies.some(enemy => {
         if (best.get(enemy.id)?.tileId === tile.id) return false;
         if (actor.size !== 'infantry' || enemy.size !== 'infantry') return true;
@@ -937,34 +978,63 @@ const activationOptions = (state: GameState, unit: Unit, enemies: Unit[], allowS
     for (const to of cells) {
       const moved = { ...after, position: to };
       if (state.terrain.size && footprintHazardContacts(state, actor, to).length) continue;
-      for (const tile of follow) consider(moved, tile, { id: move.id, to, range });
+      for (const tile of follow) {
+        if (tile.kind === 'rangedAttack' && !tile.assault &&
+            enemies.some(e => unitsAdjacent(moved, e, state.hexsonCenters))) continue;
+        consider(moved, tile, { id: move.id, to, range });
+      }
     }
   }
   return [...best.values()];
 };
 
-/** Худшая пара разных активаций. При выбывании одного врага другой
- * может занять его место. Одинаковую конечную клетку дважды не занимаем. */
+// При равенстве бросают заново. Из дополнительных кубиков оставляют три лучших.
+export const initiativeChance = (state: GameState, player: PlayerId) => {
+  const tricks = masterOfTricksBonus(state.units);
+  const dice = (p: PlayerId) => 3 + tricks[p] + (state.initiativeBonus[p] ?? 0);
+  const rank = (r: ReturnType<typeof pool>[number]) =>
+    4 * Math.min(3, r.critical) + Math.min(Math.max(0, 3 - r.critical), r.normal);
+  let win = 0;
+  let loss = 0;
+  for (const a of pool('attack', dice(player))) for (const b of pool('attack', dice(other(player)))) {
+    if (rank(a) > rank(b)) win += a.p * b.p;
+    if (rank(a) < rank(b)) loss += a.p * b.p;
+  }
+  return win + loss ? win / (win + loss) : 0.5;
+};
+
+// Одну конечную позицию нельзя одновременно отдать двум атакующим.
+const compatible = (state: GameState, a: Strike, b: Strike) => a.actor.id !== b.actor.id && (
+  !a.move || !b.move || !footprintsOverlap(
+    unitFootprint({ ...a.actor, position: a.move.to }, state.hexsonCenters),
+    unitFootprint({ ...b.actor, position: b.move.to }, state.hexsonCenters)));
+
 export const leaderDanger = (state: GameState, leader: Unit) => {
   const candidates = state.units.filter(enemy => enemy.player !== leader.player &&
     alive(enemy) && !enemy.activated && !enemy.isItem && enemyThreat(state, enemy, leader) > 0);
   if (candidates.length < 2) return null;
   const hits = candidates.flatMap(enemy => activationOptions(state, enemy, [leader], false));
-  const lines: { first: Strike; second?: Strike; law: DamageLaw }[] = [];
+  const lines: { actors: Unit[]; law: DamageLaw }[] = [];
   for (const [i, first] of hits.entries()) {
-    lines.push({ first, law: first.law! });
-    for (const second of hits.slice(i + 1)) {
-      if (first.move && second.move && footprintsOverlap(
-        unitFootprint({ ...first.actor, position: first.move.to }, state.hexsonCenters),
-        unitFootprint({ ...second.actor, position: second.move.to }, state.hexsonCenters))) continue;
-      lines.push({ first, second, law: combineDamage(first.law!, second.law!) });
+    lines.push({ actors: [first.actor], law: first.law! });
+    for (let j = i + 1; j < hits.length; j++) {
+      const second = hits[j]!;
+      if (!compatible(state, first, second)) continue;
+      const pair = combineDamage(first.law!, second.law!);
+      lines.push({ actors: [first.actor, second.actor], law: pair });
+      for (let k = j + 1; k < hits.length; k++) {
+        const third = hits[k]!;
+        if (compatible(state, first, third) && compatible(state, second, third)) {
+          lines.push({ actors: [first.actor, second.actor, third.actor], law: combineDamage(pair, third.law!) });
+        }
+      }
     }
   }
-  if (!lines.some(line => line.second)) return null;
+  if (!lines.some(line => line.actors.length >= 2)) return null;
   const risk = (hp: number, removed?: Unit) => {
     let worst = 0;
     for (const line of lines) {
-      if (removed && (line.first.actor === removed || line.second?.actor === removed)) continue;
+      if (removed && line.actors.some(u => u.id === removed.id)) continue;
       worst = Math.max(worst, forecast(line.law, hp).kill);
     }
     return worst;
@@ -1214,10 +1284,17 @@ const planGuard = (state: GameState, player: PlayerId): GuardMove | null => {
   const incoming = (board: GameState, target: Unit, foes: Unit[]) =>
     foes.flatMap(u => activationOptions(board, u, [target], false));
   const hits = incoming(state, leader, threats);
+  const score = scoreMatch(state.scenario, state.stats);
+  const protectLead = state.turn >= MAX_TURNS - 2 && score[player] > score[other(player)];
   const danger = (attacks: Strike[]) => {
-    const law = attacks.reduce((sum, hit) => combineDamage(sum, hit.law ?? miss), miss);
+    const sequence: Strike[] = [];
+    for (const hit of [...attacks].sort((a, b) => b.damage - a.damage)) {
+      if (sequence.every(earlier => compatible(state, earlier, hit))) sequence.push(hit);
+      if (sequence.length === 3) break;
+    }
+    const law = sequence.reduce((sum, hit) => combineDamage(sum, hit.law ?? miss), miss);
     const { kill, dealt } = forecast(law, leader.hp);
-    return dealt + kill * (6 + finishValue(state, leader));
+    return dealt + kill * ((protectLead ? 10 : 6) + finishValue(state, leader));
   };
   const before = danger(hits);
   if (before < 1.5) return null;
@@ -1270,7 +1347,7 @@ const planGuard = (state: GameState, player: PlayerId): GuardMove | null => {
       const moved = { ...unit, position: to };
       const footprint = unitFootprint(moved, state.hexsonCenters);
       const blocks = footprint.hexes.some(hex => lanes.has(hexKey(hex)));
-      if (!retreat && !blocks && !screen) continue;
+      if (!retreat && ((!blocks && !screen) || blocksLeaderExit(state, moved))) continue;
       if (footprintHazardContacts(state, actor, to).length ||
           footprint.hexes.some(hex => state.whirlwinds.some(v => hexKey(v.position) === hexKey(hex))) ||
           state.units.some(u => u !== unit && alive(u) && !u.isItem &&
@@ -1303,4 +1380,81 @@ export const leaderGuard = (state: GameState, player: PlayerId) => {
   if (!plans) guards.set(state, plans = new Map());
   if (!plans.has(player)) plans.set(player, planGuard(state, player));
   return plans.get(player)!;
+};
+
+
+// Бонус за построение применяется и при выставлении бойца после офицера,
+// и при обратном порядке. Во время движения готовим также следующий ход.
+const isOfficer = (u: Unit) => officerKeywords(u.abilities).length > 0;
+const autoOfficer = (u: Unit) => hasAbility(u, 'БОЕВОЙ ВОЖАК') || hasAbility(u, 'ТЕНЬ ШАКТАНА') ||
+  hasAbility(u, 'ЗА ТОЛЕРО') || /ШАКТАН/i.test(u.name) ||
+  u.abilities?.some(a => /ОПТИЧЕСКИЙ МАНИПУЛЯТОР/i.test(a.name));
+
+export const formationValue = (state: GameState, moved: Unit) => {
+  if (moved.isItem) return 0;
+  const officers = state.units.filter(u => u.player === moved.player &&
+    (u.id === moved.id || alive(u)) && (isOfficer(u) || autoOfficer(u)));
+  if (!officers.length) return 0;
+  const board = { ...state, units: state.units.map(u => {
+    const placed = u.id === moved.id ? moved : u;
+    return placed.player === moved.player && placed.activated ? { ...placed, activated: false } : placed;
+  }) };
+  let best = 0;
+  for (const u of officers) {
+    const officer = u.id === moved.id ? moved : u;
+    const members = isOfficer(officer) ? officerCandidatesFor(board, officer) : autoActivationCompanionsFor(board, officer);
+    if (u.id !== moved.id && !members.some(v => v.id === moved.id)) continue;
+    const limit = isOfficer(officer) ? 2 : members.length;
+    const available = u.id === moved.id ? Math.min(limit, members.length) : Number(members.length <= limit);
+    best = Math.max(best, available * 1.4);
+  }
+  return best;
+};
+
+type OfficerPlan = { ids: string[]; value: number };
+const officersByBoard = new WeakMap<GameState, Map<string, OfficerPlan>>();
+export const officerPlan = (state: GameState, officer: Unit): OfficerPlan => {
+  const empty: OfficerPlan = { ids: [], value: 0 };
+  if (state.pendingActivationGroupId || officer.activated || !alive(officer)) return empty;
+  let cache = officersByBoard.get(state);
+  if (!cache) officersByBoard.set(state, cache = new Map());
+  const cached = cache.get(officer.id);
+  if (cached) return cached;
+  const selectable = isOfficer(officer);
+  const candidates = selectable ? officerCandidatesFor(state, officer) : autoActivationCompanionsFor(state, officer);
+  if (!candidates.length) return empty;
+  const foes = state.units.filter(u => u.player !== officer.player && alive(u) && !u.isItem);
+  const plans = [officer, ...candidates].map(unit => ({
+    unit, hits: activationOptions(state, unit, foes, false),
+  }));
+  const main = plans[0]!;
+  // Сравниваем индивидуальную и совместную вероятность добивания.
+  // В одной группе между союзниками нет обычной активации соперника.
+  let best = empty;
+  const evaluate = (members: typeof plans) => {
+    const group = [main, ...members];
+    let lethal = 0;
+    for (const target of foes) {
+      const shots: Strike[] = [];
+      for (const item of group) {
+        const hit = item.hits.find(h => h.target.id === target.id);
+        if (hit && shots.every(s => compatible(state, s, hit))) shots.push(hit);
+      }
+      if (shots.length < 2) continue;
+      const law = shots.reduce((sum, h) => combineDamage(sum, h.law!), miss);
+      const single = Math.max(...shots.map(h => forecast(h.law!, target.hp).kill));
+      lethal = Math.max(lethal, (forecast(law, target.hp).kill - single) *
+        (6 + finishValue(state, target) + (target.activated ? 0 : 3)));
+    }
+    const value = members.reduce((total, m) => total + Math.max(0.35,
+      ...m.hits.map(hit => Math.min(4, shotValue(hit.target, hit.law!) - (hit.risk ?? 0)))), lethal);
+    if (value > best.value) best = { ids: members.map(m => m.unit.id), value };
+  };
+  if (!selectable) evaluate(plans.slice(1));
+  else for (let i = 1; i < plans.length; i++) {
+    evaluate([plans[i]!]);
+    for (let j = i + 1; j < plans.length; j++) evaluate([plans[i]!, plans[j]!]);
+  }
+  cache.set(officer.id, best);
+  return best;
 };

@@ -4,6 +4,9 @@ import { reachableAnchors, unitFootprint, footprintsOverlap } from '../lib/footp
 import { effectiveMovement, effectiveRunMovement } from '../lib/stateMarkers';
 import { footprintHazardContacts, movementProfile, unitInWhirlwind } from '../lib/movementRules';
 import type { PlayerId, Unit } from '../types/game';
+import { replyLaw } from './sequence';
+import { combineDamage, forecast, miss } from './odds';
+import { blocksLeaderExit } from './tactics';
 import { deploymentPlacements } from './legal';
 
 type Front = GameState['deploymentZones'][number];
@@ -43,7 +46,15 @@ const leaderEvaluator = (state: GameState, leader: Unit, front: Front) => {
     const step = placed.canStep === false ? 0 : effectiveMovement(placed, terrain);
     const run = placed.canRun === false ? 0 : effectiveRunMovement(placed, terrain);
     const hidden = shelter(placed);
-    if (!step && !run) return 2 * hidden;
+    // В первой волне учитываем только выставленных стрелков. Три образца
+    // позиции ещё не выставленного орудия не означают три выстрела.
+    const salvo = shooters.filter(u => u.deployed).reduce((law, u) => {
+      const tiles = u.attackTiles.filter(t => t.kind === 'rangedAttack' && !t.reaction);
+      return combineDamage(law, replyLaw(state, { ...u, attackTiles: tiles }, placed));
+    }, miss);
+    const lethal = forecast(salvo, placed.hp).kill;
+    const exposure = lethal * 3;
+    if (!step && !run) return 2 * hidden - exposure;
     const route = movementProfile(state, placed);
     const safe = (hex: Unit['position']) => !footprintHazardContacts(state, placed, hex).length &&
       !unitInWhirlwind(state, { ...placed, position: hex });
@@ -54,20 +65,24 @@ const leaderEvaluator = (state: GameState, leader: Unit, front: Front) => {
         const footprint = unitFootprint({ ...placed, position: h }, state.hexsonCenters);
         return !occupied.some(other => footprintsOverlap(footprint, other));
       });
-    if (!options.length) return 1.5 * hidden - 2;
+    if (!options.length) return 1.5 * hidden - 2 - exposure;
     const origin = depth(placed);
     let forward = false;
     let retreat = false;
     let protectedExit = 0;
+    let sheltered = 0;
     for (const position of options) {
       const moved = { ...placed, position };
       const distance = depth(moved);
       if (distance < origin) forward = true;
       if (distance > origin) retreat = true;
-      protectedExit = Math.max(protectedExit, shelter(moved));
+      const protection = shelter(moved);
+      if (protection > 0) sheltered++;
+      protectedExit = Math.max(protectedExit, protection);
     }
     const slow = step < 3 && route.step === 'hex';
-    return hidden * (slow ? 1.8 : 1.2) + protectedExit * (step ? 0.9 : 0.45) -
+    const reliability = Math.min(1, sheltered / 3) * (1 - lethal);
+    return hidden * (slow ? 1.8 : 1.2) + protectedExit * reliability * (step ? 0.55 : 0.25) - exposure -
       (forward ? 0 : slow ? 1.4 : 0.65) - (retreat ? 0 : 0.35);
   };
 };
@@ -75,7 +90,8 @@ const leaderEvaluator = (state: GameState, leader: Unit, front: Front) => {
 const evaluations = new WeakMap<GameState, Map<string, ReturnType<typeof leaderEvaluator>>>();
 export const leaderPositionScore = (state: GameState, placed: Unit) => {
   const front = state.deploymentZones.find(z => z.player && z.player !== placed.player);
-  if (!placed.isLeader || !front?.hexsons.length) return 0;
+  if (!placed.isLeader) return blocksLeaderExit(state, placed) ? -2 : 0;
+  if (!front?.hexsons.length) return 0;
   let cache = evaluations.get(state);
   if (!cache) evaluations.set(state, cache = new Map());
   let score = cache.get(placed.id);

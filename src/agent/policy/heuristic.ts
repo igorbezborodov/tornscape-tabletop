@@ -1,3 +1,6 @@
+import { effectValue, indirect, rushAt, rushScore, smokeValue } from '../indirect';
+import { attackLaw } from '../sequence';
+import { cardPlanScore, cardTargetValue } from '../cardPlan';
 import { chainLightningScore } from '../chainLightning';
 import {
   MAX_TURNS,
@@ -73,7 +76,7 @@ import {
   supportCardValue,
   synergyScore,
   threatAt,
-  tradeValue,
+  formationValue, officerPlan, tradeValue,
   positionRisk,
   casualtySwing,
   lossWeightFor,
@@ -1647,6 +1650,13 @@ const scoreAction = (
   if (!tile) return 0;
   if (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') {
     const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+    if (indirect(tile)) {
+      const best = Math.max(0, ...enemiesOf(state, player).map(target => {
+        const direct = tile.damage ? forecast(attackLaw(state, unit, target, tile), target.hp).dealt : 0;
+        return effectValue(state, unit, target, tile) + direct;
+      }));
+      return best > 0 ? 3 + best * 1.5 : -3;
+    }
     const canHitEnemy = enemiesOf(state, player).some(
       enemy =>
         attackDistance(unit, enemy, state.hexsonCenters, kind) <= tile.range &&
@@ -1684,15 +1694,16 @@ const scoreAction = (
           ),
         )
       : 0;
-    if (closest <= 1) return tile.kind === 'rush' ? 5 : 1;
+    if (tile.kind === 'rush') return rushScore(state, unit, tile);
+    if (closest <= 1) return 1;
     const reach =
-      tile.kind === 'rush' || tile.kind === 'leap'
+      tile.kind === 'leap'
         ? Math.max(1, tile.range)
         : Math.max(2, unit.runMovement ?? unit.movement * 2);
     if (closest > reach) {
-      return tile.kind === 'run' ? 5 : tile.kind === 'rush' ? 4 : 2;
+      return tile.kind === 'run' ? 5 : 2;
     }
-    return tile.kind === 'step' ? 4 : tile.kind === 'rush' ? 5 : 3;
+    return tile.kind === 'step' ? 4 : 3;
   }
   if (tile.kind === 'special') {
     return scoreSpecialAction(state, player, unit, tile);
@@ -1791,6 +1802,12 @@ const scoreTarget = (
   const target = unitById(state, targetId);
   if (!attacker || !target) return 0;
   if (target.player === attacker.player) return -8;
+  const actionId = state.activation?.selectedActionId;
+  const action = actionId ? tileFor(state, attacker, actionId) : undefined;
+  if (action && indirect(action)) {
+    const direct = action.damage ? forecast(attackLaw(state, attacker, target, action), target.hp).dealt : 0;
+    return (direct + effectValue(state, attacker, target, action)) * 3;
+  }
   const plan = battlePlanFor(state, attacker.player);
   const planBonus =
     plan.targetPriority === 'leader' && target.isLeader
@@ -2984,6 +3001,8 @@ const scoreGodCardTarget = (
     typeof prompt.payload?.pendingSlug === 'string'
       ? prompt.payload.pendingSlug
       : null;
+  const spell = slug && cardTargetValue(state, prompt.player, slug, target);
+  if (typeof spell === 'number') return spell;
   if (slug && ['healing', 'recovery', 'inspiration', 'accuracy', 'acceleration'].includes(slug)) {
     const benefit = supportTargetValue(state, slug, target);
     return benefit > 0 ? 2 + benefit : -2;
@@ -3452,7 +3471,8 @@ const scoreCommandBase = (
   switch (command.type) {
     case 'beginActivation': {
       const unit = unitById(state, command.unitId);
-      return unit ? scoreActivation(state, player, unit, priors) : 0;
+      return unit ? scoreActivation(state, player, unit, priors) +
+        Math.min(12, officerPlan(state, unit).value * 1.5) : 0;
     }
     case 'activateFromReserve': {
       const unit = unitById(state, command.unitId);
@@ -3466,14 +3486,18 @@ const scoreCommandBase = (
         ? highFlightSkipScore(state, player, unit)
         : -1000;
     }
-    case 'deployUnit':
-      return scoreDeployment(
+    case 'deployUnit': {
+      const unit = unitById(state, command.unitId);
+      const formation = unit ? formationValue(state, { ...unit, position: command.hex,
+        deployed: true, reserve: false, orientation: command.orientation ?? unit.orientation }) : 0;
+      return formation + scoreDeployment(
         state,
         player,
         command.unitId,
         command.hex,
         command.orientation,
       );
+    }
     case 'discardEquipment':
       return 0;
     case 'deployToReserve': {
@@ -3508,10 +3532,11 @@ const scoreCommandBase = (
       const unit = activation
         ? unitById(state, activation.unitId)
         : undefined;
-      return unit
-        ? positionScore(state, player, unit, command.to) +
-            pathRiskScore(state, unit, command.path)
-        : 0;
+      if (!unit) return 0;
+      const move = activation?.selectedActionId ? tileFor(state, unit, activation.selectedActionId) : undefined;
+      const follow = move?.kind === 'rush' ? rushAt(state, unit, move, command.to) : 0;
+      return positionScore(state, player, unit, command.to) + pathRiskScore(state, unit, command.path) +
+        formationValue(state, { ...unit, position: command.to }) + (follow > 0 ? 5 + follow * 2 : 0);
     }
     case 'rotateUnit': {
       const unit = unitById(state, command.unitId);
@@ -3611,10 +3636,18 @@ const scoreCommandBase = (
           },
         );
       }
+      if (prompt.kind === 'officer' && state.pendingOfficerActivation) {
+        const ask = state.pendingOfficerActivation;
+        const officer = unitById(state, ask.unitId);
+        const wanted = officer ? officerPlan(state, officer).ids : [];
+        const pick = wanted.find(id => !ask.selectedIds.includes(id) && ask.candidates.some(c => c.id === id));
+        if (ask.selectedIds.length < 2 && pick && command.optionId === 'unit:' + pick) return 20;
+        return command.optionId === 'confirm' ? 10 : -1;
+      }
       if (prompt.kind === 'smokeCharge') {
         const [q, r] = command.optionId.split(',').map(Number);
         if (Number.isFinite(q) && Number.isFinite(r)) {
-          return 5 - nearestEnemyDistance(state, player, { q: q!, r: r! }) * 0.5;
+          return smokeValue(state, player, { q: q!, r: r! }, state.pendingSmokeCharge?.attackerId ?? '');
         }
         return 1;
       }
@@ -3715,7 +3748,11 @@ const scoreCommandBase = (
             Number.isFinite(q) &&
             Number.isFinite(r)
           ) {
-            return positionScore(state, player, unit, { q: q!, r: r! });
+            const to = { q: q!, r: r! };
+            const move = activation.selectedActionId ? tileFor(state, unit, activation.selectedActionId) : undefined;
+            const follow = move?.kind === 'rush' ? rushAt(state, unit, move, to) : 0;
+            return positionScore(state, player, unit, to) + formationValue(state, { ...unit, position: to }) +
+              (follow > 0 ? 5 + follow * 2 : 0);
           }
         }
         if (
@@ -3798,11 +3835,8 @@ const scoreCommandBase = (
           return command.optionId === 'pass' ? 1 : 0;
         }
         if (command.optionId.startsWith('card:')) {
-          return brugmarCardPlayScore(
-            state,
-            player,
-            command.optionId.slice('card:'.length),
-          );
+          const slug = command.optionId.slice('card:'.length);
+          return cardPlanScore(state, player, slug, brugmarCardPlayScore(state, player, slug));
         }
         return command.optionId === 'pass' ? 1 : 0;
       }

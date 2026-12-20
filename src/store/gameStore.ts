@@ -3581,7 +3581,7 @@ const nextDeployingPlayer = (units: Unit[], after: PlayerId): PlayerId | null =>
  * Если все выпавшие значения обоих игроков равны, они заново совершают бросок
  * трех Кубиков Атаки».
  */
-const masterOfTricksBonus = (
+export const masterOfTricksBonus = (
   units: Unit[],
 ): Record<PlayerId, number> => ({
   player1: units.some(
@@ -4796,7 +4796,7 @@ const recordJournalEvent = (
 };
 
 /** Зона Плохой Видимости: Гексон Вихря и Гексоны с дымом/облаком. */
-const unitInPoorVisibilityZone = (
+export const unitInPoorVisibilityZone = (
   state: GameState,
   unit: Unit,
 ): boolean => {
@@ -5317,7 +5317,7 @@ const activationGroupLabel = (unit: Unit | undefined): string =>
       : 'Связанная группа';
 
 /** Союзники, которых карточные правила тянут в общее окно Активации. */
-const autoActivationCompanionsFor = (
+export const autoActivationCompanionsFor = (
   state: GameState,
   unit: Unit,
 ): Unit[] => {
@@ -5388,7 +5388,7 @@ const autoActivationCompanionsFor = (
 };
 
 /** Союзники, которых «Офицер» может взять в совместную Активацию. */
-const officerCandidatesFor = (state: GameState, officer: Unit): Unit[] => {
+export const officerCandidatesFor = (state: GameState, officer: Unit): Unit[] => {
   const keywords = officerKeywords(officer.abilities);
   if (keywords.length === 0) return [];
   const officerHexson = hexsonOf(officer.position, state.hexsonCenters);
@@ -8126,7 +8126,7 @@ const placeSmokeCharge = (
 };
 
 /** Все Гексоны в пределах дальности атаки — для выбора «Дымового заряда». */
-const smokeChargeCandidates = (
+export const smokeChargeCandidates = (
   state: GameState,
   attacker: Unit,
   range: number,
@@ -31797,7 +31797,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // «Однозарядный»: заряд тратится, когда цель подтверждена и атака
     // действительно начинается. Ставить маркер раньше нельзя — он
     // блокирует собственный confirmAttack.
-    if (tile.oneShot) {
+    const spendCharge = () => {
+      if (!tile.oneShot) return;
       const currentUnits = get().units;
       const currentAttacker = currentUnits.find(
         item => item.id === attacker.id,
@@ -31815,9 +31816,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           });
         }
       }
-    }
+    };
 
     if (markerTarget) {
+      spendCharge();
       const markerName =
         markerTarget.kind === 'undead' ? 'Эфирная Нежить' : 'Связанный Маркер-Пленник';
       const attackDice = rollPool({
@@ -31850,7 +31852,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // может принять весь урон вместо маркера.
       if (damage > 0 && prisonerGuards(state, markerTarget).length) {
         set({
-          units: state.units.map(unit =>
+          units: get().units.map(unit =>
             unit.id === attacker.id
               ? {
                   ...unit,
@@ -31917,7 +31919,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         markers = markers.filter(marker => marker.id !== markerTarget.id);
       }
       set({
-        units: state.units.map(unit =>
+        units: get().units.map(unit =>
           unit.id === attacker.id
             ? {
                 ...unit,
@@ -32127,6 +32129,8 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const stage = state.pendingAttackStage;
     if (!stage) {
+      // Окна реакции могут повторно вызвать confirmAttack до броска.
+      spendCharge();
       const staged = beginStagedAttack(attackContext, target.name);
       const preview = stagedAttackPreview(staged);
       set({
@@ -41281,7 +41285,7 @@ const rushAttackMatches = (attack: ActionTile, wantedName: string): boolean => {
 };
 
 /** Атаки, которые «Яростный рывок» разрешает сразу после движения. */
-const rushFollowUpTiles = (
+export const rushFollowUpTiles = (
   unit: Unit,
   rushTile: ActionTile,
 ): ActionTile[] => {

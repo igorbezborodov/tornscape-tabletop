@@ -96,6 +96,10 @@ store.setState({
   whirlwinds: [],
   setupStage: 'complete',
   phase: 'activation',
+  godHand: { player1: [{
+    slug: 'word_of_war', name: 'Слово войны', faithCost: 0, domains: ['torgvar'],
+    tags: [], conditionText: 'Перед совершением Броска Кубиков Атаки', effectText: '',
+  }], player2: [] },
   currentPlayer: 'player1',
   activeUnitId: attacker.id,
   activation: {
@@ -123,6 +127,15 @@ const originalRandom = Math.random;
 Math.random = () => 0;
 store.getState().confirmAttack(target.id);
 store.getState().confirmAttack(target.id, { skipReactions: true });
+const windowState = store.getState();
+if (windowState.godReactionWindow?.timing !== 'preAttack' ||
+    windowState.units.find(u => u.id === attacker.id)?.stateMarkers.includes('discharged')) {
+  throw new Error('Заряд должен сохраняться до завершения окна Карт Богов');
+}
+windowState.passGodReactionWindow();
+if (!store.getState().pendingAttackStage) {
+  store.getState().confirmAttack(target.id, { skipReactions: true });
+}
 for (
   let step = 0;
   step < 60 && store.getState().pendingAttackStage;

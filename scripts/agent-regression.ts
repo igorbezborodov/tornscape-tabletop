@@ -44,6 +44,11 @@ const points = readArg('points', 200);
 if (args.includes('--factions') && (!tournament || !factionArg)) throw new Error('Укажите --tournament --factions all');
 const report = readStringArg('report', '');
 const baselinePath = readStringArg('baseline', '');
+// --mirror меняет армии местами, --reference запускает обе стороны на базовой политике.
+const mirror = args.includes('--mirror');
+const reference = args.includes('--reference');
+if (mirror && (!factionArg || !tournament)) throw Error('--mirror требует турнир фракций');
+if (reference && !baselinePath) throw Error('--reference требует --baseline');
 const games = tournament ? 2 * Math.max(1, Math.floor(readArg('pairs', 5))) :
   Math.max(1, readArg('games', 20));
 const baseSeed = readArg('seed', 1);
@@ -290,6 +295,7 @@ const run = async (matchup: Matchup, baseline?: typeof createHeuristicPolicy): P
         real.factionRoster(slug, points, seed + side + 1,
           scenarioFilter || 'meetingEngagement',
           (hazardFilter || 'none') as HazardTerrainChoice))) : null;
+      if (mirror && index % 2) armies?.reverse();
       Math.random = createSeededRandom(seed);
       useGameStore
         .getState()
@@ -304,6 +310,12 @@ const run = async (matchup: Matchup, baseline?: typeof createHeuristicPolicy): P
       const trace: string[] | null = index === traceGame ? [] : null;
       const bSide = aFirst ? 'player2' : 'player1';
       const leaders = useGameStore.getState().units.filter(u => u.isLeader);
+      const initial = useGameStore.getState();
+      const performanceByUnit = new Map(initial.units.map(u => [u.id, {
+        id: u.id, side: u.player, points: u.points, hp: u.hp, activations: 0,
+        damageTaken: 0, enemyDamageDuringActivation: 0, lostAt: 0, lastActor: '', lastAction: '',
+        actions: {} as Record<string, number>,
+      }]));
       const recent: unknown[] = [];
       const history: { turn: number; vp: number; material: number; recent: unknown[]; casualties: string[] }[] = [];
       const record = (board: ReturnType<typeof useGameStore.getState>) => {
@@ -321,7 +333,9 @@ const run = async (matchup: Matchup, baseline?: typeof createHeuristicPolicy): P
       record(useGameStore.getState());
       const start = performance.now();
       const runner = new AgentRunner({
-        policies: baseline ? { [bSide]: baseline(seed, undefined, 'hard', 'balanced') } : undefined,
+        policies: baseline ? {
+          ...(reference ? { [aFirst ? 'player1' : 'player2']: baseline(seed, undefined, 'hard', 'balanced') } : {}),
+          [bSide]: baseline(seed, undefined, 'hard', 'balanced') } : undefined,
         controllers: {
           player1: aFirst
             ? controller(matchup.a.difficulty, matchup.a.profile, seed)
@@ -334,6 +348,28 @@ const run = async (matchup: Matchup, baseline?: typeof createHeuristicPolicy): P
         onDecision: trace || report
           ? (decision, before) => {
               if (report) {
+                const after = useGameStore.getState();
+                const id = before.activation?.unitId ?? after.activation?.unitId;
+                const actor = id ? performanceByUnit.get(id) : undefined;
+                if (actor && !before.activation && after.activation) actor.activations++;
+                if (actor && decision.command.type === 'selectAction') {
+                  const key = decision.command.actionId;
+                  actor.actions[key] = (actor.actions[key] ?? 0) + 1;
+                }
+                if (before.units !== after.units) for (const u of after.units) {
+                  const row = performanceByUnit.get(u.id);
+                  if (!row) continue;
+                  const loss = Math.max(0, row.hp - Math.max(0, u.hp));
+                  if (actor && actor.side !== row.side) actor.enemyDamageDuringActivation += loss;
+                  row.damageTaken += loss;
+                  row.hp = u.hp;
+                  if (!row.lostAt && (u.dead || u.hp <= 0)) {
+                    row.lostAt = before.turn;
+                    row.lastActor = before.pendingAttackStage?.attackerId ?? id ?? '';
+                    row.lastAction = before.pendingAttackStage?.ctx.action.name ??
+                      before.activation?.selectedActionId ?? decision.command.type;
+                  }
+                }
                 recent.push({ actor: before.activation?.unitId, command: decision.command });
                 if (recent.length > 6) recent.shift();
                 record(useGameStore.getState());
@@ -372,7 +408,9 @@ const run = async (matchup: Matchup, baseline?: typeof createHeuristicPolicy): P
           .sort((a, b) => a.vpDelta - b.vpDelta || a.materialDelta - b.materialDelta);
         appendFileSync(report, JSON.stringify({
           matchup: matchup.name, scenario: state.scenario, baseline: baselinePath || matchup.b.difficulty,
-          armies: armies?.map(a => a.summary),
+          armies: armies?.map(a => a.summary), reference, mirror,
+          terrain: [...initial.terrain], units: [...performanceByUnit.values()],
+          hazard: hazardFilter || matchup.hazard || 'none',
           leaders: leaders.map(u => ({ id: u.id, side: u.player, name: u.name,
             lost: !state.units.some(v => v.id === u.id && v.hp > 0 && !v.dead) })),
           seed, aFirst, result, score: state.score, steps: outcome.steps,
