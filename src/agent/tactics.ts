@@ -445,12 +445,23 @@ export const combinedAssault = (state: GameState, leader: Unit) => {
 const spacing = (state: GameState, a: Unit, b: Unit) => minHexDistanceBetween(
   unitFootprint(a, state.hexsonCenters), unitFootprint(b, state.hexsonCenters));
 
-/** Не тянем лидера в тыл только из-за наличия мортиры в ростере.
- * До появления орудия на поле его дальность и сектор неизвестны.
- * После выставления учитываем совместное попадание и добивание. */
+/** При закрытой расстановке учитываем состав, а не координаты ещё не выставленных врагов. */
 export const deploymentSafety = (state: GameState, placed: Unit) => {
-  if (!state.units.some(u => u.player !== placed.player && alive(u) && !u.activated && artillery(u))) return 0;
-  return -salvoRisk(state, placed) - (placed.isLeader ? 7 * combinedAssault(state, placed).kill : 0);
+  const ready = state.units.some(u => u.player !== placed.player && !u.isItem && !u.dead && u.hp > 0 &&
+    !u.reserve && !u.activated && !u.flankReady && !u.ambushReady && artillery(u));
+  if (!ready) return 0;
+  const allies = state.units.filter(u => u.id !== placed.id && u.player === placed.player &&
+    !u.isItem && alive(u));
+  const guard = allies.find(u => u.isLeader);
+  const clustered = allies.some(u => spacing(state, u, placed) <= 1 &&
+    (u.isLeader || placed.isLeader || placed.points >= 30));
+  const zone = state.deploymentZones.find(z => z.player !== placed.player);
+  const depth = zone?.hexsons.length ? Math.min(...zone.hexsons.map(h => hexDistance(placed.position, h))) : 0;
+  const rear = placed.isLeader ? depth * 0.85 - 4 : 0;
+  const escort = guard && !placed.isLeader && placed.attackTiles.some(t => t.kind === 'meleeAttack') &&
+    spacing(state, guard, placed) === 2 ? 0.9 : 0;
+  return rear + escort - (clustered ? 2 : 0) - salvoRisk(state, placed) -
+    (placed.isLeader ? 7 * combinedAssault(state, placed).kill : 0);
 };
 
 /** Перестраиваем охрану при смене угрозы. Второй сопровождающий
