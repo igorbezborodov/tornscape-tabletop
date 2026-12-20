@@ -1,3 +1,4 @@
+import { chainLightningScore } from '../chainLightning';
 import {
   MAX_TURNS,
   ambushEntryHexes,
@@ -2268,6 +2269,11 @@ const scoreSpecialChoice = (
   payload: Record<string, unknown>,
 ): number => {
   if (optionId === 'skip') return 0;
+  if (state.pendingAbilityChoice?.id === 'chainTarget' &&
+      state.pendingGodAttack?.cardSlug === 'chain_lightning' &&
+      (payload.godChainStep === 1 || payload.godChainStep === 2)) {
+    return chainLightningScore(state, player, optionId, payload.godChainStep);
+  }
   const category = String(payload.category ?? '');
   const stage = String(payload.stage ?? '');
   if (category === 'mineExplosion') {
@@ -2969,6 +2975,9 @@ const scoreGodCardTarget = (
   prompt: AgentPrompt,
   targetId: string,
 ): number => {
+  if (prompt.payload?.pendingSlug === 'chain_lightning') {
+    return chainLightningScore(state, prompt.player, targetId, 0);
+  }
   const target = unitById(state, targetId);
   if (!target) return 0;
   const slug =

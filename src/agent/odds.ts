@@ -72,6 +72,18 @@ export const damageLaw = (state: GameState, actor: Unit, target: Unit, tile: Act
   const agility = (tile.pool?.agility ?? 0) + (actor.equipmentBonuses?.attackAgility ?? 0);
   const shield = defenseDiceForArc(target, defenseArcFor(target, actor, state.hexsonCenters)) +
     (target.defenseBonus ?? 0) + (target.equipmentBonuses?.defenseVsType?.[tile.damageType ?? 'physical'] ?? 0);
+  return rollDamageLaw(target, tile, attack, mastery, agility, shield);
+};
+
+// У Карты Бога нет атакующей миниатюры, её снаряжения и направления удара.
+export const cardDamageLaw = (target: Unit, tile: ActionTile, shield: number): DamageLaw => {
+  if (!tile.pool?.attack || !tile.damage || target.damageImmunities?.includes(tile.damageType ?? 'physical')) return miss;
+  return rollDamageLaw(target, tile, tile.pool.attack, tile.pool.mastery ?? 0, tile.pool.agility ?? 0, shield);
+};
+
+const rollDamageLaw = (target: Unit, tile: ActionTile, attack: number, mastery: number,
+  agility: number, shield: number): DamageLaw => {
+  const damage = tile.damage ?? 0;
   const bound = target.statuses.includes('entangled');
   const piercing = target.ignoreArmorRules || target.ignoreArmorPiercing ? 0 :
     Math.min(2, (tile.armorPiercing ?? 0) + Number(bound));

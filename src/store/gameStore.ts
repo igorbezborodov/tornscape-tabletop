@@ -9101,7 +9101,7 @@ const reactionEligibilityFor = (
 /** «Атака по Цепи»: ближайшая живая фигура любой стороны, включая пленников.
  * Исключается только предыдущее звено. Третья цель может совпасть с первой.
  */
-function nearestChainTargets(
+export function nearestChainTargets(
   state: GameState, previous: Unit, tile: ActionTile, includePrisoners = true,
 ): Unit[] {
   if (!tile.chain) return [];
@@ -9593,7 +9593,7 @@ function chooseChainRoute(
   return { route, second };
 }
 
-const chainLink = (tile: ActionTile, step: number): ActionTile => ({
+export const chainLink = (tile: ActionTile, step: number): ActionTile => ({
   ...tile,
   id: tile.id + '-chain-' + step,
   pool: tile.pool && { ...tile.pool, attack: Math.max(0, tile.pool.attack - step) },
@@ -10492,6 +10492,11 @@ const prisonerForTarget = (state: GameState, targetId: string) =>
   state.scenarioMarkers.find(marker =>
     livePrisoner(marker) && targetId === 'marker-unit-' + marker.id,
   );
+
+export const godCardVictim = (state: GameState, id: string, player: PlayerId) => {
+  const marker = prisonerForTarget(state, id);
+  return marker ? markerProxyUnit(marker, player) : state.units.find(u => u.id === id);
+};
 
 /** Одна миниатюра не может держать больше одного маркера. */
 const markerCarrierBusy = (marker: ScenarioMarker, unitId: string): boolean =>
@@ -12071,7 +12076,7 @@ const openAreaDamageGodWindow = (
   return true;
 };
 
-const godCardAttackContextFor = (
+export const godCardAttackContextFor = (
   state: GameState,
   defender: Unit,
   action: ActionTile,
