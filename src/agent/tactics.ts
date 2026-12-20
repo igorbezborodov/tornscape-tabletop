@@ -445,22 +445,12 @@ export const combinedAssault = (state: GameState, leader: Unit) => {
 const spacing = (state: GameState, a: Unit, b: Unit) => minHexDistanceBetween(
   unitFootprint(a, state.hexsonCenters), unitFootprint(b, state.hexsonCenters));
 
-/** При закрытой расстановке учитываем состав, а не координаты ещё не выставленных врагов. */
+/** Не тянем лидера в тыл только из-за наличия мортиры в ростере.
+ * До появления орудия на поле его дальность и сектор неизвестны.
+ * После выставления учитываем совместное попадание и добивание. */
 export const deploymentSafety = (state: GameState, placed: Unit) => {
-  const guns = state.units.filter(u => u.player !== placed.player && !u.dead && artillery(u));
-  if (!guns.length) return 0;
-  const allies = state.units.filter(u => u.id !== placed.id && u.player === placed.player &&
-    !u.isItem && alive(u));
-  const guard = allies.find(u => u.isLeader);
-  const clustered = allies.some(u => spacing(state, u, placed) <= 1 &&
-    (u.isLeader || placed.isLeader || placed.points >= 30));
-  const zone = state.deploymentZones.find(z => z.player !== placed.player);
-  const depth = zone?.hexsons.length ? Math.min(...zone.hexsons.map(h => hexDistance(placed.position, h))) : 0;
-  const rear = placed.isLeader ? depth * 0.85 - 4 : 0;
-  const escort = guard && !placed.isLeader && placed.attackTiles.some(t => t.kind === 'meleeAttack') &&
-    spacing(state, guard, placed) === 2 ? 0.9 : 0;
-  return rear + escort - (clustered ? 2 : 0) - salvoRisk(state, placed) -
-    (placed.isLeader ? 7 * combinedAssault(state, placed).kill : 0);
+  if (!state.units.some(u => u.player !== placed.player && alive(u) && !u.activated && artillery(u))) return 0;
+  return -salvoRisk(state, placed) - (placed.isLeader ? 7 * combinedAssault(state, placed).kill : 0);
 };
 
 /** Перестраиваем охрану при смене угрозы. Второй сопровождающий
@@ -653,10 +643,11 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
     }
   }
   if (best) {
-    best.assignments = assignShots(shots, priority, best, meleeDamage);
+    const assignments = assignShots(shots, priority, best, meleeDamage);
     if (shots.size === 1 && artillery(best.target) && !best.target.activated) {
-      for (const [id, options] of shots) if (options.has(best.target)) best.assignments.set(id, best.target);
+      for (const [id, options] of shots) if (options.has(best.target)) assignments.set(id, best.target);
     }
+    best.assignments = assignments;
     const support = new Map<string, Set<Unit>>();
     for (const ally of marksmen) {
       const reachable = new Set<Unit>();

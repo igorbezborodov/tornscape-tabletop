@@ -137,6 +137,15 @@ if (casualtySwing(close, { ...own, points: 15, isLeader: true }) !== 10 ||
   if (!(escortValue(attack, escort) > 0) || escortValue(attack, near) ||
       !(deploymentSafety(board, escort) > deploymentSafety(board, near)))
     throw new Error('Охрана должна прикрывать лидера вне общего региона залпа');
+  for (const inactive of [{ ...gun, deployed: false }, { ...gun, reserve: true }, { ...gun, activated: true }]) {
+    const hidden = { ...board, units: [actor, leader, inactive] };
+    if (deploymentSafety(hidden, near) !== 0 || deploymentSafety(hidden, escort) !== 0 ||
+        deploymentSafety(hidden, leader) !== 0)
+      throw new Error('Недоступная артиллерия не должна влиять на расстановку');
+  }
+  if (deploymentSafety(board, near) >= 0 || deploymentSafety(board, escort) !== 0 ||
+      deploymentSafety({ ...board, units: [actor, { ...leader, damageImmunities: ['physical'] }, gun] }, near) !== 0)
+    throw new Error('Рассредоточение нужно только при реальной угрозе совместного попадания');
   const sniper = { ...actor, attackTiles: [{ ...ranged, range: 10 }], activated: false };
   const team = squadFirePlan({ ...board, units: [leader, sniper, gun] }, actor.player);
   if (team?.assignments.get(sniper.id) !== gun)
