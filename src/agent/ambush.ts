@@ -145,6 +145,19 @@ export function ambushPlan(state: GameState, unit: Unit): Plan {
     const goal = forestFighter(unit) ? forestTarget(state, hit.target) : 0;
     scores.set(hit.at, Math.max(scores.get(hit.at) ?? -100, hit.score + assist + goal));
   }
+  // Штраф применяется и к сценарной цели без атаки. Связывание стрелка
+  // уже учтено в оценке удара и не отменяет риск от остальных врагов.
+  const opposition = next.units.filter(e => alive(e) && e.player !== unit.player);
+  if (opposition.length > 1) {
+    for (const cell of cells) {
+      const key = hexKey(cell);
+      const placed = {...unit, position:cell, deployed:true, reserve:false};
+      const adjacent = opposition.filter(e => unitsAdjacent(placed, e, state.hexsonCenters));
+      if (!adjacent.length) continue;
+      const penalty = Math.max(0, 1.5 - 2 * first) * (8 + 3 * (adjacent.length - 1) + (unit.hp <= 4 ? 2 : 0));
+      scores.set(key, (scores.get(key) ?? -100) - penalty);
+    }
+  }
   const best = Math.max(-100, ...scores.values());
   // Цена ожидания падает с приближением последнего полезного хода.
   const remaining = Math.min(deadline(state), MAX_TURNS - 1) - state.turn;
