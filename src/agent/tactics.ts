@@ -8,7 +8,7 @@ import {
 import { movementProfile, footprintHazardContacts } from '../lib/movementRules';
 import { effectiveMovement, effectiveRunMovement } from '../lib/stateMarkers';
 import { actionById, actionsFor, checkActionLegality } from '../lib/actions';
-import { hexDistance, hexKey, hexNeighbors, hexsonNeighbors } from '../lib/hex';
+import { hexDistance, hexKey, hexNeighbors, hexsonNeighbors, hexsonOf } from '../lib/hex';
 import {
   attackDistance, anchorPathBetween, minHexDistanceBetween, regionAttackHexesForOrientation, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
 } from '../lib/footprint';
@@ -823,6 +823,27 @@ const totalDamage = (hits: Map<string, number>) =>
 export const counterRisk = (state: GameState, actor: Unit, tile: ActionTile) =>
   totalDamage(counterDamage(state, actor, tile));
 
+const inspiringLeader = (unit: Unit) => unit.isLeader &&
+  unit.attackTiles.some(t => t.kind === 'special' && specialActionCategory(t) === 'inspire');
+
+const fireTeams = new WeakMap<GameState, Set<PlayerId>>();
+export const fireManeuver = (state: GameState, unit: Unit) => {
+  let teams = fireTeams.get(state);
+  if (!teams) {
+    teams = new Set<PlayerId>();
+    if ([...state.terrain.values()].some(t => t.type === 'flame')) {
+      for (const leader of state.units) if (alive(leader) && inspiringLeader(leader)) teams.add(leader.player);
+    }
+    fireTeams.set(state, teams);
+  }
+  return teams.has(unit.player);
+};
+
+export const crossesFlame = (state: GameState, unit: Unit, anchor: HexCoord) =>
+  footprintHazardContacts(state, unit, anchor).some(({ hex, terrain }) =>
+    terrain.type === 'flame' && !state.whirlwinds.some(w =>
+      hexKey(w.position) === hexKey(hexsonOf(hex, state.hexsonCenters))));
+
 type Route = { path: HexCoord[]; risk: number };
 const routes = new WeakMap<GameState, Map<string, Route>>();
 const routeFor = (state: GameState, unit: Unit, move: ActionTile, to: HexCoord, range: number) => {
@@ -838,11 +859,18 @@ const routeFor = (state: GameState, unit: Unit, move: ActionTile, to: HexCoord, 
   const find = (avoid: (cell: HexCoord) => boolean) => anchorPathBetween(
     unit.position, to, profile.step, profile.isAnchor, profile.canPass, avoid);
   const vortex = (cell: HexCoord) => state.whirlwinds.some(w => hexKey(w.position) === hexKey(cell));
+  const avoidFire = fireManeuver(state, unit) && move.kind !== 'leap' && flightLevel(unit) === 0 &&
+    !(state.activation?.unitId === unit.id && state.activation.hazardsTriggered.includes('flame'));
+  const burns = (path: HexCoord[]) => avoidFire &&
+    path.slice(1).some(cell => crossesFlame(state, unit, cell));
   const preferred = find(vortex);
   const path = preferred && preferred.length - 1 > range
     ? find(() => false) : preferred;
   if (!path || path.length - 1 > range) return null;
-  const risk = freeAttackRisk(state, unit, path, move.kind);
+  // Пламенная Земля атакует один раз за активацию независимо от числа клеток.
+  const exposure = (route: HexCoord[]) => freeAttackRisk(state, unit, route, move.kind) +
+    (burns(route) ? 2 : 0);
+  const risk = exposure(path);
   let result = { path, risk };
   if (risk > 0 && range > 1) {
     const detour = find(cell => vortex(cell) || footprintHazardContacts(state, unit, cell).length > 0 ||
@@ -850,7 +878,7 @@ const routeFor = (state: GameState, unit: Unit, move: ActionTile, to: HexCoord, 
         unitsAdjacent(enemy, { ...unit, position: cell }, state.hexsonCenters) &&
         canPerformFreeAttack(state, enemy, unit.id, unit, cell)));
     if (detour && detour.length - 1 <= range) {
-      const alternative = freeAttackRisk(state, unit, detour, move.kind);
+      const alternative = exposure(detour);
       if (alternative < risk) result = { path: detour, risk: alternative };
     }
   }
@@ -1553,4 +1581,37 @@ export const assaultOrder = (state: GameState, player: PlayerId): AssaultOrder |
   }
   plans.set(player, best);
   return best;
+};
+
+// Тяжёлый оглушающий удар может снять все жизни пешего Ричарда.
+// Проверяем подход по реальному полю после переноса лидера, включая экраны.
+const hammerCache = new WeakMap<GameState, Map<string, number>>();
+export const hammerRisk = (state: GameState, leader: Unit, only?: Unit): number => {
+  if (!inspiringLeader(leader)) return 0;
+  let cache = hammerCache.get(state);
+  if (!cache) hammerCache.set(state, cache = new Map());
+  const key = [leader.id, leader.hp, hexKey(leader.position), only?.id].join(':');
+  const known = cache.get(key);
+  if (known !== undefined) return known;
+  let worst = 0;
+  for (const enemy of only ? [only] : state.units) {
+    if (!alive(enemy) || enemy.player === leader.player || enemy.isItem || enemy.activated) continue;
+    const hammer = enemy.attackTiles.find(t => t.kind === 'meleeAttack' && !t.reaction &&
+      (t.damage ?? 0) >= 5 && (t.effectOnCritical === 'stunned' || t.targetMarkers?.includes('stunned')));
+    if (!hammer) continue;
+    const gap = attackDistance(enemy, leader, state.hexsonCenters, 'melee') - hammer.range;
+    const step = effectiveMovement(enemy, state.terrain.get(hexKey(enemy.position)));
+    const reach = activationBudget(enemy) >= hammer.timeCost + 2
+      ? Math.max(step, effectiveRunMovement(enemy, state.terrain.get(hexKey(enemy.position)))) : step;
+    if (gap > reach) continue;
+    const board = { ...state, units: state.units.map(u => u.id === leader.id ? leader : u) };
+    const hit = activationOptions(board, enemy, [leader], false)
+      .find(h => h.tileId === hammer.id);
+    if (!hit?.law) continue;
+    const { kill, dealt } = forecast(hit.law, leader.hp);
+    const danger = (kill * 10 + Math.min(3, dealt)) * (hit.move ? 0.85 : 1);
+    worst = Math.max(worst, danger);
+  }
+  cache.set(key, worst);
+  return worst;
 };

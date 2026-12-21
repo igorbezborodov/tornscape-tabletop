@@ -4,7 +4,7 @@ import { cardActionToTile } from '../src/lib/rosterRules';
 import { useGameStore as store, activeActions, summonSlot } from '../src/store/gameStore';
 import { chooseReaction } from '../src/agent/reactionChoice';
 import { leapScore, summonScore } from '../src/agent/skillUse';
-import { assaultOrder } from '../src/agent/tactics';
+import { assaultOrder, agentRoute, hammerRisk, crossesFlame } from '../src/agent/tactics';
 import { unitFootprint } from '../src/lib/footprint';
 import { hexKey } from '../src/lib/hex';
 import type { RosterUnitInput, Unit } from '../src/types/game';
@@ -115,6 +115,41 @@ for (const name of ['drazzgl', 'qwarrn']) {
   assert.ok(store.getState().activation?.reachable.some(h => h.q > 2), name);
 }
 
+const duel = setup('richard_first_knight', 'taorgas_hammer');
+const knight = { ...duel.units[0]!, isLeader: true };
+const brute = { ...duel.units[1]!, position: { q: 6, r: -2 }, timeMarkers: 0 };
+const battlefield = { ...duel, units: [knight, brute] };
+const advancing = hammerRisk(battlefield, knight);
+assert.ok(advancing > 0, 'Угроза после Шага');
+assert.equal(hammerRisk({ ...duel, units: [knight, { ...brute, activated: true }] }, knight), 0);
+assert.equal(hammerRisk({ ...duel, units: [knight, { ...brute, noStepRunUntilActivation: true }] }, knight), 0);
+assert.ok(hammerRisk({ ...duel, units: [knight, { ...brute, position: { q: 3, r: -1 } }] }, knight) > advancing);
+
+const shield = { ...knight, id: 'shield', isLeader: false, position: { q: 3, r: -1 } };
+assert.ok(hammerRisk({ ...duel, units: [knight, shield, brute] }, knight) > 0,
+  'Пехоту Таоргас может вытолкнуть');
+const ruins = new Map([[hexKey(shield.position), { type: 'ruins' as const, coverBonus: 0 }]]);
+assert.equal(hammerRisk({ ...battlefield, terrain: ruins }, knight), 0,
+  'Руины перекрывают точку для Шага с ударом');
+
+const fire = setup('richard_first_knight');
+const walker = { ...fire.units[0]!, isLeader: true };
+const flame = { q: 1, r: 0 };
+store.setState({ units: [walker, fire.units[1]!], terrain: new Map([[hexKey(flame), { type: 'flame', coverBonus: 0 }]]) });
+store.getState().beginActivation(walker.id);
+store.getState().selectAction('step');
+const crossing = store.getState();
+const route = agentRoute(crossing, { q: 2, r: 0 });
+assert.ok(route && route.path.length === 4 && route.risk === 0);
+assert.ok(route.path.every(h => !crossesFlame(crossing, walker, h)));
+const forced = agentRoute(crossing, { q: 3, r: 0 });
+assert.ok(forced && forced.risk > 0);
+const alreadyHit = { ...crossing, activation: { ...crossing.activation!, hazardsTriggered: ['flame' as const] } };
+assert.equal(agentRoute(alreadyHit, { q: 3, r: 0 })?.risk, 0);
+
+const flying = { ...walker, flightLevel: 2 as const };
+const over = agentRoute({ ...crossing, units: [flying, fire.units[1]!] }, { q: 2, r: 0 });
+assert.ok(over && over.path.length === 3 && over.risk === 0);
 const pair = setup('richard_first_knight', 'possessed_rider_hand_mortar', 'guardsman_musketeer');
 const commander = { ...pair.units[0]!, isLeader: true };
 const battery = { ...pair.units[2]!, hp: 1 };
@@ -123,4 +158,4 @@ const order = assaultOrder(team, 'player1');
 assert.equal(order?.gun.id, battery.id);
 assert.equal(order?.hit.actor.id, pair.units[1]!.id);
 assert.equal(assaultOrder({ ...team, units: [commander, pair.units[1]!] }, 'player1'), null);
-console.log('OK: призыв, выбор ауры, прыжок и прикрытие Ричарда');
+console.log('OK: призыв, выбор ауры, прыжок, обход огня и защита Ричарда от молота');

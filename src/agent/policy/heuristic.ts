@@ -57,7 +57,7 @@ import {
   footprintInWhirlwind,
   movementProfile,
 } from '../../lib/movementRules';
-import { hasAbility, hasKeyword, isPanicImmuneWithAura, panicDefenseDice } from '../../lib/abilities';
+import { flightLevel, hasAbility, hasKeyword, isPanicImmuneWithAura, panicDefenseDice } from '../../lib/abilities';
 import { damageLaw, forecast, miss, pool } from '../odds';
 import { defenseArcFor } from '../../lib/technique';
 import {
@@ -79,7 +79,7 @@ import {
   supportCardValue,
   synergyScore,
   threatAt,
-  formationValue, officerPlan, tradeValue, batteryRisk, assaultOrder,
+  formationValue, officerPlan, tradeValue, batteryRisk, assaultOrder, hammerRisk, fireManeuver, crossesFlame,
   positionRisk,
   casualtySwing,
   lossWeightFor,
@@ -603,6 +603,8 @@ const positionScore = (
   if (unit.isLeader && state.activation?.unitId === unit.id) {
     // Без команды на сближение дистанция не цель сама по себе.
     // Сравниваем клетки одной активации с общей точкой отсчёта.
+    const hammer = hammerRisk(state, moved);
+    if (hammer > 0) approach -= hammer * lossWeightFor(state, player);
     const current = batteryRisk(state, unit);
     const exposed = batteryRisk(state, moved);
     const spent = state.activation.usage.attackUsed;
@@ -727,7 +729,13 @@ const positionScore = (
   // Опасный ландшафт под не-якорной частью следа: для Крупной Пехоты
   // достаточно двух Гексов, Огромной — целого Гексона, поэтому одного
   // terrainScore по якорю недостаточно.
+  const fireTeam = fireManeuver(state, unit);
+  const ignoresFlame = fireTeam && (flightLevel(unit) > 0 ||
+    (state.activation?.unitId === unit.id && state.activation.hazardsTriggered.includes('flame')));
+  const onFlame = fireTeam && state.terrain.get(hexKey(hex))?.type === 'flame';
   const extraHazards = footprintHazardContacts(state, unit, hex).filter(
+    contact => !fireTeam || contact.terrain.type !== 'flame',
+  ).filter(
     contact => hexKey(contact.hex) !== hexKey(hex),
   ).length;
   // Машины и Биг-Техника: ориентация определяет арку Защиты. Поворот
@@ -744,7 +752,8 @@ const positionScore = (
     approach +
     teamwork +
     objective +
-    terrainScore(state, hex) +
+    (onFlame ? 0 : terrainScore(state, hex)) -
+    (fireTeam && !ignoresFlame && crossesFlame(state, unit, hex) ? (unit.isLeader ? 10 : 5) : 0) +
     vortex +
     extraHazards * -5 +
     smoke +
@@ -772,10 +781,14 @@ const pathRiskScore = (
       footprintInWhirlwind(state, unit, anchor, whirlwind),
     ),
   ).length;
+  const fireTeam = fireManeuver(state, unit);
+  const flame = fireTeam && flightLevel(unit) === 0 &&
+    !state.activation?.hazardsTriggered.includes('flame') && !crossesFlame(state, unit, path[path.length - 1]!) &&
+    middle.some(h => crossesFlame(state, unit, h));
   const hazardContacts = middle.flatMap(anchor =>
     footprintHazardContacts(state, unit, anchor),
-  ).length;
-  return vortexCrossings * -30 + hazardContacts * -5;
+  ).filter(c => !fireTeam || c.terrain.type !== 'flame').length;
+  return vortexCrossings * -30 + hazardContacts * -5 - (flame ? (unit.isLeader ? 10 : 5) : 0);
 };
 
 /** Сколько дистанции движения осталось с учётом уже потраченного поворота. */
@@ -1881,7 +1894,10 @@ const scoreTarget = (
       hungerBonus = target.id === nearest.id ? 0.6 : -3.5;
     }
   }
+  const commander = state.units.find(u => u.isLeader && u.player === attacker.player && !u.dead && u.deployed);
+  const rescue = commander && commander.id !== attacker.id ? hammerRisk(state, commander, target) : 0;
   return (
+    Math.min(5, rescue * 0.6) +
     attackScore(state, attacker, target) +
     planBonus +
     focusBonus +
