@@ -1,5 +1,6 @@
 import { foodAction } from '../../lib/foodActions';
 import { foodBenefit, foodScore, leapScore, summonScore } from '../skillUse';
+import { forestCover, forestObjective, forestFighter, regroup, isAent } from '../forest';
 import { ambushReactionReserve, ambushPlan, ambushFollowUp, forestPositionBonus } from '../ambush';
 import { ambushReaction, thornValue } from '../reactionChoice';
 import { effectValue, indirect, rushAt, rushScore, smokeValue } from '../indirect';
@@ -85,6 +86,7 @@ import {
   casualtySwing,
   lossWeightFor,
   unitSupportValue,
+  agentMovePath,
   ambushTerrainRisk,
   freeAttackRisk,
 } from '../tactics';
@@ -753,7 +755,7 @@ const positionScore = (
       : 0;
   return (
     approach +
-    forestPositionBonus(state, moved) +
+    forestPositionBonus(state, moved) + forestCover(state, moved) + forestObjective(state, moved) +
     teamwork +
     objective +
     (onFlame ? 0 : terrainScore(state, hex)) -
@@ -3592,7 +3594,9 @@ const scoreCommandBase = (
       const assigned = order?.hit.actor.id === unit.id &&
         (order.hit.move?.id ?? order.hit.tileId) === command.actionId;
       const ambush = ambushFollowUp(state, unit);
-      return scoreAction(state, player, unit, command.actionId) + (assigned ? order.weight : 0) +
+      const tile = tileFor(state, unit, command.actionId);
+      const reposition = activation?.usage.attackUsed && forestFighter(unit) && tile?.kind === 'step';
+      return (reposition ? 2 : 0) + scoreAction(state, player, unit, command.actionId) + (assigned ? order.weight : 0) +
         (ambush?.action === command.actionId ? Math.min(4, ambush.value) : 0);
     }
     case 'move': {
@@ -3603,12 +3607,17 @@ const scoreCommandBase = (
       const move = activation?.selectedActionId ? tileFor(state, unit, activation.selectedActionId) : undefined;
       const follow = move?.kind === 'rush' ? rushAt(state, unit, move, command.to) : 0;
       const strike = ambushFollowUp(state, unit);
-      if (move && unit.ambushEnteredTurn === state.turn - 1 && command.path) {
+      if (move && (unit.ambushEnteredTurn === state.turn - 1 || forestFighter(unit)) && command.path) {
         const risk = ambushTerrainRisk(state, unit, command.path, move.kind) +
           freeAttackRisk(state, unit, command.path, move.kind);
         if (risk >= unit.hp) return -1000;
       }
-      return (strike?.to === hexKey(command.to) ? Math.min(5, strike.value) : 0) +
+      const escape = move && command.path && activation?.usage.attackUsed && forestFighter(unit)
+        ? regroup(state, unit, { ...unit, position: command.to }, command.path, move.kind) -
+          regroup(state, unit, unit, [unit.position], move.kind) : 0;
+      if (isAent(unit) && command.path?.some(h => crossesFlame(state, unit, h)) &&
+          !crossesFlame(state, unit, unit.position)) return -1000;
+      return escape + (strike?.to === hexKey(command.to) ? Math.min(5, strike.value) : 0) +
         positionScore(state, player, unit, command.to) + pathRiskScore(state, unit, command.path) +
         formationValue(state, { ...unit, position: command.to }) + (follow > 0 ? 5 + follow * 2 : 0);
     }
@@ -3843,6 +3852,11 @@ const scoreCommandBase = (
             Number.isFinite(r)
           ) {
             const to = { q: q!, r: r! };
+            if (forestFighter(unit)) {
+              // Меню выбора клетки и прямое движение используют один маршрут и одну оценку.
+              const path = agentMovePath(state, to);
+              return path ? scoreCommandBase(state, prompt, { type: 'move', to, path }, priors, profile) : -1000;
+            }
             const move = activation.selectedActionId ? tileFor(state, unit, activation.selectedActionId) : undefined;
             const follow = move?.kind === 'rush' ? rushAt(state, unit, move, to) : 0;
             return positionScore(state, player, unit, to) + formationValue(state, { ...unit, position: to }) +

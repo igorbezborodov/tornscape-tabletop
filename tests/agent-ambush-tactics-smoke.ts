@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cardActionToTile } from '../src/lib/rosterRules';
+import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
+import { observationFor } from '../src/agent/observation';
 import { AgentRunner } from '../src/agent/runner';
 import { useGameStore as store, MAX_TURNS, ambushEntryHexes, nextAmbusher } from '../src/store/gameStore';
 import { ambushReaction } from '../src/agent/reactionChoice';
+import { forestAssist, forestCover, forestObjective, forestStrikes, forestTarget, regroup } from '../src/agent/forest';
 import { ambushTerrainRisk } from '../src/agent/tactics';
 import { ambushExposure, ambushReactionReserve, ambushFollowUp, ambushPlan, forestPositionBonus } from '../src/agent/ambush';
 import { promptFor } from '../src/agent/prompts';
@@ -193,4 +196,56 @@ const reserveState = {...store.getState(), turn: 2, phase: 'activation' as const
   units: [skirmish, ally, place(gun, 6, 0)]};
 assert.ok(ambushReactionReserve(reserveState, skirmish) > 0);
 assert.equal(ambushReactionReserve({...reserveState, units: [skirmish, place(gun,6,0)]}, skirmish), 0);
+
+store.getState().startGameWithRosters(
+  [{...roster('aent'), isLeader: true}, roster('huntress_krea')],
+  [roster('guardsman_musketeer')], {scenario: 'meetingEngagement', hazard: 'none'});
+const base = store.getState();
+const [treeCard, archerCard, enemyCard] = base.units as [Unit, Unit, Unit];
+const tree = place(treeCard, 0, 0);
+const archer = place(archerCard, 2, 0);
+const enemy = {...place(enemyCard, 1, 1), hp: 8};
+const field = {...base, turn: 2, phase: 'activation' as const, units:[tree, archer, enemy],
+  terrain: new Map(), scenarioMarkers: [], whirlwinds: [], activation: null};
+assert.ok(forestCover(field, archer) > forestCover(field, place(archer, 8, 0)));
+assert.ok(forestCover(field, tree) > forestCover(field, place(tree, 12, -6)));
+assert.ok(forestCover({...field, terrain: new Map([['0,0',{type:'flame' as const, coverBonus:0}]])}, tree) < 0);
+const raid = {...field, scenario: 'breakthrough' as const, deploymentZones: [
+  {id:'east' as const, label:'Восток', player:enemy.player, hexsons:[{q:0,r:0}]}]};
+assert.ok(forestObjective(raid, tree) > forestObjective(raid, place(tree, 12, -6)));
+assert.equal(forestObjective({...raid, turn:5}, tree), 0);
+const marker = {id:'node', kind:'common' as const, owner:null, carrierUnitId:null, position:{q:3,r:0}};
+const control = {...field, scenario:'domination' as const, scenarioMarkers:[marker]};
+assert.ok(forestObjective(control, archer) > forestObjective({...control, turn:1}, archer));
+assert.ok(forestTarget({...field, scenario:'wildHunt'}, {...enemy, scenarioRole:'huntTarget'}) > 0);
+const blade = {...place(dual, 2, 1), activated:false};
+const joint = {...field, units:[tree,blade,enemy]};
+const hit = forestStrikes(joint, blade).find(h => h.target.id === enemy.id);
+assert.ok(hit?.law);
+assert.ok(forestAssist(joint, blade, hit, hit.law) > 0);
+assert.equal(forestAssist({...joint,units:[{...tree,activated:true},blade,enemy]}, blade, hit, hit.law), 0);
+assert.equal(ambushFollowUp(joint, blade)?.target, enemy.id);
+const spent = {...field, units:[tree,archer,{...enemy,activated:true}], activation:{
+  unitId: archer.id, owner: archer.player, controller: archer.player,
+  usage:{actionIds:[],attackUsed:true,timeSpent:1}, selectedActionId:null, selectedTargetId:null, reachable:[], targetIds:[],
+  targetConfirmed:false, hazardsTriggered:[], counterOptions:[], pendingCounters:[],
+}};
+assert.ok(regroup(spent,archer,archer,[archer.position],'step') >
+  regroup(spent,archer,place(archer,8,0),[archer.position],'step'));
+assert.equal(ambushFollowUp(spent, archer), undefined);
+
+// У выбора клетки через меню тот же штраф за огонь, что у прямой команды move.
+const burn = {q:3,r:0}, clear = {q:3,r:-1};
+const menu = {...spent, activeUnitId:archer.id, currentPlayer:archer.player,
+  terrain:new Map([[hexKey(burn),{type:'flame' as const,coverBonus:0}]]),
+  units:[archer,place(enemy,8,0)],
+  activation:{...spent.activation,selectedActionId:'step',reachable:[burn,clear]}};
+const decision = createHeuristicPolicy(42)({
+  state:menu, observation:observationFor(menu,archer.player),
+  prompt:{id:'forest-step', kind:'selection', player:archer.player, title:'Шаг', required:true,
+    payload:{purpose:'moveDestination'}, options:[burn,clear].map(h=>({id:hexKey(h),label:hexKey(h)}))},
+  commands:[burn,clear].map(h=>({type:'promptOption',optionId:hexKey(h)})),
+});
+assert.deepEqual(decision?.command,{type:'promptOption',optionId:hexKey(clear)});
+assert.ok((decision?.alternatives?.[0]?.score ?? 0) < -900);
 console.log('OK: 7 засадников, 2 стороны, ожидание, Аэнт, совместный выход, реакция Крэа');

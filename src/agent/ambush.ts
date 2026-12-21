@@ -5,6 +5,7 @@ import { footprintHazardContacts, unitInWhirlwind } from '../lib/movementRules';
 import { hasAbility } from '../lib/abilities';
 import type { Unit, HexCoord } from '../types/game';
 import { activationOptions, artillery, initiativeChance } from './tactics';
+import { forestAssist, forestFighter, forestObjective, forestStrikes, forestTarget, isAent } from './forest';
 import { replyLaw } from './sequence';
 import { combineDamage, forecast, type DamageLaw } from './odds';
 
@@ -65,6 +66,9 @@ function opportunities(state: GameState, unit: Unit, cells: HexCoord[], first: n
     const { loss, wounds } = ambushExposure(enemies.map(e => replyLaw(board, e, actor)), actor.hp, first, queued);
     const supported = allies.some(u => unitDistance(actor, u, state.hexsonCenters) <= Math.max(2, u.movement));
     const contact = enemies.some(e => unitsAdjacent(actor, e, state.hexsonCenters));
+    const tree = hasAbility(actor, 'ЛЕСНАЯ ЗАСАДА') ? allies.find(isAent) : undefined;
+    const support = tree ? forestStrikes(state, tree) : [];
+    const shelter = tree && unitsAdjacent(actor, tree, state.hexsonCenters);
     const survival = 1 - loss;
     const danger = loss * 8 + wounds;
     for (const hit of activationOptions(board, actor, enemies, false)) {
@@ -76,7 +80,10 @@ function opportunities(state: GameState, unit: Unit, cells: HexCoord[], first: n
       const fragile = actor.hp < 5 || actor.hp < actor.maxHp;
       const caution = exposed ? 2 + Number(fragile) + Math.min(2, (range - 1) / 2) : 0;
       const risk = hit.risk ?? 0;
-      const score = survival * (dealt + 4 * kill + priority(hit.target) + (hit.move ? 0 : 1)) +
+      const assist = support.find(a => a.target.id === hit.target.id);
+      const sync = assist?.law ? 1 + 4 * (forecast(combineDamage(hit.law, assist.law), hit.target.hp).kill -
+        Math.max(kill, forecast(assist.law, hit.target.hp).kill)) : 0;
+      const score = sync + (shelter ? 1.5 : 0) + survival * (dealt + 4 * kill + priority(hit.target) + (hit.move ? 0 : 1)) +
         (pin ? 1.2 : 0) - risk * (fragile ? 1.5 : 1.2) - danger - caution +
         (supported ? 0.65 : -0.5) + mission(state, actor, hit.target) +
         (evasive(actor) && !contact ? 0.45 : 0);
@@ -102,7 +109,8 @@ export function ambushPlan(state: GameState, unit: Unit): Plan {
     const unsafe = footprintHazardContacts(state, placed, cell).length || unitInWhirlwind(state, placed);
     const gap = Math.min(20, ...next.units.filter(e => alive(e) && e.player !== unit.player)
       .map(e => unitDistance(placed, e, state.hexsonCenters)));
-    scores.set(hexKey(cell), unsafe ? -100 : -0.3 * gap);
+    const objective = forestObjective(state, placed);
+    scores.set(hexKey(cell), unsafe ? -100 : objective > 0 ? objective - 0.4 : -0.3 * gap);
   }
   const own = opportunities(next, unit, cells, first);
   const peers = [...waitingAmbushers(state, unit.player),
@@ -119,7 +127,8 @@ export function ambushPlan(state: GameState, unit: Unit): Plan {
       const joint = forecast(combineDamage(hit.law, peer.law), hp).kill;
       assist = Math.max(assist, (joint - solo) * 6 + (1 - solo) * 1.2);
     }
-    scores.set(hit.at, Math.max(scores.get(hit.at) ?? -100, hit.score + assist));
+    const goal = forestFighter(unit) ? forestTarget(state, hit.target) : 0;
+    scores.set(hit.at, Math.max(scores.get(hit.at) ?? -100, hit.score + assist + goal));
   }
   const best = Math.max(-100, ...scores.values());
   // Цена ожидания падает с приближением последнего полезного хода.
@@ -139,7 +148,7 @@ export function ambushPlan(state: GameState, unit: Unit): Plan {
 
 // Аэнт может подвести точку выхода под удар союзника из Лесной Засады.
 export function forestPositionBonus(state: GameState, moved: Unit) {
-  if (!/Великий\s+(Аэнт|Энт)/i.test(moved.name) || state.turn > deadline(state)) return 0;
+  if (!isAent(moved) || state.turn > deadline(state)) return 0;
   const hidden = waitingAmbushers(state, moved.player).filter(u => hasAbility(u, 'ЛЕСНАЯ ЗАСАДА'));
   if (!hidden.length) return 0;
   const enemies = state.units.filter(u => u.player !== moved.player && alive(u));
@@ -163,7 +172,9 @@ export function forestPositionBonus(state: GameState, moved: Unit) {
             state.grid.some(cell => hexKey(cell) === hexKey(h)) &&
             unitDistance({ ...placed, position: h }, target, state.hexsonCenters) < gap);
         if (direct || approach) best = Math.max(best, (direct ? 1.5 : 0.5) +
-          priority(target) * 0.6 + mission(state, placed, target) * 0.4 -
+          priority(target) * 0.6 + mission(state, placed, target) * 0.4 +
+          (unitsAdjacent(moved, target, state.hexsonCenters) ? 2 : 0) +
+          forestObjective(state, placed) * 0.5 -
           (gap <= 1 && !shooter(target) ? 0.6 : 0));
       }
     }
@@ -173,7 +184,7 @@ export function forestPositionBonus(state: GameState, moved: Unit) {
 
 // Креа может сохранить реакцию, пока другой союзник действует первым.
 export function ambushReactionReserve(state: GameState, actor: Unit) {
-  if (!evasive(actor) || actor.activated || actor.ambushEnteredTurn !== state.turn - 1 ||
+  if (!evasive(actor) || actor.activated ||
       !state.units.some(u => u.id !== actor.id && u.player === actor.player && alive(u) && !u.activated)) return 0;
   const threatened = state.units.some(u => alive(u) && u.player !== actor.player && !u.activated &&
     shooter(u) && forecast(replyLaw(state, u, actor), actor.hp).dealt >= 1);
@@ -185,17 +196,18 @@ export function ambushReactionReserve(state: GameState, actor: Unit) {
 type FollowUp = { action: string; to?: string; target: string; value: number };
 const followUps = new WeakMap<GameState, Map<string, FollowUp | undefined>>();
 export function ambushFollowUp(state: GameState, actor: Unit) {
-  if (actor.ambushEnteredTurn !== state.turn - 1 || !alive(actor) ||
+  const forest = forestFighter(actor);
+  if ((!forest && actor.ambushEnteredTurn !== state.turn - 1) || !alive(actor) ||
       (state.activation && (state.activation.unitId !== actor.id || state.activation.usage.attackUsed))) return;
   let cache = followUps.get(state);
   if (!cache) followUps.set(state, cache = new Map());
   if (cache.has(actor.id)) return cache.get(actor.id);
-  const enemies = state.units.filter(u => u.player !== actor.player && alive(u));
   let best: FollowUp | undefined;
-  for (const hit of activationOptions(state, actor, enemies, false)) {
+  for (const hit of forestStrikes(state, actor)) {
     if (!hit.law) continue;
     const { kill, dealt } = forecast(hit.law, hit.target.hp);
-    const value = dealt + 4 * kill + priority(hit.target) - (hit.risk ?? 0) + (hit.move ? 0 : 1);
+    const coordinated = forest ? forestAssist(state, actor, hit, hit.law) + forestTarget(state, hit.target) : 0;
+    const value = coordinated + dealt + 4 * kill + priority(hit.target) - (hit.risk ?? 0) + (hit.move ? 0 : 1);
     if (value > (best?.value ?? 0)) best = { action: hit.move?.id ?? hit.tileId,
       to: hit.move && hexKey(hit.move.to), target: hit.target.id, value };
   }
