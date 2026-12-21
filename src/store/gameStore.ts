@@ -281,6 +281,7 @@ import {
   type LegacyBattleJournal,
 } from '../lib/battleJournal';
 import { useAgentConfigStore } from '../agent/configStore';
+import { foodAction, foodOptions } from '../lib/foodActions';
 import { summonTemplates } from '../lib/summonTemplates';
 import {
   activeSummonsOf,
@@ -409,36 +410,25 @@ const freeHexWithinRange = (
   );
 };
 
-/** Свободный Гекс в пределах одного Гексона от источника призыва. */
-const freeHexWithinOneHexson = (
-  state: GameState,
-  source: Unit,
-): HexCoord | null => {
-  const occupied = occupiedHexKeys(
-    deployedUnits(state.units),
-    state.hexsonCenters,
-  );
-  const center = hexsonOf(source.position, state.hexsonCenters);
-  const centers = [center, ...hexsonNeighbors(center)];
-  for (const areaCenter of centers) {
-    for (const hex of hexesOfHexson(areaCenter)) {
-      const key = hexKey(hex);
-      if (!inBounds(hex)) continue;
-      if (occupied.has(key)) continue;
-      if (isCoverCell(state.terrain, hex)) continue;
-      if (
-        state.scenarioMarkers.some(
-          marker =>
-            marker.carrierUnitId === null &&
-            hexKey(marker.position) === key,
-        )
-      ) {
-        continue;
-      }
-      return hex;
-    }
-  }
-  return null;
+/** Проверка и исполнение призыва используют один и тот же след источника. */
+export const summonSlot = (state: GameState, source: Unit, tile: ActionTile): HexCoord | null => {
+  const spec = tile.summon;
+  if (!spec || !summonTemplates[spec.kind as keyof typeof summonTemplates] ||
+      activeSummonsOf(state.units, source.player, spec.kind, source.id).length >= spec.limit) return null;
+  const occupied = occupiedHexKeys(deployedUnits(state.units), state.hexsonCenters);
+  const footprint = unitFootprint(source, state.hexsonCenters);
+  const cells = spec.placement === 'adjacent' ? footprint.hexes.flatMap(hexNeighbors) :
+    footprint.hexsons.flatMap(center => [center, ...hexsonNeighbors(center)].flatMap(hexesOfHexson));
+  const options = cells.filter(h => inBounds(h) && !occupied.has(hexKey(h)) && !isCoverCell(state.terrain, h) &&
+    !state.scenarioMarkers.some(m => m.carrierUnitId === null && hexKey(m.position) === hexKey(h)));
+  const enemies = deployedUnits(state.units).filter(u => u.player !== source.player && !u.isItem);
+  const score = (h: HexCoord) => {
+    const terrain = terrainAt(state.terrain, h);
+    const danger = (terrain && isHazardTerrain(terrain.type)) || state.whirlwinds.some(w => isInWhirlwind(w, h));
+    const distance = Math.min(20, ...enemies.map(u => hexDistance(h, u.position)));
+    return (danger ? 100 : 0) + Math.abs(distance - (spec.kind === 'succubus' ? 3 : 1));
+  };
+  return options.map(h => ({ h, value: score(h) })).sort((a,b) => a.value - b.value)[0]?.h ?? null;
 };
 
 /**
@@ -3990,6 +3980,7 @@ export type AbilityChoice = {
     | 'markerGuard'
     | 'groupTarget'
     | 'chainTarget'
+    | 'foodTargets'
     | 'thornTarget'
     | 'specialAction'
     | 'mineExplosion';
@@ -4573,6 +4564,7 @@ export type GameState = {
   selectAction: (
     actionId: string,
     options?: {
+      foodTargets?: string;
       freeAttackDecisions?: Record<string, boolean>;
       freeAttackOrder?: string[];
       freeAttackTileChoices?: Record<string, string>;
@@ -4869,7 +4861,7 @@ const faithCostsOf = (
   return costs;
 };
 
-const hasActionFaith = (
+export const hasActionFaith = (
   state: GameState,
   unit: Unit,
   tile: ActionTile,
@@ -9039,7 +9031,60 @@ const guardCaptainAuraFor = (state: GameState, unit: Unit): boolean => {
 
 /** Общие ограничения Реакций: не активирована, без маркеров, вихря и опасного ландшафта. */
 // Один перечень для меню и исполнения: неизвестная реакция не расходует ресурсы.
-function specialReactionKind(tile: ActionTile) {
+const safeReactionAnchors = (state: GameState, unit: Unit, distance: number) => {
+  const movementProfileNow = movementProfile(state, unit);
+  const anchors = reachableAnchors(
+    unit.position,
+    distance,
+    movementProfileNow.step,
+    movementProfileNow.isAnchor,
+    movementProfileNow.canPass,
+    movementProfileNow.canStop,
+  ).filter(anchor => hexKey(anchor) !== hexKey(unit.position));
+  const pathIsSafe = (anchor: HexCoord): boolean => {
+    const path = anchorPathBetween(
+      unit.position,
+      anchor,
+      movementProfileNow.step,
+      movementProfileNow.isAnchor,
+      movementProfileNow.canPass,
+    );
+    if (!path) return false;
+    return path.every(cell => {
+      const cells =
+        movementProfileNow.step === 'hexson'
+          ? hexesOfHexson(cell)
+          : [cell];
+      return cells.every(hex => {
+        const terrainCell = terrainAt(state.terrain, hex);
+        return (
+          !(terrainCell && isHazardTerrain(terrainCell.type)) &&
+          !state.whirlwinds.some(whirlwind =>
+            isInWhirlwind(whirlwind, hex),
+          )
+        );
+      });
+    });
+  };
+  return anchors.filter(pathIsSafe);
+};
+
+export const escapeDestination = (state: GameState, unit: Unit) => {
+  const zone = state.deploymentZones.find(item => item.player === unit.player);
+  if (!zone?.hexsons.length) return undefined;
+  const attacker = state.units.find(u => u.id === state.activeUnitId);
+  const anchors = safeReactionAnchors(state, unit,
+    effectiveMovement(unit, terrainAt(state.terrain, unit.position)));
+  // При равном расстоянии до зоны лучше разорвать контакт с атакующим.
+  return anchors.map(position => ({
+    position,
+    distance: Math.min(...zone.hexsons.map(center =>
+      hexsonDistance(hexsonOf(position, state.hexsonCenters), center))),
+    gap: attacker ? unitDistance(attacker, { ...unit, position }, state.hexsonCenters) : 0,
+  })).sort((a, b) => a.distance - b.distance || b.gap - a.gap)[0]?.position;
+};
+
+export function specialReactionKind(tile: ActionTile) {
   const text = `${tile.name} ${tile.description ?? ''}`;
   if (/Смертельный Финал/i.test(text)) return 'finale';
   if (/Бегств/i.test(text)) return 'escape';
@@ -9052,7 +9097,7 @@ function specialReactionKind(tile: ActionTile) {
   return null;
 }
 
-function thornTargets(state: GameState, unit: Unit, tile: ActionTile) {
+export function thornTargets(state: GameState, unit: Unit, tile: ActionTile) {
   return deployedUnits(state.units).filter(candidate =>
     candidate.player !== unit.player && !candidate.isItem && flightLevel(candidate) === 0 &&
     unitDistance(unit, candidate, state.hexsonCenters) <= tile.range,
@@ -23893,6 +23938,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       else if (!get().pendingAbilityChoice && get().pendingGroupAttack) startGroupAttackStage();
       return;
     }
+    if (choice.id === 'foodTargets') {
+      if (!choice.options.some(o => o.id === optionId) || state.activation?.unitId !== choice.unitId) return;
+      set({ pendingAbilityChoice: null });
+      get().selectAction(String(choice.payload?.actionId), { foodTargets: optionId, skipFreeAttacks: true });
+      return;
+    }
     if (choice.id === 'thornTarget') {
       if (!choice.options.some(option => option.id === optionId)) return;
       const { tileId, activeId } = choice.payload as { tileId: string; activeId: string };
@@ -27595,6 +27646,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       !resumingSeal &&
       !options?.skipFreeAttacks &&
       !movementRouteAlreadyOpen &&
+      tile.kind !== 'leap' &&
       !isAttackAction(tile) &&
       tile.kind !== 'concentrate'
     ) {
@@ -28366,10 +28418,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         );
         return;
       }
-      const slot =
-        spec.placement === 'adjacent'
-          ? freeAdjacentHex(state, unit)
-          : freeHexWithinOneHexson(state, unit);
+      const slot = summonSlot(state, unit, tile);
       if (!slot) {
         log(
           spec.placement === 'adjacent'
@@ -28464,10 +28513,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    if (
-      tile.kind === 'itemAction' &&
-      /ЗАПАС ЕДЫ|НАСЫТИТЬ ОРДУ/i.test(tile.name)
-    ) {
+    if (foodAction(tile)) {
       const isLevy = /НАСЫТИТЬ ОРДУ/i.test(tile.name);
       let faithByDomain = state.faithByDomain;
       let faithMarkers = state.faithMarkers;
@@ -28495,32 +28541,19 @@ export const useGameStore = create<GameState>((set, get) => ({
           ),
         };
       }
-      const allies = deployedUnits(state.units)
-        .filter(
-          entry =>
-            entry.player === unit.player &&
-            !entry.isItem &&
-            entry.id !== unit.id &&
-            entry.hp > 0 &&
-            !entry.dead &&
-            entry.keywords?.some(keyword => /Брумгар/i.test(keyword)) &&
-            minHexDistanceBetween(
-              unitFootprint(unit, state.hexsonCenters),
-              unitFootprint(entry, state.hexsonCenters),
-            ) <= 3,
-        )
-        .sort(
-          (a, b) =>
-            minHexDistanceBetween(
-              unitFootprint(unit, state.hexsonCenters),
-              unitFootprint(a, state.hexsonCenters),
-            ) -
-            minHexDistanceBetween(
-              unitFootprint(unit, state.hexsonCenters),
-              unitFootprint(b, state.hexsonCenters),
-            ),
-        );
-      const targets = isLevy ? [unit, ...allies] : [unit, ...allies.slice(0, 1)];
+      const groups = foodOptions(state, unit, tile);
+      const key = (group: Unit[]) => JSON.stringify(group.map(u => u.id));
+      if (groups.length > 1 && !options?.foodTargets) {
+        set({ pendingAbilityChoice: {
+          id: 'foodTargets', unitId: unit.id, player: unit.player, title: tile.name,
+          description: 'Кто получит Разгул?', payload: { actionId: tile.id },
+          options: groups.map(group => ({ id: key(group), label: group.map(u => u.name).join(' + '),
+            detail: group.map(u => hexKey(u.position)).join(' / ') })),
+        } });
+        return;
+      }
+      const targets = options?.foodTargets ? groups.find(group => key(group) === options.foodTargets) : groups[0];
+      if (!targets) return;
       let units = state.units;
       const entries: string[] = [];
       for (const target of targets) {
@@ -34664,70 +34697,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (side === 'enemies' && item.player === unit.player) return false;
       return unitDistance(unit, item, state.hexsonCenters) <= range;
     };
-    const movementProfileNow = movementProfile(state, unit);
-    const safeMovementAnchors = (distance: number): HexCoord[] => {
-      const anchors = reachableAnchors(
-        unit.position,
-        distance,
-        movementProfileNow.step,
-        movementProfileNow.isAnchor,
-        movementProfileNow.canPass,
-        movementProfileNow.canStop,
-      ).filter(anchor => hexKey(anchor) !== hexKey(unit.position));
-      const pathIsSafe = (anchor: HexCoord): boolean => {
-        const path = anchorPathBetween(
-          unit.position,
-          anchor,
-          movementProfileNow.step,
-          movementProfileNow.isAnchor,
-          movementProfileNow.canPass,
-        );
-        if (!path) return false;
-        return path.every(cell => {
-          const cells =
-            movementProfileNow.step === 'hexson'
-              ? hexesOfHexson(cell)
-              : [cell];
-          return cells.every(hex => {
-            const terrainCell = terrainAt(state.terrain, hex);
-            return (
-              !(terrainCell && isHazardTerrain(terrainCell.type)) &&
-              !state.whirlwinds.some(whirlwind =>
-                isInWhirlwind(whirlwind, hex),
-              )
-            );
-          });
-        });
-      };
-      return anchors.filter(pathIsSafe);
-    };
-
     if (special === 'escape') {
-      const zone = state.deploymentZones.find(
-        item => item.player === unit.player,
-      );
-      const anchors = zone
-        ? safeMovementAnchors(
-            effectiveMovement(
-              unit,
-              terrainAt(state.terrain, unit.position),
-            ),
-          )
-        : [];
-      const destination = zone
-        ? [...anchors].sort((a, b) => {
-            const zoneDistance = (hex: HexCoord) =>
-              Math.min(
-                ...zone.hexsons.map(zoneHex =>
-                  hexsonDistance(
-                    hexsonOf(hex, state.hexsonCenters),
-                    zoneHex,
-                  ),
-                ),
-              );
-            return zoneDistance(a) - zoneDistance(b);
-          })[0]
-        : undefined;
+      const destination = escapeDestination(state, unit);
       if (!destination) {
         entries.push('«Бегство»: нет безопасного Гекса для отхода.');
       } else {
@@ -34754,7 +34725,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           (applied.applied ? ' и получает Маркер «Отравление».' : '.'),
       );
     } else if (special === 'ambush') {
-      const anchors = safeMovementAnchors(
+      const anchors = safeReactionAnchors(state, unit,
         Math.min(
           3,
           effectiveMovement(
@@ -40459,7 +40430,7 @@ export const activeActions = (state: GameState): ActionTile[] => {
     ...special,
   ].filter(
     tile =>
-      (tile.kind !== 'itemAction' ||
+      (tile.kind !== 'itemAction' || foodAction(tile) ||
         availableItemActions.has(tile.id)) &&
       (!tile.id.startsWith('item-lightning:') ||
         availableItemActions.has(tile.id)) &&

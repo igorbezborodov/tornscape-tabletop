@@ -1,5 +1,6 @@
 import {
   activeActions,
+  summonSlot,
   battleMadnessAllowsAction,
   canSeeInState,
   fitsInDeploymentZone,
@@ -32,7 +33,7 @@ import { actionById, checkActionLegality } from '../lib/actions';
 import { actionRollAgilityBudget } from '../lib/actionRolls';
 import { hasAbility, hasPrayerWallProtection, isProtectedByDefenderOfWeak, targetMaxRange } from '../lib/abilities';
 import { defenseArcFor } from '../lib/technique';
-import { hexKey, hexNeighbors } from '../lib/hex';
+import { hexKey } from '../lib/hex';
 import type {
   DeploymentZoneId,
   DomainSlug,
@@ -201,17 +202,7 @@ const actionUseful = (
     if (!specialActionCategory(tile)) return false;
     return specialActionAvailable(state, unit, tile);
   }
-  if (tile.kind === 'summon') {
-    const gridKeys = new Set(state.grid.map(hexKey));
-    const occupied = state.units
-      .filter(item => item.deployed && !item.dead && item.hp > 0)
-      .map(item => unitFootprint(item, state.hexsonCenters));
-    return hexNeighbors(unit.position).some(hex => {
-      if (!gridKeys.has(hexKey(hex))) return false;
-      if (occupied.some(footprint => footprintsOverlap(footprintAt(unit, hex, state.hexsonCenters), footprint))) return false;
-      return true;
-    });
-  }
+  if (tile.kind === 'summon') return !!summonSlot(state, unit, tile);
   if (tile.kind === 'burrow') return !unit.underground;
   if (tile.kind === 'surface') return Boolean(unit.underground);
   if (tile.kind === 'meleeAttack' || tile.kind === 'rangedAttack') {

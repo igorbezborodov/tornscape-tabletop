@@ -1,3 +1,6 @@
+import { foodAction } from '../../lib/foodActions';
+import { foodBenefit, foodScore, leapScore, summonScore } from '../skillUse';
+import { thornValue } from '../reactionChoice';
 import { effectValue, indirect, rushAt, rushScore, smokeValue } from '../indirect';
 import { attackLaw } from '../sequence';
 import { cardPlanScore, cardTargetValue } from '../cardPlan';
@@ -76,7 +79,7 @@ import {
   supportCardValue,
   synergyScore,
   threatAt,
-  formationValue, officerPlan, tradeValue, batteryRisk,
+  formationValue, officerPlan, tradeValue, batteryRisk, assaultOrder,
   positionRisk,
   casualtySwing,
   lossWeightFor,
@@ -611,6 +614,14 @@ const positionScore = (
     // Не выходить из укрытия под картечь ради одного шага вперёд.
     // Реальные атаки и сценарные цели оцениваются отдельно.
     approach -= Math.min(8, exposed * (spent ? 2.8 : 1.9)) * urgency;
+  }
+  const order = state.activation?.unitId === unit.id ? assaultOrder(state, player) : null;
+  if (order && order.hit.actor.id === unit.id && order.hit.move &&
+      hexKey(order.hit.move.to) === hexKey(hex)) approach += order.weight;
+  if (order && unit.isLeader && !order.gun.activated && !state.activation?.usage.attackUsed) {
+    // Не обгоняем прикрытие, если батарея ещё может выстрелить.
+    const delta = batteryRisk(state, moved) - batteryRisk(state, unit);
+    approach -= Math.max(0, delta) * 1.6;
   }
   const objective = -nearestObjectiveDistance(state, hex) * 0.6;
   let teamwork = 0;
@@ -1229,14 +1240,14 @@ const scoreBoilerAction = (
   const item = unitById(state, match[2]!);
   if (
     !item ||
-    item.boundToUnitId !== unit.id ||
+    item.player !== unit.player ||
     item.hp <= 0 ||
     item.dead
   ) {
     return null;
   }
   const need = boilerNeedScore(state, player, unit, kind);
-  return need > 0 ? 2 + need : -1;
+  return need > 0 ? 3 + need * 1.5 : -1;
 };
 
 const scoreTakeItemChoice = (
@@ -1568,9 +1579,11 @@ const scoreSpecialAction = (
   }
   if (category === 'inspire') {
     const targets = specialActionTargets(state, unit, tile);
-    return targets.length > 0
-      ? 4 + Math.min(4, targets.length * 0.35)
-      : -4;
+    const ready = targets.filter(t => t.id !== unit.id && !t.activated && !t.inspiredUntilTurn);
+    const order = assaultOrder(state, player);
+    const boost = order && ready.some(t => t.id === order.hit.actor.id) ? order.weight : 0;
+    if (!ready.length && (tile.timeCost || state.activation?.usage.attackUsed)) return -3;
+    return targets.length ? 3 + Math.min(5, ready.length * 1.5) + boost : -4;
   }
   if (category === 'restore') {
     const missing = unit.maxHp - unit.hp;
@@ -1709,11 +1722,9 @@ const scoreAction = (
         )
       : 0;
     if (tile.kind === 'rush') return rushScore(state, unit, tile);
+    if (tile.kind === 'leap') return leapScore(state, unit, tile);
     if (closest <= 1) return 1;
-    const reach =
-      tile.kind === 'leap'
-        ? Math.max(1, tile.range)
-        : Math.max(2, unit.runMovement ?? unit.movement * 2);
+    const reach = Math.max(2, unit.runMovement ?? unit.movement * 2);
     if (closest > reach) {
       return tile.kind === 'run' ? 5 : 2;
     }
@@ -1755,7 +1766,8 @@ const scoreAction = (
   if (tile.kind === 'surface') return 3;
   if (tile.kind === 'concentrate') return 1;
   if (tile.kind === 'defend') return 1;
-  if (tile.kind === 'summon') return 2;
+  if (tile.kind === 'summon') return summonScore(state, unit, tile);
+  if (foodAction(tile)) return foodScore(state, unit, tile);
   if (tile.kind === 'itemAction') {
     const boiler = scoreBoilerAction(state, player, unit, tile);
     if (boiler !== null) return boiler;
@@ -1874,6 +1886,7 @@ const scoreTarget = (
     planBonus +
     focusBonus +
     coordinatedBonus +
+    (assaultOrder(state, attacker.player)?.gun.id === target.id ? 4 : 0) +
     baneBonus +
     hungerBonus +
     priceAdjustedUnitPriorBonus(
@@ -3485,7 +3498,9 @@ const scoreCommandBase = (
   switch (command.type) {
     case 'beginActivation': {
       const unit = unitById(state, command.unitId);
-      return unit ? scoreActivation(state, player, unit, priors) +
+      const order = assaultOrder(state, player);
+      const lead = order?.hit.actor.id === command.unitId ? order.weight : 0;
+      return unit ? lead + scoreActivation(state, player, unit, priors) +
         Math.min(12, officerPlan(state, unit).value * 1.5) : 0;
     }
     case 'activateFromReserve': {
@@ -3540,7 +3555,11 @@ const scoreCommandBase = (
       const unit = activation
         ? unitById(state, activation.unitId)
         : undefined;
-      return unit ? scoreAction(state, player, unit, command.actionId) : 0;
+      if (!unit) return 0;
+      const order = assaultOrder(state, player);
+      const assigned = order?.hit.actor.id === unit.id &&
+        (order.hit.move?.id ?? order.hit.tileId) === command.actionId;
+      return scoreAction(state, player, unit, command.actionId) + (assigned ? order.weight : 0);
     }
     case 'move': {
       const unit = activation
@@ -3593,6 +3612,16 @@ const scoreCommandBase = (
     case 'rotateWhirlwind':
       return 0.5;
     case 'promptOption': {
+      if (prompt.kind === 'abilityChoice' && state.pendingAbilityChoice?.id === 'foodTargets') {
+        const owner = unitById(state, state.pendingAbilityChoice.unitId);
+        if (!owner || !state.pendingAbilityChoice.options.some(o => o.id === command.optionId)) return -100;
+        const ids = JSON.parse(command.optionId) as string[];
+        return foodBenefit(state, owner, state.units.filter(u => ids.includes(u.id)));
+      }
+      if (prompt.kind === 'abilityChoice' && state.pendingAbilityChoice?.id === 'thornTarget') {
+        const target = unitById(state, command.optionId);
+        return target ? thornValue(state, target) : -1;
+      }
       if (prompt.kind === 'areaTarget') {
         return command.optionId === 'continue' ? 2 : 1;
       }

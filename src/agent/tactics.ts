@@ -1522,3 +1522,35 @@ export const officerPlan = (state: GameState, officer: Unit): OfficerPlan => {
   cache.set(officer.id, best);
   return best;
 };
+
+// Лидер с «Вдохновением» (обе версии Ричарда) может подготовить удар
+// союзника. После любой активации заново проверяем, живо ли орудие.
+type AssaultOrder = { gun: Unit; hit: Strike; weight: number };
+const assaultCache = new WeakMap<GameState, Map<PlayerId, AssaultOrder | null>>();
+export const assaultOrder = (state: GameState, player: PlayerId): AssaultOrder | null => {
+  let plans = assaultCache.get(state);
+  if (!plans) assaultCache.set(state, plans = new Map());
+  if (plans.has(player)) return plans.get(player)!;
+  const leader = state.units.find(u => u.player === player && u.isLeader && alive(u) &&
+    u.attackTiles.some(t => t.kind === 'special' && specialActionCategory(t) === 'inspire'));
+  plans.set(player, null);
+  if (!leader) return null;
+  const guns = state.units.filter(u => u.player !== player && alive(u) && !u.isItem && artillery(u));
+  if (!guns.length) return null;
+  let best: AssaultOrder | null = null;
+  for (const ally of state.units) {
+    if (ally.player !== player || ally.isLeader || !alive(ally) || ally.activated || ally.isItem ||
+        (state.pendingActivationGroupId && !state.activation && groupOf(ally) !== state.pendingActivationGroupId) ||
+        (state.activation && state.activation.unitId !== leader.id && state.activation.unitId !== ally.id)) continue;
+    for (const hit of activationOptions(state, ally, guns, false)) {
+      const gun = hit.target;
+      const { kill, dealt } = forecast(hit.law!, gun.hp);
+      const pressure = !gun.activated && enemyThreat(state, gun, leader) > 0;
+      const weight = Math.min(7, (pressure ? 1.5 : 0) + kill * 5 + Math.min(2, dealt * 0.6)
+        - (hit.risk ?? 0) - (gun.activated ? 1 : 0));
+      if (weight > (best?.weight ?? 1)) best = { gun, hit, weight };
+    }
+  }
+  plans.set(player, best);
+  return best;
+};

@@ -12,6 +12,7 @@ import type {
   AgentPrompt,
   ControllerConfig,
 } from './types';
+import { chooseReaction } from './reactionChoice';
 import { observationFor } from './observation';
 import { promptFor } from './prompts';
 import { applyAgentCommand, legalCommandsFor } from './legal';
@@ -476,11 +477,8 @@ export class AgentRunner {
         (a, b) => reactionTileScore(b) - reactionTileScore(a),
       )[0];
     const defend = choice.tiles.find(tile => tile.kind === 'defend');
-    // Прочие Реакции («Засада», «Бегство», лечение и т. п.) тоже должны
-    // быть доступны боту: они разрешаются через ветку reaction === 'action'.
-    const action = choice.tiles.find(tile => tile.kind === 'reaction');
-    const tile =
-      reactor.hp <= 3 && defend ? defend : (counter ?? defend ?? action);
+    const tile = chooseReaction(state, reactor, choice.tiles,
+      reactor.hp <= 3 && defend ? defend : (counter ?? defend));
     if (!tile) return null;
 
     const command: AgentCommand | null =

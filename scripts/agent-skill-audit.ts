@@ -148,7 +148,11 @@ for (const [index, card] of cards.entries()) {
     }
     if (react) {
       const shot = foe.attackTiles.find(t => t.kind === (near ? 'meleeAttack' : 'rangedAttack'))!;
-      store.setState({ activation: { ...store.getState().activation!, selectedActionId: shot.id,
+      store.setState({
+        deploymentZones: initial.deploymentZones.map(z => ({
+          ...z, player: z.id === 'east' ? subject.player : foe.player,
+        })),
+        activation: { ...store.getState().activation!, selectedActionId: shot.id,
         selectedTargetId: subject.id, targetIds: [subject.id], targetConfirmed: false } });
     }
     const state = store.getState();
