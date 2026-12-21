@@ -16,26 +16,70 @@ type Opportunity = { at: string; to?: string; target: Unit; law: DamageLaw; scor
 type Plan = { scores: Map<string, number>; best: number; enter: boolean };
 const plans = new WeakMap<GameState, Map<string, Plan>>();
 
+// Второй и третий противники успеют ответить реже. Особенно опасно,
+// когда первым нужно активировать уже вышедшего напарника.
+export function ambushExposure(laws: DamageLaw[], hp: number, first: number, queued: boolean) {
+  const ranked = laws.map(law => ({ law, ...forecast(law, hp) }))
+    .sort((a,b) => b.kill - a.kill || b.dealt - a.dealt).slice(0, 3);
+  let aggregate: DamageLaw = [1];
+  let loss = 0, wounds = 0;
+  let chance = 1 - first * (queued ? 0.55 : 1);
+  for (const [i, hit] of ranked.entries()) {
+    aggregate = combineDamage(aggregate, hit.law);
+    const reachNext = chance * (i === ranked.length - 1 ? 0 : queued ? 0.52 : 0.25);
+    const combined = forecast(aggregate, hp);
+    loss += (chance - reachNext) * combined.kill;
+    wounds += (chance - reachNext) * combined.dealt;
+    chance = reachNext;
+  }
+  return { loss, wounds };
+}
+
+const evasive = (u: Unit) => u.attackTiles.some(t => t.reaction && t.name === 'ЗАСАДА');
+
+function mission(state: GameState, actor: Unit, target: Unit) {
+  const leader = state.units.find(u => u.player === actor.player && u.isLeader && alive(u));
+  const protects = leader && unitDistance(leader, target, state.hexsonCenters) <=
+    Math.max(2, ...target.attackTiles.filter(t => t.kind === 'rangedAttack').map(t => t.range)) &&
+    unitDistance(actor, leader, state.hexsonCenters) <= 3;
+  const control = state.scenarioMarkers.some(m => m.carrierUnitId === target.id ||
+    (!m.carrierUnitId && m.owner !== actor.player &&
+      hexNeighbors(m.position).some(p => hexKey(p) === hexKey(actor.position))));
+  return (protects ? (leader.hp <= leader.maxHp / 2 ? 2 : 1) : 0) + (control ? 1.4 : 0);
+}
+
 // Оцениваем следующий ход: после выхода времени нет, но и противники
 // восстановят активации. Учитываем реальную траекторию Шага и цену ответа.
 function opportunities(state: GameState, unit: Unit, cells: HexCoord[], first: number) {
   const result: Opportunity[] = [];
   const enemies = state.units.filter(u => alive(u) && u.player !== unit.player);
+  const allies = state.units.filter(u => alive(u) && u.player === unit.player && u.id !== unit.id);
+  const queued = allies.some(u => u.ambushEnteredTurn === state.turn);
+  const range = Math.max(1, ...unit.attackTiles.filter(t => !t.reaction && t.kind === 'rangedAttack').map(t => t.range));
   for (const position of cells) {
     const actor = { ...unit, position, deployed: true, reserve: false, activated: false,
-      ambushReady: false, timeMarkers: 0 };
+      ambushReady: false, ambushEnteredTurn: state.turn, timeMarkers: 0 };
     if (footprintHazardContacts(state, actor, position).length || unitInWhirlwind(state, actor)) continue;
     const board = { ...state, activation: null, activeUnitId: null,
       units: state.units.map(u => u.id === unit.id ? actor : u) };
-    const exposed = enemies.map(e => forecast(replyLaw(board, e, actor), actor.hp));
-    const survival = 1 - (1 - first) * Math.max(0, ...exposed.map(r => r.kill));
-    const danger = Math.max(0, ...exposed.map(r => r.kill * 8 + r.dealt)) * (1 - first);
+    const { loss, wounds } = ambushExposure(enemies.map(e => replyLaw(board, e, actor)), actor.hp, first, queued);
+    const supported = allies.some(u => unitDistance(actor, u, state.hexsonCenters) <= Math.max(2, u.movement));
+    const contact = enemies.some(e => unitsAdjacent(actor, e, state.hexsonCenters));
+    const survival = 1 - loss;
+    const danger = loss * 8 + wounds;
     for (const hit of activationOptions(board, actor, enemies, false)) {
       if (!hit.law) continue;
       const { dealt, kill } = forecast(hit.law, hit.target.hp);
       const pin = shooter(hit.target) && unitsAdjacent(actor, hit.target, board.hexsonCenters);
+      const trade = kill * hit.target.points > loss * actor.points && kill >= 0.35;
+      const exposed = contact && !(trade || (pin && (artillery(hit.target) || loss < 0.12)));
+      const fragile = actor.hp < 5 || actor.hp < actor.maxHp;
+      const caution = exposed ? 2 + Number(fragile) + Math.min(2, (range - 1) / 2) : 0;
+      const risk = hit.risk ?? 0;
       const score = survival * (dealt + 4 * kill + priority(hit.target) + (hit.move ? 0 : 1)) +
-        (pin ? 1.2 : 0) - (hit.risk ?? 0) - danger;
+        (pin ? 1.2 : 0) - risk * (fragile ? 1.5 : 1.2) - danger - caution +
+        (supported ? 0.65 : -0.5) + mission(state, actor, hit.target) +
+        (evasive(actor) && !contact ? 0.45 : 0);
       result.push({ at: hexKey(position), target: hit.target, law: hit.law,
         to: hit.move && hexKey(hit.move.to), score });
     }
@@ -78,7 +122,16 @@ export function ambushPlan(state: GameState, unit: Unit): Plan {
     scores.set(hit.at, Math.max(scores.get(hit.at) ?? -100, hit.score + assist));
   }
   const best = Math.max(-100, ...scores.values());
-  const enter = best > -50 && (last || best >= (state.turn + 1 === deadline(state) ? 0.3 : 1.2));
+  // Цена ожидания падает с приближением последнего полезного хода.
+  const remaining = Math.min(deadline(state), MAX_TURNS - 1) - state.turn;
+  const staged = peers.some(u => u.deployed);
+  const allies = state.units.filter(u => alive(u) && u.player === unit.player);
+  const escort = allies.some(u => u.isLeader && u.hp <= u.maxHp / 2);
+  const mobile = unit.movement >= 4 ? 0.35 : 0;
+  const isolated = state.units.filter(u => alive(u) && u.player !== unit.player).length === 1;
+  const wait = isolated ? 1.2 : Math.max(0.3, 0.5 + remaining * 0.52 + mobile + (staged ? 1 : 0) +
+    (unit.hp <= 4 ? 0.45 : 0) - (escort || !allies.length ? 1 : 0));
+  const enter = best > -50 && (last || best >= wait);
   const result = { scores, best, enter };
   cache.set(unit.id, result);
   return result;
@@ -104,11 +157,27 @@ export function forestPositionBonus(state: GameState, moved: Unit) {
       for (const target of enemies) {
         const direct = ally.attackTiles.some(t => !t.reaction && (t.kind === 'meleeAttack' || t.kind === 'rangedAttack') &&
           attackDistance(placed, target, state.hexsonCenters, t.kind === 'meleeAttack' ? 'melee' : 'ranged') <= t.range);
-        if (direct) best = Math.max(best, 1 + priority(target) * 0.6);
+        const gap = unitDistance(placed, target, state.hexsonCenters);
+        const approach = !direct && gap <= ally.movement + 1 &&
+          hexNeighbors(position).some(h => !occupied.has(hexKey(h)) && !state.terrain.has(hexKey(h)) &&
+            state.grid.some(cell => hexKey(cell) === hexKey(h)) &&
+            unitDistance({ ...placed, position: h }, target, state.hexsonCenters) < gap);
+        if (direct || approach) best = Math.max(best, (direct ? 1.5 : 0.5) +
+          priority(target) * 0.6 + mission(state, placed, target) * 0.4 -
+          (gap <= 1 && !shooter(target) ? 0.6 : 0));
       }
     }
   }
   return best;
+}
+
+// Креа может сохранить реакцию, пока другой союзник действует первым.
+export function ambushReactionReserve(state: GameState, actor: Unit) {
+  if (!evasive(actor) || actor.activated || actor.ambushEnteredTurn !== state.turn - 1 ||
+      !state.units.some(u => u.id !== actor.id && u.player === actor.player && alive(u) && !u.activated)) return 0;
+  const threatened = state.units.some(u => alive(u) && u.player !== actor.player && !u.activated &&
+    shooter(u) && forecast(replyLaw(state, u, actor), actor.hp).dealt >= 1);
+  return threatened && (ambushFollowUp(state, actor)?.value ?? 0) < 6 ? 3 : 0;
 }
 
 // После броска инициативы пересчитываем связку по фактическому положению

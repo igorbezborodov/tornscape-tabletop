@@ -4,7 +4,8 @@ import { cardActionToTile } from '../src/lib/rosterRules';
 import { AgentRunner } from '../src/agent/runner';
 import { useGameStore as store, MAX_TURNS, ambushEntryHexes, nextAmbusher } from '../src/store/gameStore';
 import { ambushReaction } from '../src/agent/reactionChoice';
-import { ambushFollowUp, ambushPlan, forestPositionBonus } from '../src/agent/ambush';
+import { ambushTerrainRisk } from '../src/agent/tactics';
+import { ambushExposure, ambushReactionReserve, ambushFollowUp, ambushPlan, forestPositionBonus } from '../src/agent/ambush';
 import { promptFor } from '../src/agent/prompts';
 import { actionAllowedForWindow } from '../src/network/actions';
 import { hexDistance, hexKey } from '../src/lib/hex';
@@ -154,4 +155,42 @@ for (const name of ['beater_krea','huntress_krea']) {
     }
   }
 }
+
+// Два несмертельных удара подряд опасны даже при нулевом шансе одиночного добивания.
+const single = ambushExposure([[0, 0, 1]], 4, 0.5, false);
+const cascade = ambushExposure([[0, 0, 1], [0, 0, 1]], 4, 0.5, false);
+assert.equal(single.loss, 0);
+assert.ok(cascade.loss > single.loss);
+assert.ok(ambushExposure([[0, 0, 1], [0, 0, 1]], 4, 0.5, true).loss > cascade.loss);
+assert.equal(ambushExposure([[0, 1]], 1, 1, false).loss, 0);
+
+const dual = setup('keld_assassin_2');
+const second = {...place(foe, 15, -9), id: 'remote'};
+const positions = {...store.getState(), units: [dual, ally, foe, second]};
+const alone = ambushPlan(positions, dual);
+assert.ok(!alone.enter);
+assert.ok(ambushPlan({...positions, turn: MAX_TURNS - 1}, dual).enter);
+const guardNear = {...place(ally, 5, -2), isLeader: true};
+const supported = ambushPlan({...positions, units: [dual, guardNear, foe, second]}, dual);
+assert.ok(supported.best > alone.best);
+const objective = {...positions, scenarioMarkers: [{id: 'relic', position: foe.position,
+  kind: 'portable' as const, owner: foe.player, carrierUnitId: foe.id}]};
+assert.ok(ambushPlan(objective, dual).best > alone.best);
+
+const path = [{q:2,r:0}, {q:3,r:0}, {q:4,r:0}, {q:5,r:0}];
+for (const type of ['swamp', 'flame'] as const) {
+  const hazards = new Map(path.slice(1,3).map(h => [hexKey(h), {type, coverBonus: 0}]));
+  const field = {...attack, terrain: hazards};
+  assert.ok(ambushTerrainRisk(field, striker, path, 'step') >= striker.hp);
+  assert.equal(ambushTerrainRisk(field, striker, path, 'leap'), 0);
+  assert.equal(ambushTerrainRisk(field, striker, path, 'step'),
+    ambushTerrainRisk(field, striker, path.slice(0,2), 'step'));
+}
+
+const skirmish = {...place(setup('beater_krea'), 4, 0), ambushEnteredTurn: 1,
+  attackTiles: store.getState().units[0]!.attackTiles.filter(t => t.reaction)};
+const reserveState = {...store.getState(), turn: 2, phase: 'activation' as const,
+  units: [skirmish, ally, place(gun, 6, 0)]};
+assert.ok(ambushReactionReserve(reserveState, skirmish) > 0);
+assert.equal(ambushReactionReserve({...reserveState, units: [skirmish, place(gun,6,0)]}, skirmish), 0);
 console.log('OK: 7 засадников, 2 стороны, ожидание, Аэнт, совместный выход, реакция Крэа');

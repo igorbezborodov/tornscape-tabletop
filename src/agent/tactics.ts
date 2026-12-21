@@ -846,6 +846,23 @@ export const crossesFlame = (state: GameState, unit: Unit, anchor: HexCoord) =>
 
 type Route = { path: HexCoord[]; risk: number };
 const routes = new WeakMap<GameState, Map<string, Route>>();
+// Прогноз выхода и исполнение Шага используют один и тот же обход.
+export function ambushTerrainRisk(state: GameState, unit: Unit, route: HexCoord[], kind: ActionTile['kind']) {
+  const active = state.activation?.unitId === unit.id ? state.activation : null;
+  const seen = new Set<string>(active?.hazardsTriggered);
+  let risk = 0;
+  for (const cell of route.slice(kind === 'leap' ? -1 : 1)) {
+    if (state.whirlwinds.some(w => hexKey(w.position) === hexKey(cell))) risk += unit.hp;
+    if (flightLevel(unit) > 0) continue;
+    for (const { terrain } of footprintHazardContacts(state, unit, cell)) {
+      if (seen.has(terrain.type)) continue;
+      seen.add(terrain.type);
+      risk += terrain.type === 'flame' || terrain.type === 'swamp' ? Math.max(4, unit.hp) : 2;
+    }
+  }
+  return risk;
+}
+
 const routeFor = (state: GameState, unit: Unit, move: ActionTile, to: HexCoord, range: number) => {
   let cache = routes.get(state);
   if (!cache) {
@@ -868,8 +885,12 @@ const routeFor = (state: GameState, unit: Unit, move: ActionTile, to: HexCoord, 
     ? find(() => false) : preferred;
   if (!path || path.length - 1 > range) return null;
   // Пламенная Земля атакует один раз за активацию независимо от числа клеток.
-  const exposure = (route: HexCoord[]) => freeAttackRisk(state, unit, route, move.kind) +
-    (burns(route) ? 2 : 0);
+  const postAmbush = unit.ambushEnteredTurn === state.turn - 1 || unit.ambushEnteredTurn === state.turn;
+  const exposure = (route: HexCoord[]) => {
+    const free = freeAttackRisk(state, unit, route, move.kind);
+    if (!postAmbush) return free + (burns(route) ? 2 : 0);
+    return free + ambushTerrainRisk(state, unit, route, move.kind);
+  };
   const risk = exposure(path);
   let result = { path, risk };
   if (risk > 0 && range > 1) {

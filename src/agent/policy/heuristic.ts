@@ -1,6 +1,6 @@
 import { foodAction } from '../../lib/foodActions';
 import { foodBenefit, foodScore, leapScore, summonScore } from '../skillUse';
-import { ambushPlan, ambushFollowUp, forestPositionBonus } from '../ambush';
+import { ambushReactionReserve, ambushPlan, ambushFollowUp, forestPositionBonus } from '../ambush';
 import { ambushReaction, thornValue } from '../reactionChoice';
 import { effectValue, indirect, rushAt, rushScore, smokeValue } from '../indirect';
 import { attackLaw } from '../sequence';
@@ -85,6 +85,8 @@ import {
   casualtySwing,
   lossWeightFor,
   unitSupportValue,
+  ambushTerrainRisk,
+  freeAttackRisk,
 } from '../tactics';
 import {
   describeStrategicPlan,
@@ -3530,7 +3532,7 @@ const scoreCommandBase = (
       const order = assaultOrder(state, player);
       const lead = order?.hit.actor.id === command.unitId ? order.weight : 0;
       const surprise = unit ? Math.min(6, ambushFollowUp(state, unit)?.value ?? 0) : 0;
-      return unit ? surprise + lead + scoreActivation(state, player, unit, priors) +
+      return unit ? surprise + lead - ambushReactionReserve(state, unit) + scoreActivation(state, player, unit, priors) +
         Math.min(12, officerPlan(state, unit).value * 1.5) : 0;
     }
     case 'activateFromReserve': {
@@ -3601,6 +3603,11 @@ const scoreCommandBase = (
       const move = activation?.selectedActionId ? tileFor(state, unit, activation.selectedActionId) : undefined;
       const follow = move?.kind === 'rush' ? rushAt(state, unit, move, command.to) : 0;
       const strike = ambushFollowUp(state, unit);
+      if (move && unit.ambushEnteredTurn === state.turn - 1 && command.path) {
+        const risk = ambushTerrainRisk(state, unit, command.path, move.kind) +
+          freeAttackRisk(state, unit, command.path, move.kind);
+        if (risk >= unit.hp) return -1000;
+      }
       return (strike?.to === hexKey(command.to) ? Math.min(5, strike.value) : 0) +
         positionScore(state, player, unit, command.to) + pathRiskScore(state, unit, command.path) +
         formationValue(state, { ...unit, position: command.to }) + (follow > 0 ? 5 + follow * 2 : 0);
