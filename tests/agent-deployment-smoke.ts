@@ -7,8 +7,8 @@ import { emptyEtherealState } from '../src/lib/etherealPhenomena';
 import { footprintAt } from '../src/lib/footprint';
 import { hexKey } from '../src/lib/hex';
 import { fitsInZone, zoneHexKeys } from '../src/lib/setup';
-import { useGameStore } from '../src/store/gameStore';
-import { applyAgentCommand, legalCommandsFor } from '../src/agent/legal';
+import { fitsInDeploymentZone, hugeMustDeploy, reservePlacementOptions, useGameStore } from '../src/store/gameStore';
+import { applyAgentCommand, deploymentPlacements, legalCommandsFor } from '../src/agent/legal';
 import { promptFor } from '../src/agent/prompts';
 import type { MiniSize } from '../src/types/game';
 
@@ -110,12 +110,12 @@ for (const size of ['big', 'huge'] as MiniSize[]) {
   if (deployCommands.length === 0 && !reserve) {
     throw new Error(`${size}: нет ни места выставления, ни Резерва`);
   }
-  if (size === 'big' && deployCommands.length === 0) {
-    throw new Error('big: нет ни одного места выставления');
+  if (deployCommands.length === 0) {
+    throw new Error(size + ': нет ни одного места выставления');
   }
   for (const command of deployCommands) {
     if (command.type !== 'deployUnit') continue;
-    if (!fitsInZone(p1Zone, command.hex, size, command.orientation)) {
+    if (!fitsInDeploymentZone(state, p1Zone, unit, command.hex, command.orientation ?? 0)) {
       throw new Error(`${size}: команда выставляет Миниатюру за пределы зоны`);
     }
     const footprint = footprintAt(
@@ -146,8 +146,7 @@ for (const size of ['big', 'huge'] as MiniSize[]) {
   }
 }
 
-// Огромная миниатюра должна помещаться в зону всеми тремя Гексонами:
-// частичная расстановка (1 Гексон в зоне, 2 за её пределами) запрещена.
+// Строгая проверка всего следа по-прежнему нужна для Резерва.
 const hugePartial = p1Zone.hexsons.find(center => {
   const footprint = footprintAt(
     { ...p1, size: 'huge' },
@@ -168,7 +167,7 @@ const partialZone = {
   hexsons: [{ q: 0, r: 0 }],
 };
 if (fitsInZone(partialZone, { q: 0, r: 0 }, 'huge', 0)) {
-  throw new Error('Огромная миниатюра может частично выйти за линию расстановки');
+  throw new Error('Неполное размещение ошибочно признано полным');
 }
 const fullZone = {
   ...partialZone,
@@ -178,4 +177,57 @@ if (!fitsInZone(fullZone, { q: 0, r: 0 }, 'huge', 0)) {
   throw new Error('Полностью помещающаяся Огромная миниатюра отклонена');
 }
 
+
+const huge = {...p1, size:'huge' as const, orientation:3, deployed:false, reserve:false, activated:false};
+const narrow = {...base, units:[huge], deploymentZones:zones, terrain:new Map(), whirlwinds:[], scenarioMarkers:[]};
+const partial = deploymentPlacements(narrow,huge);
+if (!partial.length || !partial.every(p => footprintAt(huge,p.hex,base.hexsonCenters,p.orientation)
+  .hexsons.some(h => p1Zone.hexsons.some(z => hexKey(z)===hexKey(h))))) {
+  throw new Error('На Шаге 3 нужен хотя бы один Гексон в зоне');
+}
+if (!partial.some(p => footprintAt(huge,p.hex,base.hexsonCenters,p.orientation)
+  .hexsons.filter(h => p1Zone.hexsons.some(z => hexKey(z)===hexKey(h))).length===1)) {
+  throw new Error('Пример из правил с одним Гексоном в зоне недоступен');
+}
+const center = {q:10,r:-1};
+const fp = footprintAt(huge,center,base.hexsonCenters,0);
+const triangle = {...p1Zone,hexsons:fp.hexsons};
+const wide = {...narrow,deploymentZones:[triangle]};
+const placements = deploymentPlacements(wide,huge);
+if (!placements.length || placements.some(p=>!fitsInZone(triangle,p.hex,'huge',p.orientation))) {
+  throw new Error('При наличии целого треугольника выход за границу запрещён');
+}
+if (!hugeMustDeploy(wide, huge) || !hugeMustDeploy(narrow, huge)) {
+  throw new Error('Безопасную расстановку нельзя пропустить');
+}
+store.setState({...wide, setupStage:'deployment', deployingPlayer:'player1', selectionStack:[]});
+store.getState().deployToReserve(huge.id);
+if (store.getState().units[0]?.reserve) throw new Error('Необязательный Резерв');
+store.getState().openSelection({kind:'hex',title:'Расстановка',required:true,
+  options:[{id:hexKey(center),label:'центр'}],payload:{purpose:'deployHex',unitId:huge.id}});
+store.getState().rotateUnit(huge.id,0);
+if (store.getState().selectionStack.length) throw new Error('Старое меню осталось после поворота');
+const reserveHuge = {...huge,reserve:true, timeMarkers:0, abilities:[], keywords:[]};
+const reserveState = {...wide,units:[reserveHuge],setupStage:'complete' as const,phase:'activation' as const,
+  currentPlayer:'player1' as const,activation:null,activeUnitId:null,matchFinished:false};
+const noSpace = reservePlacementOptions({...reserveState,deploymentZones:zones},reserveHuge);
+if (noSpace.anchors.length || !noSpace.canSkip) throw new Error('В Резерве не действует исключение Шага 3');
+const options = reservePlacementOptions(reserveState,reserveHuge);
+if (options.canSkip || !options.anchors.some(h=>hexKey(h)===hexKey(center))) {
+  throw new Error('Не найден безопасный выход после поворота');
+}
+for (const type of ['ruins','flame'] as const) {
+  const hazards = new Map([[hexKey(fp.hexsons[1]!),{type,coverBonus:0}]]);
+  const result = reservePlacementOptions({...reserveState,terrain:hazards},reserveHuge);
+  if (!result.canSkip || Boolean(result.anchors.length) !== (type==='flame')) {
+    throw new Error('Не проверен весь след выхода из Резерва: '+type);
+  }
+}
+store.setState(reserveState);
+if (store.getState().skipReserveDeployment(huge.id)) throw new Error('Нельзя пропустить безопасный выход');
+if (!store.getState().activateFromReserve(huge.id,center)) throw new Error('Не сработал поворот из Резерва');
+const activeHuge = store.getState().units[0]!;
+if (activeHuge.orientation!==0 || !activeHuge.deployed || activeHuge.reserve || activeHuge.timeMarkers!==1) {
+  throw new Error('Ошибка ориентации или штрафа за Резерв: '+activeHuge.orientation+' / '+activeHuge.timeMarkers);
+}
 console.log('OK: расстановка Больших и Огромных миниатюр');

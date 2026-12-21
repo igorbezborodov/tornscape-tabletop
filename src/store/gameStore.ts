@@ -955,7 +955,7 @@ function prioritizeSafeAnchors(state: GameState, unit: Unit, available: HexCoord
   };
 }
 
-export function reservePlacementOptions(state: GameState, unit: Unit) {
+function reserveForOrientation(state: GameState, unit: Unit) {
   const hasMembers = activationGroupOf(state.units, unit).some(member =>
     member.id !== unit.id && member.reserve && !member.dead && member.hp > 0,
   );
@@ -970,6 +970,27 @@ export function reservePlacementOptions(state: GameState, unit: Unit) {
     return !placeReserveGroupMembers({ state, units, leader, leaderFootprint }).error;
   });
   return prioritizeSafeAnchors(state, unit, available);
+}
+
+// В Резерве действует полная граница зоны. Безопасный поворот имеет
+// приоритет над опасным даже при разном выборе опорного Гексона.
+function reserveRotations(state: GameState, unit: Unit) {
+  const count = unit.size === 'huge' ? 6 : 1;
+  const choices = Array.from({length: count}, (_, i) => {
+    const orientation = ((unit.orientation ?? 0) + i) % 6;
+    const rotated = i === 0 ? unit : {...unit, orientation};
+    return {orientation, ...reserveForOrientation(state, rotated)};
+  });
+  const required = choices.filter(c => !c.canSkip);
+  return required.length ? required : choices;
+}
+
+export function reservePlacementOptions(state: GameState, unit: Unit) {
+  if (unit.size !== 'huge') return reserveForOrientation(state, unit);
+  const variants = reserveRotations(state, unit);
+  const anchors = new Map<string, HexCoord>();
+  for (const option of variants) for (const h of option.anchors) anchors.set(hexKey(h), h);
+  return { anchors: [...anchors.values()], canSkip: variants.every(v => v.canSkip) };
 }
 
 export const reservePlacementAnchors = (state: GameState, unit: Unit): HexCoord[] =>
@@ -5272,7 +5293,35 @@ const autoDeployItemUnits = (
   return { units, logs };
 };
 
-/** Зона Расстановки с учётом «Авангарда»: N Гексонов за её пределами. */
+// Раздел «Движение и Размещение Огромных Миниатюр», пример Шага Расстановки.
+// Сначала ищем полное размещение при любом повороте. Учитываем занятые
+// клетки, но не запрещаем допустимый для Огромной объёмный ландшафт.
+const fullHugeFits = new WeakMap<GameState, Map<DeploymentZone, Map<string, boolean>>>();
+function canPlaceWholeHuge(state: GameState, zone: DeploymentZone, unit: Unit) {
+  let zones = fullHugeFits.get(state);
+  if (!zones) fullHugeFits.set(state, zones = new Map());
+  let cache = zones.get(zone);
+  if (!cache) zones.set(zone, cache = new Map());
+  const known = cache.get(unit.id);
+  if (known !== undefined) return known;
+  const occupied = occupiedHexKeys(deployedUnits(state.units).filter(u => u.id !== unit.id), state.hexsonCenters);
+  if (state.scenario === 'etherWells') {
+    for (const m of state.scenarioMarkers) if (m.isWell) occupied.add(hexKey(m.position));
+  }
+  const inZone = new Set(zone.hexsons.map(hexKey));
+  const result = zone.hexsons.some(anchor => {
+    for (let angle = 0; angle < 6; angle++) {
+      const fp = footprintAt(unit, anchor, state.hexsonCenters, angle);
+      if (fp.hexsons.every(h => inZone.has(hexKey(h))) &&
+          fp.hexes.every(h => inBounds(h) && !occupied.has(hexKey(h)))) return true;
+    }
+    return false;
+  });
+  cache.set(unit.id, result);
+  return result;
+}
+
+/** Полное размещение, исключение для Огромной на Шаге 3 и «Авангард». */
 export const fitsInDeploymentZone = (
   state: GameState,
   zone: DeploymentZone,
@@ -5281,6 +5330,12 @@ export const fitsInDeploymentZone = (
   orientation: number,
 ): boolean => {
   if (fitsInZone(zone, anchor, unit.size, orientation)) return true;
+  if (unit.size === 'huge' && state.hexsonCenters.has(hexKey(anchor))) {
+    const fp = footprintAt(unit, anchor, state.hexsonCenters, orientation);
+    if (fp.hexes.every(inBounds) &&
+        fp.hexsons.some(h => zone.hexsons.some(z => hexKey(z) === hexKey(h))) &&
+        !canPlaceWholeHuge(state, zone, unit)) return true;
+  }
   const level = avangardLevel(unit);
   if (level <= 0) return false;
   const footprint = footprintAt(
@@ -5295,6 +5350,27 @@ export const fitsInDeploymentZone = (
     zoneCenter => hexsonDistance(center, zoneCenter) <= level,
   );
 };
+
+// При ручном выборе Резерва проверяем все повороты, а не только текущий.
+export function hugeMustDeploy(state: GameState, unit: Unit) {
+  if (unit.size !== 'huge' || unit.linkGroupId || hasHighFlight(unit)) return false;
+  const zone = state.deploymentZones.find(z => z.player === unit.player);
+  if (!zone) return false;
+  const blocked = occupiedHexKeys(deployedUnits(state.units), state.hexsonCenters);
+  if (state.scenario === 'etherWells') {
+    for (const m of state.scenarioMarkers) if (m.isWell) blocked.add(hexKey(m.position));
+  }
+  // Каждый треугольник можно описать с опорой на любой из трёх Гексонов.
+  for (const anchor of zone.hexsons) for (let angle = 0; angle < 6; angle++) {
+    if (!fitsInDeploymentZone(state, zone, unit, anchor, angle)) continue;
+    const fp = footprintAt(unit, anchor, state.hexsonCenters, angle);
+    if (fp.hexes.every(h => {
+      const terrain = terrainAt(state.terrain, h);
+      return inBounds(h) && !blocked.has(hexKey(h)) && (!terrain || !isHazardTerrain(terrain.type));
+    })) return true;
+  }
+  return false;
+}
 
 /** Все миниатюры одной связки: Лидер и его спутники. */
 const linkedGroupOf = (units: Unit[], unit: Unit): Unit[] =>
@@ -20141,6 +20217,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const rotated: Unit = { ...unit, orientation };
     if (!unit.deployed && state.setupStage === 'deployment') {
       set({
+        selectionStack: state.selectionStack.filter(s => s.payload?.purpose !== 'deployHex' || s.payload.unitId !== unit.id),
         units: state.units.map(item => (item.id === unit.id ? rotated : item)),
       });
       log(
@@ -20213,6 +20290,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || unit.deployed || unit.reserve || unit.isItem) return;
     if (unit.player !== state.deployingPlayer) return;
+    if (hugeMustDeploy(state, unit)) {
+      log('Есть безопасная позиция для Огромной миниатюры. Проверьте другие повороты.', 'Шаг 3');
+      return;
+    }
 
     const pendingLinked = pendingLinkedDeploymentIds(state.units, unit.player);
     if (pendingLinked.size > 0 && !pendingLinked.has(unit.id)) {
@@ -21103,7 +21184,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const zone = state.deploymentZones.find(item => item.player === unit.player);
-    const footprint = footprintAt(unit, hex, state.hexsonCenters);
+    const rotation = unit.size === 'huge' ? reserveRotations(state, unit)
+      .find(v => v.anchors.some(h => hexKey(h) === hexKey(hex))) : undefined;
+    if (unit.size === 'huge' && !state.hexsonCenters.has(hexKey(hex))) return false;
+    const footprint = footprintAt(unit, hex, state.hexsonCenters, rotation?.orientation ?? unit.orientation);
     const options = reservePlacementAnchors(state, unit);
     if (options.length === 0) return get().skipReserveDeployment(unitId);
     if (!footprint.hexes.every(inBounds)) {
@@ -21176,7 +21260,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         : item,
     );
     let stats = state.stats;
-    const contact = footprintHazardContacts(state, unit, footprint.anchor).find(
+    const contact = footprintHazardContacts(state, {...unit, orientation: footprint.orientation}, footprint.anchor).find(
       item => !whirlwindCoversHazardAt(state, item.hex),
     );
     const reserveTerrain = flightLevel(unit) === 0 ? contact?.terrain : undefined;

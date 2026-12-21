@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import { ARTIFACT_NAME, attackForecastFor, attackForecastForTarget, autoMovePathFor, canSeeInState, movePathOptionsFor, pendingLinkedDeploymentIds, reservePlacementOptions, useGameStore } from '../store/gameStore';
+import { ARTIFACT_NAME, attackForecastFor, attackForecastForTarget, autoMovePathFor, canSeeInState, movePathOptionsFor, pendingLinkedDeploymentIds, hugeMustDeploy, reservePlacementOptions, useGameStore } from '../store/gameStore';
 import { hasAbility } from '../lib/abilities';
 import { promptFor } from '../agent/prompts';
 import { deploymentPlacements } from '../agent/legal';
@@ -3549,7 +3549,7 @@ const HexGrid = () => {
               ))}
             </div>
           )}
-          {activeDeployId && (
+          {activeDeployId && activeDeployUnit && !hugeMustDeploy(gameState, activeDeployUnit) && (
             <button
               type="button"
               onClick={() => {

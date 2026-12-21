@@ -2094,6 +2094,7 @@ const scoreDeployment = (
       : 0;
   const whirlwindPlan = Math.max(investigateBias, compassBias);
   return (
+    (unit.size === 'huge' ? forestObjective(state, { ...placed, position: hex }) : 0) +
     -enemyDistance * distanceWeight +
     objective +
     terrainScore(state, hex) +

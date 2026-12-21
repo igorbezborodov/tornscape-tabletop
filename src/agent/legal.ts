@@ -581,13 +581,17 @@ export const commandsForPrompt = (
           : undefined;
         if (unit) {
           const orientation = unit.orientation ?? 0;
-          const hasPlacement = deploymentPlacements(state, unit).some(
+          const placements = deploymentPlacements(state, unit);
+          const hasPlacement = placements.some(
             placement => placement.orientation === orientation,
           );
           // Зона заполнена: в окне выбора могли остаться только занятые
           // Гексы. Без варианта Резерва бот перебирает невалидные Гексы
           // и расстановка зависает, поэтому уводим миниатюру в Резерв.
           if (!hasPlacement) {
+            if (unit.size === 'huge' && placements.length) {
+              return placements.map(p => ({ type: 'deployUnit', unitId: unit.id, ...p }));
+            }
             return [{ type: 'deployToReserve', unitId: unit.id }];
           }
         }

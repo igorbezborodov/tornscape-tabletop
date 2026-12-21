@@ -63,14 +63,18 @@ function opportunities(state: GameState, unit: Unit, cells: HexCoord[], first: n
     if (footprintHazardContacts(state, actor, position).length || unitInWhirlwind(state, actor)) continue;
     const board = { ...state, activation: null, activeUnitId: null,
       units: state.units.map(u => u.id === unit.id ? actor : u) };
-    const { loss, wounds } = ambushExposure(enemies.map(e => replyLaw(board, e, actor)), actor.hp, first, queued);
+    const replies = enemies.map(e => replyLaw(board, e, actor));
+    const { loss, wounds } = ambushExposure(replies, actor.hp, first, queued);
     const supported = allies.some(u => unitDistance(actor, u, state.hexsonCenters) <= Math.max(2, u.movement));
     const contact = enemies.some(e => unitsAdjacent(actor, e, state.hexsonCenters));
     const tree = hasAbility(actor, 'ЛЕСНАЯ ЗАСАДА') ? allies.find(isAent) : undefined;
     const support = tree ? forestStrikes(state, tree) : [];
     const shelter = tree && unitsAdjacent(actor, tree, state.hexsonCenters);
     const survival = 1 - loss;
-    const danger = loss * 8 + wounds;
+    const danger = enemies.length === 1 ? loss * 8 + wounds : loss * 11 + wounds * 1.25;
+    const goal = forestObjective(state, actor);
+    const exposedToVolley = enemies.filter((e,i) => shooter(e) &&
+      forecast(replies[i]!, actor.hp).dealt >= 0.75).length >= 2;
     for (const hit of activationOptions(board, actor, enemies, false)) {
       if (!hit.law) continue;
       const { dealt, kill } = forecast(hit.law, hit.target.hp);
@@ -83,7 +87,8 @@ function opportunities(state: GameState, unit: Unit, cells: HexCoord[], first: n
       const assist = support.find(a => a.target.id === hit.target.id);
       const sync = assist?.law ? 1 + 4 * (forecast(combineDamage(hit.law, assist.law), hit.target.hp).kill -
         Math.max(kill, forecast(assist.law, hit.target.hp).kill)) : 0;
-      const score = sync + (shelter ? 1.5 : 0) + survival * (dealt + 4 * kill + priority(hit.target) + (hit.move ? 0 : 1)) +
+      const crossfire = exposedToVolley && !shelter && !trade ? (fragile ? 1.8 : 1) : 0;
+      const score = sync + (shelter ? 1.5 : 0) + Math.min(4, goal * 0.65) - crossfire + survival * (dealt + 4 * kill + priority(hit.target) + (hit.move ? 0 : 1)) +
         (pin ? 1.2 : 0) - risk * (fragile ? 1.5 : 1.2) - danger - caution +
         (supported ? 0.65 : -0.5) + mission(state, actor, hit.target) +
         (evasive(actor) && !contact ? 0.45 : 0);
@@ -110,7 +115,17 @@ export function ambushPlan(state: GameState, unit: Unit): Plan {
     const gap = Math.min(20, ...next.units.filter(e => alive(e) && e.player !== unit.player)
       .map(e => unitDistance(placed, e, state.hexsonCenters)));
     const objective = forestObjective(state, placed);
-    scores.set(hexKey(cell), unsafe ? -100 : objective > 0 ? objective - 0.4 : -0.3 * gap);
+    let fallback = -0.3 * gap;
+    if (!unsafe && objective > 0) {
+      // Даже захват цели без атаки должен учитывать шанс пережить ответ.
+      const board = {...next, activation: null, activeUnitId: null,
+        units: next.units.map(u => u.id === unit.id ? placed : u)};
+      const threats = board.units.filter(u => alive(u) && u.player !== unit.player);
+      const queued = board.units.some(u => u.player === unit.player && u.ambushEnteredTurn === state.turn);
+      const exposure = ambushExposure(threats.map(e => replyLaw(board, e, placed)), placed.hp, first, queued);
+      fallback = objective * (1 - exposure.loss) - 0.4 - exposure.wounds - 8 * exposure.loss;
+    }
+    scores.set(hexKey(cell), unsafe ? -100 : fallback);
   }
   const own = opportunities(next, unit, cells, first);
   const peers = [...waitingAmbushers(state, unit.player),

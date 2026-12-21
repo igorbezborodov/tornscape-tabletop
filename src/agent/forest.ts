@@ -1,6 +1,6 @@
 import type { GameState } from '../store/gameStore';
 import type { Unit, HexCoord, ActionTile } from '../types/game';
-import { hexDistance, hexsonStepDistance } from '../lib/hex';
+import { hexDistance, hexKey, hexsonOf, hexsonStepDistance } from '../lib/hex';
 import { unitDistance, unitFootprint, unitsAdjacent } from '../lib/footprint';
 import { hasAbility } from '../lib/abilities';
 import { footprintHazardContacts } from '../lib/movementRules';
@@ -15,9 +15,10 @@ const capture = new Set(['lostRelic','rescue','exodus','ancientStones','cursedAr
   'domination','source','sabotage','portals','etherWells','otraaksHarvest']);
 
 export function forestObjective(state: GameState, actor: Unit) {
-  if (!forestFighter(actor)) return 0;
+  if (!forestFighter(actor) && !hasAbility(actor, 'ЗАСАДА')) return 0;
   const cells = unitFootprint(actor, state.hexsonCenters);
-  const carrying = state.scenarioMarkers.some(m => m.carrierUnitId === actor.id);
+  const carried = state.scenarioMarkers.filter(m => m.carrierUnitId === actor.id);
+  const carrying = carried.length > 0;
   const advance = state.scenario === 'breakthrough' && state.turn <= 4;
   const deliver = carrying && ['rescue','exodus','cursedArtifact'].includes(state.scenario);
   if (advance || deliver) {
@@ -32,8 +33,25 @@ export function forestObjective(state: GameState, actor: Unit) {
   for (const m of state.scenarioMarkers) {
     if (m.carrierUnitId || (state.scenario === 'sabotage' && m.homeOwner === actor.player)) continue;
     const gap = Math.min(...cells.hexes.map(h => hexDistance(h, m.position)));
+    const center = hexKey(hexsonOf(m.position, state.hexsonCenters));
+    const occupies = cells.hexsons.some(h => hexKey(h) === center);
+    if (state.scenario === 'sabotage') {
+      if (m.kind !== 'common' || !m.homeOwner) continue;
+      const charge = carried.some(item => item.isCharge);
+      // За уничтоженный вражеский маркер дают 3 ПО. Без заряда
+      // освобождаем место носителю и не занимаем цель всей группой.
+      best = Math.max(best, charge ? (occupies ? 12 : Math.max(0, 7 - gap)) : Math.max(0, 3 - gap) * 0.4);
+      continue;
+    }
+    if (state.scenario === 'domination' && occupies) {
+      const contested = state.units.some(u => alive(u) && u.player !== actor.player &&
+        unitFootprint(u, state.hexsonCenters).hexsons.some(h => hexKey(h) === center));
+      const gain = contested ? 0 : m.owner === actor.player ? 0.5 : m.owner ? 2 : 1;
+      best = Math.max(best, gain * (state.turn % 2 === 0 ? 6 : 3));
+      continue;
+    }
     const urgent = state.scenario === 'domination' && state.turn % 2 === 0;
-    const value = m.owner === actor.player ? 0.6 : urgent ? 2.2 : 1.25;
+    const value = m.owner === actor.player ? 0.6 : urgent ? 1.6 : 1.25;
     best = Math.max(best, Math.max(0, 4 - gap) * value);
   }
   return best;
