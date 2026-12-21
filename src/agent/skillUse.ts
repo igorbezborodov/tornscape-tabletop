@@ -74,6 +74,8 @@ export const leapScore = (state: GameState, actor: Unit, leap: ActionTile) => {
       checkActionLegality(actor, t, usage).allowed);
   const normal = Math.min(initial, ...alternatives.map(nearest));
   if (initial <= 1) return actor.hp <= 2 ? 4 : 0;
+  if (landing < initial && landing <= 1 && leap.timeCost === 1 && !usage.attackUsed &&
+      actor.timeMarkers >= 2 && normal > 1) return 10;
   if (landing < normal) return 6 + Math.min(3, normal - landing);
   if (landing === normal && landing < initial && leap.timeCost === 1) return 4.5;
   return 1;

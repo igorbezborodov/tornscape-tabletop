@@ -4,7 +4,7 @@
  */
 import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
 import { hexKey, hexNeighbors } from '../src/lib/hex';
-import { useGameStore } from '../src/store/gameStore';
+import { useGameStore, takeItemCandidates } from '../src/store/gameStore';
 import type { ScenarioMarker, Unit } from '../src/types/game';
 
 const build = (tag: string): RosterSelection => {
@@ -94,6 +94,10 @@ store.setState({
   pendingTakeItem: null,
   matchFinished: false,
 });
+const empty = { ...store.getState(), crystals: { ...base.crystals, player1: 0 } };
+if (takeItemCandidates(empty, carrier).some(c => c.kind === 'well')) {
+  throw new Error('Бот может сдать ноль Кристаллов и зациклиться');
+}
 store.getState().selectAction('takeItem');
 let state = store.getState();
 const wellCandidate = state.pendingTakeItem?.candidates.find(

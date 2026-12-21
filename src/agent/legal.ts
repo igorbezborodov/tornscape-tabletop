@@ -1318,8 +1318,11 @@ const applyPromptOption = (optionId: string): boolean => {
       state.selectTakeItemTarget(optionId);
       return true;
     case 'rampageCancel': {
-      const [mode, entryId] = optionId.split(':');
-      if (!entryId) return false;
+      const separator = optionId.indexOf(':');
+      if (separator < 1) return false;
+      const mode = optionId.slice(0, separator);
+      const entryId = optionId.slice(separator + 1);
+      if (!entryId || (mode !== 'cancel' && mode !== 'keep')) return false;
       state.resolveRampageCancel(entryId, mode === 'cancel');
       return true;
     }

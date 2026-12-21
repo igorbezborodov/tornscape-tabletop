@@ -776,6 +776,28 @@ export const squadFirePlan = (state: GameState, player: PlayerId): FirePlan | nu
 
 /** Считаем выход из смежности по покидаемому Гексу. Один противник
  * может ударить эту миниатюру только один раз за активацию. */
+/** Риск объявления действия на месте до его разрешения. */
+export const stationaryExposure = (state: GameState, actor: Unit) => {
+  if (state.freeAttackPolicy?.[other(actor.player)] === 'decline') return 0;
+  let law = miss;
+  for (const enemy of state.units) {
+    if (enemy.player === actor.player || !alive(enemy) || enemy.isItem ||
+        !unitsAdjacent(enemy, actor, state.hexsonCenters) ||
+        !canPerformFreeAttack(state, enemy, actor.id, actor)) continue;
+    let worst = miss;
+    let max = 0;
+    for (const { tile } of freeAttackChoicesFor(state, enemy, actor)) {
+      const hit = damageLaw(state, enemy, actor, tile);
+      const f = forecast(hit, actor.hp);
+      const value = f.dealt + 5 * f.kill;
+      if (value > max) { max = value; worst = hit; }
+    }
+    law = combineDamage(law, worst);
+  }
+  const f = forecast(law, actor.hp);
+  return f.dealt * 0.65 + f.kill * (actor.isLeader ? 13 : 7);
+};
+
 export const freeAttackRisk = (
   state: GameState, unit: Unit, path: HexCoord[], kind: ActionTile['kind'],
 ) => {

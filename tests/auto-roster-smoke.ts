@@ -555,6 +555,15 @@ if (paired.problems.length || pair?.slug !== 'light' || pair.quantity !== 2 ||
     new Set(pair.bearers.map(b => b.slug)).size !== 2) {
   throw new Error('Вместо выгодной пары предметов взят один дорогой');
 }
+const fixedBearer = pair.bearers[1]!;
+const restored = await autoBuildRoster({
+  mode: 'fill', formatPoints: 180, catalog: gearCatalog,
+  base: { ...paired.selection, equipment: [{ ...pair, quantity: 1, bearers: [fixedBearer] }] },
+});
+if (restored.problems.length || restored.selection.equipment[0]?.quantity !== 2 ||
+    restored.selection.equipment[0]?.bearers[0]?.slug !== fixedBearer.slug) {
+  throw new Error('Дособранный комплект потерял ручное назначение');
+}
 const lockedUnit = auto.selection.units[0]!;
 const lockedSpell = auto.selection.spells[0]!;
 const filled = await autoBuildRoster({

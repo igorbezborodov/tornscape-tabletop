@@ -3,6 +3,7 @@ import {
   addCompanion,
   addSpell,
   addUnit,
+  removeUnit,
   canAddCompanion,
   canAddEquipment,
   canAddSpell,
@@ -393,7 +394,7 @@ const selectionScore = (
     campItemScore(selection) +
     compositionScore(selection, options) +
     loadoutScore(selection, options) +
-    ratePriorBonus(heroPrior, 8) * staleFactor
+    ratePriorBonus(heroPrior, 20) * staleFactor
   );
 };
 
@@ -570,11 +571,21 @@ const loadoutScore = (selection: RosterSelection, options: RosterScoreOptions): 
   const deck = selection.spells.reduce(
     (sum, card) => sum + spellValue(card, sources, options.priors) * card.quantity, 0,
   );
-  const gear = selection.equipment.reduce(
-    (sum, item) => sum + item.bearers.reduce(
-      (value, bearer) => value + gearScore(item, bearer, selection, options.priors), 0,
-    ), 0,
-  );
+  // Первые полезные предметы ценнее запаса расходников на одной миниатюре.
+  // Сортируем по полезности, чтобы результат не зависел от порядка в каталоге.
+  const load = new Map<string, number[]>();
+  for (const item of selection.equipment) {
+    for (const bearer of item.bearers) {
+      const values = load.get(bearer.slug) ?? [];
+      values.push(Math.max(0, gearScore(item, bearer, selection, options.priors)));
+      load.set(bearer.slug, values);
+    }
+  }
+  let gear = 0;
+  for (const values of load.values()) {
+    values.sort((a, b) => b - a);
+    gear += values.reduce((total, value, i) => total + value / (1 + Math.max(0, i - 1) * 0.55), 0);
+  }
   return deck * 0.45 + gear;
 };
 
@@ -685,6 +696,20 @@ const unitFinalists = (
     .map(state => ({ state, missing: missingBearers(state), score: selectionScore(state, options) }))
     .sort((a, b) => a.missing - b.missing || b.score - a.score)
     .slice(0, 12);
+  // Сравниваем соседние бюджеты. Вариант без последнего бойца строится
+  // из того же начального состава, поэтому ручные назначения сохраняются.
+  const seen = new Set(complete.map(x => signature(x.state)));
+  for (const best of complete.slice(0, 3)) {
+    for (const u of best.state.units) {
+      if (u.quantity <= (selection.units.find(m => m.slug === u.slug)?.quantity ?? 0)) continue;
+      const state = removeUnit(best.state, u.slug);
+      if (!state.units.some(m => !campItem(m)) || seen.has(signature(state)) ||
+          state.companions.length !== best.state.companions.length ||
+          state.companions.some((c, i) => c.quantity !== best.state.companions[i]?.quantity)) continue;
+      seen.add(signature(state));
+      complete.push({state, missing: missingBearers(state), score: selectionScore(state, options)});
+    }
+  }
   if (!complete.length) return [selection];
   return complete.map(entry => entry.state);
 };
@@ -804,7 +829,13 @@ const equipmentBearerFit = (
   if (/движ|шаг|бег|перемещ/.test(text)) {
     if (role === 'ranged' || role === 'support') score += 1.5;
   }
-  return score + (unit?.health ?? 10) * 0.01;
+  const hp = unit?.health ?? selection.heroCard?.health ?? 10;
+  const assigned = selection.equipment.filter(e => e.bearers.some(b => b.slug === bearer.slug)).length;
+  // Один носитель может погибнуть со всеми неиспользованными предметами.
+  const exposure = Math.max(0, assigned - 1) * (hp <= 6 ? 0.55 : 0.32);
+  if (item.slug === 'aether_compass' && (unit ?? selection.heroCard)?.actions?.some(t => t.kind === 'investigate')) score += 1;
+  if (item.slug === 'healing_potion' && bearer.kind === 'hero') score += 1;
+  return score + Math.min(20, hp) * 0.025 - Math.min(3, exposure);
 };
 
 const fillEquipment = (
@@ -834,18 +865,18 @@ const fillEquipment = (
     if (!canAddEquipment(base, item).allowed) continue;
     const locked = equipment.find(entry => entry.slug === item.slug);
     if (locked && locked.bearers.length < locked.quantity) continue;
-    const available = rankedBearers(base, item)
-      .filter(b => !locked?.bearers.some(assigned => assigned.slug === b.slug))
-      .slice(0, item.limit - (locked?.quantity ?? 0));
-    if (!available.length) continue;
     for (const [spent, plan] of [...plans]) {
+      const available = rankedBearers(plan.selection, item)
+        .filter(b => !locked?.bearers.some(assigned => assigned.slug === b.slug))
+        .slice(0, item.limit - (locked?.quantity ?? 0));
+      if (!available.length) continue;
       let cost = spent;
       let score = plan.score;
       const bearers = [...(locked?.bearers ?? [])];
       for (const bearer of available) {
         cost += item.points;
         if (cost > budget) break;
-        score += item.points * 0.2 + gearScore(item, bearer, base, priors);
+        score += item.points * 0.2 + gearScore(item, bearer, plan.selection, priors);
         bearers.push(bearer);
         if ((plans.get(cost)?.score ?? -Infinity) >= score) continue;
         const entry = { ...(locked ?? item), quantity: bearers.length, bearers: [...bearers] };
@@ -953,7 +984,7 @@ const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): Rated
   const reference = ranked.filter(entry => !entry.problems.length).length >= 3 && runnerUp
     ? Math.min(first.score, runnerUp.score * 1.1)
     : first.score;
-  const threshold = reference - Math.abs(reference) * 0.15;
+  const threshold = reference - Math.abs(reference) * 0.18;
   const pool = ranked.filter(entry => !entry.problems.length && entry.score >= threshold);
   const recent = options.recentHeroSlugs ?? [];
   const fresh = pool.filter(entry => !recent.includes(entry.selection.heroSlug!));
@@ -964,7 +995,7 @@ const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): Rated
   }
   // Вероятность убывает с рангом, количество вариантов одного героя её не меняет.
   const roll = 1 - createSeededRandom(options.seed)();
-  return fresh[Math.min(fresh.length - 1, Math.floor(roll * roll * fresh.length))]!;
+  return fresh[Math.min(fresh.length - 1, Math.floor(roll ** 1.55 * fresh.length))]!;
 };
 
 /**
@@ -1016,15 +1047,46 @@ export const autoBuildRoster = async (
         }
       : fresh;
     let best: RatedRoster | undefined;
+    const alternatives: RatedRoster[] = [];
     for (const squad of unitFinalists(initial, chosen.detail, fillOptions)) {
       compared += 1;
       const withSpells = fillSpells(squad, chosen.detail, options.priors);
       const selection = fillEquipment(withSpells, chosen.detail, options.priors);
       const problems = selectionProblems(selection);
       const score = selectionScore(selection, fillOptions) - problems.length * 100;
+      if (!problems.length) alternatives.push({ selection, score, problems });
       if (!best || (best.problems.length > 0 && problems.length === 0) ||
           (Boolean(best.problems.length) === Boolean(problems.length) && score > best.score)) {
         best = { selection, problems, score };
+      }
+    }
+    // При равном бюджете слегка варьируем только близкие по оценке составы.
+    if (best && !best.problems.length && options.mode === 'auto' && fillOptions.seed !== undefined) {
+      const points = selectionPoints(best.selection);
+      const floor = best.score - Math.abs(best.score) * 0.025;
+      const peers = alternatives.filter(x => selectionPoints(x.selection) >= points && x.score >= floor)
+        .sort((a, b) => b.score - a.score).slice(0, 4);
+      const roll = createSeededRandom(seededTieBreak(chosen.detail.hero.slug, fillOptions.seed))();
+      best = peers[Math.floor(roll * roll * peers.length)] ?? best;
+    }
+    if (best && !best.problems.length) {
+      // После выдачи снаряжения пробуем потратить остаток, не снимая покупок.
+      for (let depth = 0; depth < 24 && selectionPoints(best.selection) < formatPoints; depth++) {
+        const current: RatedRoster = best;
+        const extras = [
+          ...chosen.detail.units.filter(u => canAddUnit(current.selection, u).allowed)
+            .map(u => addUnit(current.selection, u)),
+          ...chosen.detail.companions.filter(c => canAddCompanion(current.selection, c).allowed)
+            .map(c => addCompanion(current.selection, c)),
+        ];
+        for (const squad of extras) {
+          if (selectionPoints(squad) <= selectionPoints(current.selection)) continue;
+          const selection = fillEquipment(squad, chosen.detail, options.priors);
+          const problems = selectionProblems(selection);
+          const score = selectionScore(selection, fillOptions);
+          if (!problems.length && score > best.score) best = {selection, score, problems};
+        }
+        if (best === current) break;
       }
     }
     if (best) rosters.push(best);

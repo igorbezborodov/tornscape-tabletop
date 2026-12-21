@@ -279,7 +279,14 @@ export const strategicCommandBonus = (
   if (unit && movementHex) {
     const from = unit.position;
     const to = movementHex;
-    const objectives = plan.current.objectiveHexes;
+    const escort = state.scenarioMarkers.some(m => m.carrierUnitId === unit.id && m.kind === 'prisoner') &&
+      (state.scenario === 'rescue' || state.scenario === 'exodus');
+    const delivery = state.scenario === 'etherWells' && (unit.carriedCrystals ?? 0) > 0;
+    const objectives = escort ? state.deploymentZones.find(z => z.player === player)?.hexsons ?? [] :
+      delivery ? state.scenarioMarkers.filter(m => m.isWell).map(m => m.position) : plan.current.objectiveHexes;
+    const urgency = escort || delivery ? 2.4 :
+      state.scenarioMarkers.some(m => m.kind !== 'lindwurmTail') && plan.vpLead <= 0
+        ? (state.turn >= 4 ? 1.1 : 0.4) : 0;
     const objectiveProgress =
       nearestDistance(from, objectives) - nearestDistance(to, objectives);
     const keyPositions = plan.current.keyEnemyIds
@@ -294,7 +301,7 @@ export const strategicCommandBonus = (
       nearestDistance(from, futureObjectives) -
       nearestDistance(to, futureObjectives);
     bonus +=
-      objectiveProgress * weights.objective * 0.9 +
+      objectiveProgress * (weights.objective * 0.9 + urgency) +
       keyProgress * weights.attrition * 0.6 +
       futureProgress * futureWeight -
       Math.max(0, threatAfter - threatBefore) *
@@ -333,7 +340,7 @@ export const strategicCommandBonus = (
       ) {
         bonus += 1.1;
       }
-      if (carrier && plan.current.focus === 'objectives') bonus += 0.8;
+      if (carrier || (target.carriedCrystals ?? 0) > 0) bonus += plan.vpLead <= 0 ? 2.6 : 1.1;
       if (
         target.hp <= 3 &&
         plan.current.focus === 'attrition'

@@ -43,7 +43,7 @@ const obscuration = (s: GameState, after: GameState, player: PlayerId, source: s
     if (!live(gun) || gun.activated || gun.id === source || !gun.attackTiles.some(t => t.kind === 'rangedAttack')) continue;
     net += (gun.player === player ? -1 : 1) * (fireValue(s, gun) - fireValue(after, gun));
   }
-  return net;
+  return net > 0 ? Math.min(12, net * 1.3) : net;
 };
 
 export const smokeValue = (s: GameState, player: PlayerId, position: HexCoord, source: string) => {
@@ -78,10 +78,10 @@ export const effectValue = (s: GameState, actor: Unit, target: Unit, tile: Actio
           const exploit = s.units.some(a => live(a) && a.player !== u.player && (!a.activated || a.id === actor.id) &&
             a.effects?.length && a.attackTiles.some(t => t.damage &&
               attackModifiers(a, marked.unit, t).attack > attackModifiers(a, u, t).attack));
-          if (exploit) loss += 1.25;
+          if (exploit) loss += 2.25;
         }
       }
-      value += u.player === actor.player ? -loss : loss;
+      value += u.player === actor.player ? -loss * (u.isLeader ? 1.6 : 1.1) : loss * (u.activated ? 1.3 : 1);
     }
     value += obscuration(s, { ...s, poisonClouds: [...s.poisonClouds, cloud] }, actor.player, actor.id);
   }

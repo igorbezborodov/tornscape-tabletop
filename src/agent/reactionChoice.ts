@@ -54,10 +54,22 @@ export function chooseReaction(state: GameState, reactor: Unit, tiles: ActionTil
   const attack = active && [...active.attackTiles, ...(active.temporaryActionTiles ?? [])]
     .find(t => t.id === state.activation?.selectedActionId);
   let result = fallback;
-  if (!active || !tiles.some(t => t.kind === 'reaction')) return result;
+  if (!active) return result;
   const incoming = attack ? forecast(damageLaw(state, active, reactor, attack), reactor.hp) : null;
-  let best = !fallback ? 0 : fallback.kind === 'defend' ? 1 + 2.5 * (incoming?.kill ?? 0) :
-    1 + forecast(damageLaw(state, reactor, active, fallback), active.hp).dealt;
+  // Сопоставляем цену потерянной активации с шансом снять атакующего.
+  const defend = tiles.find(t => t.kind === 'defend');
+  const danger = incoming?.kill ?? 0;
+  let best = defend ? 0.65 + danger * (reactor.isLeader ? 5 : 3) +
+    Math.min(1.5, (incoming?.dealt ?? 0) * 0.18) : 0;
+  result = defend;
+  for (const tile of tiles) {
+    if (!attack || (tile.kind !== 'meleeAttack' && tile.kind !== 'rangedAttack')) continue;
+    if (!hasActionFaith(state, reactor, tile)) continue;
+    const hit = forecast(damageLaw(state, reactor, active, tile), active.hp);
+    const value = (hit.dealt + hit.kill * (active.isLeader ? 6 : 3)) *
+      (tile.firstStrike ? 1 : 1 - danger * 0.65) + (tile.parry ? 0.6 : 0);
+    if (value > best || (!result && value > 0)) { best = value; result = tile; }
+  }
   for (const tile of tiles) {
     if (tile.kind !== 'reaction' || !hasActionFaith(state, reactor, tile)) continue;
     const special = specialReactionKind(tile);
@@ -70,7 +82,7 @@ export function chooseReaction(state: GameState, reactor: Unit, tiles: ActionTil
       const moved = { ...reactor, position };
       const kind = attack.kind === 'rangedAttack' ? 'ranged' : 'melee';
       if (attackDistance(active, moved, state.hexsonCenters, kind) > targetMaxRange(moved, attack.range, kind)
-          || !canSeeInState(state, active, moved).visible) value = 2 + 5 * (incoming?.kill ?? 0);
+          || !canSeeInState(state, active, moved).visible) value = 3 + 6 * (incoming?.kill ?? 0);
     } else if (special === 'thorn') {
       value = Math.max(0, ...thornTargets(state, reactor, tile).map(t => thornValue(state, t)));
     } else if (special === 'panicTest') {
@@ -85,7 +97,7 @@ export function chooseReaction(state: GameState, reactor: Unit, tiles: ActionTil
         if ((tile.aura ?? 'allies') === 'allies' && !friendly) continue;
         const benefit = special === 'heal' ? Math.min(2, u.maxHp - u.hp) :
           Number(u.stateMarkers.includes('panic')) * 2;
-        value += benefit * (friendly ? 1.35 : -1);
+        value += benefit * (friendly ? (u.isLeader ? 2 : 1.35) : -1);
       }
     } else if (special === 'armor' && attack?.armorPiercing) value = 3;
     else if (special === 'ambush') value = ambushReaction(state, reactor)?.value ?? 0;
@@ -94,7 +106,7 @@ export function chooseReaction(state: GameState, reactor: Unit, tiles: ActionTil
       value = aura.reduce((sum, u) => u.id === reactor.id ? sum :
         sum + (u.player === reactor.player ? -1 : 1), 0);
     }
-    if (value > best) { result = tile; best = value; }
+    if (value > 0 && value > best) { result = tile; best = value; }
   }
   return result;
 }

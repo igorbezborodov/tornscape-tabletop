@@ -182,9 +182,9 @@ export class AgentRunner {
           ),
         )
       : Number.POSITIVE_INFINITY;
-    const canMove = (unit.attackTiles ?? []).some(
+    const canMove = unit.canStep !== false && (unit.movement > 0 || (unit.attackTiles ?? []).some(
       tile => tile.kind === 'step' || tile.kind === 'run' || tile.kind === 'rush',
-    );
+    ));
     const nearestObjective = state.scenarioMarkers.length
       ? Math.min(
           ...state.scenarioMarkers.map(marker =>
@@ -194,12 +194,13 @@ export class AgentRunner {
       : Number.POSITIVE_INFINITY;
     const context: ConsumableContext = {
       wantsRun:
-        (unit.attackTiles ?? []).some(tile => tile.kind === 'run') &&
-        nearestEnemy > (unit.runMovement ?? unit.movement * 2),
+        canMove && !unit.statuses.includes('rampage') &&
+        Math.min(nearestEnemy, nearestObjective) > unit.movement &&
+        Number.isFinite(Math.min(nearestEnemy, nearestObjective)),
       needsMovement:
         canMove &&
-        (nearestEnemy > (unit.movement ?? 3) ||
-          nearestObjective > (unit.movement ?? 3)),
+        Number.isFinite(Math.min(nearestEnemy, nearestObjective)) &&
+        Math.min(nearestEnemy, nearestObjective) > (unit.movement ?? 3),
       threatened: threatAt(state, unit.player, unit, unit.position) > 0,
       meleeFocused:
         (unit.attackTiles ?? []).some(tile => tile.kind === 'meleeAttack') &&

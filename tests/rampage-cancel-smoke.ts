@@ -3,6 +3,7 @@ import {
   expandUnitsForBattle,
   type RosterSelection,
 } from '../src/lib/rosterRules';
+import { applyAgentCommand } from '../src/agent/legal';
 import { hexKey } from '../src/lib/hex';
 import { useGameStore } from '../src/store/gameStore';
 
@@ -104,7 +105,14 @@ if (!state.pendingRampageCancel || state.pendingRampageCancel.length !== 3) {
   throw new Error('Разгул не предложил отменить полученные Маркеры');
 }
 const firstEntry = state.pendingRampageCancel[0]!;
-store.getState().resolveRampageCancel(firstEntry.id, true);
+// ID лидеров и спутников содержат двоеточия внутри идентификатора.
+const id0 = 'rampage-p2-hero:hronk:' + firstEntry.id;
+store.setState({ pendingRampageCancel: state.pendingRampageCancel!.map(
+  e => e.id === firstEntry.id ? { ...e, id: id0 } : e,
+) });
+if (!applyAgentCommand({ type: 'promptOption', optionId: 'cancel:' + id0 })) {
+  throw new Error('Команда Разгула отклонена');
+}
 state = store.getState();
 targetAfter = state.units.find(unit => unit.id === target.id)!;
 console.log(
@@ -136,7 +144,14 @@ state = store.getState();
 targetAfter = state.units.find(unit => unit.id === target.id)!;
 const keepEntry = state.pendingRampageCancel?.[0];
 if (!keepEntry) throw new Error('Разгул не предложил отменить Молнию');
-store.getState().resolveRampageCancel(keepEntry.id, false);
+// ID лидеров и спутников содержат двоеточия внутри идентификатора.
+const id1 = 'rampage-p2-hero:hronk:' + keepEntry.id;
+store.setState({ pendingRampageCancel: state.pendingRampageCancel!.map(
+  e => e.id === keepEntry.id ? { ...e, id: id1 } : e,
+) });
+if (!applyAgentCommand({ type: 'promptOption', optionId: 'keep:' + id1 })) {
+  throw new Error('Команда Разгула отклонена');
+}
 state = store.getState();
 targetAfter = state.units.find(unit => unit.id === target.id)!;
 console.log('after keep', targetAfter.stateMarkers, targetAfter.statuses);

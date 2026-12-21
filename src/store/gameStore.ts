@@ -10780,7 +10780,7 @@ export const takeItemCandidates = (
       if (
         !marker.isWell ||
         !pickupKeys.has(hexKey(marker.position)) ||
-        carried <= 0
+        Math.min(carried, state.crystals[unit.player] ?? 0, crystalCarryLimit(unit)) <= 0
       ) {
         continue;
       }

@@ -88,7 +88,7 @@ import {
   unitSupportValue,
   agentMovePath,
   ambushTerrainRisk,
-  freeAttackRisk,
+  freeAttackRisk, stationaryExposure,
 } from '../tactics';
 import {
   describeStrategicPlan,
@@ -1216,7 +1216,9 @@ const scoreTakeItemAction = (
 ): number => {
   let best = 2;
   for (const candidate of takeItemCandidates(state, unit)) {
+    if (candidate.kind === 'well') best = Math.max(best, 10 + Math.min(3, unit.carriedCrystals ?? 0));
     if (candidate.kind === 'marker') {
+      best = Math.max(best, state.turn >= 4 ? 9 : 6);
       const marker = state.scenarioMarkers.find(
         item => item.id === candidate.targetId,
       );
@@ -1615,7 +1617,9 @@ const scoreSpecialAction = (
   if (category === 'cleanse') {
     const markers = specialCleanseMarkers(tile);
     return Math.max(-4, ...specialActionTargets(state, unit, tile).map(ally =>
-      3 + markers.filter(m => ally.stateMarkers.includes(m))
+      3 + (markers.includes('discharged') && ally.stateMarkers.includes('discharged') &&
+        ally.attackTiles.some(t => t.oneShot) ? (ally.activated ? 2 : 5) : 0) +
+      markers.filter(m => ally.stateMarkers.includes(m))
         .reduce((sum, m) => sum + markerDangerFor(state, ally, m), 0)));
   }
   if (category === 'damage') {
@@ -1701,7 +1705,7 @@ const scoreAction = (
         const direct = tile.damage ? forecast(attackLaw(state, unit, target, tile), target.hp).dealt : 0;
         return effectValue(state, unit, target, tile) + direct;
       }));
-      return best > 0 ? 3 + best * 1.5 : -3;
+      return best > 0 ? 3 + best * (tile.poisonCloud || tile.smokeCharge ? 2.1 : 1.5) : -3;
     }
     const canHitEnemy = enemiesOf(state, player).some(
       enemy =>
@@ -1760,7 +1764,7 @@ const scoreAction = (
     const plan = battlePlanFor(state, player);
     return (
       2 +
-      equipmentInvestigateScore(unit) * 2 +
+      equipmentInvestigateScore(unit) * 2 - stationaryExposure(state, unit) +
       (investigateDiceFor(unit) > 1 ? 1.5 : 0) +
       (state.whirlwinds.length > 0 ? 1 : 0) +
       (plan.mode === 'objective' ? 0.8 : 0)
@@ -1869,7 +1873,14 @@ const scoreTarget = (
   // союзных стрелков уже могут по ней работать. Это не даёт боту
   // распыляться между целями и уводить стрелков «в укрытие» поодиночке.
   const focus = focusTargetFor(state, attacker.player, attacker);
-  const focusBonus = focus?.id === target.id ? 2.2 : 0;
+  // В численном меньшинстве ценнее снять бойца до совместной активации.
+  const enemyReady = state.units.filter(u => u.player === target.player && !u.dead && u.deployed && !u.isItem && !u.activated);
+  const ownReady = state.units.filter(u => u.player === attacker.player && !u.dead && u.deployed && !u.isItem && !u.activated);
+  const swarm = enemyReady.length >= ownReady.length + 3 && !target.activated && action?.damage
+    ? forecast(attackLaw(state, attacker, target, action), target.hp).kill *
+      (2 + Number(!!target.coActivationGroupId) + Number(isRangedUnit(target)) + Number(target.isLeader))
+    : 0;
+  const focusBonus = (focus?.id === target.id ? 2.2 : 0) + swarm;
   const team = squadFirePlan(state, attacker.player);
   const assigned = team?.assignments.get(attacker.id);
   const combinedKill = focus?.id === target.id && team?.target.id === target.id && team.lethal &&
@@ -3618,8 +3629,10 @@ const scoreCommandBase = (
           regroup(state, unit, unit, [unit.position], move.kind) : 0;
       if (isAent(unit) && command.path?.some(h => crossesFlame(state, unit, h)) &&
           !crossesFlame(state, unit, unit.position)) return -1000;
-      return escape + (strike?.to === hexKey(command.to) ? Math.min(5, strike.value) : 0) +
-        positionScore(state, player, unit, command.to) + pathRiskScore(state, unit, command.path) +
+      const risk = move && command.path ? freeAttackRisk(state, unit, command.path, move.kind) : 0;
+      const exposure = risk * (unit.isLeader ? 1.7 : 1) + (risk >= unit.hp * 0.75 ? 6 : 0);
+      return escape - exposure + (strike?.to === hexKey(command.to) ? Math.min(5, strike.value) : 0) +
+        positionScore(state, player, unit, command.to) + (move?.kind === 'leap' ? 0 : pathRiskScore(state, unit, command.path)) +
         formationValue(state, { ...unit, position: command.to }) + (follow > 0 ? 5 + follow * 2 : 0);
     }
     case 'rotateUnit': {
@@ -3853,15 +3866,9 @@ const scoreCommandBase = (
             Number.isFinite(r)
           ) {
             const to = { q: q!, r: r! };
-            if (forestFighter(unit)) {
-              // Меню выбора клетки и прямое движение используют один маршрут и одну оценку.
-              const path = agentMovePath(state, to);
-              return path ? scoreCommandBase(state, prompt, { type: 'move', to, path }, priors, profile) : -1000;
-            }
-            const move = activation.selectedActionId ? tileFor(state, unit, activation.selectedActionId) : undefined;
-            const follow = move?.kind === 'rush' ? rushAt(state, unit, move, to) : 0;
-            return positionScore(state, player, unit, to) + formationValue(state, { ...unit, position: to }) +
-              (follow > 0 ? 5 + follow * 2 : 0);
+            // Одинаковая оценка маршрута в меню и при прямом выборе клетки.
+            const path = agentMovePath(state, to);
+            return path ? scoreCommandBase(state, prompt, { type: 'move', to, path }, priors, profile) : -1000;
           }
         }
         if (
