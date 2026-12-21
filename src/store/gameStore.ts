@@ -3743,6 +3743,12 @@ export type PendingGodAttack = {
   chainPlan?: ChainPlan;
   /** Результат после завершения пошагового окна. */
   result?: AttackResult;
+  /** Миниатюра-владелец ресурсов для окон перебросов: у карты нет своего атакующего. */
+  actorId?: string;
+  /** Разрешённые звенья цепи по порядку: шаг, цель и результат её атаки. */
+  chainLinks?: Array<{ step: number; targetId: string; result: AttackResult }>;
+  /** Звено цепи, которое сейчас проходит пошаговое окно атаки. */
+  pendingChain?: { step: number; targetId: string };
 };
 
 /** Почему Вихрь остался на месте при движении в Фазе V. */
@@ -17540,36 +17546,78 @@ export const useGameStore = create<GameState>((set, get) => ({
             attack.chain &&
             primaryResult.damageToDefender > 0
           ) {
-            let previous = primaryTarget;
-            for (let step = 1; step <= 2; step += 1) {
-              const candidates = nearestChainTargets({ ...state, units, scenarioMarkers }, previous, attack);
-              const nearest = candidates.find(item => item.id === pendingGodResult?.chainPlan?.route[step - 1])
-                ?? candidates[0];
-              if (!nearest) break;
-              const chainAttack = chainLink(attack, step);
-              if ((chainAttack.pool?.attack ?? 0) <= 0) break;
-              const result = respectDamageImmunity(
-                nearest, chainAttack,
-                cachedChainRoll(pendingGodResult?.chainPlan, step, nearest) ?? rollGodAttack(nearest, chainAttack),
-              );
-              entries.push(
-                `Цепь (${step}): бросок атаки ${describeDice(result.attackDice)}${
-                  result.defenseDice.length > 0
-                    ? `; защита: ${describeDice(result.defenseDice)}`
-                    : ''
-                }. ${result.summary}`,
-              );
-              const marker = prisonerForTarget(state, nearest.id);
-              if (marker) {
-                cardHits.push({
-                  markerId: marker.id, attackerPlayer: player, tileName: attack.name,
-                  damage: result.damageToDefender, attackDice: result.attackDice, defenseDice: result.defenseDice,
-                });
-              } else {
+            const stagedChainLinks = pendingGodResult?.chainLinks;
+            if (stagedChainLinks) {
+              // Звенья уже прошли пошаговые окна атаки — применяем их результаты.
+              for (const link of stagedChainLinks) {
+                const chainAttack = chainLink(attack, link.step);
+                if ((chainAttack.pool?.attack ?? 0) <= 0) break;
+                const marker = prisonerForTarget(state, link.targetId);
+                if (marker) {
+                  const proxy = markerProxyUnit(
+                    marker,
+                    marker.homeOwner ?? marker.owner ?? player,
+                  );
+                  const result = respectDamageImmunity(proxy, chainAttack, link.result);
+                  entries.push(
+                    `Цепь (${link.step}): бросок атаки ${describeDice(result.attackDice)}${
+                      result.defenseDice.length > 0
+                        ? `; защита: ${describeDice(result.defenseDice)}`
+                        : ''
+                    }. ${result.summary}`,
+                  );
+                  cardHits.push({
+                    markerId: marker.id, attackerPlayer: player, tileName: attack.name,
+                    damage: result.damageToDefender, attackDice: result.attackDice, defenseDice: result.defenseDice,
+                  });
+                  if (result.damageToDefender <= 0) break;
+                  continue;
+                }
+                const nearest = units.find(item => item.id === link.targetId);
+                if (!nearest || nearest.hp <= 0 || nearest.dead) break;
+                const result = respectDamageImmunity(nearest, chainAttack, link.result);
+                entries.push(
+                  `Цепь (${link.step}): бросок атаки ${describeDice(result.attackDice)}${
+                    result.defenseDice.length > 0
+                      ? `; защита: ${describeDice(result.defenseDice)}`
+                      : ''
+                  }. ${result.summary}`,
+                );
                 applyGodHit(nearest, result);
+                if (result.damageToDefender <= 0) break;
               }
-              if (result.damageToDefender <= 0) break;
-              previous = nearest;
+            } else {
+              let previous = primaryTarget;
+              for (let step = 1; step <= 2; step += 1) {
+                const candidates = nearestChainTargets({ ...state, units, scenarioMarkers }, previous, attack);
+                const nearest = candidates.find(item => item.id === pendingGodResult?.chainPlan?.route[step - 1])
+                  ?? candidates[0];
+                if (!nearest) break;
+                const chainAttack = chainLink(attack, step);
+                if ((chainAttack.pool?.attack ?? 0) <= 0) break;
+                const result = respectDamageImmunity(
+                  nearest, chainAttack,
+                  cachedChainRoll(pendingGodResult?.chainPlan, step, nearest) ?? rollGodAttack(nearest, chainAttack),
+                );
+                entries.push(
+                  `Цепь (${step}): бросок атаки ${describeDice(result.attackDice)}${
+                    result.defenseDice.length > 0
+                      ? `; защита: ${describeDice(result.defenseDice)}`
+                      : ''
+                  }. ${result.summary}`,
+                );
+                const marker = prisonerForTarget(state, nearest.id);
+                if (marker) {
+                  cardHits.push({
+                    markerId: marker.id, attackerPlayer: player, tileName: attack.name,
+                    damage: result.damageToDefender, attackDice: result.attackDice, defenseDice: result.defenseDice,
+                  });
+                } else {
+                  applyGodHit(nearest, result);
+                }
+                if (result.damageToDefender <= 0) break;
+                previous = nearest;
+              }
             }
           }
 
@@ -23953,6 +24001,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     if (choice.id === 'chainTarget') {
       if (!choice.options.some(item => item.id === optionId)) return;
+      // Цепь атаки Карты Бога: выбранная цель открывает своё пошаговое окно.
+      const godChainStep = Number(choice.payload?.godChainStep ?? 0);
+      if (godChainStep > 0) {
+        const plan = state.pendingGodAttack;
+        if (!plan) {
+          set({ pendingAbilityChoice: null });
+          return;
+        }
+        set({ pendingAbilityChoice: null });
+        startGodChainStage(plan, godChainStep, optionId);
+        return;
+      }
       const { stage, result, route, second } = choice.payload as ChainPlan & {
         stage: ChainStage;
         result: AttackResult;
@@ -40997,6 +41057,7 @@ function startGodAttackStage(
       player,
       targetId: target.id,
       action,
+      actorId: cardActor.id,
     },
     pendingAttackStage: {
       attackerId: cardActor.id,
@@ -41066,10 +41127,46 @@ function advanceGodAttackStage(
     return;
   }
 
-  const target = state.units.find(unit => unit.id === plan.targetId);
+  // Звено цепи проходит то же пошаговое окно, что и первичная цель,
+  // иначе вторичные цели «Цепной Молнии» разрешались бы без интерфейса.
+  if (plan.pendingChain && plan.pendingChain.targetId === stage.targetId) {
+    completeGodChainLink(plan, plan.pendingChain, advanced.result);
+    return;
+  }
+
+  const target = godAttackTargetFor(state, plan.targetId);
   const result = target ? respectDamageImmunity(target, plan.action, advanced.result) : advanced.result;
-  const chainPlan = chooseChainRoute(state, stage, result);
-  if (chainPlan) finishGodAttackStage(plan, result, chainPlan);
+  const canChain =
+    Boolean(plan.action.chain) &&
+    result.damageToDefender > 0 &&
+    !result.immune &&
+    !(plan.action.kind === 'meleeAttack' && stage.ctx.redirectDamageToAttacker) &&
+    (chainLink(plan.action, 1).pool?.attack ?? 0) > 0;
+  if (!canChain) {
+    // Для атак с цепью фиксируем пустой список звеньев, чтобы playGodCard
+    // не досчитывал цепь повторно.
+    if (plan.action.chain) {
+      finishGodStagedAttack({ ...plan, result, chainLinks: [] });
+    } else {
+      finishGodAttackStage(plan, result, { route: [] });
+    }
+    return;
+  }
+  const withResult: PendingGodAttack = {
+    ...plan,
+    result,
+    chainLinks: plan.chainLinks ?? [],
+  };
+  const candidates = godChainNextTargets(state, withResult, plan.targetId);
+  if (candidates.length === 0) {
+    finishGodStagedAttack(withResult);
+    return;
+  }
+  if (candidates.length === 1) {
+    startGodChainStage(withResult, 1, candidates[0]!.id);
+    return;
+  }
+  openGodChainTargetChoice(withResult, 1, plan.targetId, candidates);
 }
 
 function finishGodAttackStage(plan: PendingGodAttack, result: AttackResult, chainPlan: ChainPlan) {
@@ -41080,6 +41177,214 @@ function finishGodAttackStage(plan: PendingGodAttack, result: AttackResult, chai
     pendingAttack: state.pendingAttack
       ? { ...state.pendingAttack, result }
       : state.pendingAttack,
+  });
+  useGameStore.getState().playGodCard(plan.targetId);
+  restoreSuspendedGodWindow();
+}
+
+/** Цель атаки Карты Бога: миниатюра или прокси Пленника по id маркера. */
+const godAttackTargetFor = (state: GameState, targetId: string): Unit | undefined => {
+  const direct = state.units.find(unit => unit.id === targetId);
+  if (direct) return direct;
+  const marker = prisonerForTarget(state, targetId);
+  return marker
+    ? markerProxyUnit(marker, marker.homeOwner ?? marker.owner ?? state.currentPlayer)
+    : undefined;
+};
+
+/**
+ * Состояние поля с учётом урона уже разрешённых звеньев: пошаговые окна
+ * применяют урон только при финальном розыгрыше карты, поэтому выбор
+ * следующей цели считается по проекции (кто погибнет от этих попаданий).
+ */
+const projectGodAttackDamage = (
+  state: GameState,
+  plan: PendingGodAttack,
+): { units: Unit[]; scenarioMarkers: GameState['scenarioMarkers'] } => {
+  let units = state.units;
+  let scenarioMarkers = state.scenarioMarkers;
+  const hits: Array<{ targetId: string; damage: number }> = [];
+  if (plan.result) {
+    hits.push({ targetId: plan.targetId, damage: plan.result.damageToDefender });
+  }
+  for (const link of plan.chainLinks ?? []) {
+    hits.push({ targetId: link.targetId, damage: link.result.damageToDefender });
+  }
+  for (const hit of hits) {
+    if (hit.damage <= 0) continue;
+    const marker = scenarioMarkers.find(
+      item => `marker-unit-${item.id}` === hit.targetId && livePrisoner(item),
+    );
+    if (marker) {
+      const hp = Math.max(0, (marker.hp ?? 0) - hit.damage);
+      scenarioMarkers =
+        hp > 0
+          ? scenarioMarkers.map(item => (item.id === marker.id ? { ...item, hp } : item))
+          : scenarioMarkers.filter(item => item.id !== marker.id);
+      continue;
+    }
+    const unit = units.find(item => item.id === hit.targetId);
+    if (!unit || unit.hp <= 0 || unit.dead) continue;
+    const hp = Math.max(0, unit.hp - hit.damage);
+    units = units.map(item => (item.id === hit.targetId ? { ...item, hp } : item));
+  }
+  return { units, scenarioMarkers };
+};
+
+/** Ближайшие цели для следующего звена цепи по проекции состояния. */
+const godChainNextTargets = (
+  state: GameState,
+  plan: PendingGodAttack,
+  previousId: string,
+): Unit[] => {
+  const projected = projectGodAttackDamage(state, plan);
+  const projectedState: GameState = {
+    ...state,
+    units: projected.units,
+    scenarioMarkers: projected.scenarioMarkers,
+  };
+  const previous =
+    godAttackTargetFor(projectedState, previousId) ??
+    godAttackTargetFor(state, previousId);
+  if (!previous) return [];
+  return nearestChainTargets(projectedState, previous, plan.action);
+};
+
+/** Открывает звено цепи: то же пошаговое окно атаки, с уменьшенным пулом. */
+function startGodChainStage(
+  plan: PendingGodAttack,
+  step: number,
+  targetId: string,
+): void {
+  const state = useGameStore.getState();
+  const target = godAttackTargetFor(state, targetId);
+  if (!target) {
+    finishGodStagedAttack(plan);
+    return;
+  }
+  const action = chainLink(plan.action, step);
+  const staged = beginStagedAttack(
+    godCardAttackContextFor(state, target, action),
+    target.name,
+  );
+  const preview = stagedAttackPreview(staged);
+  const actorId = plan.actorId ?? targetId;
+  useGameStore.setState({
+    pendingGodAttack: {
+      ...plan,
+      pendingChain: { step, targetId },
+    },
+    pendingAbilityChoice: null,
+    pendingAttackStage: {
+      attackerId: actorId,
+      targetId,
+      phase: staged.phase,
+      attackDice: staged.attackDice,
+      defenseDice: staged.defenseDice,
+      steps: staged.steps,
+      ctx: staged.ctx,
+      staged,
+      role: 'god',
+    },
+    pendingAttack: {
+      attackerId: actorId,
+      targetId,
+      attackerName: plan.cardName,
+      targetName: target.name,
+      result: preview,
+    },
+  });
+  addLogs([
+    {
+      text: `Карта Бога «${plan.cardName}»: цепь (${step}) — атака по «${target.name}».`,
+      step: 'Карты Богов',
+    },
+  ]);
+}
+
+/** Звено цепи завершило пошаговое окно: сохраняем результат и ведём цепь дальше. */
+function completeGodChainLink(
+  plan: PendingGodAttack,
+  pendingChain: { step: number; targetId: string },
+  rawResult: AttackResult,
+): void {
+  const state = useGameStore.getState();
+  const chainAttack = chainLink(plan.action, pendingChain.step);
+  const target = godAttackTargetFor(state, pendingChain.targetId);
+  const result = target
+    ? respectDamageImmunity(target, chainAttack, rawResult)
+    : rawResult;
+  const chainLinks = [
+    ...(plan.chainLinks ?? []),
+    { step: pendingChain.step, targetId: pendingChain.targetId, result },
+  ];
+  const updatedPlan: PendingGodAttack = {
+    ...plan,
+    chainLinks,
+    pendingChain: undefined,
+  };
+  const broken =
+    result.damageToDefender <= 0 ||
+    Boolean(result.immune) ||
+    pendingChain.step >= 2 ||
+    (chainLink(plan.action, pendingChain.step + 1).pool?.attack ?? 0) <= 0;
+  if (broken) {
+    finishGodStagedAttack(updatedPlan);
+    return;
+  }
+  const candidates = godChainNextTargets(state, updatedPlan, pendingChain.targetId);
+  if (candidates.length === 0) {
+    finishGodStagedAttack(updatedPlan);
+    return;
+  }
+  if (candidates.length === 1) {
+    startGodChainStage(updatedPlan, pendingChain.step + 1, candidates[0]!.id);
+    return;
+  }
+  openGodChainTargetChoice(
+    updatedPlan,
+    pendingChain.step + 1,
+    pendingChain.targetId,
+    candidates,
+  );
+}
+
+/** Несколько равноудалённых целей: выбор следующего звена через общее окно. */
+function openGodChainTargetChoice(
+  plan: PendingGodAttack,
+  step: number,
+  previousId: string,
+  candidates: Unit[],
+): void {
+  const previous = godAttackTargetFor(useGameStore.getState(), previousId);
+  useGameStore.setState({
+    pendingGodAttack: plan,
+    pendingAttackStage: null,
+    pendingAttack: null,
+    pendingAbilityChoice: {
+      id: 'chainTarget',
+      unitId: plan.actorId ?? plan.targetId,
+      player: plan.player,
+      title: 'Атака по Цепи',
+      description: `После попадания по «${previous?.name ?? 'цели'}» выберите цель №${step + 1}.`,
+      options: candidates.map(unit => ({
+        id: unit.id,
+        label: unit.name,
+        detail: hexKey(unit.position),
+      })),
+      payload: { godChainStep: step },
+    },
+  });
+}
+
+/** Все звенья цепи разрешены: разыгрываем карту с готовыми результатами. */
+function finishGodStagedAttack(plan: PendingGodAttack): void {
+  const state = useGameStore.getState();
+  useGameStore.setState({
+    pendingGodAttack: { ...plan, pendingChain: undefined },
+    pendingAttackStage: null,
+    pendingAbilityChoice: null,
+    pendingAttack: state.pendingAttack,
   });
   useGameStore.getState().playGodCard(plan.targetId);
   restoreSuspendedGodWindow();

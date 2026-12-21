@@ -101,8 +101,10 @@ const setup = (units: Unit[], god: GodCardInput) => {
 };
 
 const completeGodAttack = () => {
+  // Каждая цель цепи проходит собственное пошаговое окно, поэтому
+  // запаса в 24 шага на три атаки (первичную и два звена) уже не хватает.
   let guard = 0;
-  while (store.getState().pendingAttackStage && guard < 24) {
+  while (store.getState().pendingAttackStage && guard < 96) {
     store.getState().continueAttack(true);
     guard += 1;
   }
@@ -391,7 +393,8 @@ const hitMarkers = (markers: ScenarioMarker[], slug = 'fire_rain', target?: stri
   assert.equal(state.stats.player1.godCardsPlayed, 0);
 }
 
-// Цепная Молния: ближайший пленник получает только второй бросок (2 кубика).
+// Цепная Молния: ближайший пленник получает только второй бросок (2 кубика)
+// и проходит собственное пошаговое окно атаки.
 // При одинаковой дальности третьим звеном можно вновь выбрать первую цель.
 {
   const state = hitMarkers([prisoner('link')], 'chain_lightning', 'b');
@@ -400,8 +403,14 @@ const hitMarkers = (markers: ScenarioMarker[], slug = 'fire_rain', target?: stri
   Math.random = () => 0.25;
   try {
     state.resolveAbilityChoice('marker-unit-link');
+    // Второе звено открывает окно атаки, а не бросается молча.
+    assert.equal(store.getState().pendingAttackStage?.role, 'god');
+    assert.equal(store.getState().pendingAttackStage?.targetId, 'marker-unit-link');
+    completeGodAttack();
     assert.ok(store.getState().pendingAbilityChoice?.options.some(item => item.id === 'b'));
     store.getState().resolveAbilityChoice('b');
+    assert.equal(store.getState().pendingAttackStage?.targetId, 'b');
+    completeGodAttack();
   } finally {
     Math.random = original;
   }
@@ -420,6 +429,8 @@ const hitMarkers = (markers: ScenarioMarker[], slug = 'fire_rain', target?: stri
   Math.random = () => 0.9;
   try {
     state.resolveAbilityChoice('marker-unit-miss');
+    assert.equal(store.getState().pendingAttackStage?.targetId, 'marker-unit-miss');
+    completeGodAttack();
   } finally {
     Math.random = original;
   }
