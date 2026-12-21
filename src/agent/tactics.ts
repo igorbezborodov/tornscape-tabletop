@@ -444,7 +444,7 @@ export const salvoRisk = (state: GameState, moved: Unit) => {
 
 const bombardment = (tile: ActionTile) => tile.kind === 'rangedAttack' &&
   !tile.reaction && (tile.area === 'region' || tile.area === 'area');
-const artillery = (unit: Unit) => unit.attackTiles.some(tile => bombardment(tile) &&
+export const artillery = (unit: Unit) => unit.attackTiles.some(tile => bombardment(tile) &&
   !(tile.oneShot && unit.stateMarkers.includes('discharged')));
 
 // У мобильной батареи картечь и ядро конкурируют за одну атаку.
@@ -969,7 +969,7 @@ type Strike = {
 };
 
 /** Учитываем только связки с одним перемещением и оплаченным действием после него. */
-const activationOptions = (state: GameState, unit: Unit, enemies: Unit[], allowSupport = true, patient?: Unit) => {
+export const activationOptions = (state: GameState, unit: Unit, enemies: Unit[], allowSupport = true, patient?: Unit) => {
   const { actor, actions, active, usage } = availableAttacks(state, unit);
   const declared = active?.selectedActionId;
   const best = new Map<string, Strike>();

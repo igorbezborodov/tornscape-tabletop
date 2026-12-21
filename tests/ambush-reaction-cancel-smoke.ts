@@ -10,7 +10,7 @@ import {
 import { hexKey } from '../src/lib/hex';
 import { attackDistance } from '../src/lib/footprint';
 import { reactionChoicesFor, useGameStore } from '../src/store/gameStore';
-import type { ActionTile, RosterUnitInput } from '../src/types/game';
+import type { ActionTile } from '../src/types/game';
 
 const expect = (condition: boolean, message: string) => {
   if (!condition) throw new Error(message);
@@ -35,33 +35,12 @@ const ambush: ActionTile = {
   pool: { attack: 0, agility: 0, mastery: 0 },
   description: 'Переместиться на расстояние движения.',
 };
-const unit = (
-  id: string,
-  name: string,
-  tiles: ActionTile[],
-): RosterUnitInput => ({
-  id,
-  name,
-  size: 'infantry',
-  maxHp: 10,
-  movement: 3,
-  runMovement: 6,
-  canStep: true,
-  canRun: true,
-  defensePool: { defense: 1, agility: 0 },
-  attackTiles: tiles,
-  points: 100,
-  isLeader: true,
-  keywords: [],
-  abilities: [],
-  equipment: [],
-});
 const build = (
   tag: string,
   defs: Array<[string, ActionTile[]]>,
 ): RosterSelection => {
   const selection = createEmptySelection(300);
-  defs.forEach(([name, tiles], index) => {
+  defs.forEach(([name], index) => {
     selection.units.push({
       unitId: `${tag}-${index}`,
       slug: `${tag}-${index}`,
@@ -231,6 +210,18 @@ expect(
 );
 
 useGameStore.getState().declareReaction(targetBase.id, 'action', ambush.id);
+
+const choice = useGameStore.getState().pendingAbilityChoice;
+expect(choice?.id === 'ambushDestination', 'Игрок должен выбрать клетку Засады');
+expect(!useGameStore.getState().units.find(u => u.id === targetBase.id)!.activated,
+  'Реакция потрачена до выбора Гекса');
+useGameStore.getState().resolveAbilityChoice('99,99');
+expect(useGameStore.getState().pendingAbilityChoice === choice, 'Принят недоступный Гекс');
+useGameStore.getState().resolveAbilityChoice('cancelAmbush');
+expect(!useGameStore.getState().units.find(u => u.id === targetBase.id)!.activated,
+  'Отмена потратила активацию');
+useGameStore.getState().declareReaction(targetBase.id, 'action', ambush.id);
+useGameStore.getState().resolveAbilityChoice('7,-1');
 
 const after = useGameStore.getState();
 const targetAfter = after.units.find(item => item.id === targetBase.id)!;

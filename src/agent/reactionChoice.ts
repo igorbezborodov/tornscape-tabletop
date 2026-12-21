@@ -1,15 +1,51 @@
 import {
-  canSeeInState, escapeDestination, hasActionFaith, specialReactionKind, thornTargets, type GameState,
+  ambushDestinations, canSeeInState, escapeDestination, hasActionFaith, specialReactionKind, thornTargets, type GameState,
 } from '../store/gameStore';
 import { isPanicImmuneWithAura, panicDefenseDice, targetMaxRange } from '../lib/abilities';
-import { attackDistance, unitDistance } from '../lib/footprint';
+import { attackDistance, unitDistance, unitsAdjacent } from '../lib/footprint';
 import type { ActionTile, Unit } from '../types/game';
+import { actionById } from '../lib/actions';
+import { hexKey } from '../lib/hex';
+import { enemyThreat } from './sequence';
 import { damageLaw, forecast } from './odds';
 
 export const thornValue = (state: GameState, target: Unit) =>
   (target.stateMarkers.includes('poisoned') ? 0 : 1.5) +
   (target.noStepRunUntilActivation || !target.canStep ? 0 : 0.6) +
   (target.id === state.activeUnitId ? 0.6 : 0) + (target.isLeader ? 0.5 : 0);
+
+// Сравниваем с сохранением активации. Простое сближение с атакующим
+// не отменяет выстрел и само по себе не оправдывает расход реакции.
+export const ambushReaction = (state: GameState, reactor: Unit) => {
+  const active = state.units.find(u => u.id === state.activeUnitId);
+  const selected = state.activation?.selectedActionId;
+  if (!active || !selected || state.activation?.selectedTargetId !== reactor.id) return;
+  const shot = actionById(active, selected, state.terrain.get(hexKey(active.position)));
+  if (!shot || (shot.kind !== 'rangedAttack' && shot.kind !== 'meleeAttack')) return;
+  const kind = shot.kind === 'rangedAttack' ? 'ranged' : 'melee';
+  const incoming = forecast(damageLaw(state, active, reactor, shot), reactor.hp);
+  const foes = state.units.filter(u => u.player !== reactor.player && u.id !== active.id &&
+    u.deployed && !u.reserve && !u.isItem && u.hp > 0 && !u.dead && !u.activated);
+  const opportunity = Math.min(3, Math.max(0, ...[active, ...foes].map(u => enemyThreat(state, reactor, u))));
+  let best: { id: string; value: number } | undefined;
+  for (const position of ambushDestinations(state, reactor)) {
+    const moved = { ...reactor, position };
+    const board = { ...state, units: state.units.map(u => u.id === reactor.id ? moved : u) };
+    const cancelled = attackDistance(active, moved, state.hexsonCenters, kind) >
+      targetMaxRange(moved, shot.range, kind) || !canSeeInState(board, active, moved).visible;
+    const intercept = foes.some(u => !unitsAdjacent(reactor, u, state.hexsonCenters) &&
+      unitsAdjacent(moved, u, state.hexsonCenters) &&
+      u.attackTiles.some(t => t.kind === 'rangedAttack' && !t.assault && !t.reaction));
+    if (!cancelled && !intercept) continue;
+    const danger = foes.reduce((n, u) => n + enemyThreat(board, u, moved), 0);
+    const survival = cancelled ? 1 : 1 - incoming.kill;
+    const benefit = cancelled ? 1.2 + incoming.dealt * 2 + incoming.kill * 6 : 0;
+    const value = benefit + (intercept ? survival * 2.3 : 0) - 0.6 - opportunity * 0.45 -
+      danger * (reactor.hp <= 3 ? 1.2 : 0.7);
+    if (value > (best?.value ?? 0)) best = { id: hexKey(position), value };
+  }
+  return best;
+};
 
 // Сравнение с уже выбранной защитой или ответным ударом. Реакция
 // расходует активацию, поэтому при отсутствии эффекта её пропускаем.
@@ -52,7 +88,7 @@ export function chooseReaction(state: GameState, reactor: Unit, tiles: ActionTil
         value += benefit * (friendly ? 1.35 : -1);
       }
     } else if (special === 'armor' && attack?.armorPiercing) value = 3;
-    else if (special === 'ambush') value = 1.2;
+    else if (special === 'ambush') value = ambushReaction(state, reactor)?.value ?? 0;
     else if (special === 'finale' && incoming && incoming.kill >= 0.5) {
       // Не уничтожать здорового исполнителя только из-за доступности реакции.
       value = aura.reduce((sum, u) => u.id === reactor.id ? sum :

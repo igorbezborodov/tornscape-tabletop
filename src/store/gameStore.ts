@@ -584,11 +584,9 @@ export const ambushEntryHexes = (state: GameState, unit: Unit): HexCoord[] => {
     deployedUnits(state.units),
     state.hexsonCenters,
   );
-  const aents = deployedUnits(state.units).filter(
-    item =>
-      item.player === unit.player &&
-      /Великий\s+(Аэнт|Энт)/i.test(item.name),
-  );
+  const aents = deployedUnits(state.units).filter(item =>
+    item.player === unit.player && /Великий\s+(Аэнт|Энт)/i.test(item.name));
+  if (!aents.length) return coverHexes;
   const extra: HexCoord[] = [];
   for (const hex of state.grid) {
     const footprint = footprintAt(unit, hex, state.hexsonCenters);
@@ -620,6 +618,23 @@ export const ambushEntryHexes = (state: GameState, unit: Unit): HexCoord[] => {
   const result = new Map<string, HexCoord>();
   for (const hex of [...coverHexes, ...extra]) result.set(hexKey(hex), hex);
   return [...result.values()];
+};
+
+export const waitingAmbushers = (state: GameState, player: PlayerId) =>
+  state.units.filter(u => u.player === player && !u.deployed && !u.dead && u.hp > 0 &&
+    u.ambushDeferredTurn !== state.turn && (u.ambushReady || (u.reserve && hasAmbushRule(u))));
+
+// Оба игрока получают выбор до перехода к следующему ходу. Отсутствие
+// доступной клетки не должно блокировать других бойцов или Фазу VI.
+export const nextAmbusher = (state: GameState) => {
+  if (state.matchFinished || state.phase !== 'endOfTurn' ||
+      (state.scenario === 'breakthrough' && state.turn > 4)) return undefined;
+  const second: PlayerId = state.currentPlayer === 'player1' ? 'player2' : 'player1';
+  for (const player of [state.currentPlayer, second]) {
+    const unit = waitingAmbushers(state, player).find(u => ambushEntryHexes(state, u).length > 0);
+    if (unit) return unit;
+  }
+  return undefined;
 };
 
 /** Бонус Защиты от Карт Богов, зависящий от вида урона. */
@@ -3988,6 +4003,7 @@ export type AbilityChoice = {
     | 'chainTarget'
     | 'foodTargets'
     | 'thornTarget'
+    | 'ambushDestination'
     | 'specialAction'
     | 'mineExplosion';
   unitId: string;
@@ -4520,6 +4536,7 @@ export type GameState = {
   /** «Засада»/«Лесная Засада»: оставить миниатюру вне поля до конца Хода. */
   deployToAmbush: (unitId: string) => void;
   /** «Засада»/«Лесная Засада»: открыть выбор Гекса рядом с укрытием. */
+  deferAmbush: (unitId: string) => void;
   openAmbushEntry: (unitId: string) => void;
   placeAmbushUnit: (hex: HexCoord) => boolean;
   /** Шаг 3 завершён: переход к первому Ходу. */
@@ -9038,42 +9055,26 @@ const guardCaptainAuraFor = (state: GameState, unit: Unit): boolean => {
 /** Общие ограничения Реакций: не активирована, без маркеров, вихря и опасного ландшафта. */
 // Один перечень для меню и исполнения: неизвестная реакция не расходует ресурсы.
 const safeReactionAnchors = (state: GameState, unit: Unit, distance: number) => {
-  const movementProfileNow = movementProfile(state, unit);
-  const anchors = reachableAnchors(
-    unit.position,
-    distance,
-    movementProfileNow.step,
-    movementProfileNow.isAnchor,
-    movementProfileNow.canPass,
-    movementProfileNow.canStop,
-  ).filter(anchor => hexKey(anchor) !== hexKey(unit.position));
-  const pathIsSafe = (anchor: HexCoord): boolean => {
-    const path = anchorPathBetween(
-      unit.position,
-      anchor,
-      movementProfileNow.step,
-      movementProfileNow.isAnchor,
-      movementProfileNow.canPass,
-    );
-    if (!path) return false;
-    return path.every(cell => {
-      const cells =
-        movementProfileNow.step === 'hexson'
-          ? hexesOfHexson(cell)
-          : [cell];
-      return cells.every(hex => {
-        const terrainCell = terrainAt(state.terrain, hex);
-        return (
-          !(terrainCell && isHazardTerrain(terrainCell.type)) &&
-          !state.whirlwinds.some(whirlwind =>
-            isInWhirlwind(whirlwind, hex),
-          )
-        );
-      });
+  const profile = movementProfile(state, unit);
+  const safe = (anchor: HexCoord) => unitFootprint({ ...unit, position: anchor }, state.hexsonCenters)
+    .hexes.every(hex => {
+      const terrain = terrainAt(state.terrain, hex);
+      return !(terrain && isHazardTerrain(terrain.type)) &&
+        !state.whirlwinds.some(w => isInWhirlwind(w, hex));
     });
-  };
-  return anchors.filter(pathIsSafe);
+  // Ищем путь сразу по безопасным клеткам, иначе первый кратчайший
+  // путь через огонь скрывает допустимый обход той же длины.
+  return reachableAnchors(unit.position, distance, profile.step, profile.isAnchor,
+    hex => safe(hex) && profile.canPass(hex), hex => safe(hex) && profile.canStop(hex));
 };
+
+export const ambushDestinations = (state: GameState, unit: Unit) =>
+  safeReactionAnchors(state, unit, Math.min(3, effectiveMovement(unit, terrainAt(state.terrain, unit.position))))
+    .filter(hex => {
+      const fp = footprintAt(unit, hex, state.hexsonCenters);
+      return !deployedUnits(state.units).some(other => other.id !== unit.id &&
+        footprintsOverlap(fp, unitFootprint(other, state.hexsonCenters)));
+    });
 
 export const escapeDestination = (state: GameState, unit: Unit) => {
   const zone = state.deploymentZones.find(item => item.player === unit.player);
@@ -20522,6 +20523,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     return true;
   },
 
+  deferAmbush: unitId => {
+    const state = get();
+    if (state.selectionStack.length || nextAmbusher(state)?.id !== unitId) return;
+    set({ units: state.units.map(u => u.id === unitId ? { ...u, ambushDeferredTurn: state.turn } : u) });
+  },
+
   openAmbushEntry: unitId => {
     const state = get();
     if (state.phase !== 'endOfTurn') {
@@ -20544,6 +20551,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     ) {
       return;
     }
+    if (state.selectionStack.length || nextAmbusher(state)?.id !== unit.id) return;
     const options = ambushEntryHexes(state, unit);
     if (options.length === 0) {
       log(`«${unit.name}»: нет свободного Гекса рядом с укрытием.`, 'Фаза VI');
@@ -20578,9 +20586,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!request.options.some(option => option.id === hexKey(hex))) return false;
     const unit = state.units.find(item => item.id === payload.unitId);
     if (
-      !unit ||
-      unit.dead ||
-      !(unit.ambushReady || (unit.reserve && hasAmbushRule(unit)))
+      !unit || nextAmbusher(state)?.id !== unit.id ||
+      !ambushEntryHexes(state, unit).some(h => hexKey(h) === hexKey(hex))
     ) {
       return false;
     }
@@ -20592,6 +20599,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             deployed: true,
             reserve: false,
             ambushReady: false,
+            ambushEnteredTurn: state.turn,
+            ambushDeferredTurn: undefined,
             forestAmbush: false,
             activated: true,
             timeMarkers: 0,
@@ -21700,6 +21709,10 @@ export const useGameStore = create<GameState>((set, get) => ({
           'flankEntry'
         ) {
           log('Сначала завершите выход с фланга.', 'Фаза VI');
+          return;
+        }
+        if (currentSelection(state.selectionStack)?.payload?.purpose === 'ambushEntry' || nextAmbusher(state)) {
+          log('Сначала выберите выход из засады или пропустите его.', 'Фаза VI');
           return;
         }
         log('Фаза VI: Конец хода.', 'Фаза VI');
@@ -23992,10 +24005,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       get().selectAction(String(choice.payload?.actionId), { foodTargets: optionId, skipFreeAttacks: true });
       return;
     }
-    if (choice.id === 'thornTarget') {
+    if (choice.id === 'thornTarget' || choice.id === 'ambushDestination') {
       if (!choice.options.some(option => option.id === optionId)) return;
       const { tileId, activeId } = choice.payload as { tileId: string; activeId: string };
       set({ pendingAbilityChoice: null });
+      if (choice.id === 'ambushDestination' && optionId === 'cancelAmbush') return;
       if (state.activeUnitId === activeId) get().declareReaction(choice.unitId, 'action', tileId, optionId);
       return;
     }
@@ -31611,7 +31625,8 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   confirmAttack: (targetId, options = {}) => {
     const state = get();
-    if (state.pendingAbilityChoice?.id === 'chainTarget' || state.pendingAbilityChoice?.id === 'thornTarget') return;
+    if (state.pendingAbilityChoice?.id === 'chainTarget' || state.pendingAbilityChoice?.id === 'thornTarget' ||
+        state.pendingAbilityChoice?.id === 'ambushDestination') return;
     if (state.pendingStep11) {
       log('Сначала завершите окно Шага 11.', 'Шаг 11');
       return;
@@ -34460,7 +34475,8 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   declareReaction: (unitId, reaction, tileId, reactionTargetId) => {
     const state = get();
-    if (state.pendingAbilityChoice?.id === 'chainTarget' || state.pendingAbilityChoice?.id === 'thornTarget') return;
+    if (state.pendingAbilityChoice?.id === 'chainTarget' || state.pendingAbilityChoice?.id === 'thornTarget' ||
+        state.pendingAbilityChoice?.id === 'ambushDestination') return;
     const unit = state.units.find(item => item.id === unitId);
     if (!unit || unit.hp <= 0 || unit.dead) return;
 
@@ -34700,6 +34716,23 @@ export const useGameStore = create<GameState>((set, get) => ({
     const entries: string[] = [
       `Шаг 6: «${unit.name}» объявляет Реакцию «${actionTile.name}».`,
     ];
+    let ambushHex: HexCoord | undefined;
+    if (special === 'ambush') {
+      const cells = ambushDestinations(state, unit);
+      if (!cells.length) return;
+      if (reactionTargetId === undefined && cells.length > 1) {
+        set({ pendingAbilityChoice: {
+          id: 'ambushDestination', unitId: unit.id, player: unit.player,
+          title: actionTile.name, description: 'Выберите подсвеченный Гекс для перемещения или сохраните активацию.',
+          options: [...cells.map(hex => ({ id: hexKey(hex), label: hexKey(hex) })),
+            { id: 'cancelAmbush', label: 'Отменить реакцию' }],
+          payload: { tileId: actionTile.id, activeId: active.id },
+        } });
+        return;
+      }
+      ambushHex = reactionTargetId === undefined ? cells[0] : cells.find(h => hexKey(h) === reactionTargetId);
+      if (!ambushHex) return;
+    }
     let thornTarget: Unit | undefined;
     if (special === 'thorn') {
       const candidates = thornTargets(state, unit, actionTile);
@@ -34784,45 +34817,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         `«Призыв Терновника»: «${thornTarget.name}» не может совершать Шаг и Бег до конца Активации` +
           (applied.applied ? ' и получает Маркер «Отравление».' : '.'),
       );
-    } else if (special === 'ambush') {
-      const anchors = safeReactionAnchors(state, unit,
-        Math.min(
-          3,
-          effectiveMovement(
-            unit,
-            terrainAt(state.terrain, unit.position),
-          ),
-        ),
-      );
-      const enemies = deployedUnits(units).filter(
-        item => item.player !== unit.player,
-      );
-      const nearestEnemyDistance = (hex: HexCoord) =>
-        enemies.length > 0
-          ? Math.min(
-              ...enemies.map(enemy =>
-                minHexDistanceBetween(
-                  footprintAt(unit, hex, state.hexsonCenters),
-                  unitFootprint(enemy, state.hexsonCenters),
-                ),
-              ),
-            )
-          : 0;
-      const destination = [...anchors].sort(
-        (a, b) => nearestEnemyDistance(a) - nearestEnemyDistance(b),
-      )[0];
-      if (!destination) {
-        entries.push('«Засада»: нет безопасного Гекса для перемещения.');
-      } else {
-        units = units.map(item =>
-          item.id === unit.id
-            ? { ...item, position: destination }
-            : item,
-        );
-        entries.push(
-          `«Засада»: «${unit.name}» перемещается в ${hexKey(destination)}.`,
-        );
-      }
+    } else if (ambushHex) {
+      const destination = ambushHex;
+      units = units.map(item => item.id === unit.id ? { ...item, position: destination } : item);
+      entries.push(`«Засада»: «${unit.name}» перемещается в ${hexKey(destination)}.`);
     } else if (special === 'heal') {
       const roll = rollPool(
         actionTile.pool ?? { attack: 1, agility: 0, mastery: 0 },
@@ -40556,6 +40554,7 @@ export const reactionChoicesFor = (state: GameState): ReactionChoice[] => {
         if (tile.kind === 'defend') return true;
         if (tile.kind === 'reaction') {
           const special = specialReactionKind(tile);
+          if (special === 'ambush') return ambushDestinations(state, unit).length > 0;
           return special === 'thorn' ? thornTargets(state, unit, tile).length > 0 : special !== null;
         }
         // Атакующие Реакции доступны только защищающейся стороне.

@@ -1,6 +1,7 @@
 import { foodAction } from '../../lib/foodActions';
 import { foodBenefit, foodScore, leapScore, summonScore } from '../skillUse';
-import { thornValue } from '../reactionChoice';
+import { ambushPlan, ambushFollowUp, forestPositionBonus } from '../ambush';
+import { ambushReaction, thornValue } from '../reactionChoice';
 import { effectValue, indirect, rushAt, rushScore, smokeValue } from '../indirect';
 import { attackLaw } from '../sequence';
 import { cardPlanScore, cardTargetValue } from '../cardPlan';
@@ -750,6 +751,7 @@ const positionScore = (
       : 0;
   return (
     approach +
+    forestPositionBonus(state, moved) +
     teamwork +
     objective +
     (onFlame ? 0 : terrainScore(state, hex)) -
@@ -1897,6 +1899,7 @@ const scoreTarget = (
   const commander = state.units.find(u => u.isLeader && u.player === attacker.player && !u.dead && u.deployed);
   const rescue = commander && commander.id !== attacker.id ? hammerRisk(state, commander, target) : 0;
   return (
+    (ambushFollowUp(state, attacker)?.target === target.id ? 3 : 0) +
     Math.min(5, rescue * 0.6) +
     attackScore(state, attacker, target) +
     planBonus +
@@ -2143,7 +2146,15 @@ const scoreSpecialDeployment = (
     kind === 'flank'
       ? flankEntryHexes(state, unit)
       : ambushEntryHexes(state, unit);
-  if (entryHexes.length === 0) return -1000;
+  if (entryHexes.length === 0) {
+    // Пока Страж ещё не выставлен, обычных укрытий на поле может не быть.
+    if (kind === 'ambush' && hasAbility(unit, 'ЛЕСНАЯ ЗАСАДА') &&
+        state.units.some(u => u.player === player && !u.dead && !u.reserve &&
+          !u.deployed && /Великий\s+(Аэнт|Энт)/i.test(u.name))) {
+      return bestNormalDeploymentScore(state, player, unit) + 1;
+    }
+    return -1000;
+  }
   const entry = Math.max(
     ...entryHexes.map(hex => positionScore(state, player, unit, hex)),
   );
@@ -2158,7 +2169,9 @@ const scoreSpecialDeployment = (
     (kind === 'flank' ? (melee ? 0.5 : 0) : (ranged ? 0.6 : 0.2)) -
     (unit.isLeader ? 0.8 : 0);
   const delayPenalty = kind === 'flank' ? 2.2 : 1.8;
-  const advantage = entry - normal - delayPenalty + roleBonus;
+  const surprise = kind === 'ambush' && enemiesOf(state, player).length
+    ? Math.max(0, Math.min(5, ambushPlan(state, unit).best)) : 0;
+  const advantage = entry - normal - delayPenalty + roleBonus + surprise;
   if (advantage <= 0.5) return normal - 1;
   return normal + 1.2 + advantage * 0.7;
 };
@@ -3516,7 +3529,8 @@ const scoreCommandBase = (
       const unit = unitById(state, command.unitId);
       const order = assaultOrder(state, player);
       const lead = order?.hit.actor.id === command.unitId ? order.weight : 0;
-      return unit ? lead + scoreActivation(state, player, unit, priors) +
+      const surprise = unit ? Math.min(6, ambushFollowUp(state, unit)?.value ?? 0) : 0;
+      return unit ? surprise + lead + scoreActivation(state, player, unit, priors) +
         Math.min(12, officerPlan(state, unit).value * 1.5) : 0;
     }
     case 'activateFromReserve': {
@@ -3575,7 +3589,9 @@ const scoreCommandBase = (
       const order = assaultOrder(state, player);
       const assigned = order?.hit.actor.id === unit.id &&
         (order.hit.move?.id ?? order.hit.tileId) === command.actionId;
-      return scoreAction(state, player, unit, command.actionId) + (assigned ? order.weight : 0);
+      const ambush = ambushFollowUp(state, unit);
+      return scoreAction(state, player, unit, command.actionId) + (assigned ? order.weight : 0) +
+        (ambush?.action === command.actionId ? Math.min(4, ambush.value) : 0);
     }
     case 'move': {
       const unit = activation
@@ -3584,7 +3600,9 @@ const scoreCommandBase = (
       if (!unit) return 0;
       const move = activation?.selectedActionId ? tileFor(state, unit, activation.selectedActionId) : undefined;
       const follow = move?.kind === 'rush' ? rushAt(state, unit, move, command.to) : 0;
-      return positionScore(state, player, unit, command.to) + pathRiskScore(state, unit, command.path) +
+      const strike = ambushFollowUp(state, unit);
+      return (strike?.to === hexKey(command.to) ? Math.min(5, strike.value) : 0) +
+        positionScore(state, player, unit, command.to) + pathRiskScore(state, unit, command.path) +
         formationValue(state, { ...unit, position: command.to }) + (follow > 0 ? 5 + follow * 2 : 0);
     }
     case 'rotateUnit': {
@@ -3628,6 +3646,16 @@ const scoreCommandBase = (
     case 'rotateWhirlwind':
       return 0.5;
     case 'promptOption': {
+      if (prompt.kind === 'ambushEntry') {
+        const unit = unitById(state, String(prompt.payload?.unitId));
+        const enter = unit && ambushPlan(state, unit).enter;
+        return command.optionId === (enter ? 'open' : 'wait') ? 10 : -10;
+      }
+      if (prompt.kind === 'abilityChoice' && state.pendingAbilityChoice?.id === 'ambushDestination') {
+        const unit = unitById(state, state.pendingAbilityChoice.unitId);
+        const choice = unit && ambushReaction(state, unit);
+        return command.optionId === (choice?.id ?? 'cancelAmbush') ? 10 : -10;
+      }
       if (prompt.kind === 'abilityChoice' && state.pendingAbilityChoice?.id === 'foodTargets') {
         const owner = unitById(state, state.pendingAbilityChoice.unitId);
         if (!owner || !state.pendingAbilityChoice.options.some(o => o.id === command.optionId)) return -100;
@@ -3821,10 +3849,12 @@ const scoreCommandBase = (
           const unit = unitById(state, prompt.payload.unitId);
           const [q, r] = command.optionId.split(',').map(Number);
           if (unit && Number.isFinite(q) && Number.isFinite(r)) {
-            return (
-              positionScore(state, player, unit, { q: q!, r: r! }) +
-              (purpose === 'ambushEntry' ? 0.8 : 0.2)
-            );
+            const position = positionScore(state, player, unit, { q: q!, r: r! });
+            if (purpose === 'ambushEntry') {
+              const score = ambushPlan(state, unit).scores.get(command.optionId) ?? -100;
+              return score * 3 + Math.max(-2, Math.min(2, position * 0.12));
+            }
+            return position + 0.2;
           }
         }
       }

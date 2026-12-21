@@ -536,6 +536,11 @@ if (!rooted.noStepRunUntilActivation || !rooted.stateMarkers.includes('poisoned'
 defender = prepare();
 const ambushFrom = { ...defender.position };
 store.getState().declareReaction(defender.id, 'action', ambushReaction.id);
+const destination = store.getState().pendingAbilityChoice;
+if (destination?.id !== 'ambushDestination') throw new Error('Нет выбора Гекса для «Засады»');
+const cell = destination.options.find(option => /^-?\d+,-?\d+$/.test(option.id));
+if (!cell) throw new Error('Нет доступных позиций «Засады»');
+store.getState().resolveAbilityChoice(cell.id);
 state = store.getState();
 defenderAfter = state.units.find(unit => unit.id === defender.id)!;
 console.log('ambush', ambushFrom, defenderAfter.position);

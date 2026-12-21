@@ -1,21 +1,15 @@
-import { hasAbility } from '../lib/abilities';
-import { playerTitle, useGameStore } from '../store/gameStore';
+import { promptFor } from '../agent/prompts';
+import { nextAmbusher, playerTitle, useGameStore } from '../store/gameStore';
 
 const FlankEntryPanel = () => {
-  const { phase, units, openFlankEntry, openAmbushEntry } = useGameStore();
+  const state = useGameStore();
+  const { phase, units, openFlankEntry, openAmbushEntry, deferAmbush } = state;
   if (phase !== 'endOfTurn') return null;
   const ready = units.filter(
     unit => unit.flankReady && !unit.dead && unit.hp > 0,
   );
-  const ambush = units.filter(
-    unit =>
-      !unit.dead &&
-      unit.hp > 0 &&
-      (unit.ambushReady ||
-        (unit.reserve &&
-          (hasAbility(unit, 'ЗАСАДА') || hasAbility(unit, 'ЛЕСНАЯ ЗАСАДА')))),
-  );
-  if (ready.length === 0 && ambush.length === 0) return null;
+  const next = promptFor(state)?.kind === 'ambushEntry' ? nextAmbusher(state) : undefined;
+  if (!ready.length && !next) return null;
 
   return (
     <div
@@ -27,6 +21,7 @@ const FlankEntryPanel = () => {
         fontSize: 13,
       }}
     >
+      {ready.length > 0 && !next && <>
       <b style={{ fontSize: 16 }}>Атака с Фланга</b>
       <div style={{ opacity: 0.8, margin: '5px 0 9px' }}>
         В конце Хода можно вывести миниатюры с фланга на край поля. Это
@@ -52,22 +47,21 @@ const FlankEntryPanel = () => {
           </button>
         ))}
       </div>
-      {ambush.length > 0 && (
+      </>}
+      {next && (
         <div style={{ marginTop: 12 }}>
           <b style={{ fontSize: 16 }}>Засада</b>
           <div style={{ opacity: 0.8, margin: '5px 0 9px' }}>
             Выход рядом с Объёмным Ландшафтом
-            {ambush.some(unit => unit.forestAmbush)
+            {next.forestAmbush
               ? ' или Великим Аэнтом-Стражем'
               : ''}
             . Это необязательно.
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {ambush.map(unit => (
               <button
-                key={unit.id}
                 type="button"
-                onClick={() => openAmbushEntry(unit.id)}
+                onClick={() => openAmbushEntry(next.id)}
                 style={{
                   padding: '7px 9px',
                   borderRadius: 5,
@@ -78,9 +72,12 @@ const FlankEntryPanel = () => {
                   textAlign: 'left',
                 }}
               >
-                {playerTitle(unit.player)} · «{unit.name}» — выйти из засады
+                {playerTitle(next.player)} · «{next.name}» — выйти из засады
               </button>
-            ))}
+            <button type="button" onClick={() => deferAmbush(next.id)}
+              style={{ padding: 8, cursor: 'pointer' }}>
+              Пропустить выход в этом ходу
+            </button>
           </div>
         </div>
       )}

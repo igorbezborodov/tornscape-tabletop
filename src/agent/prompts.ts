@@ -1,4 +1,6 @@
 import {
+  nextAmbusher,
+  flankEntryHexes,
   canPlayUnlife,
   canUseImprovedSerum,
   godCardNeedsTarget,
@@ -1415,8 +1417,8 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     const flank = state.units.find(
       unit =>
         unit.player === state.currentPlayer &&
-        unit.flankReady &&
-        !unit.dead,
+        unit.flankReady && !unit.deployed && unit.hp > 0 && !unit.dead &&
+        !(state.scenario === 'breakthrough' && state.turn > 4) && flankEntryHexes(state, unit).length > 0,
     );
     if (flank) {
       return makePrompt(state, {
@@ -1428,19 +1430,15 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
         payload: { unitId: flank.id },
       });
     }
-    const ambush = state.units.find(
-      unit =>
-        unit.player === state.currentPlayer &&
-        unit.ambushReady &&
-        !unit.dead,
-    );
+    const ambush = nextAmbusher(state);
     if (ambush) {
       return makePrompt(state, {
         kind: 'ambushEntry',
-        player: state.currentPlayer,
+        player: ambush.player,
+        suffix: ambush.id,
         title: `«${ambush.name}»: выход из Засады`,
         required: true,
-        options: [{ id: 'open', label: 'Открыть выбор Гекса' }],
+        options: [{ id: 'open', label: 'Выбрать Гекс' }, { id: 'wait', label: 'Пропустить выход' }],
         payload: { unitId: ambush.id },
       });
     }

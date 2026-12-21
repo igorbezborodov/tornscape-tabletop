@@ -1105,6 +1105,7 @@ export const applyAgentCommand = (command: AgentCommand): boolean => {
         command.unitId,
         command.reaction,
         command.tileId,
+        command.reactionTargetId,
       );
       return true;
     case 'setDefenseChoice':
@@ -1348,8 +1349,13 @@ const applyPromptOption = (optionId: string): boolean => {
           ? prompt.payload.unitId
           : null;
       if (!unitId) return false;
+      if (optionId === 'wait') {
+        state.deferAmbush(unitId);
+        return useGameStore.getState().units.some(u => u.id === unitId && u.ambushDeferredTurn === state.turn);
+      }
+      if (optionId !== 'open') return false;
       state.openAmbushEntry(unitId);
-      return true;
+      return useGameStore.getState().selectionStack.length > state.selectionStack.length;
     }
     case 'ghostGate':
       state.openGhostGatePlacement();

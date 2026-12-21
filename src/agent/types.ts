@@ -190,6 +190,7 @@ export type AgentCommand =
       type: 'declareReaction';
       unitId: string;
       reaction: 'defend' | 'counterAttack' | 'action';
+      reactionTargetId?: string;
       tileId?: string;
     }
   | { type: 'setDefenseChoice'; choice: 'defend' | 'evasion' }

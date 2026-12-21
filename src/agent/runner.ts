@@ -2,6 +2,7 @@ import {
   attackForecastFor,
   godCardDomainCost,
   reactionChoicesFor,
+  specialReactionKind,
   useGameStore,
   type GameState,
 } from '../store/gameStore';
@@ -12,7 +13,7 @@ import type {
   AgentPrompt,
   ControllerConfig,
 } from './types';
-import { chooseReaction } from './reactionChoice';
+import { ambushReaction, chooseReaction } from './reactionChoice';
 import { observationFor } from './observation';
 import { promptFor } from './prompts';
 import { applyAgentCommand, legalCommandsFor } from './legal';
@@ -403,7 +404,7 @@ export class AgentRunner {
     if (!activation?.selectedTargetId || activation.targetConfirmed) {
       return null;
     }
-    if (state.pendingAttackStage || state.pendingStep11) return null;
+    if (state.pendingAttackStage || state.pendingStep11 || state.pendingAbilityChoice) return null;
     const target = state.units.find(
       unit => unit.id === activation.selectedTargetId,
     );
@@ -500,6 +501,8 @@ export class AgentRunner {
               unitId: choice.unitId,
               reaction: 'action',
               tileId: tile.id,
+              ...(specialReactionKind(tile) === 'ambush'
+                ? { reactionTargetId: ambushReaction(state, reactor)?.id } : {}),
             };
     if (!command || !applyAgentCommand(command)) return null;
     const decision: AgentDecision = {

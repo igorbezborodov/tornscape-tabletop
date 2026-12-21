@@ -428,16 +428,24 @@ for (const [phase, kind] of [
 check('выход с фланга', {
   phase: 'endOfTurn',
   units: noPending.units.map(unit =>
-    unit.id === p1.id ? { ...unit, flankReady: true } : unit,
+    unit.id === p1.id ? { ...unit, deployed: false, flankReady: true } : unit,
   ),
 }, 'flankEntry');
 
 check('выход из Засады', {
   phase: 'endOfTurn',
+  terrain: new Map([['7,0', {type: 'ruins', coverBonus: 0}]]),
   units: noPending.units.map(unit =>
-    unit.id === p1.id ? { ...unit, ambushReady: true } : unit,
+    unit.id === p1.id ? { ...unit, deployed: false, ambushReady: true } : unit,
   ),
 }, 'ambushEntry');
+
+check('уже выставленный боец не открывает повторный выход', {
+  phase: 'endOfTurn',
+  units: noPending.units.map(unit =>
+    unit.id === p1.id ? { ...unit, ambushReady: true, flankReady: true } : unit,
+  ),
+}, 'endOfTurn');
 
 check('Призрачные Врата', {
   phase: 'endOfTurn',

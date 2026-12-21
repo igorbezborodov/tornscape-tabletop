@@ -659,6 +659,9 @@ function App() {
       case 'whirlwindMovement':
         return <WhirlwindMovementPanel />;
       case 'endOfTurn':
+        if (agentPrompt?.kind === 'ambushEntry' || agentPrompt?.payload?.purpose === 'ambushEntry') {
+          return <div>{agentPrompt.title}</div>;
+        }
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <button type="button" onClick={advancePhase} style={phaseButtonStyle}>

@@ -502,6 +502,8 @@ export type Unit = {
   visionsEtherTurn?: number;
   /** «Засада»: миниатюра ждёт выхода в конце Хода. */
   ambushReady?: boolean;
+  ambushDeferredTurn?: number;
+  ambushEnteredTurn?: number;
   /** «Лесная Засада» дополнительно разрешает выход у Великого Аэнта. */
   forestAmbush?: boolean;
   /** Роль в сценарии: Лейтенант/Сержант, Цель Охоты или Цель Одержимости. */
