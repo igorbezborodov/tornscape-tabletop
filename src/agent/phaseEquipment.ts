@@ -379,9 +379,9 @@ export const recommendedPhaseEquipment = (
   }
 
   if (
-    state.phase === 'startOfTurn' &&
-    prompt.kind === 'startOfTurn' &&
-    state.turn === 3
+    state.phase === 'endOfTurn' &&
+    prompt.kind === 'endOfTurn' &&
+    state.turn === 2
   ) {
     const candidates = state.units
       .filter(unit => eligible(unit, 'inevitable_merger', canUsePlayer))
@@ -394,7 +394,7 @@ export const recommendedPhaseEquipment = (
         unit: bearer,
         slug: 'inevitable_merger',
         score: 30,
-        rationale: `«Неизбежное Слияние»: в начале третьего Хода «${bearer.name}» превращается в Валафара.`,
+        rationale: `«Неизбежное Слияние»: в конце второго Хода «${bearer.name}» превращается в Валафара.`,
       };
     }
   }
@@ -428,7 +428,11 @@ export const recommendedPhaseEquipment = (
     if (!active || !deployed(active) || active.hp <= 0) return null;
     const candidates: PhaseEquipmentRecommendation[] = [];
 
-    if (eligible(active, 'portal_stone', canUsePlayer)) {
+    if (
+      eligible(active, 'portal_stone', canUsePlayer) &&
+      // Правила 1.13: камень сбрасывается в начале активации носителя.
+      (state.activation?.usage.actionIds.length ?? 0) === 0
+    ) {
       const best = bestPortalPartner(state, active);
       if (best && best.score >= 1.4) {
         candidates.push({

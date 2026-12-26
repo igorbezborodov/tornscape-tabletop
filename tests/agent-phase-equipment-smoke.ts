@@ -184,8 +184,9 @@ const ini = (
   useGameStore.setState({
     ...base,
     setupStage: 'complete',
-    phase: 'startOfTurn',
-    turn: 3,
+    // Правила 1.13: «Неизбежное Слияние» сбрасывается в конце 2 Хода.
+    phase: 'endOfTurn',
+    turn: 2,
     currentPlayer: 'player1',
     activation: null,
     units: placement(base, {

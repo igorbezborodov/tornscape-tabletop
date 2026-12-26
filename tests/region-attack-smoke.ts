@@ -5,8 +5,8 @@
  * подтвердить атаку; бот получает для этого отдельное окно.
  */
 import { createEmptySelection, expandUnitsForBattle, type RosterSelection } from '../src/lib/rosterRules';
-import { hexDistance, hexKey, hexNeighbors } from '../src/lib/hex';
-import { regionAttackHexesForOrientation, regionAttackOrientation } from '../src/lib/footprint';
+import { hexDistance, hexKey, hexNeighbors, hexsonOf } from '../src/lib/hex';
+import { regionAttackHexesForOrientation, regionAttackOrientation, regionAttackOrientations, stepRegionOrientation } from '../src/lib/footprint';
 import { secondaryTargetCandidates, useGameStore } from '../src/store/gameStore';
 import { promptFor } from '../src/agent/prompts';
 import { applyAgentCommand, legalCommandsFor } from '../src/agent/legal';
@@ -82,13 +82,17 @@ const bare = (unit: Unit, position: HexCoord): Unit => ({
 
 const attacker = bare(attackerBase, center);
 const target = bare(targetBase, targetHex);
-const autoOrientation = regionAttackOrientation(target, attacker);
+const centersSet = base.hexsonCenters;
+// Правила 1.13: все три Гекса Региона должны лежать внутри одного Гексона.
+const validOrientations = regionAttackOrientations(target, centersSet);
+const autoOrientation = regionAttackOrientation(target, attacker, centersSet);
 const autoRegion = regionAttackHexesForOrientation(
   target,
   autoOrientation,
+  centersSet,
 );
-for (let orientation = 0; orientation < 6; orientation += 1) {
-  const region = regionAttackHexesForOrientation(target, orientation);
+for (const orientation of validOrientations) {
+  const region = regionAttackHexesForOrientation(target, orientation, centersSet);
   if (region.length !== 3) {
     throw new Error(
       `Зона региона должна состоять из 3 Гексов, получено ${region.length}`,
@@ -96,6 +100,12 @@ for (let orientation = 0; orientation < 6; orientation += 1) {
   }
   if (!region.some(hex => same(hex, targetHex))) {
     throw new Error('Зона региона не включает Гекс первичной цели');
+  }
+  const regionHexsons = new Set(
+    region.map(hex => hexKey(hexsonOf(hex, centersSet))),
+  );
+  if (regionHexsons.size !== 1) {
+    throw new Error('Все три Гекса региона должны лежать в одном Гексоне');
   }
   for (const hex of region) {
     const adjacent = hexNeighbors(targetHex).some(neighbor =>
@@ -121,10 +131,10 @@ let secondaryHex: HexCoord | null = null;
 let chosenOrientation: number | null = null;
 for (const hex of hexNeighbors(targetHex)) {
   if (!free(hex) || autoRegionKeys.has(hexKey(hex))) continue;
-  for (let orientation = 0; orientation < 6; orientation += 1) {
+  for (const orientation of validOrientations) {
     if (orientation === autoOrientation) continue;
     if (
-      regionAttackHexesForOrientation(target, orientation).some(candidate =>
+      regionAttackHexesForOrientation(target, orientation, centersSet).some(candidate =>
         same(candidate, hex),
       )
     ) {
@@ -141,6 +151,7 @@ if (secondaryHex === null || chosenOrientation === null) {
 const chosenRegion = regionAttackHexesForOrientation(
   target,
   chosenOrientation,
+  centersSet,
 );
 const farHex = base.grid.find(hex => {
   if (!free(hex)) return false;
@@ -236,6 +247,7 @@ if (botDecision?.command.type !== 'rotateRegionAttack') {
 const botRegion = regionAttackHexesForOrientation(
   target,
   botDecision.command.orientation,
+  centersSet,
 );
 if (!botRegion.some(hex => same(hex, secondaryHex!))) {
   throw new Error(
@@ -275,7 +287,7 @@ store.getState().rotateRegionAttack(1);
 selectedState = store.getState();
 if (
   selectedState.activation?.regionOrientation !==
-  (autoOrientation + 1) % 6
+  stepRegionOrientation(target, autoOrientation, 1, centersSet)
 ) {
   throw new Error('Кнопка поворота не изменила ориентацию региона');
 }

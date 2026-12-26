@@ -654,6 +654,7 @@ export const blocksConcentration = (
 /**
  * Максимальная дистанция дистанционной атаки по конкретной цели с учётом
  * «Скрытности» (−1 Гексон) и «Покрова теней» (не дальше 1 Гексона).
+ * Правила 1.13: уменьшение дальности не может опустить её ниже 1 Гексона.
  */
 export const targetMaxRange = (
   target: Unit,
@@ -665,7 +666,7 @@ export const targetMaxRange = (
   if (hasAbility(target, 'СКРЫТНОСТЬ')) range -= 1;
   range -= target.equipmentBonuses?.rangedRangeReduction ?? 0;
   if (hasAbility(target, 'ПОКРОВ ТЕНЕЙ')) range = Math.min(range, 1);
-  return Math.max(0, range);
+  return baseRange >= 1 ? Math.max(1, range) : Math.max(0, range);
 };
 
 /** «Защитник Слабых»: цель-союзник в том же Гексоне защищена от выбора. */

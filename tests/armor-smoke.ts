@@ -141,6 +141,33 @@ if (crushing.defenseDice.length !== 2) {
   throw new Error('При Сокрушительном Уроне должны бросаться только кубики Ловкости');
 }
 
+// Правила 1.13: Сокрушительный Урон сравнивает итоговый урон с бонусами
+// (например, «Метка Солнца» +1: урон 4 + 1 = 5 при 5 Жизнях → Уклонение).
+const bonusCrushing = resolveAttack(
+  context(
+    action({ damage: 4 }),
+    { maxHp: 5, defensePool: { defense: 3, agility: 2 } },
+    { damageBonus: 1 },
+  ),
+  'Цель',
+);
+if (!bonusCrushing.mustEvade) {
+  throw new Error('Сокрушительный Урон не учёл бонус к урону (+1 → 5)');
+}
+if (bonusCrushing.defenseDice.some(die => die.type === 'defense')) {
+  throw new Error('При Сокрушительном Уроне с бонусом остались щитовые кубики');
+}
+const noBonusCrushing = resolveAttack(
+  context(action({ damage: 4 }), {
+    maxHp: 5,
+    defensePool: { defense: 3, agility: 2 },
+  }),
+  'Цель',
+);
+if (noBonusCrushing.mustEvade) {
+  throw new Error('Без бонуса урон 4 при 5 Жизнях не включает Сокрушительный Урон');
+}
+
 const thickSkin = resolveAttack(
   context(action({ damage: 5 }), {
     maxHp: 5,

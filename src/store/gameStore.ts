@@ -77,15 +77,18 @@ import {
   footprintAt,
   footprintTouchesHexes,
   footprintsOverlap,
+  hexDistanceForSize,
   isHexsonMover,
   minHexDistanceBetween,
   minHexsonDistanceBetween,
   occupiedHexKeys,
   orientationCount,
   reachableAnchors,
+  normalizeRegionOrientation,
   regionAttackHexes,
   regionAttackHexesForOrientation,
   regionAttackOrientation,
+  stepRegionOrientation,
   unitDistance,
   unitFootprint,
   unitsAdjacent,
@@ -1650,6 +1653,9 @@ const displacementDestinationsFor = (
 ): HexCoord[] => {
   if (distance <= 0 || target.hp <= 0 || target.dead) return [];
   const hexsonMover = isHexsonMover(target.size);
+  // Правила 1.13: для Большой Миниатюры каждые 3 Гекса считаются 1 Гексоном.
+  const steps = target.size === 'big' ? Math.floor(distance / 3) : distance;
+  if (steps <= 0) return [];
   const start = hexsonMover
     ? hexsonOf(target.position, state.hexsonCenters)
     : target.position;
@@ -1684,7 +1690,7 @@ const displacementDestinationsFor = (
   let frontier = [start];
   const visited = new Set([hexKey(start)]);
   const destinations: HexCoord[] = [];
-  for (let step = 1; step <= distance; step += 1) {
+  for (let step = 1; step <= steps; step += 1) {
     const nextFrontier: HexCoord[] = [];
     for (const current of frontier) {
       for (const next of neighbors(current)) {
@@ -1692,7 +1698,7 @@ const displacementDestinationsFor = (
         if (visited.has(key) || !legal(next)) continue;
         visited.add(key);
         nextFrontier.push(next);
-        if (step === distance) destinations.push(next);
+        if (step === steps) destinations.push(next);
       }
     }
     frontier = nextFrontier;
@@ -3320,6 +3326,17 @@ const resolvePush = (
     );
   };
 
+  // Правила 1.13: для Большой Миниатюры каждые 3 Гекса считаются 1 Гексоном.
+  // «Толчок: 2 Гекса» по Большой миниатюре оставляет её на месте.
+  const pushDistance =
+    targetNow.size === 'big' ? Math.floor(distance / 3) : distance;
+  if (pushDistance <= 0) {
+    logs.push(
+      `Толчок (${reason}): «${targetNow.name}» — Большая миниатюра, ${distance} Гекс(а) — это меньше 1 Гексона, миниатюра остаётся на месте.`,
+    );
+    return { units, stats, faithMarkers, logs, killed: false };
+  }
+
   let current = targetNow.position;
   // Если крупную миниатюру предыдущий эффект оставил на стыке, сначала
   // возвращаем её на центр Гексона: иначе Толчок уводит её с сетки.
@@ -3365,7 +3382,7 @@ const resolvePush = (
     logs.push(
       `«${targetNow.name}» не проходит проверку Уклонения от Толчка → ${describeDice(dodgeDice)}.`,
     );
-    for (let step = 0; step < distance; step++) {
+    for (let step = 0; step < pushDistance; step++) {
       const candidate = candidates(current, targetNow)[0];
       if (!candidate) break;
       current = candidate;
@@ -4027,7 +4044,8 @@ export type AbilityChoice = {
     | 'thornTarget'
     | 'ambushDestination'
     | 'specialAction'
-    | 'mineExplosion';
+    | 'mineExplosion'
+    | 'advance';
   unitId: string;
   player: PlayerId;
   title: string;
@@ -8102,13 +8120,18 @@ const applyPoisonCloud = (
   attacker: Unit,
   target: Unit,
   level: 1 | 2 | 3,
+  areaLevel2 = false,
 ): {
   units: Unit[];
   stats: Record<PlayerId, PlayerScenarioStats>;
   poisonClouds: PoisonCloud[];
   logs: string[];
 } => {
-  const center = poisonCloudCenterFor(state, attacker, target);
+  // Правила 1.13: «Ядовитое облако» действует только на миниатюры с ключевым
+  // словом «Живой». При Атаке по площади Ур.2 маркер облака ставится только
+  // в Гексон цели: урон получают Живые в Гексоне цели и смежных Гексах,
+  // а Отравление — только Живые в Гексоне цели.
+  const center = hexsonOf(target.position, state.hexsonCenters);
   const centerKey = hexKey(center);
   const previous = state.poisonClouds.find(
     cloud => hexKey(cloud.position) === centerKey,
@@ -8130,33 +8153,44 @@ const applyPoisonCloud = (
     `«${attacker.name}»: «Ядовитое Облако» Ур.${level} накрыло Гексон ${centerKey}.`,
     'Гексон с Ядовитым Облаком — Зона Плохой Видимости, но не Укрытие.',
   ];
-  const affectedIds = deployedUnits(units)
-    .filter(
-      mini =>
-        !mini.isItem &&
-        unitFootprint(mini, state.hexsonCenters).hexsons.some(
-          hexson => hexKey(hexson) === centerKey,
-        ),
-    )
-    .map(mini => mini.id);
+  const centerHexKeys = new Set(hexesOfHexson(center).map(hexKey));
+  const damageHexKeys = areaLevel2
+    ? new Set(areaHexesForLevel(center, 2).map(hexKey))
+    : centerHexKeys;
+  const inHexKeys = (mini: Unit, keys: Set<string>): boolean =>
+    unitFootprint(mini, state.hexsonCenters).hexes.some(hex =>
+      keys.has(hexKey(hex)),
+    );
+  const livingTargets = deployedUnits(units).filter(
+    mini => !mini.isItem && hasKeyword(mini, 'Живой'),
+  );
   let nextUnits = units;
   let nextStats = stats;
-  for (const unitId of affectedIds) {
+  for (const candidate of livingTargets) {
+    const unitId = candidate.id;
     const current = nextUnits.find(unit => unit.id === unitId);
     if (!current || current.hp <= 0 || current.dead || current.isItem) continue;
+    const takesDamage = inHexKeys(current, damageHexKeys);
+    const takesPoison = areaLevel2
+      ? inHexKeys(current, centerHexKeys)
+      : takesDamage;
+    if (!takesDamage && !takesPoison) continue;
     if (hasAbility(current, 'ЗАЩИТНАЯ МАСКА')) {
       logs.push(`«${current.name}»: «Защитная Маска» игнорирует Ядовитое Облако.`);
       continue;
     }
-    const damaged = damageUnit(
-      { ...state, units: nextUnits, stats: nextStats },
-      unitId,
-      level,
-      { deferDeath: true, killer: attacker },
-    );
-    nextUnits = damaged.units;
-    nextStats = damaged.stats;
-    logs.push(...damaged.logs);
+    if (takesDamage) {
+      const damaged = damageUnit(
+        { ...state, units: nextUnits, stats: nextStats },
+        unitId,
+        level,
+        { deferDeath: true, killer: attacker },
+      );
+      nextUnits = damaged.units;
+      nextStats = damaged.stats;
+      logs.push(...damaged.logs);
+    }
+    if (!takesPoison) continue;
     const after = nextUnits.find(unit => unit.id === unitId);
     if (!after || after.hp <= 0 || after.dead) continue;
     const marked = addStateMarker(
@@ -9391,7 +9425,7 @@ function finishReactionAttack(
   const markerHits: PrisonerHit[] = [];
   if (actionTile.area) {
     const zone = attackZone(
-      state, actionTile, hexsonOf(active.position, state.hexsonCenters), regionAttackHexes(active, unit),
+      state, actionTile, hexsonOf(active.position, state.hexsonCenters), regionAttackHexes(active, unit, state.hexsonCenters),
     );
     const secondaryTargets = deployedUnits(units).filter(candidate =>
       candidate.id !== active.id && candidate.id !== unit.id && zone.unit(candidate),
@@ -9897,8 +9931,8 @@ export const secondaryTargetCandidates = (
         : undefined;
     const regionHexes =
       chosenOrientation !== undefined
-        ? regionAttackHexesForOrientation(primaryTarget, chosenOrientation)
-        : regionAttackHexes(primaryTarget, attacker);
+        ? regionAttackHexesForOrientation(primaryTarget, chosenOrientation, state.hexsonCenters)
+        : regionAttackHexes(primaryTarget, attacker, state.hexsonCenters);
     // Атака по Площади/Региону/Полю задевает и союзников атакующего.
     area = otherUnits.filter(candidate => {
       if (tile.area === 'field') return true;
@@ -9933,10 +9967,12 @@ export const secondaryTargetCandidates = (
   }
 
   // «Мультиатака: N»: первичная цель уже считается одной из N. Дополнительные
-  // цели выбираются среди ближайших врагов в дистанции атаки.
+  // цели выбираются среди врагов в дистанции атаки. Правила 1.13: порядок
+  // «сначала ближайший враг» обязателен только для Атаки Ближнего Боя.
   let multi: Unit[] = [];
   if (tile.multi && tile.multi > 1) {
     const kind = tile.kind === 'rangedAttack' ? 'ranged' : 'melee';
+    const meleeOrder = tile.kind !== 'rangedAttack';
     const distanceTo = (candidate: Unit): number =>
       attackDistance(attacker, candidate, state.hexsonCenters, kind);
     multi = enemies
@@ -9955,7 +9991,7 @@ export const secondaryTargetCandidates = (
       )
       .sort(
         (a, b) =>
-          distanceTo(a) - distanceTo(b) ||
+          (meleeOrder ? distanceTo(a) - distanceTo(b) : 0) ||
           a.id.localeCompare(b.id),
       );
   }
@@ -14059,14 +14095,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push('Шаг и Бег +1 Гексон до конца Активации.');
     } else if (slug === 'call_of_the_roots') {
       const hadRun = next.runMovement !== undefined;
+      // Правила 1.13: для Большой Миниатюры каждые 3 Гекса — 1 Гексон.
+      const bonus = hexDistanceForSize(2, next.size);
       next = {
         ...next,
-        movement: next.movement + 2,
-        runMovement: (next.runMovement ?? next.movement * 2) + 2,
-        movementBonus: (next.movementBonus ?? 0) + 2,
-        runBonus: hadRun ? (next.runBonus ?? 0) + 2 : next.runBonus,
+        movement: next.movement + bonus,
+        runMovement: (next.runMovement ?? next.movement * 2) + bonus,
+        movementBonus: (next.movementBonus ?? 0) + bonus,
+        runBonus: hadRun ? (next.runBonus ?? 0) + bonus : next.runBonus,
       };
-      entries.push('Шаг и Бег +2 Гекса до конца Активации.');
+      entries.push(
+        next.size === 'big'
+          ? `Шаг и Бег: Большая миниатюра — 2 Гекса считаются 0 Гексонами (бонус +${bonus}).`
+          : 'Шаг и Бег +2 Гекса до конца Активации.',
+      );
     } else if (slug === 'seal_fire_defence') {
       next = { ...next, defenseBonus: next.defenseBonus + 2 };
       entries.push('+2 Защиты до конца Активации.');
@@ -14094,9 +14136,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       rerollInitiative = true;
       entries.push('Инициатива будет переброшена.');
     } else if (slug === 'inevitable_merger') {
-      if (state.turn !== 3 || state.phase !== 'startOfTurn') {
+      if (state.turn !== 2 || state.phase !== 'endOfTurn') {
         log(
-          '«Неизбежное Слияние»: сбрасывается в начале 3-го Хода.',
+          '«Неизбежное Слияние»: сбрасывается в конце 2-го Хода.',
           'Снаряжение',
         );
         return;
@@ -14186,6 +14228,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     } else if (slug === 'portal_stone') {
+      // Правила 1.13: «Портальный камень» сбрасывается в начале активации
+      // носителя — до первого совершённого им Действия.
+      const inBearerActivation =
+        state.phase === 'activation' &&
+        state.activation?.unitId === unit.id &&
+        (state.activation?.usage.actionIds.length ?? 0) === 0;
+      if (!inBearerActivation) {
+        log(
+          '«Портальный камень»: сбрасывается в начале активации носителя (до первого Действия).',
+          'Снаряжение',
+        );
+        return;
+      }
       const partners = state.units.filter(
         item =>
           item.player === unit.player &&
@@ -17563,6 +17618,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             const regionHexes = regionAttackHexes(
               primaryTarget,
               regionSource,
+              state.hexsonCenters,
             );
             const secondaries = deployedUnits(units).filter(candidate => {
               if (candidate.id === primaryTarget!.id || candidate.isItem) {
@@ -22707,17 +22763,22 @@ export const useGameStore = create<GameState>((set, get) => ({
             hasAbility(item, 'ТЕНЬ ШАКТАНА'),
         );
         if (grokh) {
-          units = units.map(item =>
-            item.id === grokh.id
-              ? {
-                  ...item,
-                  meleeAttackBonusUntilActivation:
-                    (item.meleeAttackBonusUntilActivation ?? 0) + 1,
-                  movementBonus: (item.movementBonus ?? 0) + 1,
-                  runBonus: (item.runBonus ?? 0) + 1,
-                }
-              : item,
-          );
+          units = units.map(item => {
+            if (item.id !== grokh.id) return item;
+            const stepBonus = hexDistanceForSize(1, item.size);
+            return {
+              ...item,
+              meleeAttackBonusUntilActivation:
+                (item.meleeAttackBonusUntilActivation ?? 0) + 1,
+              movement: item.movement + stepBonus,
+              runMovement:
+                item.runMovement !== undefined
+                  ? item.runMovement + stepBonus
+                  : item.runMovement,
+              movementBonus: (item.movementBonus ?? 0) + stepBonus,
+              runBonus: (item.runBonus ?? 0) + stepBonus,
+            };
+          });
           notes.push(
             `«Тень Шактана»: «${grokh.name}» получает +1 красный кубик, +1 Шаг и +1 Бег.`,
           );
@@ -23024,7 +23085,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     // «Ядовитое Облако»: начало Активации в Гексоне с облаком сразу даёт
     // Маркер «Отравление».
     const startCloud = poisonCloudUnderFootprint(state, working, working.position);
-    if (startCloud) {
+    if (startCloud && hasKeyword(working, 'Живой')) {
       const applied = addStateMarker(working, 'poisoned');
       working = applied.unit;
       logs.push({
@@ -23633,22 +23694,26 @@ export const useGameStore = create<GameState>((set, get) => ({
           )
           .map(item => item.id),
       );
-      unitsForActivation = unitsForActivation.map(item =>
-        houndIds.has(item.id)
-          ? {
-              ...item,
-              movementBonus:
-                (item.movementBonus ?? 0) +
-                (hasAbility(working, 'КОМАНДА: ВЗЯТЬ!') ? 2 : 0),
-              runBonus:
-                (item.runBonus ?? 0) +
-                (hasAbility(working, 'КОМАНДА: ВЗЯТЬ!') ? 2 : 0),
-              meleeMasteryBonusUntilActivation:
-                (item.meleeMasteryBonusUntilActivation ?? 0) +
-                (hasAbility(working, 'КОМАНДА: УНИЧТОЖИТЬ!') ? 1 : 0),
-            }
-          : item,
-      );
+      unitsForActivation = unitsForActivation.map(item => {
+        if (!houndIds.has(item.id)) return item;
+        const commandBonus = hexDistanceForSize(
+          hasAbility(working, 'КОМАНДА: ВЗЯТЬ!') ? 2 : 0,
+          item.size,
+        );
+        return {
+          ...item,
+          movement: item.movement + commandBonus,
+          runMovement:
+            item.runMovement !== undefined
+              ? item.runMovement + commandBonus
+              : item.runMovement,
+          movementBonus: (item.movementBonus ?? 0) + commandBonus,
+          runBonus: (item.runBonus ?? 0) + commandBonus,
+          meleeMasteryBonusUntilActivation:
+            (item.meleeMasteryBonusUntilActivation ?? 0) +
+            (hasAbility(working, 'КОМАНДА: УНИЧТОЖИТЬ!') ? 1 : 0),
+        };
+      });
       logs.push({
         text: `«Команда»: связанные Штальхунды получают командные бонусы.`,
         step: 'Шаг 3',
@@ -24075,6 +24140,33 @@ export const useGameStore = create<GameState>((set, get) => ({
       applyPrisonerHits([hit, ...remaining], optionId);
       if (isSideWiped(get().units)) get().finishMatch();
       else if (!get().pendingAbilityChoice && get().pendingGroupAttack) startGroupAttackStage();
+      return;
+    }
+    if (choice.id === 'advance') {
+      const attackerId = String(choice.payload?.attackerId ?? choice.unitId);
+      const targetId = String(choice.payload?.targetId ?? '');
+      const tileId = String(choice.payload?.tileId ?? '');
+      set({ pendingAbilityChoice: null });
+      if (optionId === 'advance') {
+        const current = get();
+        const attackerNow = current.units.find(unit => unit.id === attackerId);
+        const targetNow = current.units.find(unit => unit.id === targetId);
+        if (attackerNow && targetNow) {
+          const tile = attackerNow.attackTiles.find(item => item.id === tileId);
+          const advanced = applyAdvanceAfterAttack(
+            current,
+            current.units,
+            attackerId,
+            targetId,
+            true,
+            tile,
+          );
+          set({ units: advanced.units });
+          addLogs(advanced.logs.map(text => ({ text, step: 'Шаг 11' })));
+        }
+      } else {
+        log('«Наступление»: миниатюра остаётся на месте.', 'Шаг 11');
+      }
       return;
     }
     if (choice.id === 'foodTargets') {
@@ -26133,19 +26225,29 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({
         units: state.units.map(item =>
           item.id === unit.id
-            ? {
-                ...item,
-                movementBonus: (item.movementBonus ?? 0) + 1,
-                runBonus: (item.runBonus ?? 0) + 1,
-                meleeMasteryBonusUntilActivation:
-                  (item.meleeMasteryBonusUntilActivation ?? 0) + 1,
-                meleeAttackBonusUntilActivation:
-                  (item.meleeAttackBonusUntilActivation ?? 0) +
-                  (level >= 2 ? 1 : 0),
-                forcedMeleeUntilActivation: meleeAttackAvailable(state, item),
-                breathOfAbyssUsed: true,
-                hp: level >= 2 ? Math.max(1, item.hp - 1) : item.hp,
-              }
+            ? (() => {
+                // «+1 значок Гекса» к Шагу и Бегу: для Большой миниатюры
+                // 1 Гекс — меньше 1 Гексона (правила 1.13).
+                const stepBonus = hexDistanceForSize(1, item.size);
+                return {
+                  ...item,
+                  movement: item.movement + stepBonus,
+                  runMovement:
+                    item.runMovement !== undefined
+                      ? item.runMovement + stepBonus
+                      : item.runMovement,
+                  movementBonus: (item.movementBonus ?? 0) + stepBonus,
+                  runBonus: (item.runBonus ?? 0) + stepBonus,
+                  meleeMasteryBonusUntilActivation:
+                    (item.meleeMasteryBonusUntilActivation ?? 0) + 1,
+                  meleeAttackBonusUntilActivation:
+                    (item.meleeAttackBonusUntilActivation ?? 0) +
+                    (level >= 2 ? 1 : 0),
+                  forcedMeleeUntilActivation: meleeAttackAvailable(state, item),
+                  breathOfAbyssUsed: true,
+                  hp: level >= 2 ? Math.max(1, item.hp - 1) : item.hp,
+                };
+              })()
             : item,
         ),
         pendingAbilityChoice: null,
@@ -28806,7 +28908,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             : `«${next.name}» восстанавливает ${healed} Жизни.`,
         );
       } else if (kind === 'fish') {
-        const bonus = faceKey === 'circle' ? 2 : faceKey === 'sword' ? 3 : 4;
+        const rawBonus = faceKey === 'circle' ? 2 : faceKey === 'sword' ? 3 : 4;
+        // Правила 1.13: Большой Миниатюре каждые 3 Гекса считаются 1 Гексоном
+        // (пример правила: +4 Гекса от Котла с Рыбой → +1 Гексон).
+        const bonus = hexDistanceForSize(rawBonus, next.size);
         next = {
           ...next,
           movement: next.movement + bonus,
@@ -28818,7 +28923,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           runBonus: (next.runBonus ?? 0) + bonus,
         };
         entries.push(
-          `«${next.name}» получает +${bonus} Гекса к Шагу и Бегу до конца Активации.`,
+          next.size === 'big'
+            ? `«${next.name}» — Большая миниатюра: +${rawBonus} Гекса считаются как +${bonus} Гексон(ов) к Шагу и Бегу до конца Активации.`
+            : `«${next.name}» получает +${bonus} Гекса к Шагу и Бегу до конца Активации.`,
         );
       } else {
         const attackBonus = faceKey === 'sword' ? 0 : 1;
@@ -28928,7 +29035,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           next = rampage.unit;
         }
       } else if (isFish) {
-        const bonus = face === 'critical' ? 4 : face === 'success' ? 3 : 2;
+        const rawBonus = face === 'critical' ? 4 : face === 'success' ? 3 : 2;
+        // Правила 1.13: для Большой Миниатюры каждые 3 Гекса — 1 Гексон.
+        const bonus = hexDistanceForSize(rawBonus, next.size);
         next = {
           ...next,
           movement: next.movement + bonus,
@@ -30593,7 +30702,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       path.some(anchor => poisonCloudUnderFootprint(state, unit, anchor));
     if (touchedCloud) {
       const moving = units.find(item => item.id === unit.id);
-      if (moving && moving.hp > 0 && !moving.dead) {
+      if (moving && moving.hp > 0 && !moving.dead && hasKeyword(moving, 'Живой')) {
         const applied = addStateMarker(moving, 'poisoned');
         units = units.map(item =>
           item.id === moving.id ? applied.unit : item,
@@ -31424,7 +31533,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         : undefined;
     const regionOrientation =
       attacker && target && tile?.area === 'region'
-        ? regionAttackOrientation(target, attacker)
+        ? regionAttackOrientation(target, attacker, state.hexsonCenters)
         : undefined;
     const targetHexsons =
       attacker && target && tile?.area === 'area'
@@ -31512,8 +31621,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     const current =
       saved !== undefined && Number.isFinite(saved)
         ? Math.round(saved)
-        : regionAttackOrientation(target, attacker);
-    const orientation = ((current + step) % 6 + 6) % 6;
+        : regionAttackOrientation(target, attacker, state.hexsonCenters);
+    // Правила 1.13: все три Гекса Региона внутри одного Гексона —
+    // поворот идёт только по допустимым ориентациям.
+    const orientation = stepRegionOrientation(
+      target,
+      current,
+      step,
+      state.hexsonCenters,
+    );
     set({
       activation: {
         ...activation,
@@ -31553,10 +31669,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           )
         : undefined;
     if (!attacker || !target || tile?.area !== 'region') return;
-    const normalized =
-      Number.isFinite(orientation)
-        ? ((Math.round(orientation) % 6) + 6) % 6
-        : 0;
+    // Правила 1.13: все три Гекса Региона должны лежать в одном Гексоне.
+    const normalized = normalizeRegionOrientation(
+      target,
+      orientation,
+      state.hexsonCenters,
+    );
     if (activation.regionOrientation === normalized) return;
     set({
       activation: {
@@ -31597,9 +31715,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           )
         : undefined;
     if (!attacker || !target || tile?.area !== 'region') return;
-    const orientation =
+    const orientation = normalizeRegionOrientation(
+      target,
       activation.regionOrientation ??
-      regionAttackOrientation(target, attacker);
+        regionAttackOrientation(target, attacker, state.hexsonCenters),
+      state.hexsonCenters,
+    );
     set({
       activation: {
         ...activation,
@@ -33364,8 +33485,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           ? regionAttackHexesForOrientation(
               target,
               activation.regionOrientation,
+              state.hexsonCenters,
             )
-          : regionAttackHexes(target, attacker);
+          : regionAttackHexes(target, attacker, state.hexsonCenters);
       const zone = attackZone(state, tile, areaCenter, regionHexes);
       const areaTargets = deployedUnits(units).filter(candidate =>
         candidate.id !== target.id && candidate.id !== attacker.id &&
@@ -33849,21 +33971,44 @@ export const useGameStore = create<GameState>((set, get) => ({
       entries.push(...pushed.logs.map(text => createNewLog(text, 'Шаг 11')));
     }
 
-    // «Наступление»: после ближней атаки можно занять место цели.
-    const advance = mainAttackPrevented
-      ? { units, logs: [] }
-      : applyAdvanceAfterAttack(
-          state,
-          units,
-          attacker.id,
-          target.id,
-          isMeleeAttack,
-          tile,
-        );
-    units = advance.units;
-    entries.push(
-      ...advance.logs.map(text => createNewLog(text, 'Шаг 11')),
-    );
+    // «Наступление»: после ближней атаки Миниатюра может (не обязана)
+    // занять Гекс/Гексон цели — решение принимает игрок.
+    const advanceLvl = advanceLevel(attacker, tile);
+    const advancePossible =
+      !mainAttackPrevented &&
+      isMeleeAttack &&
+      attacker.hp > 0 &&
+      !attacker.dead &&
+      !target.reserve &&
+      !target.underground &&
+      advanceLvl > 0 &&
+      (advanceLvl >= 2
+        ? target.size === 'infantry' || target.size === 'largeInfantry'
+        : target.size === 'infantry');
+    const pendingAdvance: AbilityChoice | null = advancePossible
+      ? {
+          id: 'advance',
+          unitId: attacker.id,
+          player: activation.controller ?? attacker.player,
+          title: 'Наступление',
+          description: `«${attacker.name}» может после атаки занять ${
+            isHexsonMover(attacker.size) ? 'Гексон' : 'Гекс'
+          } «${target.name}», вытолкнув её и не получая от неё Свободных Атак.`,
+          options: [
+            {
+              id: 'advance',
+              label: 'Наступить на цель',
+              detail: `Занять ${isHexsonMover(attacker.size) ? 'Гексон' : 'Гекс'} цели`,
+            },
+            { id: 'stay', label: 'Остаться на месте' },
+          ],
+          payload: {
+            attackerId: attacker.id,
+            targetId: target.id,
+            tileId: tile.id,
+          },
+        }
+      : null;
 
     const nextActivation: ActivationState = {
       ...activation,
@@ -33895,6 +34040,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         attacker,
         target,
         tile.poisonCloud,
+        tile.area === 'area' && (tile.areaLevel ?? 1) >= 2,
       );
       units = cloud.units;
       stats = cloud.stats;
@@ -33985,6 +34131,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           godPlayer: deathCardPlayer,
           godPassed: false,
         },
+        ...(pendingAdvance ? { pendingAbilityChoice: pendingAdvance } : {}),
         pendingCounterPlan: null,
         godPriority: deathCardPlayer,
         reachable: [],
@@ -34477,6 +34624,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             actionName: tile.name,
             phase: 'choice',
           },
+          ...(pendingAdvance ? { pendingAbilityChoice: pendingAdvance } : {}),
           pendingStep11: null,
           pendingCounterPlan: null,
           activation: nextActivation,
@@ -34518,6 +34666,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingStep11: null,
       pendingCounterPlan: null,
       pendingGroupAttack: null,
+      ...(pendingAdvance ? { pendingAbilityChoice: pendingAdvance } : {}),
       activation: nextActivation,
       reachable: [],
       // Журнал хранит записи новыми сверху, а шаги атаки собраны по порядку.
@@ -39360,7 +39509,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         cloudAtEnd,
         cloudAtEnd.position,
       );
-      if (cloud) {
+      if (cloud && hasKeyword(cloudAtEnd, 'Живой')) {
         const applied = addStateMarker(cloudAtEnd, 'poisoned');
         units = units.map(item =>
           item.id === cloudAtEnd.id ? applied.unit : item,

@@ -1354,9 +1354,9 @@ const HexGrid = () => {
     if (tile?.area !== 'region') return new Set<string>();
     const orientation =
       activation.regionOrientation ??
-      regionAttackOrientation(primary, attacker);
+      regionAttackOrientation(primary, attacker, hexsonCenters);
     return new Set(
-      regionAttackHexesForOrientation(primary, orientation).map(hexKey),
+      regionAttackHexesForOrientation(primary, orientation, hexsonCenters).map(hexKey),
     );
   }, [
     activation?.selectedTargetId,
@@ -1365,6 +1365,7 @@ const HexGrid = () => {
     activation?.unitId,
     units,
     terrain,
+    hexsonCenters,
   ]);
 
   // Выбранный в меню Гексон Атаки по Площади: подсвечиваем его отдельно.

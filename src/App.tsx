@@ -375,7 +375,7 @@ function App() {
       ? {
           orientation:
             activation.regionOrientation ??
-            regionAttackOrientation(selectedTarget, active),
+            regionAttackOrientation(selectedTarget, active, state.hexsonCenters),
           confirmed:
             activation.regionConfirmed === true ||
             activation.targetConfirmed === true,

@@ -2446,7 +2446,7 @@ const regionOrientationScore = (
   const attacker = unitById(state, activation.unitId);
   const primary = unitById(state, activation.selectedTargetId);
   if (!attacker || !primary) return 0;
-  const hexes = regionAttackHexesForOrientation(primary, orientation);
+  const hexes = regionAttackHexesForOrientation(primary, orientation, state.hexsonCenters);
   let value = 0;
   for (const unit of state.units) {
     if (
@@ -3664,6 +3664,11 @@ const scoreCommandBase = (
       if (prompt.kind === 'abilityChoice' && state.pendingAbilityChoice?.id === 'thornTarget') {
         const target = unitById(state, command.optionId);
         return target ? thornValue(state, target) : -1;
+      }
+      if (prompt.kind === 'abilityChoice' && state.pendingAbilityChoice?.id === 'advance') {
+        // «Наступление» необязательно: бот по умолчанию наступает,
+        // как и раньше, но выбор остаётся за игроком.
+        return command.optionId === 'advance' ? 5 : 1;
       }
       if (prompt.kind === 'areaTarget') {
         return command.optionId === 'continue' ? 2 : 1;

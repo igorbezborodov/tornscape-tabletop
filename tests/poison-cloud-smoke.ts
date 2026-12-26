@@ -115,7 +115,7 @@ const target: Unit = {
   stateMarkers: [],
   statuses: [],
   equipment: [],
-  keywords: [],
+  keywords: ['Живой'],
   abilities: [],
   defensePool: { defense: 0, agility: 0 },
   defenseBonus: 0,
@@ -128,6 +128,17 @@ const other: Unit = {
   name: 'Второй в Гексоне',
   position: otherHex,
 };
+// «Ядовитое облако» действует только на миниатюры с ключом «Живой».
+const machineHex = hexesOfHexson(center).find(
+  hex => hexKey(hex) !== hexKey(center) && hexKey(hex) !== hexKey(otherHex),
+)!;
+const machine: Unit = {
+  ...target,
+  id: 'machine-poison-target',
+  name: 'Машина в Гексоне',
+  position: machineHex,
+  keywords: ['Машина'],
+};
 store.setState({
   ...base,
   units: base.units.map(unit =>
@@ -136,7 +147,7 @@ store.setState({
       : unit.id === target.id
         ? target
         : { ...unit, deployed: false, reserve: false },
-  ).concat(other),
+  ).concat(other, machine),
   terrain: new Map(),
   whirlwinds: [],
   poisonClouds: [],
@@ -203,6 +214,10 @@ if (targetNow.hp >= 10 || otherNow.hp >= 10) {
 }
 if (!targetNow.stateMarkers.includes('poisoned') || !otherNow.stateMarkers.includes('poisoned')) {
   throw new Error('Облако не наложило Отравление на всех в Гексоне');
+}
+const machineNow = state.units.find(unit => unit.id === machine.id)!;
+if (machineNow.hp !== 10 || machineNow.stateMarkers.length > 0) {
+  throw new Error('Ядовитое облако задело Машину без ключа «Живой»');
 }
 
 // Начало Активации в облаке даёт Отравление; Вихрь на это не влияет.

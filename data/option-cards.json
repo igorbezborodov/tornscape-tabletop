@@ -2280,7 +2280,7 @@
       "Карлос"
     ],
     "conditionText": "",
-    "effectText": "Сбросить [жетон] в начале 3 Хода: носитель трансформируется в миниатюру Валафар, Кровавый Истязатель.",
+    "effectText": "Сбросить в конце 2 Хода: носитель трансформируется в миниатюру Валафар, Кровавый Истязатель.",
     "imageUrl": "https://assets.torn-world.com/images/equipment/inevitable_merger.webp"
   },
   {
@@ -2345,7 +2345,7 @@
       "Чазз"
     ],
     "conditionText": "",
-    "effectText": "Сбросить [жетон]: носитель меняется местами с союзным Абгорром или Чаззом.",
+    "effectText": "Сбросить в начале активации носителя: носитель меняется местами с союзным Абгорром или Чаззом.",
     "imageUrl": "https://assets.torn-world.com/images/equipment/portal_stone.webp"
   },
   {

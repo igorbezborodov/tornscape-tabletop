@@ -10,7 +10,7 @@ import { effectiveMovement, effectiveRunMovement } from '../lib/stateMarkers';
 import { actionById, actionsFor, checkActionLegality } from '../lib/actions';
 import { hexDistance, hexKey, hexNeighbors, hexsonNeighbors, hexsonOf } from '../lib/hex';
 import {
-  attackDistance, anchorPathBetween, minHexDistanceBetween, regionAttackHexesForOrientation, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
+  attackDistance, anchorPathBetween, minHexDistanceBetween, regionAttackHexesForOrientation, regionAttackOrientations, footprintsOverlap, reachableAnchors, unitDistance, unitFootprint, unitsAdjacent,
 } from '../lib/footprint';
 import { damageLaw, combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
 import { attackLaw, activationBudget, replyLaw, enemyThreat, expectedDamageOf } from './sequence';
@@ -422,8 +422,8 @@ export const salvoRisk = (state: GameState, moved: Unit) => {
         for (const primary of [ally, moved]) {
           const secondary = primary === ally ? moved : ally;
           const overlaps = tile.area === 'region'
-            ? [0, 1, 2, 3, 4, 5].some(i => attackZone(state, tile, primary.position,
-                regionAttackHexesForOrientation(primary, i)).unit(secondary))
+            ? regionAttackOrientations(primary, state.hexsonCenters).some(i => attackZone(state, tile, primary.position,
+                regionAttackHexesForOrientation(primary, i, state.hexsonCenters)).unit(secondary))
             : unitFootprint(primary, state.hexsonCenters).hexsons.some(center =>
                 attackZone(state, tile, center, []).unit(secondary));
           if (!overlaps) continue;

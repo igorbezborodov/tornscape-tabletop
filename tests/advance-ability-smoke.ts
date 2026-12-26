@@ -109,10 +109,20 @@ store.setState({
   matchFinished: false,
 });
 Math.random = () => 0;
+const beforeAttack = store.getState();
 store.getState().confirmAttack(target.id, { skipReactions: true });
 for (let step = 0; step < 12 && store.getState().pendingAttackStage; step += 1) {
   store.getState().continueAttack(true);
 }
+// Правила 1.13: «Наступление» — «может переместиться», выбор за игроком.
+const advanceChoice = store.getState().pendingAbilityChoice;
+if (advanceChoice?.id !== 'advance') {
+  throw new Error('Наступление не предложило выбор');
+}
+if (!advanceChoice.options.some(option => option.id === 'stay')) {
+  throw new Error('У Наступления нет варианта остаться на месте');
+}
+store.getState().resolveAbilityChoice('advance');
 const after = store.getState();
 const attackerAfter = after.units.find(unit => unit.id === attacker.id)!;
 const targetAfter = after.units.find(unit => unit.id === target.id)!;
@@ -126,5 +136,21 @@ if (same(targetAfter.position, targetHex) && !targetAfter.dead) {
 }
 if (!after.logs.some(entry => entry.text.includes('Наступление'))) {
   throw new Error('Нет записи о Наступлении');
+}
+
+// Отказ от Наступления оставляет атакующего на месте.
+store.setState(beforeAttack);
+store.getState().confirmAttack(target.id, { skipReactions: true });
+for (let step = 0; step < 12 && store.getState().pendingAttackStage; step += 1) {
+  store.getState().continueAttack(true);
+}
+if (store.getState().pendingAbilityChoice?.id !== 'advance') {
+  throw new Error('Повторная атака не предложила Наступление');
+}
+store.getState().resolveAbilityChoice('stay');
+const stayed = store.getState();
+const attackerStayed = stayed.units.find(unit => unit.id === attacker.id)!;
+if (!same(attackerStayed.position, center)) {
+  throw new Error('При отказе от Наступления атакующий сместился');
 }
 console.log('OK advance ability');

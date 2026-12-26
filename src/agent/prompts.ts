@@ -80,7 +80,7 @@ const regionAttackPrompt = (
   if (tile?.area !== 'region') return null;
   const orientation =
     activation.regionOrientation ??
-    regionAttackOrientation(target, active);
+    regionAttackOrientation(target, active, state.hexsonCenters);
   return makePrompt(state, {
     kind: 'regionAttack',
     player,

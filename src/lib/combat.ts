@@ -391,19 +391,30 @@ const applyCleave = (
   return { dice: [...dice, ...extra], criticals };
 };
 
-/** «Сокрушительный Урон»: защищаться от атаки можно только Уклонением. */
+/**
+ * «Сокрушительный Урон»: защищаться от атаки можно только Уклонением.
+ * Правила 1.13: сравнивается итоговое значение Урона атакующего — с учётом
+ * бонусов от эффектов и Карт Богов (например, «Метка Солнца» +1).
+ */
 const mustEvadeFor = (
   action: ActionTile,
   ctx: AttackContext,
   immune: boolean,
-): boolean =>
-  !immune &&
-  !ctx.noDefense &&
-  !ctx.defender?.ignoreArmorRules &&
-  !ctx.defender?.ignoreCrushing &&
-  action.damage !== undefined &&
-  ctx.defender?.maxHp !== undefined &&
-  action.damage >= ctx.defender.maxHp;
+  damageValue?: number,
+): boolean => {
+  const totalDamage =
+    damageValue ??
+    (action.damage ?? 0) + (ctx.damageBonus ?? 0) + (ctx.overloadDamage ?? 0);
+  return (
+    !immune &&
+    !ctx.noDefense &&
+    !ctx.defender?.ignoreArmorRules &&
+    !ctx.defender?.ignoreCrushing &&
+    action.damage !== undefined &&
+    ctx.defender?.maxHp !== undefined &&
+    totalDamage >= ctx.defender.maxHp
+  );
+};
 
 /**
  * Бронебойность снижает Защиту, но не ниже 1 Кубика Защиты, если он был.
@@ -706,7 +717,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     };
   }
 
-  const mustEvade = mustEvadeFor(action, ctx, immune);
+  const mustEvade = mustEvadeFor(action, ctx, immune, damageValue);
   // «Сокрушительный Урон» принудительно переводит защиту в Уклонение.
   const evasion = Boolean(ctx.evasion) || mustEvade;
 
@@ -1354,7 +1365,15 @@ export const previewDefensePool = (
 } => {
   const setup = effectSetup(ctx);
   const action = ctx.action;
-  const mustEvade = mustEvadeFor(action, ctx, setup.immune);
+  const mustEvade = mustEvadeFor(
+    action,
+    ctx,
+    setup.immune,
+    (action.damage ?? 0) +
+      (ctx.damageBonus ?? 0) +
+      (ctx.overloadDamage ?? 0) +
+      setup.damageEffectBonus,
+  );
   if (ctx.noDefense) {
     return { defense: 0, agility: 0, evasion: false, mustEvade, appliedPiercing: 0 };
   }
@@ -1408,7 +1427,15 @@ export const beginStagedAttack = (
   const action = ctx.action;
   // «Сокрушительный Урон» должен быть учтён до Броска Защиты (Шаг 6),
   // иначе в Уклонении останутся щитовые кубики.
-  const mustEvade = mustEvadeFor(action, ctx, setup.immune);
+  const mustEvade = mustEvadeFor(
+    action,
+    ctx,
+    setup.immune,
+    (action.damage ?? 0) +
+      (ctx.damageBonus ?? 0) +
+      (ctx.overloadDamage ?? 0) +
+      setup.damageEffectBonus,
+  );
   ctx = { ...ctx, evasion: Boolean(ctx.evasion) || mustEvade };
   const steps: CombatStepLog[] = [];
   steps.push({
@@ -1531,7 +1558,15 @@ export const stagedAttackPreview = (state: StagedAttack): AttackResult => {
     faithToDefender: state.ctx.suppressDefenderFaith
       ? 0
       : countCriticals(state.defenseDice),
-    mustEvade: mustEvadeFor(action, state.ctx, setup.immune),
+    mustEvade: mustEvadeFor(
+      action,
+      state.ctx,
+      setup.immune,
+      (action.damage ?? 0) +
+        (state.ctx.damageBonus ?? 0) +
+        (state.ctx.overloadDamage ?? 0) +
+        setup.damageEffectBonus,
+    ),
     summary: summaries[state.phase],
   };
 };
@@ -1801,6 +1836,10 @@ export const advanceStagedAttack = (
           next.ctx.action,
           next.ctx,
           setup.immune,
+          (next.ctx.action.damage ?? 0) +
+            (next.ctx.damageBonus ?? 0) +
+            (next.ctx.overloadDamage ?? 0) +
+            setup.damageEffectBonus,
         );
         next.defenseDice = next.ctx.evasion
           ? rollDefensePool({ defense: 0, agility: shieldAgility })

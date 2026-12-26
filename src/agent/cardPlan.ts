@@ -32,7 +32,7 @@ export const cardTargetValue = (state: GameState, player: PlayerId, slug: string
   const live = state.units.filter(u => u.deployed && !u.reserve && !u.dead && u.hp > 0 && !u.isItem);
   const source = live.filter(u => u.player === player).sort((a, b) =>
     unitDistance(a, target, state.hexsonCenters) - unitDistance(b, target, state.hexsonCenters))[0];
-  const region = regionAttackHexes(target, source);
+  const region = regionAttackHexes(target, source, state.hexsonCenters);
   const center = hexKey(hexsonOf(target.position, state.hexsonCenters));
   const affected = live.filter(u => u.id === target.id || tile.area === 'field' ||
     (tile.area === 'area' && hexKey(hexsonOf(u.position, state.hexsonCenters)) === center) ||

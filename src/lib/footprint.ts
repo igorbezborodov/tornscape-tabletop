@@ -178,14 +178,76 @@ export const minHexDistanceBetween = (a: Footprint, b: Footprint): number => {
  * (схема в правилах). Атакующий выбирает одну из шести ориентаций;
  * по умолчанию берётся треугольник, уходящий дальше всего от атакующего.
  */
+/**
+ * Допустимые ориентации треугольника Региона: правила 1.13 требуют, чтобы
+ * все три Гекса находились внутри одного Гексона. Если цель стоит в центре
+ * Гексона, подходят все шесть ориентаций; если на краю — только те, где
+ * оба соседних Гекса остаются в том же Гексоне.
+ */
+export const regionAttackOrientations = (
+  primary: Unit,
+  hexsonCenters?: Set<string>,
+): number[] => {
+  if (!hexsonCenters) return [0, 1, 2, 3, 4, 5];
+  const center = hexsonOf(primary.position, hexsonCenters);
+  const inside = new Set(hexesOfHexson(center).map(hexKey));
+  const neighbors = hexNeighbors(primary.position);
+  const valid: number[] = [];
+  for (let index = 0; index < neighbors.length; index += 1) {
+    const first = neighbors[index]!;
+    const second = neighbors[(index + 1) % neighbors.length]!;
+    if (inside.has(hexKey(first)) && inside.has(hexKey(second))) {
+      valid.push(index);
+    }
+  }
+  return valid.length > 0 ? valid : [0];
+};
+
+/** Ближайшая допустимая ориентация Региона (по кругу 0–5). */
+export const normalizeRegionOrientation = (
+  primary: Unit,
+  orientation: number,
+  hexsonCenters?: Set<string>,
+): number => {
+  const valid = regionAttackOrientations(primary, hexsonCenters);
+  const raw = Number.isFinite(orientation) ? Math.round(orientation) : 0;
+  const normalized = ((raw % 6) + 6) % 6;
+  if (valid.includes(normalized)) return normalized;
+  let best = valid[0]!;
+  let bestDistance = 6;
+  for (const candidate of valid) {
+    const diff = Math.abs(candidate - normalized);
+    const distance = Math.min(diff, 6 - diff);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = candidate;
+    }
+  }
+  return best;
+};
+
+/** Следующий треугольник Региона среди допустимых при повороте на delta. */
+export const stepRegionOrientation = (
+  primary: Unit,
+  orientation: number,
+  delta: number,
+  hexsonCenters?: Set<string>,
+): number => {
+  const valid = regionAttackOrientations(primary, hexsonCenters);
+  const current = normalizeRegionOrientation(primary, orientation, hexsonCenters);
+  const index = valid.indexOf(current);
+  const step = Number.isFinite(delta) ? Math.round(delta) : 1;
+  return valid[((index + step) % valid.length + valid.length) % valid.length]!;
+};
+
 export const regionAttackHexesForOrientation = (
   primary: Unit,
   orientation: number,
+  hexsonCenters?: Set<string>,
 ): HexCoord[] => {
   const anchor = primary.position;
   const neighbors = hexNeighbors(anchor);
-  const raw = Number.isFinite(orientation) ? Math.round(orientation) : 0;
-  const index = ((raw % 6) + 6) % 6;
+  const index = normalizeRegionOrientation(primary, orientation, hexsonCenters);
   return [
     anchor,
     neighbors[index]!,
@@ -197,13 +259,15 @@ export const regionAttackHexesForOrientation = (
 export const regionAttackOrientation = (
   primary: Unit,
   reference?: Unit | null,
+  hexsonCenters?: Set<string>,
 ): number => {
   const anchor = primary.position;
   const neighbors = hexNeighbors(anchor);
   const target = reference?.position ?? anchor;
-  let bestIndex = 0;
+  const valid = regionAttackOrientations(primary, hexsonCenters);
+  let bestIndex = valid[0] ?? 0;
   let bestScore = -1;
-  for (let index = 0; index < neighbors.length; index += 1) {
+  for (const index of valid) {
     const score =
       hexDistance(neighbors[index]!, target) +
       hexDistance(neighbors[(index + 1) % neighbors.length]!, target);
@@ -218,10 +282,12 @@ export const regionAttackOrientation = (
 export const regionAttackHexes = (
   primary: Unit,
   reference?: Unit | null,
+  hexsonCenters?: Set<string>,
 ): HexCoord[] =>
   regionAttackHexesForOrientation(
     primary,
-    regionAttackOrientation(primary, reference),
+    regionAttackOrientation(primary, reference, hexsonCenters),
+    hexsonCenters,
   );
 
 /** Пересекается ли след Миниатюры с заданным набором Гексов. */
@@ -273,6 +339,13 @@ export const unitDistance = (
   }
   return minHexDistanceBetween(fa, fb);
 };
+
+/**
+ * Правила 1.13: если эффект или способность содержит дистанцию в Гексах,
+ * то для Большой Миниатюры каждые 3 Гекса считаются 1 Гексоном.
+ */
+export const hexDistanceForSize = (hexes: number, size: MiniSize): number =>
+  size === 'big' ? Math.floor(hexes / 3) : hexes;
 
 /**
  * Дистанция для проверки дальности Атаки.
