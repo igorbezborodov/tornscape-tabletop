@@ -195,4 +195,24 @@ if (returnedCount(units) !== 0) {
   throw new Error('Способность сработала вне радиуса 3 Гексов');
 }
 
+// Перестановка помощников не должна менять область действия.
+for (const [caster, second, expected] of [
+  [3, 8, 1], [8, 3, 1], [8, 4, 0],
+] as const) {
+  setup({ q: 9, r: caster }, [{ id: 'fallen', name: 'Пехотинец', position: { q: 9, r: 0 } }]);
+  const helper = (id: string, r: number, overrides: Partial<Unit> = {}) =>
+    make(allyBase, id, 'Гомункул', 'player1', { q: 9, r }, {
+      linkGroupId: 'group', abilities: [{ name: 'ПОМОЩНИК', text: '' }], ...overrides,
+    });
+  store.setState(current => ({
+    units: [
+      ...current.units.map(u => u.id === 'necro' ? { ...u, linkGroupId: 'group' } : u),
+      helper('first', 7), helper('second', second),
+      helper('dead', 1, { dead: true }), helper('foreign', 2, { linkGroupId: 'other' }),
+      helper('reserve', -1, { reserve: true }),
+    ],
+  }));
+  if (returnedCount(finish(0)) !== expected) throw new Error('Ошибка дистанции Возвратить к Не-Жизни');
+}
+
 console.log('OK: Возвратить к Не-Жизни — одна попытка за Активацию');

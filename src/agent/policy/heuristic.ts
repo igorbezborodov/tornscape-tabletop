@@ -1,3 +1,4 @@
+import { rearSupport, supportFogRisk, supportPosition, supportPriority } from '../support';
 import { foodAction } from '../../lib/foodActions';
 import { foodBenefit, foodScore, leapScore, summonScore } from '../skillUse';
 import { forestCover, forestObjective, forestFighter, regroup, isAent } from '../forest';
@@ -231,63 +232,18 @@ const healerPositionScore = (
   hex: HexCoord,
 ): number => {
   const moved = { ...unit, position: hex };
+  const support = supportPosition(state, moved);
+  if (support !== undefined) return support;
   const healTiles = healActionTilesFor(moved);
-  const assistant = hasAbility(moved, 'ПОМОЩНИК');
-  const returner = hasAbility(moved, 'ВОЗВРАТИТЬ К НЕ-ЖИЗНИ');
-  if (healTiles.length === 0 && !assistant && !returner) return 0;
-  const range = healTiles.length
-    ? Math.max(1, ...healTiles.map(tile => Math.max(1, tile.range)))
-    : 1;
-  const allies = state.units.filter(
-    ally =>
-      ally.player === player &&
-      ally.id !== unit.id &&
-      ally.deployed &&
-      !ally.reserve &&
-      !ally.dead &&
-      ally.hp > 0,
-  );
-  let score = 0;
-  if (healTiles.length > 0 || assistant) {
-    const wounded = allies.filter(
-      ally =>
-        ally.hp < ally.maxHp &&
-        unitDistance(moved, ally, state.hexsonCenters) <= range,
-    );
-    score += Math.min(
-      2,
-      wounded.reduce(
-        (sum, ally) =>
-          sum +
-          (ally.maxHp - ally.hp) / Math.max(1, ally.maxHp) * 0.8 +
-          (hasKeyword(ally, 'ЗОМБИ') ? 0.3 : 0),
-        0,
-      ),
-    );
-  }
-  if (assistant || returner) {
-    const recoverable = allies.filter(
-      ally =>
-        hasKeyword(ally, 'ЖИВОЙ') &&
-        ally.size === 'infantry' &&
-        ally.hp * 10 <= ally.maxHp * 6 &&
-        unitDistance(moved, ally, state.hexsonCenters) <= 3,
-    );
-    score += Math.min(
-      1.5,
-      recoverable.reduce(
-        (sum, ally) =>
-          sum +
-          (1 - ally.hp / Math.max(1, ally.maxHp)) * 1.2 +
-          Math.min(
-            0.5,
-            threatAt(state, player, ally, ally.position) * 0.15,
-          ),
-        0,
-      ),
-    );
-  }
-  return Math.min(2.5, score);
+  if (!healTiles.length) return 0;
+  const range = Math.max(1, ...healTiles.map(tile => tile.range));
+  return Math.min(2, state.units.reduce((score, ally) => {
+    if (ally.player !== player || ally.id === unit.id || !ally.deployed || ally.reserve ||
+        ally.dead || ally.hp <= 0 || ally.hp >= ally.maxHp ||
+        unitDistance(moved, ally, state.hexsonCenters) > range) return score;
+    return score + (1 - ally.hp / Math.max(1, ally.maxHp)) * 0.8 +
+      (hasKeyword(ally, 'ЗОМБИ') ? 0.3 : 0);
+  }, 0));
 };
 
 const hasEquipment = (unit: Unit, slug: string): boolean =>
@@ -604,7 +560,18 @@ const positionScore = (
   const range = maxRangedRangeFor(unit);
   const desired = ranged && team ? Math.max(1, range) :
     ranged ? Math.max(2, Math.min(3, range - 1)) : 1;
-  let approach = -Math.abs(enemyDistance - desired) * (ranged ? 1.8 : 2.5);
+  const rear = rearSupport(unit);
+  const medic = hasAbility(unit, 'ВОЗВРАТИТЬ К НЕ-ЖИЗНИ');
+  let approach = rear
+    ? -Math.max(0, (medic ? 4 : 2) - enemyDistance) * (medic ? 3 : 2)
+    : -Math.abs(enemyDistance - desired) * (ranged ? 1.8 : 2.5);
+  if (medic && state.activation?.unitId === unit.id) {
+    const treated = healActionTilesFor(unit).some(tile => state.activation?.usage.actionIds.includes(tile.id));
+    // После лечения приоритет у выхода из-под удара, пока помощник держит дистанцию.
+    if (treated || unit.hp <= unit.maxHp / 2) {
+      approach -= 3 * Math.max(0, 4 - enemyDistance);
+    }
+  }
   if (unit.isLeader && state.activation?.unitId === unit.id) {
     // Без команды на сближение дистанция не цель сама по себе.
     // Сравниваем клетки одной активации с общей точкой отсчёта.
@@ -632,7 +599,7 @@ const positionScore = (
   }
   const objective = -nearestObjectiveDistance(state, hex) * 0.6;
   let teamwork = 0;
-  if (team && !ranged) {
+  if (team && !ranged && !rear) {
     const distance = unitDistance(moved, team.target, state.hexsonCenters);
     const closing = unitDistance(unit, team.target, state.hexsonCenters) - distance;
     teamwork += Math.max(-2, Math.min(2, closing * 0.6));
@@ -729,6 +696,7 @@ const positionScore = (
     teamwork -= casualtySwing(state, unit) * pressure ** 2 * lossWeightFor(state, player);
   }
   const safety = -exposure * (
+    rear ? 1.8 :
     unit.hp <= unit.maxHp / 2 ? 1.35 : focusShot ? 0.55 : 0.85
   );
   // Опасный ландшафт под не-якорной частью следа: для Крупной Пехоты
@@ -754,7 +722,7 @@ const positionScore = (
         }, 0)
       : 0;
   return (
-    approach +
+    approach - (rear ? supportFogRisk(state, moved) : 0) +
     forestPositionBonus(state, moved) + forestCover(state, moved) + forestObjective(state, moved) +
     teamwork +
     objective +
@@ -1363,7 +1331,7 @@ const scoreActivation = (
     unitSupportValue(unit) + synergyScore(state, player, unit);
   const planBias =
     plan.mode === 'pressure' ? attackValue * 0.1 : plan.mode === 'defend' ? health * 0.2 : carrier * 0.2;
-  const healerBias =
+  const healerBias = supportPriority(state, unit) +
     (healActionTilesFor(unit).length > 0 ? 0.45 : 0) +
     (hasAbility(unit, 'ПОМОЩНИК') ? 0.5 : 0) +
     (hasAbility(unit, 'ВОЗВРАТИТЬ К НЕ-ЖИЗНИ') ? 0.25 : 0);
@@ -1596,7 +1564,7 @@ const scoreSpecialAction = (
     const bestTarget = Math.max(
       ...wounded.map(ally => healTargetScore(state, player, ally, unit)),
     );
-    return 5 + Math.min(8, bestTarget * 0.55) + conduit;
+    return (rearSupport(unit) ? 9 : 5) + Math.min(8, bestTarget * 0.55) + conduit;
   }
   if (category === 'inspire') {
     const targets = specialActionTargets(state, unit, tile);
@@ -1746,6 +1714,7 @@ const scoreAction = (
       : 0;
     if (tile.kind === 'rush') return rushScore(state, unit, tile);
     if (tile.kind === 'leap') return leapScore(state, unit, tile);
+    if (rearSupport(unit) && tile.kind === 'step') return 4;
     if (closest <= 1) return 1;
     const reach = Math.max(2, unit.runMovement ?? unit.movement * 2);
     if (closest > reach) {

@@ -160,6 +160,28 @@ export const specialCleanseMarkers = (tile: ActionTile): StateMarker[] => {
   return [];
 };
 
+/** Помощники дополняют собственную дистанцию владельца способности. */
+export const supportOrigins = (
+  state: Pick<SpecialActionState, 'units' | 'hexsonCenters'>,
+  unit: Unit,
+  kind: 'unlife' | 'repair',
+): Unit[] => [
+  unit,
+  ...deployedUnits(state.units).filter(ally => {
+    if (ally.reserve || ally.player !== unit.player || ally.id === unit.id) return false;
+    if (kind === 'unlife') {
+      return !!unit.linkGroupId && ally.linkGroupId === unit.linkGroupId &&
+        hasAbility(ally, 'ПОМОЩНИК');
+    }
+    return hasKeyword(unit, 'ИНЖЕНЕР') && hasKeyword(unit, 'КРИГМАРК') &&
+      hasAbility(ally, 'ПОМОЩНИК ИНЖЕНЕРА') &&
+      minHexsonDistanceBetween(
+        unitFootprint(unit, state.hexsonCenters),
+        unitFootprint(ally, state.hexsonCenters),
+      ) <= 2;
+  }),
+];
+
 /** Союзники, подходящие под особое лечение/снятие маркеров. */
 export const specialActionTargets = (
   state: SpecialActionState,
@@ -367,39 +389,9 @@ export const specialActionTargets = (
   const healKeyword = specialHealKeyword(tile);
   const markers = specialCleanseMarkers(tile);
   const range = specialActionRange(tile);
-  // «Помощник»: Некро-Алхимик измеряет дистанцию Лечения Не-Жизни
-  // от связанного Гомункула, а не от себя.
-  const healOrigins =
-    category === 'heal' && /НЕ-ЖИЗНИ/i.test(tile.name)
-      ? [
-          unit,
-          ...deployedUnits(state.units).filter(
-            ally =>
-              ally.player === unit.player &&
-              ally.id !== unit.id &&
-              ally.linkGroupId &&
-              ally.linkGroupId === unit.linkGroupId &&
-              hasAbility(ally, 'ПОМОЩНИК'),
-          ),
-        ]
-      : category === 'heal' &&
-          /РЕМОНТ МАШИН/i.test(tile.name) &&
-          hasKeyword(unit, 'ИНЖЕНЕР') &&
-          hasKeyword(unit, 'КРИГМАРК')
-        ? [
-            unit,
-            ...deployedUnits(state.units).filter(
-              ally =>
-                ally.player === unit.player &&
-                ally.id !== unit.id &&
-                hasAbility(ally, 'ПОМОЩНИК ИНЖЕНЕРА') &&
-                minHexsonDistanceBetween(
-                  unitFootprint(unit, state.hexsonCenters),
-                  unitFootprint(ally, state.hexsonCenters),
-                ) <= 2,
-            ),
-          ]
-        : [unit];
+  const healOrigins = category === 'heal' && healKeyword
+    ? supportOrigins(state, unit, healKeyword === 'ЗОМБИ' ? 'unlife' : 'repair')
+    : [unit];
   return allies.filter(ally => {
     if (
       range > 0 &&

@@ -377,6 +377,26 @@ const unitsValue = (
     0,
   );
 
+// Второй Гомункул полезен, если есть кому помогать на другом фланге.
+// Общая оценка применяется и к полной сборке, и к дополнению ростера.
+const homunculusScore = (selection: RosterSelection): number => {
+  const helpers = selection.companions.find(c => c.slug === 'homunculus')?.quantity ?? 0;
+  if (!helpers) return 0;
+  const owners = selection.units.find(u => u.slug === 'alchemist')?.quantity ?? 0;
+  const extra = Math.max(0, helpers - owners);
+  if (!extra) return 0;
+  let demand = 0;
+  for (const unit of selection.units) {
+    if (unit.slug === 'alchemist') continue;
+    if (unit.keywords?.some(k => /^зомби$/i.test(k))) demand += unit.quantity;
+    else if (unit.size === 'infantry' && unit.keywords?.some(k => /^живой$/i.test(k))) {
+      demand += unit.quantity * 0.5;
+    }
+  }
+  const useful = Math.min(extra, Math.max(0, demand - owners));
+  return useful * 4 - (extra - useful) * 6;
+};
+
 const selectionScore = (
   selection: RosterSelection,
   options: RosterScoreOptions,
@@ -392,6 +412,7 @@ const selectionScore = (
     selectionPoints(selection) * 0.2 +
     unitsValue(selection, options) +
     campItemScore(selection) +
+    homunculusScore(selection) +
     compositionScore(selection, options) +
     loadoutScore(selection, options) +
     ratePriorBonus(heroPrior, 20) * staleFactor

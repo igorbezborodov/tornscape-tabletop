@@ -308,6 +308,7 @@ import {
   specialActionCategory,
   specialActionCost,
   specialActionTargets,
+  supportOrigins,
   specialCleanseMarkers,
   specialOrderFaithCost,
   specialPanicRadius,
@@ -6680,15 +6681,8 @@ const onUnitDeath = (
     );
     const returner = unlifeHolders.find(ally => {
       if (ally.unlifeUsedActivation) return false;
-      const assistant = deployedUnits(state.units).find(
-        other =>
-          other.player === ally.player &&
-          other.linkGroupId &&
-          other.linkGroupId === ally.linkGroupId &&
-          hasAbility(other, 'ПОМОЩНИК'),
-      );
-      return (
-        unitDistance(assistant ?? ally, unit, state.hexsonCenters) <= 3
+      return supportOrigins(state, ally, 'unlife').some(
+        origin => unitDistance(origin, unit, state.hexsonCenters) <= 3,
       );
     });
     if (returner) {
