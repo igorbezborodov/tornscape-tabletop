@@ -265,7 +265,7 @@ type FirePlan = {
 const hasShot = (unit: Unit): boolean =>
   unit.attackTiles.some(tile => tile.kind === 'rangedAttack' && !tile.reaction);
 
-const availableAttacks = (state: GameState, unit: Unit) => {
+export const availableAttacks = (state: GameState, unit: Unit) => {
   const active = state.activation?.unitId === unit.id ? state.activation : null;
   const actor = active ? unit : { ...unit, timeMarkers: activationBudget(unit) };
   const usage = active?.usage ?? { actionIds: [], attackUsed: false, timeSpent: 0 };

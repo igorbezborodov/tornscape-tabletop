@@ -1,3 +1,4 @@
+import { squadOrders } from '../squadOrders';
 import { factionTactics } from '../factionTactics';
 import { linkedPlan, linkedPosition, linkedPriority } from '../linkedPlan';
 import { rearSupport, supportFogRisk, supportPosition, supportPriority } from '../support';
@@ -3998,7 +3999,8 @@ const scoreCommand = (
 ): number =>
   scoreCommandBase(state, prompt, command, priors, profile) +
   strategicCommandBonus(plan, state, prompt, command) +
-  factionTactics(state, prompt, command);
+  factionTactics(state, prompt, command) +
+  squadOrders(state, prompt, command);
 
 /**
  * Эвристическая политика: оценивает легальные команды по приблизительной

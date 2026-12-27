@@ -1,0 +1,173 @@
+import { attackDistance, minHexDistanceBetween, unitFootprint } from '../lib/footprint';
+import { hexsonStepDistance } from '../lib/hex';
+import type { GameState } from '../store/gameStore';
+import type { HexCoord, PlayerId, Unit } from '../types/game';
+import { artillery, availableAttacks, positionRisk } from './tactics';
+import { attackLaw, replyLaw } from './sequence';
+import { combineDamage, forecast, miss } from './odds';
+import type { AgentCommand, AgentPrompt } from './types';
+
+const active = (u: Unit) => !u.dead && u.hp > 0 && u.deployed && !u.reserve && !u.underground && !u.isItem;
+const shooter = (u: Unit) => u.attackTiles.some(t => t.kind === 'rangedAttack' && !t.reaction);
+const melee = (u: Unit) => u.attackTiles.some(t => t.kind === 'meleeAttack' && !t.reaction);
+const gap = (s: GameState, a: Unit, b: Unit) => minHexDistanceBetween(
+  unitFootprint(a, s.hexsonCenters), unitFootprint(b, s.hexsonCenters));
+
+// После потери командира или дорогого бойца ищем цель, которую оставшиеся
+// союзники действительно могут добить до её ответа. Не считаем погибших,
+// использованные активации и недоступные выстрелы.
+const focusCache = new WeakMap<GameState, Map<PlayerId, Unit | null>>();
+const regroupTarget = (s: GameState, player: PlayerId) => {
+  let cache = focusCache.get(s);
+  if (!cache) focusCache.set(s, cache = new Map());
+  if (cache.has(player)) return cache.get(player);
+  let best: Unit | null = null;
+  let value = 0;
+  if (s.units.some(u => u.player === player && u.dead && !u.isItem &&
+      (u.isLeader || u.points >= 35 || u.linkRole === 'leader'))) {
+    const ready = s.units.filter(u => u.player === player && active(u) &&
+      (u.id === s.activation?.unitId ? !s.activation.usage.attackUsed : !u.activated)).map(u => availableAttacks(s, u));
+    for (const foe of s.units) {
+      if (!active(foe) || foe.player === player) continue;
+      const hits = ready.map(({ actor, tiles }) => {
+        let damage = miss;
+        let expected = 0;
+        for (const t of tiles) {
+          if (t.reaction) continue;
+          const law = attackLaw(s, actor, foe, t);
+          const { dealt } = forecast(law, foe.hp);
+          if (dealt > expected) { damage = law; expected = dealt; }
+        }
+        return { damage, expected };
+      }).filter(h => h.expected > 0).sort((a, b) => b.expected - a.expected);
+      if (!hits.length) continue;
+      const { kill } = forecast(combineDamage(hits[0]!.damage, hits[1]?.damage ?? [1]), foe.hp);
+      const gain = kill * (foe.points + (foe.isLeader ? 20 : 0)) * (foe.activated ? 0.7 : 1);
+      if (kill >= 0.35 && gain > value) { best = foe; value = gain; }
+    }
+  }
+  cache.set(player, best);
+  return best;
+};
+
+const keyThreat = (s: GameState, leader: Unit, foes: Unit[]) => {
+  const threats = foes.filter(e => !e.activated).map(enemy => {
+    const law = replyLaw(s, enemy, leader);
+    return { enemy, law, ...forecast(law, leader.hp) };
+  }).filter(x => x.dealt > 0).sort((a, b) => b.kill - a.kill || b.dealt - a.dealt);
+  let risk = threats[0]?.kill ?? 0;
+  let attacker = threats[0]?.enemy;
+  for (let i = 0; i < threats.length; i++) for (let j = 0; j < i; j++) {
+    const pair = forecast(combineDamage(threats[i]!.law, threats[j]!.law), leader.hp).kill;
+    if (pair > risk) { risk = pair; attacker = threats[j]!.enemy; }
+  }
+  return { risk, attacker };
+};
+
+// Передовой входит в зону, второй эшелон связывает ближайшего перехватчика.
+// После захвата очки за вторую миниатюру не начисляются.
+const escort = (s: GameState, moved: Unit, allies: Unit[], enemies: Unit[]) => {
+  const goal = s.deploymentZones.find(z => z.player && z.player !== moved.player);
+  if (!goal?.hexsons.length || moved.isLeader || !melee(moved)) return 0;
+  const distance = (u: Unit) => Math.min(...unitFootprint(u, s.hexsonCenters).hexsons
+    .flatMap(a => goal.hexsons.map(b => hexsonStepDistance(a, b))));
+  const front = allies.filter(u => !u.isLeader && u.canRun !== false)
+    .sort((a, b) => distance(a) - distance(b) || b.hp - a.hp)[0];
+  if (!front || front.id === moved.id || distance(front) > 3) return 0;
+  const intercept = enemies.filter(e => !e.activated && gap(s, e, front) <= 5)
+    .sort((a, b) => gap(s, a, front) - gap(s, b, front))[0];
+  if (!intercept) return 0;
+  if (gap(s, moved, intercept) === 1 && gap(s, moved, front) <= 4) return 5;
+  return gap(s, moved, front) <= 3 && gap(s, moved, intercept) < gap(s, front, intercept) ? 2 : 0;
+};
+
+export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand): number => {
+  const id = cmd.type === 'selectAttackTarget' ? cmd.targetId :
+    cmd.type === 'promptOption' && prompt.payload?.purpose === 'attackTarget' ? cmd.optionId : null;
+  const step = cmd.type === 'move' ||
+    (cmd.type === 'promptOption' && prompt.payload?.purpose === 'moveDestination');
+  const begin = cmd.type === 'beginActivation';
+  if (!step && !id && !begin) return 0;
+  const actor = s.units.find(u => u.id === (begin ? cmd.unitId : s.activation?.unitId));
+  if (!actor || actor.player !== prompt.player || !active(actor)) return 0;
+  const player = actor.player;
+  const leader = s.units.find(u => u.player === player && u.isLeader);
+  const faction = leader?.faction ?? actor.faction;
+  const enemies = s.units.filter(u => u.player !== player && active(u));
+  if (!enemies.length) return 0;
+  const enemyFaction = s.units.find(u => u.player !== player && u.isLeader)?.faction;
+  const protect = faction === 'galiath' || (faction === 'engeln' && enemyFaction === 'chasm');
+  const commander = leader && active(leader) ? leader : undefined;
+  if (id) {
+    const foe = enemies.find(u => u.id === id);
+    const tile = actor.attackTiles.find(t => t.id === s.activation?.selectedActionId);
+    if (!foe || !tile) return 0;
+    const { kill, dealt } = forecast(attackLaw(s, actor, foe, tile), foe.hp);
+    if (!dealt) return 0;
+    let score = regroupTarget(s, player) === foe ? 2 + 3 * kill : 0;
+    if (protect && commander && !foe.activated) {
+      const threat = forecast(replyLaw(s, foe, commander), commander.hp);
+      score += Math.min(5, (threat.dealt + 5 * threat.kill) * kill);
+    }
+    if (faction === 'krigmark' && foe.stateMarkers.includes('poisoned')) score += Math.min(2, dealt);
+    if (faction === 'chasm' && !foe.activated && shooter(foe)) score += kill * 3;
+    return score;
+  }
+  if (begin) {
+    if (!protect || actor !== commander) return 0;
+    return 10 * keyThreat(s, actor, enemies).risk;
+  }
+  const [q, r] = cmd.type === 'promptOption' ? cmd.optionId.split(',').map(Number) : [];
+  const to: HexCoord = cmd.type === 'move' ? cmd.to : { q: q!, r: r! };
+  if (!Number.isFinite(to.q) || !Number.isFinite(to.r)) return 0;
+  const moved = { ...actor, position: to };
+  const allies = s.units.filter(u => u.player === player && active(u));
+  const others = allies.filter(u => u !== actor);
+  const near = (u: Unit) => gap(s, moved, u);
+  let score = 0;
+  if (protect && commander) {
+    const { risk, attacker } = keyThreat(s, actor === commander ? moved : commander, enemies);
+    if (actor === commander) {
+      const exposed = enemyFaction === 'krigmark' || moved.stateMarkers.includes('poisoned');
+      score -= risk * (exposed ? 15 : 10);
+      if (attacker && near(attacker) <= 5 && !others.some(u => melee(u) && near(u) <= 3 &&
+          gap(s, u, attacker) < near(attacker))) score -= risk * 5;
+    } else if (attacker && risk >= 0.15 && melee(actor) && near(attacker) === 1) score += 2 + risk * 4;
+  }
+  if (s.scenario === 'breakthrough' && faction === 'galiath') score += escort(s, moved, allies, enemies);
+  if (faction === 'engeln' && enemyFaction === 'chasm' && shooter(actor)) {
+    const swarm = enemies.filter(e => !e.activated && near(e) <= 4).length;
+    if (swarm >= 2) score -= Math.min(6, swarm * 1.5);
+  }
+  const touching = enemies.filter(e => near(e) === 1);
+  switch (faction) {
+    case 'castilla':
+      if (artillery(actor)) {
+        if (touching.length) score -= 4;
+        else if (others.some(u => melee(u) && near(u) <= 3 && enemies.some(e => gap(s, u, e) < near(e)))) score += 2;
+      } else if (melee(actor) && touching.some(e => others.some(g => artillery(g) && gap(s, e, g) <= 4))) score += 3;
+      break;
+    case 'chasm':
+      if (!actor.isLeader && actor.points <= 20 && touching.some(e => shooter(e) &&
+          !others.some(u => gap(s, u, e) === 1))) score += 4;
+      break;
+    case 'priory_of_hope':
+      if (melee(actor) && touching.some(e => others.some(u => gap(s, u, e) === 1))) score += 2;
+      break;
+    case 'broomgar_horde':
+      if (actor.linkGroupId && others.some(u => u.linkGroupId === actor.linkGroupId && near(u) <= 3)) score += 2;
+      else if (melee(actor) && touching.length && others.some(u => near(u) <= 3 && melee(u))) score += 1.5;
+      break;
+    case 'keld':
+      if (shooter(actor) && !touching.length && enemies.some(e => actor.attackTiles.some(t =>
+          t.kind === 'rangedAttack' && !t.reaction && attackDistance(moved, e, s.hexsonCenters, 'ranged') <= t.range &&
+          forecast(attackLaw(s, moved, e, t), e.hp).dealt > 0))) {
+        score += Math.max(0, 2 - positionRisk(s, player, moved, to).threat);
+      }
+      break;
+    case 'krigmark':
+      if (melee(actor) && touching.some(e => e.stateMarkers.includes('poisoned'))) score += 3;
+      break;
+  }
+  return score;
+};
