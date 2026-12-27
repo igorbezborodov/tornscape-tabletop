@@ -4,6 +4,7 @@ import {
   addSpell,
   addUnit,
   removeUnit,
+  removeCompanion,
   canAddCompanion,
   canAddEquipment,
   canAddSpell,
@@ -397,6 +398,40 @@ const homunculusScore = (selection: RosterSelection): number => {
   return useful * 4 - (extra - useful) * 6;
 };
 
+const linkedRosterScore = (selection: RosterSelection, options: RosterScoreOptions): number => {
+  const count = (slug: string) => selection.units.find(u => u.slug === slug)?.quantity ?? 0;
+  const companions = (slug: string) => selection.companions.find(c => c.slug === slug)?.quantity ?? 0;
+  const helpers = companions('homunculus');
+  const dogs = companions('stahlhund');
+  const pack = companions('battle_dog');
+  const repair = count('homunculus_engineer') + companions('homunculus_engineer');
+  if (!helpers && !dogs && !pack && !repair) return 0;
+  const mobile = ['breakthrough', 'portals', 'rescue', 'exodus', 'sabotage'].includes(options.scenario ?? '');
+  const dangerous = options.scenario === 'embraceOfDeath' || options.hazard === 'flame';
+  let zombies = 0;
+  let infantry = 0;
+  let machines = selection.heroCard?.keywords?.some(k => k.toUpperCase() === 'МАШИНА') ? 1 : 0;
+  for (const unit of [...selection.units, ...selection.companions]) {
+    if (unit.slug === 'alchemist' || campItem(unit) || unit.slug === 'homunculus_engineer') continue;
+    const keyword = (word: string) => unit.keywords?.some(k => k.toUpperCase() === word);
+    if (keyword('ЗОМБИ')) zombies += unit.quantity;
+    if (keyword('МАШИНА')) machines += unit.quantity;
+    if (unit.size === 'infantry' && keyword('ЖИВОЙ')) infantry += unit.quantity;
+  }
+  const owners = count('alchemist');
+  const extra = Math.max(0, helpers - owners);
+  // Живая пехота даёт шанс трансформации, но не является целью лечения.
+  const demand = zombies + Math.min(1, infantry * 0.25);
+  const useful = Math.min(extra, Math.max(0, demand - owners));
+  const first = Math.min(helpers, owners);
+  const heal = first * (demand >= 1 ? 2 : -3) + useful * (mobile ? 4 : 2)
+    - (extra - useful) * 9 - (dangerous ? helpers * 3 : 0);
+  const pairs = Math.min(count('hundmeister'), Math.max(0, dogs - count('hundmeister')));
+  const pin = pairs * (options.scenario === 'domination' || mobile ? 5 : 3);
+  return heal + pin + (mobile ? Math.min(pack, count('houndmaster')) * 2 : 0) +
+    Math.min(machines, repair) * 2 - Math.max(0, repair - machines) * (dangerous ? 10 : 8);
+};
+
 const selectionScore = (
   selection: RosterSelection,
   options: RosterScoreOptions,
@@ -423,7 +458,8 @@ const selectionScore = (
 export const rosterStrengthScore = (
   selection: RosterSelection,
   options: RosterScoreOptions,
-): number => selectionScore(selection, options);
+): number => selectionScore(selection, options) - homunculusScore(selection) +
+  linkedRosterScore(selection, options);
 
 const signature = (selection: RosterSelection): string =>
   [
@@ -917,6 +953,59 @@ const fillEquipment = (
   return [...plans.values()].reduce((a, b) => b.score > a.score ? b : a).selection;
 };
 
+// Сначала выбираем полноценный отряд. Сравнение поддержки после выбора
+// лидера не вытесняет стрелков и снаряжение из промежуточного поиска.
+const refineSupport = (
+  squad: RosterSelection,
+  detail: HeroDetailDto,
+  options: AutoRosterOptions,
+): RosterSelection => {
+  const locked = options.mode === 'fill' ? options.base : undefined;
+  const count = (s: RosterSelection, slug: string) =>
+    s.companions.find(c => c.slug === slug)?.quantity ?? 0;
+  const owners = squad.units.find(u => u.slug === 'alchemist')?.quantity ?? 0;
+  const helper = detail.companions.find(c => c.slug === 'homunculus');
+  const more = helper && owners > 0 && count(squad, helper.slug) < owners * helper.limit;
+  const removable = squad.companions.filter(c =>
+    (c.slug === 'homunculus' && c.quantity > owners || c.slug === 'homunculus_engineer') &&
+    c.quantity > (locked ? count(locked, c.slug) : 0));
+  if (!more && !removable.length) return squad;
+
+  const core = { ...squad, equipment: locked?.equipment ?? [] };
+  let best = squad;
+  let bestValue = rosterStrengthScore(squad, options);
+  const compare = (candidate: RosterSelection) => {
+    const equipped = fillEquipment(candidate, detail, options.priors);
+    if (selectionProblems(equipped).length) return;
+    if (locked?.equipment.some(item => item.bearers.some(b =>
+      !equipped.equipment.find(e => e.slug === item.slug)?.bearers.some(x => x.slug === b.slug)))) return;
+    const value = rosterStrengthScore(equipped, options);
+    if (value > bestValue + (best === squad ? 2 : 0)) {
+      best = equipped;
+      bestValue = value;
+    }
+  };
+  for (const companion of removable) {
+    const reduced = removeCompanion(core, companion.slug);
+    compare(reduced);
+    for (const unit of detail.units) {
+      if (canAddUnit(reduced, unit).allowed) compare(addUnit(reduced, unit));
+    }
+  }
+  if (more && helper) {
+    if (canAddCompanion(core, helper).allowed) compare(addCompanion(core, helper));
+    for (const unit of core.units) {
+      if (unit.slug === 'alchemist' ||
+          unit.quantity <= (locked?.units.find(u => u.slug === unit.slug)?.quantity ?? 0)) continue;
+      const reduced = removeUnit(core, unit.slug);
+      if (reduced.companions.some(c => c.quantity !== count(core, c.slug)) ||
+          reduced.companions.length !== core.companions.length) continue;
+      if (canAddCompanion(reduced, helper).allowed) compare(addCompanion(reduced, helper));
+    }
+  }
+  return best;
+};
+
 type HeroChoice = {
   detail: HeroDetailDto;
   domain: DomainDto | undefined;
@@ -1112,7 +1201,13 @@ export const autoBuildRoster = async (
     }
     if (best) rosters.push(best);
   }
-  const { selection, problems } = chooseRoster(rosters, fillOptions);
+  const chosen = chooseRoster(rosters, fillOptions);
+  const problems = chosen.problems;
+  let selection = chosen.selection;
+  const detail = candidates.find(c => c.detail.hero.slug === selection.heroSlug)?.detail;
+  if (detail && !problems.length) {
+    selection = refineSupport(selection, detail, fillOptions);
+  }
   const explanation = [
     `Лидер: ${selection.heroName ?? '—'} (${selection.heroPoints} очк.).`,
     `Юниты (${selectionUnitCount(selection)}): ${

@@ -1531,6 +1531,13 @@ const adjacentEnemies = (state: GameState, unit: Unit): Unit[] =>
       item.player !== unit.player && unitsHexAdjacent(state, item, unit),
   );
 
+// На карте Штальхунда указано «Пёс», название миниатюры не входит в ключевые слова.
+const isSteelHound = (unit: Unit) =>
+  hasKeyword(unit, 'ШТАЛЬХУНД') || hasAbility(unit, 'МЕРТВАЯ ХВАТКА');
+
+const heldByHounds = (state: GameState, unit: Unit) =>
+  !unit.underground && adjacentEnemies(state, unit).filter(isSteelHound).length >= 2;
+
 type FreeAttackChoice = {
   tile: ActionTile;
   distance: number;
@@ -11202,7 +11209,7 @@ const refreshMarkerOwnership = (
  * Гексоне есть только миниатюры этого игрока. Смешанный/пустой Гексон
  * оставляет статус без изменений.
  */
-const updateDominationMarkers = (
+export const updateDominationMarkers = (
   markers: ScenarioMarker[],
   units: Unit[],
   hexsonCenters: Set<string>,
@@ -23690,7 +23697,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               item.player === unit.player &&
               item.linkGroupId &&
               item.linkGroupId === unit.linkGroupId &&
-              hasKeyword(item, 'ШТАЛЬХУНД'),
+              isSteelHound(item),
           )
           .map(item => item.id),
       );
@@ -27854,9 +27861,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       adjacentEnemies(state, unit).length > 0;
     if (
       (tile.kind === 'step' || tile.kind === 'run') &&
-      adjacentEnemies(state, unit).filter(enemy =>
-        hasKeyword(enemy, 'ШТАЛЬХУНД'),
-      ).length >= 2
+      heldByHounds(state, unit)
     ) {
       log(
         `«Мёртвая Хватка»: «${unit.name}» связан двумя Штальхундами и не может совершать Шаг или Бег.`,
@@ -40392,217 +40397,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       // при каждом последующем вызове finishMatch().
       return;
     }
-    const markers = refreshMarkerOwnership(
-      syncScenarioMarkers(
-        state.scenarioMarkers,
-        state.units,
-        state.hexsonCenters,
-        state.terrain,
-      ),
-      state.units,
-      state.hexsonCenters,
-      state.scenario,
-    );
-    const markerStats = (player: PlayerId) => ({
-      controlledMarkers: markers.filter(marker => marker.owner === player).length,
-      capturedPrisoners: markers.filter(
-        marker => marker.kind === 'prisoner' && marker.owner === player,
-      ).length,
-    });
-    const onFieldOf = (player: PlayerId) =>
-      state.units.filter(
-        unit =>
-          unit.player === player &&
-          unit.deployed &&
-          !unit.reserve &&
-          !unit.underground &&
-          unit.hp > 0 &&
-          !unit.dead,
-      );
-    const offFieldOf = (player: PlayerId) =>
-      state.units.filter(
-        unit =>
-          unit.player === player &&
-          (unit.reserve || !unit.deployed || unit.underground) &&
-          unit.hp > 0 &&
-          !unit.dead,
-      );
-    const halfDamagePoints = (player: PlayerId): number =>
-      onFieldOf(player).reduce((sum, unit) => sum + woundedLossPoints(unit), 0);
-    const capturedWhirlwinds = (player: PlayerId): number => {
-      const ownUnits = onFieldOf(player);
-      const opponent = otherPlayer(player);
-      const opponentUnits = onFieldOf(opponent);
-      return state.whirlwinds.filter(whirlwind => {
-        if (
-          !isHunterWhirlwind(state.scenario, whirlwind) ||
-          whirlwind.etherCrystals > 0
-        ) {
-          return false;
-        }
-        const centerKey = hexKey(whirlwind.position);
-        const at = (units: Unit[]) =>
-          units.filter(unit =>
-            unitFootprint(unit, state.hexsonCenters).hexsons.some(
-              center => hexKey(center) === centerKey,
-            ),
-          );
-        const ownAt = at(ownUnits);
-        const enemyAt = at(opponentUnits);
-        if (ownAt.length === 0) return false;
-        const ownPoints = ownAt.reduce((sum, unit) => sum + unit.points, 0);
-        const enemyPoints = enemyAt.reduce((sum, unit) => sum + unit.points, 0);
-        return ownPoints > enemyPoints;
-      }).length;
-    };
-    const finalStats = (player: PlayerId) => {
-      const opponent = otherPlayer(player);
-      const onField = onFieldOf(player);
-      const leaderOnField = onField.some(unit => unit.isLeader);
-      const ownMarkers = markers.filter(marker => marker.owner === player);
-      const ownZone = state.deploymentZones.find(zone => zone.player === player);
-      const enemyZone = state.deploymentZones.find(zone => zone.player !== player);
-      const inZone = (marker: ScenarioMarker, zone: typeof ownZone) =>
-        Boolean(
-          zone &&
-            zone.hexsons.some(
-              center =>
-                hexKey(center) ===
-                hexKey(hexsonOf(marker.position, state.hexsonCenters)),
-            ),
-        );
-      // Правило учитывает и сам Маркер, и Миниатюру с Маркером:
-      // оброненный (без носителя) Проклятый Артефакт тоже приносит ПО.
-      const artifactPlacement = markers
-        .filter(marker => marker.kind === 'portable' && marker.artifactId && enemyZone)
-        .reduce<0 | 1 | 2 | 3>((best, marker) => {
-          const markerCenter = hexsonOf(marker.position, state.hexsonCenters);
-          const distance = Math.min(
-            ...enemyZone!.hexsons.map(center => hexDistance(center, markerCenter) / 3),
-          );
-          const level: 0 | 1 | 2 | 3 =
-            distance <= 0 ? 3 : distance <= 1 ? 2 : distance <= 2 ? 1 : 0;
-          return level > best ? level : best;
-        }, 0);
-      // «Кровь и Пламя»: если подходящей Миниатюры на роль нет, цель
-      // считается потерянной и приносит ПО оппоненту.
-      const missingLieutenant =
-        state.scenario === 'bloodAndFlame' &&
-        !state.units.some(
-          unit =>
-            unit.player === opponent && unit.scenarioRole === 'lieutenant',
-        )
-          ? 1
-          : 0;
-      const missingSergeant =
-        state.scenario === 'bloodAndFlame' &&
-        !state.units.some(
-          unit =>
-            unit.player === opponent && unit.scenarioRole === 'sergeant',
-        )
-          ? 1
-          : 0;
-      let breakthroughLevel: 0 | 1 | 2 | 3 = 0;
-      if (state.scenario === 'breakthrough' && enemyZone) {
-        for (const unit of onField) {
-          for (const center of unitFootprint(unit, state.hexsonCenters).hexsons) {
-            const distance = Math.min(
-              ...enemyZone.hexsons.map(zone => hexsonStepDistance(center, zone)),
-            );
-            const level: 0 | 1 | 2 | 3 =
-              distance === 0 ? 3 : distance === 1 ? 2 : distance === 2 ? 1 : 0;
-            if (level > breakthroughLevel) breakthroughLevel = level;
-          }
-        }
-      }
-      const portalMarkers = markers.filter(marker => marker.isPortal);
-      const portalOccupants = onField.filter(unit =>
-        unitFootprint(unit, state.hexsonCenters).hexes.some(hex =>
-          portalMarkers.some(
-            marker => hexKey(marker.position) === hexKey(hex),
-          ),
-        ),
-      ).length;
-      return {
-        ...state.stats[player],
-        lieutenantKills:
-          state.stats[player].lieutenantKills + missingLieutenant,
-        sergeantKills:
-          state.stats[player].sergeantKills + missingSergeant,
-        ...markerStats(player),
-        // ПО за Кристаллы Эфира считаются по тем Маркерам, что есть
-        // у игрока на конец сценария, а не по собранным за всю игру:
-        // потраченные Кристаллы не должны приносить ПО.
-        crystals: state.crystals[player],
-        // «Больше потерь»: ПО получает игрок, чей противник потерял больше.
-        // Раненые меньше половины Жизней и не выставленные миниатюры
-        // добавляют половину/полную стоимость в потери их владельца.
-        lossesPoints:
-          state.stats[player].lossesPoints +
-          offFieldOf(opponent).reduce((sum, unit) => sum + unit.points, 0) +
-          halfDamagePoints(opponent),
-        leaderAlive: state.stats[player].leaderAlive && leaderOnField,
-        hasSurvivors: onField.length > 0,
-        huntTargetAssigned: state.units.some(
-          unit => unit.player === player && unit.scenarioRole === 'huntTarget',
-        ),
-        // «Маркеры Эфира» — это Кристаллы Эфира (голубые маркеры запаса).
-        // Сравниваем текущие Маркеры Веры и Эфира на конец сценария.
-        faithEtherMarkers:
-          state.faithMarkers[player] + state.crystals[player],
-        faithMarkers: state.faithMarkers[player],
-        breakthroughLevel,
-        portalOccupants,
-        etherNodesCaptured: ownMarkers.filter(marker => marker.kind === 'common').length,
-        artifacts: ownMarkers.filter(
-          marker =>
-            marker.kind === 'portable' &&
-            Boolean(marker.artifactId && marker.artifactId.startsWith('stone')),
-        ).length,
-        prisonersInDeployment: markers.filter(
-          marker => marker.kind === 'prisoner' && inZone(marker, ownZone),
-        ).length,
-        prisonersInEnemyZone: ownMarkers.filter(
-          marker => marker.kind === 'prisoner' && inZone(marker, enemyZone),
-        ).length,
-        alliedPrisonersAlive: markers.filter(
-          marker => marker.kind === 'bound' && marker.homeOwner === player,
-        ).length,
-        whirlwindsCaptured: capturedWhirlwinds(player),
-        artifactPlacement,
-      };
-    };
-    const stats = {
-      ...state.stats,
-      player1: finalStats('player1'),
-      player2: finalStats('player2'),
-    };
-    const score = scoreMatch(state.scenario, stats);
-    const chroniclerBonus: Record<PlayerId, number> = {
-      player1: onFieldOf('player1').some(hasChronicler) ? 1 : 0,
-      player2: onFieldOf('player2').some(hasChronicler) ? 1 : 0,
-    };
-    const trophyBonus: Record<PlayerId, number> = {
-      player1: onFieldOf('player1').some(unit => unit.battleTrophyKill) ? 1 : 0,
-      player2: onFieldOf('player2').some(unit => unit.battleTrophyKill) ? 1 : 0,
-    };
-    const finalScore = {
-      ...score,
-      player1: Math.min(
-        MAX_VP,
-        clampVp(score.player1 + chroniclerBonus.player1 + trophyBonus.player1),
-      ),
-      player2: Math.min(
-        MAX_VP,
-        clampVp(score.player2 + chroniclerBonus.player2 + trophyBonus.player2),
-      ),
-    };
-    finalScore.winner =
-      finalScore.player1 === finalScore.player2
-        ? 'draw'
-        : finalScore.player1 > finalScore.player2
-          ? 'player1'
-          : 'player2';
+    const { markers, stats, score, chroniclerBonus, trophyBonus, finalScore } = tallyBattle(state);
 
     set({
       score: finalScore,
@@ -40710,6 +40505,7 @@ export const activeActions = (state: GameState): ActionTile[] => {
   const availableItemActions = new Set(
     itemActionTilesFor(state, unit).map(tile => tile.id),
   );
+  const blocked = unit.noStepRunUntilActivation || heldByHounds(state, unit);
   const all = [
     ...actionsFor(unit, terrainAt(state.terrain, unit.position)),
     ...special,
@@ -40720,7 +40516,7 @@ export const activeActions = (state: GameState): ActionTile[] => {
       (!tile.id.startsWith('item-lightning:') ||
         availableItemActions.has(tile.id)) &&
       !(
-        unit.noStepRunUntilActivation &&
+        blocked &&
         (tile.kind === 'step' || tile.kind === 'run')
       ),
   );
@@ -42068,3 +41864,219 @@ useGameStore.subscribe((state, prev) => {
     recordingJournalChanges = false;
   }
 });
+
+/** Общий расчёт для конца партии и оценки позиции. Журнал и состояние не меняет. */
+export function tallyBattle(state: GameState, interim = false) {
+  const markers = refreshMarkerOwnership(
+    syncScenarioMarkers(
+      state.scenarioMarkers,
+      state.units,
+      state.hexsonCenters,
+      state.terrain,
+    ),
+    state.units,
+    state.hexsonCenters,
+    state.scenario,
+  );
+  const markerStats = (player: PlayerId) => ({
+    controlledMarkers: markers.filter(marker => marker.owner === player).length,
+    capturedPrisoners: markers.filter(
+      marker => marker.kind === 'prisoner' && marker.owner === player,
+    ).length,
+  });
+  const onFieldOf = (player: PlayerId) =>
+    state.units.filter(
+      unit =>
+        unit.player === player &&
+        unit.deployed &&
+        !unit.reserve &&
+        !unit.underground &&
+        unit.hp > 0 &&
+        !unit.dead,
+    );
+  const offFieldOf = (player: PlayerId) =>
+    state.units.filter(
+      unit =>
+        unit.player === player &&
+        (unit.reserve || !unit.deployed || unit.underground) &&
+        unit.hp > 0 &&
+        !unit.dead,
+    );
+  const halfDamagePoints = (player: PlayerId): number =>
+    onFieldOf(player).reduce((sum, unit) => sum + woundedLossPoints(unit), 0);
+  const capturedWhirlwinds = (player: PlayerId): number => {
+    const ownUnits = onFieldOf(player);
+    const opponent = otherPlayer(player);
+    const opponentUnits = onFieldOf(opponent);
+    return state.whirlwinds.filter(whirlwind => {
+      if (
+        !isHunterWhirlwind(state.scenario, whirlwind) ||
+        whirlwind.etherCrystals > 0
+      ) {
+        return false;
+      }
+      const centerKey = hexKey(whirlwind.position);
+      const at = (units: Unit[]) =>
+        units.filter(unit =>
+          unitFootprint(unit, state.hexsonCenters).hexsons.some(
+            center => hexKey(center) === centerKey,
+          ),
+        );
+      const ownAt = at(ownUnits);
+      const enemyAt = at(opponentUnits);
+      if (ownAt.length === 0) return false;
+      const ownPoints = ownAt.reduce((sum, unit) => sum + unit.points, 0);
+      const enemyPoints = enemyAt.reduce((sum, unit) => sum + unit.points, 0);
+      return ownPoints > enemyPoints;
+    }).length;
+  };
+  const finalStats = (player: PlayerId) => {
+    const opponent = otherPlayer(player);
+    const onField = onFieldOf(player);
+    const leaderOnField = onField.some(unit => unit.isLeader);
+    const ownMarkers = markers.filter(marker => marker.owner === player);
+    const ownZone = state.deploymentZones.find(zone => zone.player === player);
+    const enemyZone = state.deploymentZones.find(zone => zone.player !== player);
+    const inZone = (marker: ScenarioMarker, zone: typeof ownZone) =>
+      Boolean(
+        zone &&
+          zone.hexsons.some(
+            center =>
+              hexKey(center) ===
+              hexKey(hexsonOf(marker.position, state.hexsonCenters)),
+          ),
+      );
+    // Правило учитывает и сам Маркер, и Миниатюру с Маркером:
+    // оброненный (без носителя) Проклятый Артефакт тоже приносит ПО.
+    const artifactPlacement = markers
+      .filter(marker => marker.kind === 'portable' && marker.artifactId && enemyZone)
+      .reduce<0 | 1 | 2 | 3>((best, marker) => {
+        const markerCenter = hexsonOf(marker.position, state.hexsonCenters);
+        const distance = Math.min(
+          ...enemyZone!.hexsons.map(center => hexDistance(center, markerCenter) / 3),
+        );
+        const level: 0 | 1 | 2 | 3 =
+          distance <= 0 ? 3 : distance <= 1 ? 2 : distance <= 2 ? 1 : 0;
+        return level > best ? level : best;
+      }, 0);
+    // «Кровь и Пламя»: если подходящей Миниатюры на роль нет, цель
+    // считается потерянной и приносит ПО оппоненту.
+    const missingLieutenant =
+      state.scenario === 'bloodAndFlame' &&
+      !state.units.some(
+        unit =>
+          unit.player === opponent && unit.scenarioRole === 'lieutenant',
+      )
+        ? 1
+        : 0;
+    const missingSergeant =
+      state.scenario === 'bloodAndFlame' &&
+      !state.units.some(
+        unit =>
+          unit.player === opponent && unit.scenarioRole === 'sergeant',
+      )
+        ? 1
+        : 0;
+    let breakthroughLevel: 0 | 1 | 2 | 3 = 0;
+    if (state.scenario === 'breakthrough' && enemyZone) {
+      for (const unit of onField) {
+        for (const center of unitFootprint(unit, state.hexsonCenters).hexsons) {
+          const distance = Math.min(
+            ...enemyZone.hexsons.map(zone => hexsonStepDistance(center, zone)),
+          );
+          const level: 0 | 1 | 2 | 3 =
+            distance === 0 ? 3 : distance === 1 ? 2 : distance === 2 ? 1 : 0;
+          if (level > breakthroughLevel) breakthroughLevel = level;
+        }
+      }
+    }
+    const portalMarkers = markers.filter(marker => marker.isPortal);
+    const portalOccupants = onField.filter(unit =>
+      unitFootprint(unit, state.hexsonCenters).hexes.some(hex =>
+        portalMarkers.some(
+          marker => hexKey(marker.position) === hexKey(hex),
+        ),
+      ),
+    ).length;
+    return {
+      ...state.stats[player],
+      lieutenantKills:
+        state.stats[player].lieutenantKills + missingLieutenant,
+      sergeantKills:
+        state.stats[player].sergeantKills + missingSergeant,
+      ...markerStats(player),
+      // ПО за Кристаллы Эфира считаются по тем Маркерам, что есть
+      // у игрока на конец сценария, а не по собранным за всю игру:
+      // потраченные Кристаллы не должны приносить ПО.
+      crystals: state.crystals[player],
+      // «Больше потерь»: ПО получает игрок, чей противник потерял больше.
+      // Раненые меньше половины Жизней и не выставленные миниатюры
+      // добавляют половину/полную стоимость в потери их владельца.
+      lossesPoints:
+        state.stats[player].lossesPoints +
+        (interim ? 0 : offFieldOf(opponent).reduce((sum, unit) => sum + unit.points, 0)) +
+        halfDamagePoints(opponent),
+      leaderAlive: state.stats[player].leaderAlive && (interim || leaderOnField),
+      hasSurvivors: onField.length > 0,
+      huntTargetAssigned: state.units.some(
+        unit => unit.player === player && unit.scenarioRole === 'huntTarget',
+      ),
+      // «Маркеры Эфира» — это Кристаллы Эфира (голубые маркеры запаса).
+      // Сравниваем текущие Маркеры Веры и Эфира на конец сценария.
+      faithEtherMarkers:
+        state.faithMarkers[player] + state.crystals[player],
+      faithMarkers: state.faithMarkers[player],
+      breakthroughLevel,
+      portalOccupants,
+      etherNodesCaptured: ownMarkers.filter(marker => marker.kind === 'common').length,
+      artifacts: ownMarkers.filter(
+        marker =>
+          marker.kind === 'portable' &&
+          Boolean(marker.artifactId && marker.artifactId.startsWith('stone')),
+      ).length,
+      prisonersInDeployment: markers.filter(
+        marker => marker.kind === 'prisoner' && inZone(marker, ownZone),
+      ).length,
+      prisonersInEnemyZone: ownMarkers.filter(
+        marker => marker.kind === 'prisoner' && inZone(marker, enemyZone),
+      ).length,
+      alliedPrisonersAlive: markers.filter(
+        marker => marker.kind === 'bound' && marker.homeOwner === player,
+      ).length,
+      whirlwindsCaptured: capturedWhirlwinds(player),
+      artifactPlacement,
+    };
+  };
+  const stats = {
+    ...state.stats,
+    player1: finalStats('player1'),
+    player2: finalStats('player2'),
+  };
+  const score = scoreMatch(state.scenario, stats);
+  const chroniclerBonus: Record<PlayerId, number> = {
+    player1: onFieldOf('player1').some(hasChronicler) ? 1 : 0,
+    player2: onFieldOf('player2').some(hasChronicler) ? 1 : 0,
+  };
+  const trophyBonus: Record<PlayerId, number> = {
+    player1: onFieldOf('player1').some(unit => unit.battleTrophyKill) ? 1 : 0,
+    player2: onFieldOf('player2').some(unit => unit.battleTrophyKill) ? 1 : 0,
+  };
+  const finalScore = {
+    ...score,
+    player1: Math.min(
+      MAX_VP,
+      clampVp(score.player1 + chroniclerBonus.player1 + trophyBonus.player1),
+    ),
+    player2: Math.min(
+      MAX_VP,
+      clampVp(score.player2 + chroniclerBonus.player2 + trophyBonus.player2),
+    ),
+  };
+  finalScore.winner =
+    finalScore.player1 === finalScore.player2
+      ? 'draw'
+      : finalScore.player1 > finalScore.player2
+        ? 'player1'
+        : 'player2';
+  return { markers, stats, score, chroniclerBonus, trophyBonus, finalScore };
+}

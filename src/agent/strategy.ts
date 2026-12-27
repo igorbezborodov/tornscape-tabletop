@@ -6,6 +6,8 @@
  * Отдельные решения (движение, атака, Активация, Действие) получают бонус за
  * продвижение к целям плана, а не только за немедленную выгоду.
  */
+import { scoreForecast } from './scoreForecast';
+import { rearSupport } from './support';
 import { scoreMatch } from '../lib/scenarios';
 import { hexDistance } from '../lib/hex';
 import type { GameState } from '../store/gameStore';
@@ -95,7 +97,8 @@ export const strategicPlanFor = (
     (sum, unit) => sum + unitMaterial(unit),
     0,
   );
-  const vpLead = (score[player] ?? 0) - (score[opponent] ?? 0);
+  const forecast = scoreForecast(state);
+  const vpLead = forecast.next[player] - forecast.next[opponent];
   const materialLead = ownMaterial - enemyMaterial;
   const markers = state.scenarioMarkers.filter(
     marker => marker.kind !== 'lindwurmTail',
@@ -172,12 +175,8 @@ export const strategicPlanFor = (
     else if (vpLead < -1 && targetObjectives.length > 0) {
       turnFocus = 'objectives';
     }
-    const expectedVpDelta =
-      turnFocus === 'objectives'
-        ? 1.1
-        : turnFocus === 'attrition'
-          ? 0.6
-          : 0.3;
+    const expectedVpDelta = index === 0 ? forecast.current[player] - score[player] :
+      index === 1 ? forecast.next[player] - forecast.current[player] : 0;
     turns.push({
       turn,
       focus: turnFocus,
@@ -287,6 +286,11 @@ export const strategicCommandBonus = (
     const urgency = escort || delivery ? 2.4 :
       state.scenarioMarkers.some(m => m.kind !== 'lindwurmTail') && plan.vpLead <= 0
         ? (state.turn >= 4 ? 1.1 : 0.4) : 0;
+    const delegate = rearSupport(unit) && !escort && !delivery &&
+      !state.scenarioMarkers.some(m => m.carrierUnitId === unit.id) &&
+      state.units.some(ally => ally.player === player && alive(ally) && !ally.isItem &&
+        !ally.activated && !rearSupport(ally) && ally.canStep !== false &&
+        nearestDistance(ally.position, objectives) <= nearestDistance(from, objectives) + ally.movement);
     const objectiveProgress =
       nearestDistance(from, objectives) - nearestDistance(to, objectives);
     const keyPositions = plan.current.keyEnemyIds
@@ -301,9 +305,9 @@ export const strategicCommandBonus = (
       nearestDistance(from, futureObjectives) -
       nearestDistance(to, futureObjectives);
     bonus +=
-      objectiveProgress * (weights.objective * 0.9 + urgency) +
-      keyProgress * weights.attrition * 0.6 +
-      futureProgress * futureWeight -
+      (delegate ? 0.12 : 1) * (objectiveProgress * (weights.objective * 0.9 + urgency) +
+        futureProgress * futureWeight) +
+      (rearSupport(unit) ? 0 : keyProgress * weights.attrition * 0.6) -
       Math.max(0, threatAfter - threatBefore) *
         (protectedUnit ? 0.9 : weights.survival * 0.45) *
         horizonFactor;

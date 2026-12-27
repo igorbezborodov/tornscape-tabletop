@@ -15,13 +15,20 @@ const MARKER_BY_SOURCE: Partial<Record<AttackSource, StateMarker>> = {
   mental: 'panic',
 };
 
-const normalizeKeyword = (keyword: string): string =>
-  keyword
+const normalizedNames = new Map<string, string>();
+export const normalizeKeyword = (value: string): string => {
+  const cached = normalizedNames.get(value);
+  if (cached !== undefined) return cached;
+  const result = value
     .toUpperCase()
     .replace(/Ё/g, 'Е')
     .replace(/[—–-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+  if (normalizedNames.size >= 4096) normalizedNames.clear();
+  normalizedNames.set(value, result);
+  return result;
+};
 
 const sourceFromText = (text: string): AttackSource | null => {
   if (text.includes('ФИЗИЧ')) return 'physical';

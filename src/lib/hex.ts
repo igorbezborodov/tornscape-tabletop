@@ -304,6 +304,16 @@ export const hexsonDirectionIndex = (a: HexCoord, b: HexCoord): number =>
 export const hexsonOf = (hex: HexCoord, centers: Set<string>): HexCoord => {
   if (centers.has(hexKey(hex))) return hex;
 
+  // На штатном поле каждый нецентральный Гекс соседствует с единственным
+  // центром. Для нестандартной сетки сохраняем разрешение ничьих по порядку Set.
+  let adjacent: HexCoord | undefined;
+  for (const neighbor of hexNeighbors(hex)) {
+    if (!centers.has(hexKey(neighbor))) continue;
+    if (adjacent) { adjacent = undefined; break; }
+    adjacent = neighbor;
+  }
+  if (adjacent) return adjacent;
+
   let best: { center: HexCoord; dist: number } | null = null;
   for (const key of centers) {
     const [q, r] = key.split(',').map(Number);

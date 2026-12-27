@@ -1,5 +1,6 @@
 import {
   autoBuildRoster,
+  rosterStrengthScore,
   type AutoRosterCatalog,
 } from '../src/lib/autoRoster';
 import {
@@ -778,5 +779,22 @@ for (const condition of windowConditions) {
     );
   }
 }
+
+// Один и тот же ремонтник бывает и юнитом, и спутником. Без Машины
+// он не должен вытеснять снаряжение только за счёт роли поддержки.
+const mechanic = {
+  slug: 'homunculus_engineer', name: 'Ремонтник', points: 10, limit: 2, quantity: 1,
+  parentSlug: requiredUnit.slug, parentName: requiredUnit.name, parentWeight: 1,
+  weight: 1, imageUrl: null, cardImageUrl: null, cardBackImageUrl: null, cardName: null,
+  health: 1, defenseDice: 0, agilityDice: 0, moveStep: 3, moveRun: 6, size: 'infantry' as const,
+  faith: [], actions: [], abilities: [], keywords: [],
+};
+const repairValue = (machine: boolean) => {
+  const section = { ...dark.selection, equipment: [], companions: [],
+    units: [{ ...requiredUnit, quantity: 1, keywords: machine ? ['Машина'] : [] }] };
+  return rosterStrengthScore({ ...section, companions: [mechanic] }, {formatPoints: 300}) -
+    rosterStrengthScore(section, {formatPoints: 300});
+};
+if (repairValue(true) <= repairValue(false)) throw new Error('Не учтены цели для ремонта спутником');
 
 console.log('OK: автоподбор ростера и частичные ограничения');

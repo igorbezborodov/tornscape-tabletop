@@ -1,3 +1,4 @@
+import { linkedPlan, linkedPosition, linkedPriority } from '../linkedPlan';
 import { rearSupport, supportFogRisk, supportPosition, supportPriority } from '../support';
 import { foodAction } from '../../lib/foodActions';
 import { foodBenefit, foodScore, leapScore, summonScore } from '../skillUse';
@@ -597,7 +598,8 @@ const positionScore = (
     const delta = batteryRisk(state, moved) - batteryRisk(state, unit);
     approach -= Math.max(0, delta) * 1.6;
   }
-  const objective = -nearestObjectiveDistance(state, hex) * 0.6;
+  const carrying = state.scenarioMarkers.some(m => m.carrierUnitId === unit.id) || unit.carriedCrystals;
+  const objective = -nearestObjectiveDistance(state, hex) * (rear && !carrying ? 0.12 : 0.6);
   let teamwork = 0;
   if (team && !ranged && !rear) {
     const distance = unitDistance(moved, team.target, state.hexsonCenters);
@@ -722,11 +724,12 @@ const positionScore = (
         }, 0)
       : 0;
   return (
-    approach - (rear ? supportFogRisk(state, moved) : 0) +
+    approach - supportFogRisk(state, moved) + linkedPosition(state, moved) +
     forestPositionBonus(state, moved) + forestCover(state, moved) + forestObjective(state, moved) +
     teamwork +
     objective +
-    (onFlame ? 0 : terrainScore(state, hex)) -
+    (onFlame ? 0 : terrainScore(state, hex)) +
+    (medic && terrainScore(state, hex) > 0 ? 1.5 : 0) -
     (fireTeam && !ignoresFlame && crossesFlame(state, unit, hex) ? (unit.isLeader ? 10 : 5) : 0) +
     vortex +
     extraHazards * -5 +
@@ -1331,7 +1334,7 @@ const scoreActivation = (
     unitSupportValue(unit) + synergyScore(state, player, unit);
   const planBias =
     plan.mode === 'pressure' ? attackValue * 0.1 : plan.mode === 'defend' ? health * 0.2 : carrier * 0.2;
-  const healerBias = supportPriority(state, unit) +
+  const healerBias = linkedPriority(state, unit) + supportPriority(state, unit) +
     (healActionTilesFor(unit).length > 0 ? 0.45 : 0) +
     (hasAbility(unit, 'ПОМОЩНИК') ? 0.5 : 0) +
     (hasAbility(unit, 'ВОЗВРАТИТЬ К НЕ-ЖИЗНИ') ? 0.25 : 0);
@@ -1714,6 +1717,8 @@ const scoreAction = (
       : 0;
     if (tile.kind === 'rush') return rushScore(state, unit, tile);
     if (tile.kind === 'leap') return leapScore(state, unit, tile);
+    const fog = supportFogRisk(state, unit);
+    if (fog >= 10) return tile.kind === 'run' && fog >= 30 && (unit.runMovement ?? 0) > unit.movement ? 15 : 13;
     if (rearSupport(unit) && tile.kind === 'step') return 4;
     if (closest <= 1) return 1;
     const reach = Math.max(2, unit.runMovement ?? unit.movement * 2);
@@ -1849,7 +1854,8 @@ const scoreTarget = (
     ? forecast(attackLaw(state, attacker, target, action), target.hp).kill *
       (2 + Number(!!target.coActivationGroupId) + Number(isRangedUnit(target)) + Number(target.isLeader))
     : 0;
-  const focusBonus = (focus?.id === target.id ? 2.2 : 0) + swarm;
+  const focusBonus = (focus?.id === target.id ? 2.2 : 0) + swarm +
+    (linkedPlan(state, attacker)?.target?.id === target.id ? 2 : 0);
   const team = squadFirePlan(state, attacker.player);
   const assigned = team?.assignments.get(attacker.id);
   const combinedKill = focus?.id === target.id && team?.target.id === target.id && team.lethal &&
@@ -2075,7 +2081,7 @@ const scoreDeployment = (
   const whirlwindPlan = Math.max(investigateBias, compassBias);
   return (
     (unit.size === 'huge' ? forestObjective(state, { ...placed, position: hex }) : 0) +
-    -enemyDistance * distanceWeight +
+    -enemyDistance * distanceWeight - supportFogRisk(state, { ...placed, position: hex }) +
     objective +
     terrainScore(state, hex) +
     (onWhirlwind ? -30 : 0) +

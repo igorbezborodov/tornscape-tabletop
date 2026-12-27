@@ -1,8 +1,10 @@
-import { deathFogRadiusForTurn, isUnitInDeathFog } from '../lib/deathFog';
+import { hexsonDistance } from '../lib/hex';
+import { MAX_TURNS } from '../store/gameStore';
+import { deathFogRadiusForTurn, deathFogEdgeHexsons } from '../lib/deathFog';
 import type { GameState } from '../store/gameStore';
 import type { Unit } from '../types/game';
 import { hasAbility, hasKeyword } from '../lib/abilities';
-import { unitDistance } from '../lib/footprint';
+import { unitDistance, unitFootprint } from '../lib/footprint';
 import { specialActionRange, specialActionTargets, supportOrigins } from '../lib/specialActions';
 import { deployedUnits } from '../lib/unitFactory';
 import { threatAt } from './tactics';
@@ -14,11 +16,18 @@ export const rearSupport = (u: Unit) => returner(u) || assistant(u) || mechanic(
 
 export const supportFogRisk = (state: GameState, moved: Unit): number => {
   if (state.scenario !== 'embraceOfDeath') return 0;
-  const exposed = (turn: number) => isUnitInDeathFog(
-    moved, state.deploymentZones, deathFogRadiusForTurn(turn), state.hexsonCenters,
-  );
-  if (exposed(state.turn)) return moved.hp <= 2 ? 35 : 12;
-  return exposed(state.turn + 1) ? 4 : 0;
+  const edges = deathFogEdgeHexsons(state.deploymentZones);
+  const centers = unitFootprint(moved, state.hexsonCenters).hexsons;
+  const depth = Math.min(...centers.map(c => Math.min(...edges.map(e => hexsonDistance(c, e)))));
+  for (let delay = 0; delay <= 2 && state.turn + delay <= MAX_TURNS; delay++) {
+    const radius = deathFogRadiusForTurn(state.turn + delay);
+    if (!radius || depth > radius) continue;
+    // Даже при недостижимой безопасной клетке сокращаем оставшийся путь.
+    const escape = (radius - depth) * 5;
+    const urgency = moved.hp <= 2 ? 35 : 12;
+    return (urgency + escape) * [1, 0.45, 0.18][delay]!;
+  }
+  return 0;
 };
 
 const treatment = (u: Unit) =>
@@ -72,10 +81,15 @@ export const supportPosition = (state: GameState, moved: Unit): number | undefin
   let heal = 0;
   let watch = 0;
   let screen = 0;
+  let relay = 0;
+  const enemies = necro ? deployedUnits(state.units).filter(u => u.player !== moved.player && !u.isItem) : [];
+  const nearest = enemies.sort((a, b) => distance(a, moved) - distance(b, moved))[0];
   for (const ally of allies) {
     if (ally.id === moved.id || ally.id === owner.id) continue;
     const d = distance(moved, ally);
-    if (ally.hp > 1 && d <= 2) screen = 1;
+    if (nearest && ally.hp > 1 && d <= 2 && distance(ally, nearest) < distance(moved, nearest)) {
+      screen = 1.6;
+    }
     const zombie = hasKeyword(ally, 'ЗОМБИ');
     const living = unlife && ally.size === 'infantry' && hasKeyword(ally, 'ЖИВОЙ');
     const eligible = tile && (unlife ? zombie : hasKeyword(ally, 'МАШИНА'));
@@ -90,6 +104,9 @@ export const supportPosition = (state: GameState, moved: Unit): number | undefin
       const need = injury > 0 && !spent ? 6 + injury * 5 :
         helper ? 3 + danger * 4 : 1 + danger * 2;
       heal = Math.max(heal, need * (helper ? 1.4 : 1) / (1 + gap));
+      if (helper && gap === 0 && distance(owner, ally) > specialActionRange(tile)) {
+        relay += 1 + injury + danger;
+      }
     }
     if (living && covered > 3 && d <= 3 && (!helper || distance(owner, ally) > 3)) watch += 0.4 + danger * 3 + injury;
   }
@@ -101,5 +118,8 @@ export const supportPosition = (state: GameState, moved: Unit): number | undefin
       heal *= 1.25;
     }
   }
-  return heal + Math.min(5, watch) + (necro ? screen : 0);
+  // Потеря единственного канала лечения дороже потери свободного помощника.
+  const loss = relay ? Math.min(1, threatAt(state, moved.player, moved, moved.position) / Math.max(1, moved.hp))
+    * Math.min(6, relay * 2) : 0;
+  return heal + Math.min(5, watch) + screen - loss;
 };

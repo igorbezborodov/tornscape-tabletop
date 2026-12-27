@@ -15,6 +15,7 @@ import {
 import { damageLaw, combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
 import { attackLaw, activationBudget, replyLaw, enemyThreat, expectedDamageOf } from './sequence';
 import { officerKeywords, flightLevel, highPlatformLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
+import { scoreForecast } from './scoreForecast';
 import { scoreMatch } from '../lib/scenarios';
 import type { ActionTile, GodCardInput, HexCoord, PlayerId, Unit } from '../types/game';
 
@@ -132,7 +133,7 @@ export const casualtySwing = (state: GameState, unit: Unit): number => {
 };
 
 export const lossWeightFor = (state: GameState, player: PlayerId) => {
-  const vp = scoreMatch(state.scenario, state.stats);
+  const vp = scoreForecast(state).next;
   return riskWeight(vp[player] - vp[other(player)], MAX_TURNS - state.turn + 1);
 };
 
@@ -157,9 +158,7 @@ export const battlePlanFor = (
   const opponentVp = score[other(player)] ?? 0;
   const remainingTurns = Math.max(0, MAX_TURNS - state.turn + 1);
   const enemy = enemyProfileFor(state, player);
-  const ownLeader = state.units.some(
-    unit => unit.player === player && unit.isLeader && alive(unit),
-  );
+  const projectedVp = scoreForecast(state).next[player];
   const enemyLeader = state.units.some(
     unit => unit.player !== player && unit.isLeader && alive(unit),
   );
@@ -180,11 +179,6 @@ export const battlePlanFor = (
       : markers > 0
         ? 'objective'
         : 'attrition';
-  const projectedVp =
-    ownVp +
-    remainingTurns * (mode === 'pressure' ? 1.4 : mode === 'objective' ? 1.1 : 0.6) +
-    (ownLeader ? 1 : -2) -
-    (enemy.maxRangedRange > 0 ? 0.5 : 0);
   return {
     mode,
     remainingTurns,

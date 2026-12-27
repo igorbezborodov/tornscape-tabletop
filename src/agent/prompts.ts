@@ -107,6 +107,35 @@ const regionAttackPrompt = (
   });
 };
 
+const deathSavePrompt = (state: GameState): AgentPrompt | null => {
+  const deathSave = state.units.find(unit => unit.pendingDeathSave && !unit.dead);
+  if (deathSave) {
+    // Не предлагаем недоступные варианты: иначе бот выбирает «Не-Жизнь»
+    // без карты или «Сыворотку» без жетона, окно не закрывается и партия
+    // зависает на повторяющемся вводе.
+    return makePrompt(state, {
+      kind: 'deathSave',
+      player: deathSave.player,
+      title: `«${deathSave.name}»: спасение от смерти`,
+      required: true,
+      options: [
+        ...(canPlayUnlife(state, deathSave)
+          ? [{ id: 'unlife', label: 'Разыграть «Не-Жизнь»' }]
+          : []),
+        ...(canUseImprovedSerum(deathSave)
+          ? [{ id: 'serum', label: 'Сбросить «Усиленную Сыворотку»' }]
+          : []),
+        { id: 'death', label: 'Принять смерть' },
+      ],
+      payload: {
+        unitId: deathSave.id,
+        ability: deathSave.pendingDeathSave?.ability ?? null,
+      },
+    });
+  }
+  return null;
+};
+
 /**
  * Ожидающая/разрешающаяся Карта Бога. Вынесено отдельно: во время окна
  * «в момент смерти» уже разыгранная карта должна получить выбор цели или
@@ -366,6 +395,10 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     (!state.pendingGodCard || stage.role === 'god') &&
     state.godStack.length === 0
   ) {
+    // «Огненный Дождь» в окне атаки может открыть спасение другой миниатюры.
+    // Движок блокирует продолжение исходной атаки до выбора её владельца.
+    const save = deathSavePrompt(state);
+    if (save) return save;
     const attacker = state.units.find(unit => unit.id === stage.attackerId);
     const target = state.units.find(unit => unit.id === stage.targetId);
     const defenderOwns =
@@ -510,6 +543,10 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
 
   const areaTarget = state.pendingAreaTargets[0];
   if (areaTarget) {
+    // Карта из окна «Перед получением урона» должна выбрать цель до
+    // продолжения атаки по площади, иначе её урон остаётся заблокирован.
+    const response = godCardPromptFor(state);
+    if (response) return response;
     const target = state.units.find(unit => unit.id === areaTarget.targetId);
     return makePrompt(state, {
       kind: 'areaTarget',
@@ -1041,31 +1078,8 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     });
   }
 
-  const deathSave = state.units.find(unit => unit.pendingDeathSave && !unit.dead);
-  if (deathSave) {
-    // Не предлагаем недоступные варианты: иначе бот выбирает «Не-Жизнь»
-    // без карты или «Сыворотку» без жетона, окно не закрывается и партия
-    // зависает на повторяющемся вводе.
-    return makePrompt(state, {
-      kind: 'deathSave',
-      player: deathSave.player,
-      title: `«${deathSave.name}»: спасение от смерти`,
-      required: true,
-      options: [
-        ...(canPlayUnlife(state, deathSave)
-          ? [{ id: 'unlife', label: 'Разыграть «Не-Жизнь»' }]
-          : []),
-        ...(canUseImprovedSerum(deathSave)
-          ? [{ id: 'serum', label: 'Сбросить «Усиленную Сыворотку»' }]
-          : []),
-        { id: 'death', label: 'Принять смерть' },
-      ],
-      payload: {
-        unitId: deathSave.id,
-        ability: deathSave.pendingDeathSave?.ability ?? null,
-      },
-    });
-  }
+  const save = deathSavePrompt(state);
+  if (save) return save;
 
   const reactionPending = state.activation?.humanReactionPending;
   const reactionTargetId = state.activation?.selectedTargetId;

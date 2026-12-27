@@ -5,17 +5,9 @@ import type {
   UnitAbilityInfo,
 } from '../types/game';
 import type { EffectDefinition } from '../types/effects';
-import { unitProperties } from './effects';
+import { normalizeKeyword as normalize, unitProperties } from './effects';
 import { unitDistance, unitsAdjacent } from './footprint';
 import { hexKey, hexsonDistance, hexsonOf } from './hex';
-
-const normalize = (value: string): string =>
-  value
-    .toUpperCase()
-    .replace(/Ё/g, 'Е')
-    .replace(/[—–-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 
 /** Несёт ли миниатюра артефакт сценария (с учётом «Вместительного»). */
 export const hasScenarioArtifact = (

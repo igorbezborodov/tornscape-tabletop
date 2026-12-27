@@ -32,20 +32,17 @@ export const coverHexsons = (
   terrain: Map<string, { type: TerrainType }>,
   hexsonCenters: Set<string>,
 ): Set<string> => {
-  const result = new Set<string>();
-  for (const key of hexsonCenters) {
+  // Проверяем только клетки укрывающего ландшафта, включая края Гексонов.
+  const covered = new Set<string>();
+  for (const [key, data] of terrain) {
+    if (!isCoverTerrain(data.type)) continue;
     const [q, r] = key.split(',').map(Number);
-    const center = { q, r };
-    // Гексон считается Укрывающим, если Укрытие занимает любой его Гекс.
-    // Объёмный Ландшафт всегда занимает целый Гексон, поэтому опираться
-    // только на центральный Гекс нельзя: центр может оказаться пустым.
-    const hasCoverHex = hexesOfHexson(center).some(hex => {
-      const data = terrain.get(hexKey(hex));
-      return data ? isCoverTerrain(data.type) : false;
-    });
-    if (hasCoverHex) result.add(key);
+    for (const cell of hexesOfHexson({ q, r })) {
+      const center = hexKey(cell);
+      if (hexsonCenters.has(center)) covered.add(center);
+    }
   }
-  return result;
+  return new Set([...hexsonCenters].filter(key => covered.has(key)));
 };
 
 /**
@@ -142,15 +139,16 @@ const blindedByOwnCover = (
   hexsonCenters: Set<string>,
   coverHexKeys: Set<string>,
 ): boolean => {
-  if (observer.size === 'huge') return false;
+  if (observer.size === 'huge' || !covers.size) return false;
   const observerFootprint = unitFootprint(observer, hexsonCenters);
   const observerCenter = hexsonOf(observer.position, hexsonCenters);
   const otherCenter = hexsonOf(other.position, hexsonCenters);
   const observerNeighbourHexes = new Set(
-    unitFootprint(observer, hexsonCenters).hexes.flatMap(hex =>
+    observerFootprint.hexes.flatMap(hex =>
       [hex, ...hexNeighbors(hex)].map(hexKey),
     ),
   );
+  if (![...observerNeighbourHexes].some(key => coverHexKeys.has(key))) return false;
   const observerCovers = [...covers].filter(coverKey => {
     const [q, r] = coverKey.split(',').map(Number);
     return hexesOfHexson({ q, r }).some(

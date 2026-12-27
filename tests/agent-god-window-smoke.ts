@@ -154,3 +154,24 @@ if (useGameStore.getState().godReactionWindow) {
   throw new Error('Окно Карт Богов не закрылось после карты бота');
 }
 console.log('agent-god-window-smoke: ok');
+
+// В очереди остаётся цель атаки по площади, пока разыгрывается ответ.
+const area = { attackerId: p1.id, targetId: p2.id, targetName: p2.name,
+  areaLabel: 'Атака по площади', attackDice: [], defenseDice: [] } as typeof base.pendingAreaTargets[number];
+const waiting = { ...base, pendingAreaTargets: [area] };
+const response = promptFor({ ...waiting, pendingGodCard: lightning, pendingGodCardPlayer: 'player1' });
+if (response?.kind !== 'godCard' || response.player !== 'player1' ||
+    promptFor(waiting)?.kind !== 'areaTarget') throw new Error('Потерян приоритет карты перед уроном по площади');
+
+const interrupted = {
+  ...base, pendingAttackStage: { attackerId: p1.id, targetId: p2.id, phase: 'attackerReroll',
+    attackDice: [], defenseDice: [] } as NonNullable<typeof base.pendingAttackStage>,
+  units: [...base.units, { ...p2, id: 'bystander', hp: 0, dead: false,
+    pendingDeathSave: { ability: 'zombie' as const, roll: [] } }],
+};
+const rescue = promptFor(interrupted);
+if (rescue?.kind !== 'deathSave' || rescue.player !== 'player2' ||
+    rescue.payload?.unitId !== 'bystander' ||
+    promptFor({ ...interrupted, units: base.units })?.kind !== 'attackStage') {
+  throw new Error('Потеряно окно спасения во время атаки');
+}

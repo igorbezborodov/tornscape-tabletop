@@ -3,6 +3,7 @@
  * Порталы. План пересчитывается из состояния, поэтому не теряется между
  * решениями и не требует отдельного хранилища.
  */
+import { rearSupport } from './support';
 import { hexDistance, hexsonOf } from '../lib/hex';
 import type { GameState } from '../store/gameStore';
 import type { HexCoord, PlayerId, Unit } from '../types/game';
@@ -30,7 +31,7 @@ export const portalAssignments = (
     .filter(marker => marker.isPortal)
     .map(marker => marker.position);
   if (portals.length === 0 || maxCampers <= 0) return [];
-  const own = state.units.filter(unit => unit.player === player && alive(unit));
+  const own = state.units.filter(unit => unit.player === player && alive(unit) && !unit.isItem);
   if (own.length === 0) return [];
   const enemies = state.units.filter(
     unit => unit.player !== player && alive(unit),
@@ -58,7 +59,7 @@ export const portalAssignments = (
       .filter(unit => !usedUnits.has(unit.id))
       .sort(
         (a, b) =>
-          hexDistance(
+          3 * (Number(rearSupport(a)) - Number(rearSupport(b))) + hexDistance(
             hexsonOf(a.position, state.hexsonCenters),
             portal,
           ) -

@@ -332,6 +332,7 @@ export const unitDistance = (
   b: Unit,
   hexsonCenters: Set<string>,
 ): number => {
+  if (a.size === 'infantry' && b.size === 'infantry') return hexDistance(a.position, b.position);
   const fa = unitFootprint(a, hexsonCenters);
   const fb = unitFootprint(b, hexsonCenters);
   if (isHexsonMover(a.size) || isHexsonMover(b.size)) {
@@ -373,6 +374,7 @@ export const unitsAdjacent = (
   b: Unit,
   hexsonCenters: Set<string>,
 ): boolean =>
+  a.size === 'infantry' && b.size === 'infantry' ? hexDistance(a.position, b.position) <= 1 :
   minHexDistanceBetween(
     unitFootprint(a, hexsonCenters),
     unitFootprint(b, hexsonCenters),
