@@ -107,6 +107,30 @@ if (
   throw new Error('Одинаковый сид дал разные результаты партии');
 }
 
+// Десять последовательных защит с одинаковым id окна не являются циклом.
+useGameStore.getState().startGameWithRosters(roster('left'),
+  Array.from({ length: 10 }, (_, i) => unit('target-' + i, 'Цель ' + i, i === 0)),
+  { scenario: 'meetingEngagement', hazard: 'none' });
+const areaUnits = useGameStore.getState().units;
+const attacker = areaUnits.find(u => u.player === 'player1')!;
+const targets = areaUnits.filter(u => u.player === 'player2');
+useGameStore.setState({
+  phase: 'activation',
+  pendingAreaTargets: targets.map(target => ({
+    attackerId: attacker.id, attackerName: attacker.name,
+    targetId: target.id, targetName: target.name,
+    tileName: 'Залп', areaLabel: 'Атака по Площади', attackKind: 'ranged',
+    ctx: { action: { ...melee, kind: 'rangedAttack' }, kind: 'ranged' }, attackDice: [], defenseDice: [],
+  })),
+});
+const areaRunner = new AgentRunner({
+  controllers: { player1: controller(1), player2: controller(2) }, intervalMs: 0,
+});
+const areaResult = areaRunner.run(targets.length);
+if (targets.length !== 10 || areaResult.reason === 'stuck' || useGameStore.getState().pendingAreaTargets.length) {
+  throw new Error('Не обработана очередь из десяти целей площадной атаки');
+}
+
 console.log(
   `OK: бот-против-бота, ${first.result.steps} шагов, счёт ${first.state.score?.player1}:${first.state.score?.player2}`,
 );

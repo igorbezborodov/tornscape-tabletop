@@ -1112,7 +1112,11 @@ export class AgentRunner {
         continue;
       }
       const nextPrompt = promptFor(useGameStore.getState());
-      if (lastPrompt && nextPrompt && lastPrompt.id === nextPrompt.id) {
+      // У нескольких целей одной стороны одинаковый id окна. Уменьшение
+      // очереди подтверждает прогресс даже при длинной атаке по площади.
+      const areaProgress = lastPrompt?.kind === 'areaTarget' &&
+        afterDecision.pendingAreaTargets.length < state.pendingAreaTargets.length;
+      if (lastPrompt && nextPrompt && lastPrompt.id === nextPrompt.id && !areaProgress) {
         samePromptCount += 1;
         if (samePromptCount >= 8) {
           return {
