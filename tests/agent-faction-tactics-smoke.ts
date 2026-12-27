@@ -117,3 +117,40 @@ const single = { ...threatened, units: threatened.units.slice(0, 2) };
 assert.ok(priority(threatened) > priority(single), 'Учитывать вторую атаку на командира');
 assert.equal(priority({ ...threatened, units: [...single.units,
   { ...threatened.units[2]!, activated: true }] }), priority(single));
+
+const node = state([{ ...ally!, faction: 'engeln', position: b, points: 15 },
+  { ...foe!, position: a, points: 10, attackTiles: [] }]);
+node.scenario = 'source';
+node.scenarioMarkers = [{ kind: 'common', id: 'node', owner: null, position: a, carrierUnitId: null }];
+assert.ok(move(node, a.q, a.r) > move(node, b.q, b.r), 'Занять узел при перевесе по очкам');
+const outmatched = { ...node, units: [{ ...node.units[0]!, points: 5 }, node.units[1]!] };
+assert.equal(move(outmatched, a.q, a.r), 0, 'Не считать меньшую стоимость захватом');
+
+const backup = state([{ ...courier, id: 'backup', position: a, runMovement: 4 },
+  { ...courier, id: 'front', position: a, runMovement: 8, activated: true }]);
+backup.scenario = 'breakthrough';
+backup.deploymentZones = [{ id: 'east', player: 'player2', hexsons: [b] }];
+const runScore = (turn: number) => factionTactics({ ...backup, turn }, prompt,
+  { type: 'selectAction', actionId: 'run' });
+assert.equal(runScore(2), 0);
+assert.ok(runScore(5) > 0, 'Подстраховать уже активированного передового бойца');
+backup.units[1]!.position = b;
+assert.equal(runScore(5), 0, 'Зона уже занята');
+
+const well = state([{ ...ally!, faction: 'engeln', position: b, carriedCrystals: 1 }]);
+well.scenario = 'etherWells';
+well.scenarioMarkers = [{ kind: 'common', id: 'well', isWell: true, owner: null, position: a, carrierUnitId: null }];
+assert.ok(move(well, a.q, a.r) > move(well, b.q, b.r));
+well.units[0]!.carriedCrystals = 0;
+assert.equal(move(well, a.q, a.r), 0);
+
+const mortar = { ...foe!, faction: 'castilla', isLeader: true, position: at(9),
+  attackTiles: foe!.attackTiles.map(t => t.kind === 'rangedAttack' ? { ...t, area: 'region' as const } : t) };
+const archer = { ...foe!, player: 'player1' as const, id: 'archer', position: at(6), faction: 'engeln' };
+const counterFire = state([archer, mortar]);
+counterFire.terrain = new Map();
+counterFire.activation!.selectedActionId = archer.attackTiles.find(t => t.kind === 'rangedAttack')!.id;
+const gunScore = () => factionTactics(counterFire, prompt, { type: 'selectAttackTarget', targetId: mortar.id });
+assert.ok(gunScore() > 0, 'Учитывать шанс подавить орудие до выстрела');
+mortar.activated = true;
+assert.equal(gunScore(), 0);

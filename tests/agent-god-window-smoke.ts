@@ -175,3 +175,22 @@ if (rescue?.kind !== 'deathSave' || rescue.player !== 'player2' ||
     promptFor({ ...interrupted, units: base.units })?.kind !== 'attackStage') {
   throw new Error('Потеряно окно спасения во время атаки');
 }
+
+// Вложенный розыгрыш Карты Бога не должен заново запускать движение,
+// вызвавшее Свободную Атаку. Проверяем и обычный выход, и Портал.
+for (const stage of ['move', 'portalMove']) {
+  const request = { id: 'ether', kind: 'hex' as const, title: 'Выход',
+    options: [{ id: 'stay', label: 'Остаться' }],
+    payload: { purpose: 'ethereal', stage, unitId: p1.id, provokeFreeAttacks: true } };
+  const board = { ...base, selectionStack: [request] };
+  const card = promptFor({ ...board, pendingGodCard: lightning, pendingGodCardPlayer: 'player2' });
+  if (card?.kind !== 'godCard' || card.player !== 'player2' || promptFor(board)?.kind !== 'selection') {
+    throw new Error('Потерян приоритет карты при эфирном перемещении');
+  }
+  useGameStore.setState({ selectionStack: [request],
+    pendingFreeAttackPlan: { kind: 'ethereal' } as NonNullable<typeof base.pendingFreeAttackPlan> });
+  useGameStore.getState().chooseEtherealOption('stay');
+  if (useGameStore.getState().selectionStack.at(-1) !== request) {
+    throw new Error('Повторный выбор отменил уже объявленную Свободную Атаку');
+  }
+}

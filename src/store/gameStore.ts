@@ -38566,6 +38566,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     };
 
     if (payload.stage === 'move' || payload.stage === 'portalMove') {
+      // Пока идёт свободная атака, исходный выбор остаётся в стеке.
+      // Повторный клик не должен создавать вторую очередь или менять цель.
+      if (state.pendingFreeAttackPlan?.kind === 'ethereal' ||
+          state.pendingFreeAttackSequence?.plan.kind === 'ethereal') return;
       if (optionId === 'stay') {
         addLogs([
           {
