@@ -80,3 +80,21 @@ assert.ok(move(field({ ...soldier, faction: 'krigmark' }, { ...enemy, stateMarke
 assert.ok(move(field({ ...allyGun, faction: 'keld' }, { ...victim, attackTiles: [] }), 6) > 0);
 const cannon = { ...allyGun, faction: 'castilla', attackTiles: [{ ...shot, area: 'region' as const }] };
 assert.ok(move(field(cannon, enemy), 9) < 0);
+
+const engelnLeader = { ...chief, faction: 'engeln', hp: 4 };
+const castillaGun = { ...victim, isLeader: true, faction: 'castilla', attackTiles: [{ ...shot, area: 'region' as const }] };
+const exposedLeader = field(engelnLeader, castillaGun);
+assert.ok(move(exposedLeader, 8) < move(exposedLeader, 9), 'Лидер не подставляется под свободную мортиру');
+assert.equal(move(field(engelnLeader, { ...castillaGun, activated: true }), 8), 0);
+assert.ok(fire(field({ ...allyGun, faction: 'engeln', isLeader: true }, castillaGun)) > 0);
+assert.equal(fire(field({ ...allyGun, faction: 'engeln', isLeader: true }, { ...castillaGun, activated: true })), 0);
+assert.ok(move(field({ ...soldier, id: 'escort', faction: 'engeln' }, engelnLeader, castillaGun), 8) < 0);
+assert.ok(activate(field({ ...engelnLeader, hp: 1 }, castillaGun)) > 0);
+assert.equal(activate(field({ ...engelnLeader, hp: 1 }, { ...castillaGun, activated: true })), 0);
+assert.equal(move(field(engelnLeader, { ...soldier, id: 'protector', position: at(9) }, castillaGun), 8), 0);
+const interceptor = { ...soldier, id: 'interceptor', faction: 'engeln', hp: 12 };
+const rearLeader = { ...engelnLeader, position: at(4) };
+const secondGun = { ...castillaGun, id: 'second-mortar', isLeader: false, position: at(13) };
+assert.ok(move(field(interceptor, rearLeader, castillaGun), 9) > 0);
+assert.equal(move(field(interceptor, rearLeader, castillaGun, secondGun), 9), 0,
+  'Не дублировать поощрение перехвата под второй свободной мортирой');

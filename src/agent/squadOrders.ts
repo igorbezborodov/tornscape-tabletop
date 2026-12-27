@@ -97,6 +97,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   if (!enemies.length) return 0;
   const enemyFaction = s.units.find(u => u.player !== player && u.isLeader)?.faction;
   const protect = faction === 'galiath' || (faction === 'engeln' && enemyFaction === 'chasm');
+  const vsCastilla = faction === 'engeln' && enemyFaction === 'castilla';
   const commander = leader && active(leader) ? leader : undefined;
   if (id) {
     const foe = enemies.find(u => u.id === id);
@@ -105,6 +106,11 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     const { kill, dealt } = forecast(attackLaw(s, actor, foe, tile), foe.hp);
     if (!dealt) return 0;
     let score = regroupTarget(s, player) === foe ? 2 + 3 * kill : 0;
+    // Если залп ещё возможен, добивание наездника спасает и соседей цели.
+    if (vsCastilla && !foe.activated && artillery(foe) && commander) {
+      const threat = forecast(replyLaw(s, foe, commander), commander.hp);
+      score += kill * Math.min(5, 1 + threat.dealt + 4 * threat.kill);
+    }
     if (protect && commander && !foe.activated) {
       const threat = forecast(replyLaw(s, foe, commander), commander.hp);
       score += Math.min(5, (threat.dealt + 5 * threat.kill) * kill);
@@ -114,6 +120,9 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     return score;
   }
   if (begin) {
+    if (vsCastilla && actor === commander && enemies.some(e => !e.activated && artillery(e))) {
+      return 8 * keyThreat(s, actor, enemies).risk;
+    }
     if (!protect || actor !== commander) return 0;
     return 10 * keyThreat(s, actor, enemies).risk;
   }
@@ -125,6 +134,31 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const others = allies.filter(u => u !== actor);
   const near = (u: Unit) => gap(s, moved, u);
   let score = 0;
+  if (vsCastilla && commander) {
+    // Не посылаем лидера в одиночку под перекрёстный огонь. Штурмовая
+    // группа может связать одно орудие, оставив второе свободным.
+    const batteries = enemies.filter(e => !e.activated && artillery(e) &&
+      !others.some(u => gap(s, u, e) === 1));
+    if (batteries.length) {
+      const engaged = melee(actor) && batteries.some(gun => near(gun) === 1);
+      const exposed = batteries.filter(gun => near(gun) > 1 &&
+        forecast(replyLaw(s, gun, moved), moved.hp).dealt > 0);
+      if (actor === commander && exposed.length) {
+        const covered = others.some(u => melee(u) && near(u) <= 3 &&
+          exposed.some(gun => gap(s, u, gun) < near(gun)));
+        if (!covered) score -= Math.min(6, exposed.length * 3);
+      } else if (actor !== commander && engaged) {
+        // Базовая тактика уже поощряет контакт. Дополнительный бонус
+        // оправдан, если после перехвата не остаётся свободной батареи.
+        if (batteries.every(gun => near(gun) === 1)) {
+          const danger = positionRisk(s, player, moved, to);
+          if (danger.lethal < 0.4 && danger.attackers <= 2) score += 2;
+        }
+      } else if (actor !== commander && near(commander) === 1 && exposed.length) {
+        score -= 2;
+      }
+    }
+  }
   if (protect && commander) {
     const { risk, attacker } = keyThreat(s, actor === commander ? moved : commander, enemies);
     if (actor === commander) {
