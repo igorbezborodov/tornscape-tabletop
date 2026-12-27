@@ -853,4 +853,25 @@ const manualLeader = await autoBuildRoster({
 if (manualLeader.problems.length || manualLeader.selection.units[0]?.slug !== 'golem' ||
     manualLeader.selection.heroSlug !== 'hero-dark') throw new Error('Нарушен ручной состав с лидером');
 
+// Фиксируем шасси вручную, чтобы проверить именно предельный добор.
+const technicians = async (quantity: number, price: number, fixed = 0) => {
+  const chassis = { ...template, points: price, limit: 4, keywords: ['Машина'] };
+  const technician = { ...engineer, points: 10, limit: 4 };
+  const result = await autoBuildRoster({
+    mode: 'fill', formatPoints: 90 + quantity * price + 40,
+    catalog: { ...catalog, loadHero: async () => ({
+      ...darkDetail, units: [{ ...chassis, limit: quantity }, technician], equipment: [], companions: [],
+    }) },
+    base: { ...dark.selection, equipment: [], companions: [],
+      units: [{ ...chassis, quantity }, ...(fixed ? [{ ...technician, quantity: fixed }] : [])] },
+  });
+  if (result.problems.length) throw new Error(result.problems.join(', '));
+  return result.selection.units.find(u => u.slug === technician.slug)?.quantity ?? 0;
+};
+if (await technicians(1, 10) !== 0 || await technicians(1, 90) !== 1 ||
+    await technicians(2, 30) !== 1 || await technicians(2, 40) !== 2 ||
+    await technicians(4, 15) !== 2 || await technicians(1, 30, 2) !== 2) {
+  throw new Error('Неверный лимит ремонтников по числу или стоимости Машин');
+}
+
 console.log('OK: автоподбор ростера и частичные ограничения');

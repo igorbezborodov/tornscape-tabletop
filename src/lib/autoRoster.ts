@@ -148,21 +148,43 @@ const campItem = (unit: SquadCard): boolean =>
 const repairsMachines = (card?: SquadCard | RosterHeroCard | null) =>
   card?.actions?.some(action => /РЕМОНТ МАШИН/i.test(action.name)) ?? false;
 
-const hasMachine = (s: RosterSelection) => {
-  const machine = (card?: SquadCard | RosterHeroCard | null) =>
-    card?.keywords?.some(keyword => keyword.toUpperCase() === 'МАШИНА');
-  const target = (card: SquadCard) => !campItem(card) && machine(card);
-  return machine(s.heroCard) || s.units.some(target) || s.companions.some(target);
-};
-
-// Ручные покупки сохраняем по отдельности для отряда и спутников.
-// Проверка относится только к подбору, а не к легальности ростера.
+// На три лёгкие машины достаточно одного специалиста. Ещё один
+// оправдан при 80 очках техники, но не ради единственной дорогой цели.
 const repairSupported = (s: RosterSelection, locked?: RosterSelection): boolean => {
-  type Picks = RosterSelection['units'] | RosterSelection['companions'];
-  const added = (cards: Picks, fixed?: Picks) => cards.some(card =>
-    repairsMachines(card) && card.quantity > (fixed?.find(x => x.slug === card.slug)?.quantity ?? 0));
-  return (!(repairsMachines(s.heroCard) && s.heroSlug !== locked?.heroSlug) &&
-    !added(s.units, locked?.units) && !added(s.companions, locked?.companions)) || hasMachine(s);
+  const leader = repairsMachines(s.heroCard);
+  if (!leader && !s.units.some(repairsMachines) && !s.companions.some(repairsMachines)) return true;
+
+  let machines = 0;
+  let value = 0;
+  let repairers = 0;
+  let hired = 0;
+  let added = false;
+  const include = (machine: boolean, repair: boolean, points: number, quantity: number,
+    fixed: number, hero = false) => {
+    if (machine) {
+      machines += quantity;
+      value += points * quantity;
+    }
+    if (!repair) return;
+    repairers += quantity;
+    // Автоматон и лидер полезны и сами по себе. Учитываем их ремонт
+    // при расчёте мест, но не списываем всю цену в расходы поддержки.
+    if (!machine && !hero) hired += points * quantity;
+    if (quantity > fixed) added = true;
+  };
+  const machine = (card?: SquadCard | RosterHeroCard | null) =>
+    card?.keywords?.some(keyword => keyword.toUpperCase() === 'МАШИНА') ?? false;
+  include(machine(s.heroCard), leader, s.heroPoints, 1, locked?.heroSlug === s.heroSlug ? 1 : 0, true);
+  for (const group of ['units', 'companions'] as const) {
+    for (const card of s[group]) {
+      if (campItem(card)) continue;
+      const fixed = locked?.[group].find(x => x.slug === card.slug)?.quantity ?? 0;
+      include(machine(card), repairsMachines(card), card.points, card.quantity, fixed);
+    }
+  }
+  if (!added) return true;
+  const slots = Math.min(machines, Math.max(Math.ceil(machines / 3), 1 + Math.floor(value / 80)));
+  return repairers <= slots && hired <= Math.max(5, value / 2);
 };
 
 const unitRole = (
@@ -763,7 +785,8 @@ const unitFinalists = (
       state,
       missing: missingBearers(state),
       unsupported: !repairSupported(state, locked),
-      machine: needsMachine && hasMachine(state),
+      machine: needsMachine && [...state.units, ...state.companions].some(card =>
+        !campItem(card) && card.keywords?.some(k => k.toUpperCase() === 'МАШИНА')),
       score: selectionScore(state, options),
       tie: seededTieBreak(key, options.seed),
     })).sort((a, b) =>
