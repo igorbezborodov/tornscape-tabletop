@@ -145,6 +145,26 @@ type SquadCard = RosterUnitOption | RosterCompanionOption;
 const campItem = (unit: SquadCard): boolean =>
   Boolean(unit.abilities?.some(ability => /ПОХОДНОЕ СНАРЯЖЕНИЕ/i.test(ability.name)));
 
+const repairsMachines = (card?: SquadCard | RosterHeroCard | null) =>
+  card?.actions?.some(action => /РЕМОНТ МАШИН/i.test(action.name)) ?? false;
+
+const hasMachine = (s: RosterSelection) => {
+  const machine = (card?: SquadCard | RosterHeroCard | null) =>
+    card?.keywords?.some(keyword => keyword.toUpperCase() === 'МАШИНА');
+  const target = (card: SquadCard) => !campItem(card) && machine(card);
+  return machine(s.heroCard) || s.units.some(target) || s.companions.some(target);
+};
+
+// Ручные покупки сохраняем по отдельности для отряда и спутников.
+// Проверка относится только к подбору, а не к легальности ростера.
+const repairSupported = (s: RosterSelection, locked?: RosterSelection): boolean => {
+  type Picks = RosterSelection['units'] | RosterSelection['companions'];
+  const added = (cards: Picks, fixed?: Picks) => cards.some(card =>
+    repairsMachines(card) && card.quantity > (fixed?.find(x => x.slug === card.slug)?.quantity ?? 0));
+  return (!(repairsMachines(s.heroCard) && s.heroSlug !== locked?.heroSlug) &&
+    !added(s.units, locked?.units) && !added(s.companions, locked?.companions)) || hasMachine(s);
+};
+
 const unitRole = (
   unit: RosterUnitOption | RosterCompanionOption,
 ): 'melee' | 'ranged' | 'support' | 'durable' => {
@@ -716,6 +736,9 @@ const unitFinalists = (
       (sum, item) => sum + Math.max(0, item.quantity - eligibleBearersFor(state, item).length),
       0,
     );
+  const locked = options.base;
+  const needsMachine = repairsMachines(selection.heroCard) ||
+    selection.units.some(repairsMachines) || selection.companions.some(repairsMachines);
   let beam: RosterSelection[] = [selection];
   // Сравниваем и менее дорогие отряды, оставляющие очки на снаряжение.
   const finalists = [selection];
@@ -739,13 +762,17 @@ const unitFinalists = (
       key,
       state,
       missing: missingBearers(state),
+      unsupported: !repairSupported(state, locked),
+      machine: needsMachine && hasMachine(state),
       score: selectionScore(state, options),
       tie: seededTieBreak(key, options.seed),
     })).sort((a, b) =>
-      a.missing - b.missing || b.score - a.score || a.tie - b.tie || a.key.localeCompare(b.key),
+      a.missing - b.missing || Number(a.unsupported) - Number(b.unsupported) ||
+      Number(b.machine) - Number(a.machine) || b.score - a.score || a.tie - b.tie || a.key.localeCompare(b.key),
     ).slice(0, 48);
     beam = ranked.map(entry => entry.state);
-    for (const entry of ranked.slice(0, 4)) finalists.push(entry.state);
+    // Промежуточный отряд может получить Машину на следующем шаге.
+    for (const entry of ranked.filter(x => !x.unsupported).slice(0, 4)) finalists.push(entry.state);
   }
 
   const complete = finalists
@@ -760,14 +787,14 @@ const unitFinalists = (
     for (const u of best.state.units) {
       if (u.quantity <= (selection.units.find(m => m.slug === u.slug)?.quantity ?? 0)) continue;
       const state = removeUnit(best.state, u.slug);
-      if (!state.units.some(m => !campItem(m)) || seen.has(signature(state)) ||
+      if (!repairSupported(state, locked) || !state.units.some(m => !campItem(m)) || seen.has(signature(state)) ||
           state.companions.length !== best.state.companions.length ||
           state.companions.some((c, i) => c.quantity !== best.state.companions[i]?.quantity)) continue;
       seen.add(signature(state));
       complete.push({state, missing: missingBearers(state), score: selectionScore(state, options)});
     }
   }
-  if (!complete.length) return [selection];
+  if (!complete.length) return repairSupported(selection, locked) ? [selection] : [];
   return complete.map(entry => entry.state);
 };
 
@@ -975,6 +1002,7 @@ const refineSupport = (
   let best = squad;
   let bestValue = rosterStrengthScore(squad, options);
   const compare = (candidate: RosterSelection) => {
+    if (!repairSupported(candidate, locked)) return;
     const equipped = fillEquipment(candidate, detail, options.priors);
     if (selectionProblems(equipped).length) return;
     if (locked?.equipment.some(item => item.bearers.some(b =>
@@ -1190,7 +1218,7 @@ export const autoBuildRoster = async (
             .map(c => addCompanion(current.selection, c)),
         ];
         for (const squad of extras) {
-          if (selectionPoints(squad) <= selectionPoints(current.selection)) continue;
+          if (!repairSupported(squad, base) || selectionPoints(squad) <= selectionPoints(current.selection)) continue;
           const selection = fillEquipment(squad, chosen.detail, options.priors);
           const problems = selectionProblems(selection);
           const score = selectionScore(selection, fillOptions);

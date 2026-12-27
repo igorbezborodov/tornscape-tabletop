@@ -797,4 +797,60 @@ const repairValue = (machine: boolean) => {
 };
 if (repairValue(true) <= repairValue(false)) throw new Error('Не учтены цели для ремонта спутником');
 
+const tool = { ...action('repair', 'action', 0), name: 'Ремонт машин' };
+const engineer = { ...template, slug: 'engineer', actions: [...template.actions, tool], points: 30 };
+const repairCatalog = (machine: boolean): AutoRosterCatalog => ({
+  ...catalog,
+  loadHero: async () => ({
+    ...darkDetail, equipment: [],
+    units: [{ ...template, limit: 1, keywords: machine ? ['Машина'] : [] }, engineer],
+    companions: [{ ...mechanic, actions: [tool] }],
+  }),
+});
+for (const mode of ['auto', 'fill'] as const) {
+  for (const machine of [false, true]) {
+    const { selection, problems } = await autoBuildRoster({
+      mode, formatPoints: 220, catalog: repairCatalog(machine), heroSlug: 'hero-dark',
+      base: mode === 'fill' ? darkBase : undefined,
+    });
+    const hasEngineer = selection.units.some(u => u.slug === engineer.slug);
+    if (problems.length || hasEngineer !== machine || (!machine && selection.companions.length)) {
+      throw new Error('Подбор ремонтника без учёта техники в режиме ' + mode);
+    }
+  }
+}
+const fixedEngineer = await autoBuildRoster({
+  mode: 'fill', catalog: repairCatalog(false), formatPoints: 220,
+  base: { ...dark.selection, equipment: [], companions: [], units: [{ ...engineer, quantity: 1 }] },
+});
+if (fixedEngineer.problems.length || fixedEngineer.selection.companions.length ||
+    fixedEngineer.selection.units.find(u => u.slug === engineer.slug)?.quantity !== 1) {
+  throw new Error('Нельзя снимать или дублировать ручного ремонтника без Машины');
+}
+
+// У лидера тоже может быть ремонт. При ручном выборе его оставляем,
+// при автоматическом даём ему Машину, даже если стрелок оценён выше.
+const repairLeader: AutoRosterCatalog = {
+  ...catalog,
+  loadHero: async () => ({
+    ...darkDetail, hero: { ...darkDetail.hero, actions: [tool] },
+    equipment: [], companions: [], units: [
+      { ...template, slug: 'tank', keywords: ['МАШИНА'], actions: [] },
+      { ...template, slug: 'golem', keywords: ['Голем'] },
+    ],
+  }),
+};
+const autoLeader = await autoBuildRoster({
+  mode: 'auto', catalog: repairLeader, heroSlug: 'hero-dark', formatPoints: 150,
+});
+if (autoLeader.problems.length || autoLeader.selection.units[0]?.slug !== 'tank') {
+  throw new Error('Лидер с ремонтом остался без Машины');
+}
+const manualLeader = await autoBuildRoster({
+  mode: 'fill', catalog: repairLeader, formatPoints: 150,
+  base: { ...autoLeader.selection, units: [{ ...template, slug: 'golem', quantity: 1, keywords: ['Голем'] }] },
+});
+if (manualLeader.problems.length || manualLeader.selection.units[0]?.slug !== 'golem' ||
+    manualLeader.selection.heroSlug !== 'hero-dark') throw new Error('Нарушен ручной состав с лидером');
+
 console.log('OK: автоподбор ростера и частичные ограничения');
