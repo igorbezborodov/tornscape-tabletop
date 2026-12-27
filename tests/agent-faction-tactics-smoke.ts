@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cardActionToTile } from '../src/lib/rosterRules';
 import { useGameStore as store, type GameState } from '../src/store/gameStore';
+import { approachDistance } from '../src/agent/approach';
 import { factionTactics } from '../src/agent/factionTactics';
 import type { AgentPrompt } from '../src/agent/types';
 import type { RosterUnitInput } from '../src/types/game';
@@ -84,3 +85,35 @@ const sniper = state([
 ]);
 sniper.terrain = new Map();
 assert.ok(move(sniper, 6) > move(sniper, 9), 'Дальнобойный командир сохраняет дистанцию');
+
+const burrow = body!.attackTiles.find(t => t.kind === 'burrow')!;
+const dive = (s: GameState) => factionTactics(s, prompt, { type: 'selectAction', actionId: burrow.id });
+const chase = state([{ ...body!, position: at(4) }, { ...foe!, position: at(16) }]);
+assert.ok(dive(chase) > 0, 'Уходить под землю, если до противника не дотянуться');
+assert.ok(dive({ ...chase, turn: 6 }) < 0, 'В последний ход выхода уже не будет');
+assert.ok(dive({ ...chase, scenarioMarkers: [{ id: 'm', kind: 'portable', owner: 'player1',
+  position: at(4), carrierUnitId: body!.id }] }) < 0, 'Не бросать переносимый маркер');
+const ready = state([{ ...body!, position: a, burrowOrigin: a, underground: true }, { ...foe!, position: b }]);
+const priority = (s: GameState) => factionTactics(s, prompt, { type: 'beginActivation', unitId: s.units[0]!.id });
+assert.ok(priority(ready) > 0, 'Выйти до ухода цели из радиуса');
+
+const courier = { ...ally!, position: a, faction: 'galiath' };
+for (const [from, to] of [[a, b], [b, a]] as const) {
+  const race = state([{ ...courier, position: from }]);
+  race.scenario = 'breakthrough';
+  race.deploymentZones = [
+    { id: 'west', player: 'player1', hexsons: [from] },
+    { id: 'east', player: 'player2', hexsons: [to] },
+  ];
+  race.terrain = new Map();
+  assert.ok(approachDistance(race, courier, from) > approachDistance(race, courier, to));
+  assert.ok(move(race, to.q, to.r) > move(race, from.q, from.r));
+}
+const general = { ...ally!, hp: 3, isLeader: true, position: at(8), faction: 'engeln' };
+const threatened = state([general, { ...foe!, position: at(12) },
+  { ...foe!, id: 'second', position: at(13) }]);
+threatened.terrain = new Map();
+const single = { ...threatened, units: threatened.units.slice(0, 2) };
+assert.ok(priority(threatened) > priority(single), 'Учитывать вторую атаку на командира');
+assert.equal(priority({ ...threatened, units: [...single.units,
+  { ...threatened.units[2]!, activated: true }] }), priority(single));

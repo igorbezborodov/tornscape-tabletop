@@ -1,9 +1,10 @@
 import { attackDistance, isHexsonMover, minHexDistanceBetween, unitFootprint } from '../lib/footprint';
-import { hexDistance, hexKey, hexsonOf, hexsonStepDistance } from '../lib/hex';
+import { hexDistance, hexKey, hexsonDistance, hexsonOf, hexsonStepDistance } from '../lib/hex';
 import { canSeeInState, MAX_TURNS, type GameState } from '../store/gameStore';
 import type { HexCoord, Unit } from '../types/game';
-import { attackLaw } from './sequence';
-import { forecast } from './odds';
+import { openingLane, approachDistance } from './approach';
+import { attackLaw, replyLaw } from './sequence';
+import { combineDamage, forecast } from './odds';
 import { positionRisk } from './tactics';
 import type { AgentCommand, AgentPrompt } from './types';
 
@@ -23,7 +24,7 @@ const emergence = (s: GameState, moved: Unit, others: Unit[]) => {
       continue;
     }
     gap = Math.min(gap, d);
-    if (!d) score += 6 + (other.hp <= 3 ? 2 : 0) + (other.isLeader ? 3 : 0);
+    if (!d) score += 12 + (other.hp <= 3 ? 2 : 0) + (other.isLeader ? 3 : 0);
     else if (attackDistance(moved, other, s.hexsonCenters, 'melee') <= 1) score += 2;
   }
   return score - Math.min(20, gap) * 0.45;
@@ -78,9 +79,45 @@ const longRange = (leader?: Unit) => leader?.attackTiles.some(
   t => !t.reaction && t.kind === 'rangedAttack' && t.range >= 3,
 );
 
+// Считаем две последовательные ответные активации, включая двух
+// стрелков или двух бойцов ближнего боя. Одного врага нельзя учесть дважды.
+const leaderDanger = (s: GameState, leader: Unit, foes: Unit[]) => {
+  const threats = foes.filter(e => !e.activated).map(enemy => {
+    const law = replyLaw(s, enemy, leader);
+    return { enemy, law, ...forecast(law, leader.hp) };
+  }).filter(t => t.dealt > 0).sort((a, b) => b.kill - a.kill || b.dealt - a.dealt);
+  let kill = threats[0]?.kill ?? 0;
+  for (let i = 0; i < threats.length; i++) {
+    for (let j = 0; j < i; j++) {
+      kill = Math.max(kill, forecast(combineDamage(threats[i]!.law, threats[j]!.law), leader.hp).kill);
+    }
+  }
+  return { kill, attacker: threats[0]?.enemy };
+};
+
+const wormPriority = (s: GameState, actor: Unit) => {
+  const surface = actor.attackTiles.find(t => t.kind === 'surface');
+  if (!surface) return 0;
+  const origin = actor.burrowOrigin ?? actor.position;
+  const enemies = s.units.filter(u => u.player !== actor.player && onBoard(u));
+  const inReach = enemies.some(e => !e.activated && unitFootprint(e, s.hexsonCenters).hexsons.some(
+    h => hexsonDistance(h, hexsonOf(origin, s.hexsonCenters)) <= surface.range));
+  return inReach ? 10 : 0;
+};
+
 export const factionTactics = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand): number => {
+  if (cmd.type === 'deployUnit') {
+    const unit = s.units.find(u => u.id === cmd.unitId);
+    if (!unit || !['blackthorn', 'engeln', 'galiath'].includes(unit.faction)) return 0;
+    return openingLane(s, { ...unit, position: cmd.hex, orientation: cmd.orientation ?? unit.orientation });
+  }
   if (cmd.type === 'beginActivation') {
     const unit = s.units.find(u => u.id === cmd.unitId);
+    if (unit?.faction === 'blackthorn' && unit.underground) return wormPriority(s, unit);
+    if (unit?.faction === 'engeln' && unit.isLeader && onBoard(unit)) {
+      const foes = s.units.filter(u => u.player !== unit.player && onBoard(u));
+      return leaderDanger(s, unit, foes).kill * 12;
+    }
     if (!unit?.isLeader || unit.faction !== 'galiath' || longRange(unit) || !onBoard(unit)) return 0;
     const shot = firingValue(s, unit, s.units.filter(u => u.player !== unit.player && onBoard(u)));
     if (!shot) return 0;
@@ -98,6 +135,16 @@ export const factionTactics = (s: GameState, prompt: AgentPrompt, cmd: AgentComm
   const friends = s.units.filter(u => u.player === actor.player && onBoard(u));
   const sprint = s.scenario === 'breakthrough' && runner(s, actor, friends);
   if (cmd.type === 'selectAction') {
+    if (faction === 'blackthorn' && actor.attackTiles.some(t => t.id === cmd.actionId && t.kind === 'burrow')) {
+      if (s.turn >= MAX_TURNS || s.scenarioMarkers.some(m => m.carrierUnitId === actor.id) ||
+        (s.scenario === 'breakthrough' && s.turn >= MAX_TURNS - 1)) return -12;
+      const targets = s.units.filter(u => u.player !== actor.player && onBoard(u));
+      if (!targets.length || targets.some(e => attackDistance(actor, e, s.hexsonCenters, 'melee') <= 1)) return -3;
+      return 6;
+    }
+    if (sprint && faction === 'galiath' && cmd.actionId === 'run') {
+      return sprint(actor) === 0 ? -6 : s.turn >= MAX_TURNS - 1 ? 14 : 8;
+    }
     return sprint && cmd.actionId === 'run' && sprint(actor) > 0 ? 5 : 0;
   }
   const [q, r] = option ? cmd.optionId.split(',').map(Number) : [];
@@ -109,6 +156,12 @@ export const factionTactics = (s: GameState, prompt: AgentPrompt, cmd: AgentComm
   const foes = others.filter(u => u.player !== actor.player);
   let score = capture(s, moved, others);
   if (sprint) score += (sprint(actor) - sprint(moved)) * (s.turn === MAX_TURNS ? 13 : 7);
+  if (sprint && faction === 'galiath' && actor.size === 'infantry') {
+    const gain = approachDistance(s, actor, actor.position) - approachDistance(s, actor, to);
+    const risk = positionRisk(s, actor.player, actor, to);
+    score += gain * (s.turn === MAX_TURNS ? 3 : 1.6) - risk.lethal * 7;
+    if (sprint(moved) === 0) score += 5;
+  }
   if (surface) return score + emergence(s, moved, others);
   if (!foes.length) return score;
 
@@ -136,6 +189,14 @@ export const factionTactics = (s: GameState, prompt: AgentPrompt, cmd: AgentComm
       score += 3;
     }
     return score;
+  }
+  if (faction === 'engeln' && leader && onBoard(leader) && !sprint) {
+    const { kill, attacker } = leaderDanger(s, actor === leader ? moved : leader, foes);
+    if (actor === leader) score -= kill * 11;
+    else if (attacker && kill > 0.1 && actor.attackTiles.some(t => t.kind === 'meleeAttack')) {
+      if (gap(moved, attacker) === 1) score += 2 + kill * 4;
+      else if (gap(moved, leader) <= 3 && gap(moved, attacker) < gap(leader, attacker)) score += kill * 3;
+    }
   }
   if (leader && onBoard(leader) && leader.hp <= 8 && !sprint) {
     const danger = nearest(leader);
