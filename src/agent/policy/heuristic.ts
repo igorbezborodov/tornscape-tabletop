@@ -1,3 +1,4 @@
+import { refinePositionChoices } from '../positionPlan';
 import { squadOrders } from '../squadOrders';
 import { factionTactics } from '../factionTactics';
 import { linkedPlan, linkedPosition, linkedPriority } from '../linkedPlan';
@@ -4032,6 +4033,7 @@ export const createHeuristicPolicy = (
         profileBonus(prompt, command, profile) +
         random() * 0.001,
     }));
+    if (difficulty === 'hard') refinePositionChoices(state, prompt, plan, scored);
     scored.sort((a, b) => b.score - a.score);
     const best = scored[0]!;
     return {

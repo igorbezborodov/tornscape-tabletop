@@ -908,3 +908,13 @@ if (batteryScore('krigmark', 2) !== batteryScore('chasm', 2) ||
     batteryScore('blackthorn', 2) <= batteryScore('chasm', 2) ||
     batteryScore('blackthorn', 2) <= batteryScore('blackthorn', 2, true) ||
     batteryScore('blackthorn', 1) !== batteryScore('chasm', 1)) throw new Error('Проверка прикрытия батареи');
+
+const mobileScore = (factionSlug: string, speed: number, hazard: 'none' | 'flame' = 'none') =>
+  rosterStrengthScore({ ...duo, factionSlug, units: [
+    { ...template, size: 'infantry', quantity: 2, moveStep: 2, moveRun: speed,
+      actions: [action('gun', 'rangedAttack', 2)] },
+  ] }, { formatPoints: 300, scenario: 'rescue', hazard });
+const speedGain = (f: string) => mobileScore(f, 6) - mobileScore(f, 3);
+if (speedGain('priory_of_hope') <= speedGain('test')) throw new Error('Подвижные стрелки Приората');
+if (mobileScore('test', 6, 'flame') - mobileScore('test', 3, 'flame') <= speedGain('test'))
+  throw new Error('Мобильность стрелков на огненной карте');

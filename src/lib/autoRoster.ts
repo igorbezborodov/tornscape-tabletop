@@ -1,3 +1,5 @@
+import { SCENARIO_LAYOUTS } from './scenarioLayouts';
+import { isHexsonMover } from './footprint';
 import {
   SPELLS_PER_ROSTER,
   addCompanion,
@@ -506,6 +508,38 @@ const squadBalance = (s: RosterSelection, options: RosterScoreOptions): number =
       u.keywords?.some(k => k.toUpperCase() === 'МАШИНА'));
     if (heavy && (repairsMachines(s.heroCard) || s.units.some(repairsMachines) ||
         s.companions.some(repairsMachines))) score += options.scenario === 'breakthrough' ? 22 : 14;
+  }
+  // Считаем роли на весь отряд, чтобы не поощрять дублирование
+  // одного профиля. Большие миниатюры перемещаются в Гексонах.
+  const layout = options.scenario && SCENARIO_LAYOUTS[options.scenario];
+  if (layout || faction === 'priory_of_hope') {
+    let fast = 0, guards = 0, guns = 0, mobileGuns = 0, blockers = 0;
+    for (const u of s.units) {
+      if (campItem(u)) continue;
+      const speed = (u.moveRun ?? u.moveStep ?? 0) * (u.size && isHexsonMover(u.size) ? 2 : 1);
+      const ranged = u.actions?.some(a => a.kind === 'rangedAttack' && a.damage);
+      if (speed >= 5) fast += u.quantity;
+      if (ranged) guns += u.quantity;
+      if (ranged && speed >= 5) mobileGuns += u.quantity;
+      if ((u.health ?? 0) >= 5 && u.actions?.some(a => a.kind === 'meleeAttack' && a.damage)) guards += u.quantity;
+      if (u.size && isHexsonMover(u.size) && speed < 5) blockers += u.quantity;
+    }
+    const race = ['breakthrough', 'rescue', 'cursedArtifact', 'ancientStones', 'sabotage', 'portals']
+      .includes(options.scenario ?? '');
+    if (layout) {
+      const narrow = layout.covers.length >= 4;
+      const open = layout.covers.length <= 2;
+      if (race || layout.zones === 'diagonal') score += 5 * Math.min(fast, 2);
+      if (narrow || options.hazard === 'quicksand') score -= 4 * Math.max(0, blockers - 2);
+      if (open) score += 4 * Math.min(guns, 2) + 2 * Math.min(guards, 2);
+      if (options.hazard === 'flame') score += 3 * Math.min(mobileGuns, 2);
+    }
+    if (faction === 'priory_of_hope') {
+      // Подвижный стрелок меняет фланг, охрана остаётся у командира.
+      score += Math.min(guards, 2) * 5 + Math.min(guns, 2) * 6 + Math.min(mobileGuns, 1) * 6;
+      score -= Math.max(0, blockers - 3) * 6;
+      if (race) score += Math.min(fast, 3) * 4;
+    }
   }
   const priors = options.priors;
   if (!priors?.unitPairs) return score;

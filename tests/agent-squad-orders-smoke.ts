@@ -1,3 +1,6 @@
+import { stableBattleOrder } from '../src/lib/battleOrder';
+import { openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
 import { regionAttackHexesForOrientation, regionAttackOrientations } from '../src/lib/footprint';
@@ -258,3 +261,31 @@ spellBoard.scenarioMarkers = [{ ...rescuer.scenarioMarkers[0]!, position: splash
 assert.ok(dustValue() < clearValue, 'Учесть пленника в Регионе Пылевого Кулака');
 spellBoard.scenarioMarkers[0]!.position = at(2);
 assert.equal(dustValue(), clearValue);
+
+const first = roster('guardsman_musketeer');
+const ordered = [{ ...first, linkRole: 'member' as const }, first,
+  { ...first, points: 15 }, { ...roster('lindwurm_blackthorn'), isLeader: true }];
+const original = ordered.slice();
+const sortedArmy = stableBattleOrder(ordered);
+assert.deepEqual(ordered, original);
+assert.deepEqual(sortedArmy, stableBattleOrder(ordered.slice().reverse()));
+assert.ok(sortedArmy[0]?.isLeader);
+assert.equal(sortedArmy.at(-1)?.linkRole, 'member');
+
+const raceRunner = { ...soldier, canStep: true, movement: 2, position: at(3),
+  attackTiles: [{ ...shot, id: 'grab', kind: 'takeItem' as const }] };
+const raceBoard = field(raceRunner, { ...chief, id: 'chief', position: at(2) },
+  { ...enemy, isLeader: true, activated: true, position: at(16) });
+raceBoard.turn = 6;
+raceBoard.scenario = 'breakthrough';
+raceBoard.deploymentZones = [{ id: 'east', player: 'player2', hexsons: [hexsonOf(at(12), raceBoard.hexsonCenters)] }];
+assert.ok(objectiveTrade(raceBoard, raceRunner, at(12)) > 0);
+assert.equal(objectiveTrade(raceBoard, raceRunner, raceRunner.position), 0);
+assert.ok(openingValue(raceBoard, raceRunner, [at(12)]) > 0);
+assert.equal(openingValue(raceBoard, { ...raceRunner, canStep: false }, [at(12)]), 0);
+const grabScore = (vpLead: number) => {
+  const choices = ['grab', 'other'].map(actionId => ({ command: { type: 'selectAction' as const, actionId }, score: 0 }));
+  refinePositionChoices(raceBoard, prompt, { ...strategicPlanFor(raceBoard, 'player1'), vpLead }, choices);
+  return choices[0]!.score;
+};
+assert.ok(grabScore(-2) > grabScore(2));

@@ -1,3 +1,4 @@
+import { stableBattleOrder } from '../lib/battleOrder';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   API_BASE_URL,
@@ -944,9 +945,14 @@ const ArmyBuilder = ({
       }
 
       setRosters(finalRosters);
+      const botBattle = controllers.player1?.kind === 'bot' || controllers.player2?.kind === 'bot';
+      const army = (player: PlayerId) => {
+        const units = expandUnitsForBattle(finalRosters[player]);
+        return botBattle ? stableBattleOrder(units) : units;
+      };
       startGameWithRosters(
-        expandUnitsForBattle(finalRosters.player1),
-        expandUnitsForBattle(finalRosters.player2),
+        army('player1'),
+        army('player2'),
         {
           scenario,
           hazard: hazardField,
