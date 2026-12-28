@@ -1,8 +1,8 @@
-import { attackDistance, minHexDistanceBetween, unitFootprint } from '../lib/footprint';
+import { regionAttackHexesForOrientation, regionAttackOrientations, attackDistance, minHexDistanceBetween, unitFootprint } from '../lib/footprint';
 import { hexDistance, hexsonOf, hexsonStepDistance } from '../lib/hex';
-import { investigateReaches, takeItemCandidates, type GameState } from '../store/gameStore';
-import type { HexCoord, PlayerId, Unit } from '../types/game';
-import { artillery, availableAttacks, positionRisk } from './tactics';
+import { attackZone, investigateReaches, takeItemCandidates, type GameState } from '../store/gameStore';
+import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
+import { salvoRisk, artillery, availableAttacks, positionRisk } from './tactics';
 import { attackLaw, replyLaw } from './sequence';
 import { combineDamage, forecast, miss } from './odds';
 import type { AgentCommand, AgentPrompt } from './types';
@@ -244,6 +244,57 @@ const protectCarrier = (s: GameState, moved: Unit, allies: Unit[], enemies: Unit
   return best;
 };
 
+// Учитываем фактическую зону атаки, включая поворот Региона.
+// При выборе цели берём наименее опасный из доступных вариантов.
+const collateral = (
+  s: GameState, actor: Unit, target: Unit, tile: ActionTile,
+  orientation?: number, center?: HexCoord,
+) => {
+  if (!tile.area || !tile.damage || s.scenario !== 'rescue') return 0;
+  const prisoners = s.scenarioMarkers.filter(m => m.kind === 'prisoner' && (m.hp ?? 0) > 0);
+  if (!prisoners.length) return 0;
+  const cost = (origin: HexCoord, cells: HexCoord[]) => {
+    const zone = attackZone(s, tile, origin, cells);
+    let loss = 0;
+    for (const m of prisoners) {
+      if (!zone.marker(m)) continue;
+      const carrier = s.units.find(u => u.id === m.carrierUnitId);
+      loss += (tile.damage! >= m.hp! ? 18 : 8) + (carrier?.player === actor.player ? 8 : 0);
+    }
+    for (const a of s.units) {
+      if (a !== actor && active(a) && a.player === actor.player && zone.unit(a) &&
+          prisoners.some(m => m.carrierUnitId === a.id || hexDistance(a.position, m.position) === 1)) {
+        loss += a.hp <= tile.damage! ? 10 : 4;
+      }
+    }
+    return loss;
+  };
+  if (tile.area === 'region') {
+    const rotations = orientation === undefined ? regionAttackOrientations(target, s.hexsonCenters) : [orientation];
+    return rotations.length ? Math.min(...rotations.map(i => cost(target.position,
+      regionAttackHexesForOrientation(target, i, s.hexsonCenters)))) : 0;
+  }
+  const centers = center ? [center] : unitFootprint(target, s.hexsonCenters).hexsons;
+  return centers.length ? Math.min(...centers.map(c => cost(c, []))) : 0;
+};
+
+// В Прорыве засчитывается только наибольшая глубина проникновения.
+// Не отправляем ещё одного бойца на уже занятую линию ради тех же очков.
+const breakthroughGain = (s: GameState, actor: Unit, moved: Unit, others: Unit[]) => {
+  if (s.scenario !== 'breakthrough' || s.turn < 4) return 0;
+  const zone = s.deploymentZones.find(z => z.player && z.player !== moved.player);
+  if (!zone?.hexsons.length) return 0;
+  const level = (u: Unit) => Math.max(0, 3 - Math.min(...unitFootprint(u, s.hexsonCenters).hexsons
+    .flatMap(a => zone.hexsons.map(b => hexsonStepDistance(a, b)))));
+  const held = Math.max(0, ...others.map(level));
+  const delta = Math.max(held, level(moved)) - Math.max(held, level(actor));
+  if (!delta) return 0;
+  if (delta < 0) return delta * (s.turn >= 6 ? 6 : 2);
+  const risk = positionRisk(s, moved.player, moved, moved.position).lethal;
+  const weight = s.turn >= 6 ? 8 : s.turn === 5 ? 5 : 2;
+  return delta * weight * (1 - risk) * (actor.isLeader ? 0.6 : 1);
+};
+
 const prisonerAtRisk = (s: GameState, target: Unit, damage: number) =>
   s.scenarioMarkers.some(m => m.kind === 'prisoner' && (m.hp ?? 0) > 0 && damage >= m.hp! &&
     unitFootprint(target, s.hexsonCenters).hexes.some(h => hexDistance(h, m.position) === 1));
@@ -257,13 +308,31 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const investigate = s.scenario === 'whirlwindHunter' && (cmd.type === 'selectAction' ||
     (cmd.type === 'promptOption' && prompt.payload?.purpose === 'investigateWhirlwind'));
   const rescue = s.scenario === 'rescue' && cmd.type === 'selectAction';
-  if (!step && !id && !begin && !investigate && !rescue) return 0;
+  const rotation = cmd.type === 'rotateRegionAttack' || cmd.type === 'confirmRegionAttack';
+  const aimed = s.scenario === 'rescue' && (rotation || cmd.type === 'confirmAttack');
+  if (!step && !id && !begin && !investigate && !rescue && !aimed) return 0;
   const actor = s.units.find(u => u.id === (begin ? cmd.unitId : s.activation?.unitId));
   if (!actor || actor.player !== prompt.player || !active(actor)) return 0;
   const player = actor.player;
   const leader = s.units.find(u => u.player === player && u.isLeader);
   const faction = leader?.faction ?? actor.faction;
-  if (rescue && faction === 'engeln') {
+  if (aimed) {
+    const tile = actor.attackTiles.find(t => t.id === s.activation?.selectedActionId);
+    const targetId = cmd.type === 'confirmAttack' ? cmd.targetId : s.activation?.selectedTargetId;
+    const target = s.units.find(u => u.id === targetId);
+    if (!tile || !target) return 0;
+    return -collateral(s, actor, target, tile,
+      cmd.type === 'rotateRegionAttack' ? cmd.orientation : s.activation?.regionOrientation,
+      cmd.type === 'confirmAttack' ? cmd.areaHexson : undefined);
+  }
+  if (rescue) {
+    const tile = actor.attackTiles.find(t => t.id === cmd.actionId);
+    if (tile?.area && tile.damage) {
+      const costs = s.units.filter(u => u.player !== player && active(u) &&
+        forecast(attackLaw(s, actor, u, tile), u.hp).dealt > 0).map(u => collateral(s, actor, u, tile));
+      if (costs.length && Math.min(...costs) > 0) return -Math.min(...costs);
+    }
+    if (faction !== 'engeln') return 0;
     const action = actor.attackTiles.find(t => t.id === cmd.actionId);
     if (!actor.isLeader && action?.kind === 'takeItem' && takeItemCandidates(s, actor).some(c =>
         c.kind === 'marker' && s.scenarioMarkers.some(m => m.id === c.targetId && m.kind === 'prisoner'))) return 12;
@@ -294,7 +363,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     return Math.max(0, (finish ? 6 : 2) - positionRisk(s, player, actor, actor.position).lethal * 8);
   }
   const enemies = s.units.filter(u => u.player !== player && active(u));
-  if (!enemies.length && faction !== 'engeln' && faction !== 'keld' && faction !== 'galiath') return 0;
+  if (!enemies.length && s.scenario !== 'breakthrough' && faction !== 'engeln' && faction !== 'keld' && faction !== 'galiath') return 0;
   const enemyFaction = s.units.find(u => u.player !== player && u.isLeader)?.faction;
   const priory = faction === 'priory_of_hope';
   const counterThorn = enemyFaction === 'blackthorn' && enemies.some(worm);
@@ -326,6 +395,10 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
         !prisonerAtRisk(s, e, tile.damage ?? 0) && forecast(attackLaw(s, actor, e, tile), e.hp).dealt > 0);
       score -= alternative && !foe.isLeader ? 40 : 12;
     }
+    score -= collateral(s, actor, foe, tile);
+    if (faction === 'chasm' && !foe.activated && melee(actor) &&
+        s.units.some(a => a !== actor && a.player === player && active(a) && melee(a) &&
+          gap(s, a, foe) === 1)) score += 2 + 3 * kill;
     if (faction === 'broomgar_horde' && s.units.some(u => u !== actor && active(u) &&
         u.player === player && melee(u) && gap(s, u, foe) === 1)) score += 2 + 3 * kill;
     if (rally && regroupTarget(s, player) === foe) score += 3 + kill * 3;
@@ -429,6 +502,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
           gap(s, u, attacker) < near(attacker))) score -= risk * 5;
     } else if (actor !== commander && attacker && risk >= 0.15 && melee(actor) && near(attacker) === 1) score += 2 + risk * 4;
   }
+  score += breakthroughGain(s, actor, moved, others);
   if (s.scenario === 'breakthrough' && (faction === 'galiath' || faction === 'keld')) score += escort(s, moved, allies, enemies);
   if (faction === 'engeln' && enemyFaction === 'chasm' && shooter(actor)) {
     const swarm = enemies.filter(e => !e.activated && near(e) <= 4).length;
@@ -437,6 +511,19 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const touching = enemies.filter(e => near(e) === 1);
   switch (faction) {
     case 'castilla':
+      if (commander === actor) {
+        const danger = positionRisk(s, player, moved, to);
+        if (danger.attackers) {
+          const covered = others.some(a => melee(a) && near(a) <= 3 &&
+            enemies.some(e => !e.activated && gap(s, a, e) < near(e)));
+          score -= Math.min(7, danger.threat * (covered ? 0.4 : 1) + 2 * Math.max(0, danger.attackers - 1));
+        }
+        if (enemies.some(artillery)) score -= salvoRisk(s, moved);
+      } else if (commander && melee(actor)) {
+        const { attacker, risk } = keyThreat(s, commander, enemies);
+        if (attacker && near(attacker) === 1 && !others.some(a => a !== commander &&
+            melee(a) && gap(s, a, attacker) === 1)) score += 2 + 4 * risk;
+      }
       if (commander && actor !== commander && melee(actor) && near(commander) <= 3 &&
           enemies.some(e => !e.activated && near(e) < gap(s, commander, e) && gap(s, commander, e) <= 5)) score += 3;
       if (artillery(actor)) {
@@ -445,6 +532,18 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
       } else if (melee(actor) && touching.some(e => others.some(g => artillery(g) && gap(s, e, g) <= 4))) score += 3;
       break;
     case 'chasm':
+      if (!actor.isLeader && melee(actor)) {
+        // Второй боец поддерживает контакт, первый связывает стрелка.
+        const open = enemies.filter(e => !e.activated && (shooter(e) || e.isLeader));
+        if (touching.some(e => !shooter(e) && others.some(a => melee(a) && gap(s, a, e) === 1))) score += 3;
+        else if (!touching.length && open.length) {
+          const distance = (u: Unit) => Math.min(...open.map(e => gap(s, u, e)));
+          const advance = distance(actor) - distance(moved);
+          if (advance > 0 && others.some(a => melee(a) && near(a) <= 3)) {
+            score += Math.min(3, advance) * (1 - positionRisk(s, player, moved, to).lethal);
+          }
+        }
+      }
       if (!actor.isLeader && actor.points <= 20 && touching.some(e => shooter(e) &&
           !others.some(u => gap(s, u, e) === 1))) score += 4;
       break;

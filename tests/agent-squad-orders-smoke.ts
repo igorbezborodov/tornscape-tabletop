@@ -1,3 +1,4 @@
+import { regionAttackHexesForOrientation, regionAttackOrientations } from '../src/lib/footprint';
 import { hexsonOf } from '../src/lib/hex';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -196,7 +197,7 @@ finisher.turn = 3;
 assert.equal(activate(finisher), 0);
 
 const exposed = { ...soldier, points: 40, hp: 4, defensePool: { defense: 0, agility: 0 } };
-const ambush = field(exposed, enemy, crossfire);
+const ambush = field(exposed, enemy, { ...crossfire });
 assert.ok(move(ambush, 8) < 0);
 ambush.units[2]!.activated = true;
 assert.equal(move(ambush, 8), 0);
@@ -207,3 +208,34 @@ finisher.scenarioMarkers = [{ ...rescuer.scenarioMarkers[0]!, kind: 'common', po
 assert.equal(move(finisher, 8), 0);
 finisher.scenarioMarkers[0]!.owner = 'player2';
 assert.ok(move(finisher, 8) > 0);
+
+const runner = field({ ...soldier, position: at(2) });
+runner.scenario = 'breakthrough';
+runner.deploymentZones = [{ id: 'east', player: 'player2', hexsons: [hexsonOf(at(10), runner.hexsonCenters)] }];
+runner.turn = 6;
+assert.ok(move(runner, 10) > move(runner, 2));
+runner.units.push({ ...front, position: at(10) });
+assert.equal(move(runner, 9), 0);
+
+const chasm = { ...soldier, faction: 'chasm', position: at(4) };
+const tandem = field(chasm, enemy, { ...guard, position: at(6) });
+assert.ok(move(tandem, 7) > move(tandem, 3));
+assert.ok(move(field(chasm, { ...enemy, attackTiles: soldier.attackTiles }, guard), 9) > 0);
+const captain = { ...chief, faction: 'castilla', hp: 6 };
+assert.ok(move(field(captain, enemy, crossfire), 8) <
+  move(field(captain, { ...enemy, activated: true }, { ...crossfire, activated: true }), 8));
+
+const blast = field(cannon, victim);
+blast.scenario = 'rescue';
+blast.activation!.selectedTargetId = victim.id;
+blast.activation!.selectedActionId = shot.id;
+const rotations = regionAttackOrientations(victim, blast.hexsonCenters);
+const cells = regionAttackHexesForOrientation(victim, rotations[0]!, blast.hexsonCenters);
+blast.scenarioMarkers = [{ ...rescuer.scenarioMarkers[0]!, position: cells[1]!, hp: 1 }];
+const turnGun = (orientation: number) => squadOrders(blast, prompt, { type: 'rotateRegionAttack', orientation });
+assert.ok(turnGun(rotations[0]!) < 0);
+assert.ok(rotations.some(i => turnGun(i) === 0));
+blast.activation!.regionOrientation = rotations[0]!;
+assert.equal(squadOrders(blast, prompt, { type: 'confirmRegionAttack' }), turnGun(rotations[0]!));
+blast.scenarioMarkers[0]!.hp = 0;
+assert.ok(turnGun(rotations[0]!) === 0);

@@ -904,6 +904,7 @@ const batteryScore = (opponentFaction: string, guards: number, mobile = false) =
     { ...template, slug: 'guard', quantity: guards, health: 6, actions: [action('cover', 'meleeAttack', 2)] },
   ],
 }, { formatPoints: 300, opponentFaction, scenario: mobile ? 'rescue' : 'source' });
-if (batteryScore('krigmark', 2) <= batteryScore('chasm', 2) ||
-    batteryScore('krigmark', 2) <= batteryScore('krigmark', 2, true) ||
-    batteryScore('krigmark', 1) !== batteryScore('chasm', 1)) throw new Error('Проверка прикрытия батареи');
+if (batteryScore('krigmark', 2) !== batteryScore('chasm', 2) ||
+    batteryScore('blackthorn', 2) <= batteryScore('chasm', 2) ||
+    batteryScore('blackthorn', 2) <= batteryScore('blackthorn', 2, true) ||
+    batteryScore('blackthorn', 1) !== batteryScore('chasm', 1)) throw new Error('Проверка прикрытия батареи');

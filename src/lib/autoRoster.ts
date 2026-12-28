@@ -492,14 +492,12 @@ const squadBalance = (s: RosterSelection, options: RosterScoreOptions): number =
     }
     if (guns) {
       score += Math.min(guards, 2) * 5;
-      // Тяжёлая батарея полезна против плотных построений, но для
-      // подвижных задач и против быстрых отрядов важнее свободные бойцы.
-      const opponent = options.opponentFaction;
+      // По результатам парных игр один ствол и боец прикрытия
+      // обычно выгоднее двух. Исключение ограничено позиционной игрой.
       const mobile = ['breakthrough', 'rescue', 'cursedArtifact', 'ancientStones'].includes(options.scenario ?? '');
-      const battery = opponent === 'krigmark' || opponent === 'galiath' ||
-        (!opponent && (options.scenario === 'source' || options.scenario === 'domination'));
-      const rush = opponent === 'broomgar_horde' || opponent === 'engeln' || opponent === 'chasm';
-      if (guns >= 2) score += guards < 2 ? -20 : mobile || rush ? -12 : battery ? 10 : guards > guns ? -6 : -12;
+      const battery = options.opponentFaction === 'blackthorn' && !mobile;
+      if (guns === 1 && guards >= 2 && !battery) score += 5;
+      if (guns >= 2) score += guards < 2 ? -24 : mobile ? -21 : battery ? 3 : -15;
       score -= Math.max(0, guns - 2) * 20;
     }
   }
