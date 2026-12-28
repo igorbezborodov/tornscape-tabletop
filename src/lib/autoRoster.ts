@@ -68,6 +68,7 @@ export type AutoRosterOptions = {
   heroSlug?: string | null;
   profile?: AgentProfile;
   scenario?: ScenarioId;
+  opponentFaction?: string | null;
   hazard?: HazardTerrainChoice;
   /** Приоры из прошлых партий, если аналитика уже построена. */
   priors?: AgentPriors;
@@ -86,7 +87,7 @@ export type AutoRosterResult = {
 /** Минимальный набор опций, нужный оценке силы ростера. */
 export type RosterScoreOptions = Pick<
   AutoRosterOptions,
-  'formatPoints' | 'scenario' | 'hazard' | 'priors' | 'profile'
+  'formatPoints' | 'opponentFaction' | 'scenario' | 'hazard' | 'priors' | 'profile'
 >;
 
 const seededTieBreak = (value: string, seed?: number): number => {
@@ -489,8 +490,18 @@ const squadBalance = (s: RosterSelection, options: RosterScoreOptions): number =
       else if (!campItem(u) && (u.health ?? 0) >= 5 &&
           u.actions?.some(a => a.kind === 'meleeAttack' && a.damage)) guards += u.quantity;
     }
-    // Для второй мортиры нужен собственный заслон и резерв у лидера.
-    if (guns) score += Math.min(guards, 2) * 5 - Math.max(0, guns - 1) * (guards > guns ? 6 : 20);
+    if (guns) {
+      score += Math.min(guards, 2) * 5;
+      // Тяжёлая батарея полезна против плотных построений, но для
+      // подвижных задач и против быстрых отрядов важнее свободные бойцы.
+      const opponent = options.opponentFaction;
+      const mobile = ['breakthrough', 'rescue', 'cursedArtifact', 'ancientStones'].includes(options.scenario ?? '');
+      const battery = opponent === 'krigmark' || opponent === 'galiath' ||
+        (!opponent && (options.scenario === 'source' || options.scenario === 'domination'));
+      const rush = opponent === 'broomgar_horde' || opponent === 'engeln' || opponent === 'chasm';
+      if (guns >= 2) score += guards < 2 ? -20 : mobile || rush ? -12 : battery ? 10 : guards > guns ? -6 : -12;
+      score -= Math.max(0, guns - 2) * 20;
+    }
   }
   if (faction === 'krigmark') {
     const heavy = s.units.some(u => u.points >= 50 && !campItem(u) &&

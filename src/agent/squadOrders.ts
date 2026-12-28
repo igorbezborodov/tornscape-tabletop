@@ -145,6 +145,14 @@ const objectiveMove = (s: GameState, moved: Unit, others: Unit[]) => {
     }
     const balance = others.reduce((n, u) => unitFootprint(u, s.hexsonCenters).hexsons.some(
       h => h.q === center.q && h.r === center.r) ? n + (u.player === moved.player ? u.points : -u.points) : n, 0);
+    // Если один противник может перевесить гарнизон, удерживаем резерв.
+    if (hunter && moved.faction === 'engeln' && d === 0) {
+      const incoming = Math.max(0, ...others.filter(u => u.player !== moved.player && !u.activated &&
+        !unitFootprint(u, s.hexsonCenters).hexsons.some(h => h.q === center.q && h.r === center.r) &&
+        hexDistance(u.position, center) <= (u.runMovement ?? u.movement) + 1).map(u => u.points));
+      if (balance > 0 && incoming >= balance && balance + moved.points > incoming) best = Math.max(best, 7);
+      if (balance <= 0 && balance + moved.points === 0) best = Math.max(best, 8);
+    }
     if (balance > 0 || balance + moved.points <= 0) continue;
     best = Math.max(best, d === 0 ? (hunter ? 14 : 8) : 5 - d * 1.5);
   }
@@ -201,9 +209,10 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     return Math.max(0, (finish ? 6 : 2) - positionRisk(s, player, actor, actor.position).lethal * 8);
   }
   const enemies = s.units.filter(u => u.player !== player && active(u));
-  if (!enemies.length && faction !== 'engeln' && faction !== 'keld') return 0;
+  if (!enemies.length && faction !== 'engeln' && faction !== 'keld' && faction !== 'galiath') return 0;
   const enemyFaction = s.units.find(u => u.player !== player && u.isLeader)?.faction;
-  const protect = faction === 'castilla' || faction === 'galiath' || (faction === 'engeln' && enemyFaction === 'chasm');
+  const priory = faction === 'priory_of_hope';
+  const protect = priory || faction === 'castilla' || faction === 'galiath' || (faction === 'engeln' && enemyFaction === 'chasm');
   const vsCastilla = faction === 'engeln' && enemyFaction === 'castilla';
   const commander = leader && active(leader) ? leader : undefined;
   if (id) {
@@ -230,6 +239,8 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
         !prisonerAtRisk(s, e, tile.damage ?? 0) && forecast(attackLaw(s, actor, e, tile), e.hp).dealt > 0);
       score -= alternative && !foe.isLeader ? 40 : 12;
     }
+    if (faction === 'broomgar_horde' && s.units.some(u => u !== actor && active(u) &&
+        u.player === player && melee(u) && gap(s, u, foe) === 1)) score += 2 + 3 * kill;
     if (faction === 'krigmark' && foe.stateMarkers.includes('poisoned')) score += Math.min(2, dealt);
     if (faction === 'chasm' && !foe.activated && shooter(foe)) score += kill * 3;
     return score;
@@ -249,7 +260,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const others = allies.filter(u => u !== actor);
   const near = (u: Unit) => gap(s, moved, u);
   let score = 0;
-  if (faction === 'keld' || (faction === 'engeln' &&
+  if (faction === 'keld' || faction === 'galiath' || (faction === 'engeln' &&
       (s.scenario === 'rescue' || s.scenario === 'whirlwindHunter'))) {
     score += objectiveMove(s, moved, [...others, ...enemies]);
   }
@@ -280,6 +291,14 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   }
   if (protect && commander) {
     const { risk, attacker } = keyThreat(s, actor === commander ? moved : commander, enemies);
+    if (priory && attacker) {
+      const screened = others.some(u => u !== commander && melee(u) && gap(s, u, commander) <= 3 &&
+        gap(s, u, attacker) < gap(s, commander, attacker));
+      if (actor === commander && !others.some(u => melee(u) && near(u) <= 3 &&
+          gap(s, u, attacker) < near(attacker))) score -= 2 + 4 * risk;
+      if (actor !== commander && melee(actor) && !screened && near(commander) <= 3 &&
+          near(attacker) < gap(s, commander, attacker)) score += 3 + 3 * risk;
+    }
     if (actor === commander) {
       const exposed = enemyFaction === 'krigmark' || moved.stateMarkers.includes('poisoned');
       score -= risk * (exposed ? 15 : 10);
@@ -287,7 +306,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
           gap(s, u, attacker) < near(attacker))) score -= risk * 5;
     } else if (attacker && risk >= 0.15 && melee(actor) && near(attacker) === 1) score += 2 + risk * 4;
   }
-  if (s.scenario === 'breakthrough' && faction === 'galiath') score += escort(s, moved, allies, enemies);
+  if (s.scenario === 'breakthrough' && (faction === 'galiath' || faction === 'keld')) score += escort(s, moved, allies, enemies);
   if (faction === 'engeln' && enemyFaction === 'chasm' && shooter(actor)) {
     const swarm = enemies.filter(e => !e.activated && near(e) <= 4).length;
     if (swarm >= 2) score -= Math.min(6, swarm * 1.5);
@@ -310,6 +329,12 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
       if (melee(actor) && touching.some(e => others.some(u => gap(s, u, e) === 1))) score += 2;
       break;
     case 'broomgar_horde':
+      if (melee(actor) && touching.length) {
+        const supported = touching.some(e => others.some(u => melee(u) && (gap(s, u, e) === 1 ||
+          (!u.activated && gap(s, u, e) <= u.movement + 1))));
+        if (supported) score += 3;
+        else if (others.length) score -= Math.min(7, 9 * positionRisk(s, player, moved, to).lethal);
+      }
       if (actor.linkGroupId && others.some(u => u.linkGroupId === actor.linkGroupId && near(u) <= 3)) score += 2;
       else if (melee(actor) && touching.length && others.some(u => near(u) <= 3 && melee(u))) score += 1.5;
       break;

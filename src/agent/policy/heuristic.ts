@@ -1187,8 +1187,16 @@ const scoreTakeItemAction = (
   player: PlayerId,
   unit: Unit,
 ): number => {
+  const candidates = takeItemCandidates(state, unit);
+  // Иначе один доступный котёл автоматически выбирается, бот отменяет
+  // подтверждение и снова открывает то же окно без расхода времени.
+  if (!isBrugmar(unit) && candidates.length && candidates.every(c => {
+    if (c.kind !== 'item') return false;
+    const item = unitById(state, c.targetId);
+    return item && boilerKindOf(item) !== null;
+  })) return Number.NEGATIVE_INFINITY;
   let best = 2;
-  for (const candidate of takeItemCandidates(state, unit)) {
+  for (const candidate of candidates) {
     if (candidate.kind === 'well') best = Math.max(best, 10 + Math.min(3, unit.carriedCrystals ?? 0));
     if (candidate.kind === 'marker') {
       best = Math.max(best, state.turn >= 4 ? 9 : 6);

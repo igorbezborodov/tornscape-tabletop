@@ -176,6 +176,16 @@ setState({
     startPosition: hex0!,
   },
 });
+const beforePickup = store.getState().units;
+store.setState({ units: beforePickup.map(u => u.id === carrier.id ? { ...u, keywords: [] } : u) });
+const outsider = choose();
+if (!outsider.commands.some(c => c.type === 'selectAction' && c.actionId === 'takeItem')) {
+  throw new Error('В проверке должен быть доступен котёл');
+}
+if (outsider.decision.command.type === 'selectAction' && outsider.decision.command.actionId === 'takeItem') {
+  throw new Error('Не начинать подбор котла, который бот тут же отменит');
+}
+store.setState({ units: beforePickup });
 let result = choose();
 if (
   result.decision.command.type !== 'selectAction' ||

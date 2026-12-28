@@ -897,3 +897,13 @@ const mortarScore = (slug: string) => rosterStrengthScore({
   ...duo, factionSlug: 'castilla', units: [{ ...template, slug, quantity: 2 }],
 }, { formatPoints: 300 });
 if (mortarScore('possessed_rider_hand_mortar') >= mortarScore('guard')) throw new Error('Две мортиры без охраны');
+
+const batteryScore = (opponentFaction: string, guards: number, mobile = false) => rosterStrengthScore({
+  ...duo, factionSlug: 'castilla', units: [
+    { ...template, slug: 'possessed_rider_hand_mortar', quantity: 2 },
+    { ...template, slug: 'guard', quantity: guards, health: 6, actions: [action('cover', 'meleeAttack', 2)] },
+  ],
+}, { formatPoints: 300, opponentFaction, scenario: mobile ? 'rescue' : 'source' });
+if (batteryScore('krigmark', 2) <= batteryScore('chasm', 2) ||
+    batteryScore('krigmark', 2) <= batteryScore('krigmark', 2, true) ||
+    batteryScore('krigmark', 1) !== batteryScore('chasm', 1)) throw new Error('Проверка прикрытия батареи');

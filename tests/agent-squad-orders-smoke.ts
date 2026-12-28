@@ -141,3 +141,25 @@ watched.scenarioMarkers = rescuer.scenarioMarkers;
 assert.equal(move(watched, 8), 0);
 study.units.push({ ...enemy, position: at(8) });
 assert.equal(research(), 0);
+
+const prior = { ...chief, faction: 'priory_of_hope' };
+assert.ok(activate(field(prior, enemy)) > 0);
+assert.ok(move(field(prior, enemy), 9) < move(field(prior, enemy), 4));
+assert.equal(activate(field(prior, { ...enemy, activated: true })), 0);
+const orc = { ...soldier, faction: 'broomgar_horde' };
+const second = { ...orc, id: 'second', position: at(8) };
+assert.ok(move(field(orc, second, enemy), 9) >
+  move(field(orc, { ...second, activated: true }, enemy), 9));
+const vortex = rescuer.whirlwinds[0]!;
+const reinforcement = field({ ...soldier, faction: 'engeln' },
+  { ...second, position: vortex.position, points: 10 },
+  { ...enemy, position: at(11), points: 16, movement: 5, runMovement: 7 });
+reinforcement.scenario = 'whirlwindHunter';
+reinforcement.whirlwinds = [vortex];
+assert.ok(move(reinforcement, 8) > 0);
+reinforcement.units[2]!.activated = true;
+assert.equal(move(reinforcement, 8), 0);
+gatherer.units[0]!.faction = 'galiath';
+assert.ok(move(gatherer, 8) > move(gatherer, 2));
+race.units[0]!.faction = 'keld';
+assert.ok(move(race, 11) > move(race, 5));
