@@ -40,6 +40,7 @@ import {
   factionPriorFor,
   heroPriorFor,
   priceAdjustedUnitPriorBonus,
+  pairKey,
   ratePriorBonus,
   spellPriorFor,
   unitPriorFor,
@@ -474,6 +475,44 @@ const linkedRosterScore = (selection: RosterSelection, options: RosterScoreOptio
     Math.min(machines, repair) * 2 - Math.max(0, repair - machines) * (dangerous ? 10 : 8);
 };
 
+// Учитываем состав всей группы. Статистика связки измеряет отклонение
+// от результата её фракции, а не популярность двух сильных бойцов.
+const squadBalance = (s: RosterSelection, options: RosterScoreOptions): number => {
+  const faction = s.factionSlug;
+  if (!faction) return 0;
+  let score = 0;
+  if (faction === 'castilla') {
+    let guns = 0;
+    let guards = 0;
+    for (const u of s.units) {
+      if (u.slug.includes('hand_mortar')) guns += u.quantity;
+      else if (!campItem(u) && (u.health ?? 0) >= 5 &&
+          u.actions?.some(a => a.kind === 'meleeAttack' && a.damage)) guards += u.quantity;
+    }
+    // Для второй мортиры нужен собственный заслон и резерв у лидера.
+    if (guns) score += Math.min(guards, 2) * 5 - Math.max(0, guns - 1) * (guards > guns ? 6 : 20);
+  }
+  if (faction === 'krigmark') {
+    const heavy = s.units.some(u => u.points >= 50 && !campItem(u) &&
+      u.keywords?.some(k => k.toUpperCase() === 'МАШИНА'));
+    if (heavy && (repairsMachines(s.heroCard) || s.units.some(repairsMachines) ||
+        s.companions.some(repairsMachines))) score += options.scenario === 'breakthrough' ? 22 : 14;
+  }
+  const priors = options.priors;
+  if (!priors?.unitPairs) return score;
+  const baseline = priors.unitPairSource?.baseline[faction] ?? priors.factions[faction]?.shrunkWinRate ?? 0.5;
+  let synergy = 0;
+  for (let i = 0; i < s.units.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const pair = priors.unitPairs[pairKey(faction, s.units[i]!.slug, s.units[j]!.slug)];
+      if (pair && pair.battles >= 4) {
+        synergy += (pair.shrunkWinRate - baseline) * pair.confidence * 10;
+      }
+    }
+  }
+  return score + Math.max(-6, Math.min(6, synergy)) * (priors.catalog.stale ? 0.5 : 1);
+};
+
 const selectionScore = (
   selection: RosterSelection,
   options: RosterScoreOptions,
@@ -491,6 +530,7 @@ const selectionScore = (
     campItemScore(selection) +
     homunculusScore(selection) +
     compositionScore(selection, options) +
+    squadBalance(selection, options) +
     loadoutScore(selection, options) +
     ratePriorBonus(heroPrior, 20) * staleFactor
   );
@@ -1224,11 +1264,14 @@ export const autoBuildRoster = async (
     // При равном бюджете слегка варьируем только близкие по оценке составы.
     if (best && !best.problems.length && options.mode === 'auto' && fillOptions.seed !== undefined) {
       const points = selectionPoints(best.selection);
-      const floor = best.score - Math.abs(best.score) * 0.025;
+      const floor = best.score - Math.abs(best.score) * 0.05;
       const peers = alternatives.filter(x => selectionPoints(x.selection) >= points && x.score >= floor)
-        .sort((a, b) => b.score - a.score).slice(0, 4);
+        .sort((a, b) => b.score - a.score).slice(0, 8);
       const roll = createSeededRandom(seededTieBreak(chosen.detail.hero.slug, fillOptions.seed))();
-      best = peers[Math.floor(roll * roll * peers.length)] ?? best;
+      // Пропускаем дубликаты состава с другими назначениями снаряжения.
+      const unique = peers.filter((x, i) =>
+        peers.findIndex(other => signature(other.selection) === signature(x.selection)) === i);
+      best = unique[Math.floor(roll ** 1.4 * unique.length)] ?? best;
     }
     if (best && !best.problems.length) {
       // После выдачи снаряжения пробуем потратить остаток, не снимая покупок.
@@ -1317,5 +1360,9 @@ export const autoBuildRoster = async (
     );
   }
 
+  if (options.priors?.unitPairSource && selection.factionSlug &&
+      options.priors.unitPairSource.baseline[selection.factionSlug] !== undefined) {
+    explanation.push(`Для оценки сочетаний бойцов использованы результаты турнира из ${options.priors.unitPairSource.battles} боёв.`);
+  }
   return { selection, explanation, problems };
 };

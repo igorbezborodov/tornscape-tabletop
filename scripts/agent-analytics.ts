@@ -14,6 +14,7 @@ import {
   emptyBattleStats,
   emptyRatePrior,
   priceFingerprint,
+  pairKey,
   shrinkWinRate,
   type AgentPriors,
   type BattleStats,
@@ -241,6 +242,18 @@ const processBattle = (priors: AgentPriors, journal: JournalLike): void => {
     const roster = journal.players?.[player];
     if (!roster) continue;
     const won = score.winner === player;
+    // Одинаковые бойцы учитываются один раз на армию, в том числе в старых журналах.
+    const faction = player === 'player1' ? faction1 : faction2;
+    const slugs = [...new Set((roster.units ?? []).flatMap(u =>
+      !u.isLeader && u.slug && !u.slug.endsWith('_tail') ? [u.slug] : []))];
+    const pairs = priors.unitPairs ??= {};
+    for (let i = 0; i < slugs.length; i++) {
+      for (let j = 0; j < i; j++) {
+        const pair = pairs[pairKey(faction, slugs[i]!, slugs[j]!)] ??= emptyRatePrior();
+        pair.battles++;
+        if (won) pair.wins++;
+      }
+    }
     const leader = roster.units?.find(unit => unit.isLeader);
     if (leader?.name) {
       const heroes = (priors.heroes ??= {});
@@ -434,6 +447,7 @@ export const analyzeJournals = (
   priors.source.legacy = journals.filter(
     journal => !Array.isArray(journal.events) || journal.events.length === 0,
   ).length;
+  for (const prior of Object.values(priors.unitPairs ?? {})) finalizeRate(prior);
   for (const prior of Object.values(priors.factions)) finalizeRate(prior);
   for (const prior of Object.values(priors.units)) {
     if (prior.pointsSamples > 0) {

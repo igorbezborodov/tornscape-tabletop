@@ -178,3 +178,11 @@ if (emptyRead.journals.length !== 0 || emptyPriors.global.battles !== 0) {
 await fs.rm(temp, { recursive: true, force: true });
 await fs.rm(empty, { recursive: true, force: true });
 console.log('OK: аналитика журналов, legacy и пустая папка');
+
+const repeat = journal('pair', 2, 'player1', []);
+repeat.players!.player1!.units = ['sword', 'bow', 'sword'].map(slug => ({
+  name: slug, slug, factionSlug: 'life',
+}));
+const joint = analyzeJournals([repeat]).unitPairs;
+if (joint?.['life:bow|sword']?.wins !== 1 || joint['life:bow|sword'].battles !== 1 ||
+    Object.keys(joint).length !== 1) throw new Error('Пара должна учитываться один раз за партию');

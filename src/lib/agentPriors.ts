@@ -62,6 +62,9 @@ export type AgentPriors = {
   hazards: Record<string, BattleStats>;
   factions: Record<string, RatePrior>;
   units: Record<string, UnitPrior>;
+  unitPairs?: Record<string, RatePrior>;
+  /** Если связки взяты из отдельного турнира, сравниваем с фракцией из того же турнира. */
+  unitPairSource?: { battles: number; description: string; baseline: Record<string, number> };
   /** Лидеры, Карты Богов и снаряжение; в старых файлах могут отсутствовать. */
   heroes?: Record<string, RosterEntryPrior>;
   spells?: Record<string, RosterEntryPrior>;
@@ -114,6 +117,7 @@ export const emptyAgentPriors = (): AgentPriors => ({
   hazards: {},
   factions: {},
   units: {},
+  unitPairs: {},
   heroes: {},
   spells: {},
   equipment: {},
@@ -260,3 +264,7 @@ export const priceAdjustedUnitPriorBonus = (
   const stable = ratio >= 0.75 && ratio <= 1.33 ? 1 : 0.5;
   return base * factor * stable;
 };
+
+/** Порядок карт в ростере не меняет статистику связки. */
+export const pairKey = (faction: string, a: string, b: string) =>
+  a < b ? `${faction}:${a}|${b}` : `${faction}:${b}|${a}`;

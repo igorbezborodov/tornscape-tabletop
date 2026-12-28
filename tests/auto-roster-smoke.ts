@@ -875,3 +875,25 @@ if (await technicians(1, 10) !== 0 || await technicians(1, 90) !== 1 ||
 }
 
 console.log('OK: автоподбор ростера и частичные ограничения');
+
+const duo = { ...dark.selection, equipment: [], companions: [],
+  units: specialists.map(u => ({ ...u, quantity: 1 })) };
+const pairValue = (battles: number, rate: number) => rosterStrengthScore(duo, {
+  formatPoints: 300, priors: { ...emptyAgentPriors(), unitPairs: {
+    'dark:guard|runner': { ...emptyRatePrior(), battles, shrunkWinRate: rate, confidence: 1 },
+  } },
+});
+if (pairValue(3, 1) !== pairValue(3, 0) || pairValue(20, 0.8) <= pairValue(20, 0.2)) {
+  throw new Error('Подбор должен отличать устойчивый результат связки от случайного');
+}
+const heavySection = (factionSlug: string, heavy: boolean) => rosterStrengthScore({
+  ...duo, factionSlug, units: [
+    { ...template, points: 60, quantity: 1, keywords: heavy ? ['Машина'] : [] },
+    { ...engineer, quantity: 1 },
+  ],
+}, { formatPoints: 300 });
+if (heavySection('krigmark', true) <= heavySection('krigmark', false)) throw new Error('Нет бонуса тяжёлой техники');
+const mortarScore = (slug: string) => rosterStrengthScore({
+  ...duo, factionSlug: 'castilla', units: [{ ...template, slug, quantity: 2 }],
+}, { formatPoints: 300 });
+if (mortarScore('possessed_rider_hand_mortar') >= mortarScore('guard')) throw new Error('Две мортиры без охраны');
