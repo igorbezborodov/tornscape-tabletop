@@ -1,12 +1,13 @@
 import {
   canSeeInState, poisonCloudCenterFor, rushFollowUpTiles, smokeChargeCandidates, type GameState,
 } from '../store/gameStore';
-import { hasAbility, targetMaxRange } from '../lib/abilities';
+import { hasAbility, hasDefenseMask, hasMachineImmunity, hasWalkingArmor, targetMaxRange } from '../lib/abilities';
 import { checkActionLegality } from '../lib/actions';
 import { attackDistance, reachableAnchors, unitFootprint, unitsAdjacent, footprintsOverlap } from '../lib/footprint';
 import { hexKey } from '../lib/hex';
 import { movementProfile, footprintHazardContacts, unitInWhirlwind } from '../lib/movementRules';
-import { addStateMarker } from '../lib/stateMarkers';
+import { canReceiveStateMarker } from '../lib/stateMarkers';
+import { DIE_FACES } from '../lib/dice';
 import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
 import { attackModifiers, damageLaw, effectHitChance, forecast } from './odds';
 import { tradeValue } from './tactics';
@@ -55,6 +56,15 @@ export const smokeValue = (s: GameState, player: PlayerId, position: HexCoord, s
 export const indirect = (tile: ActionTile) =>
   Boolean(tile.poisonCloud || tile.smokeCharge || tile.entangle || tile.targetNoStepRunUntilTurn);
 
+// Прогноз не должен бросать игровые кубики или открывать окно «Разгула».
+const poisonChance = (u: Unit, actor: Unit) => {
+  if (u.technique || !canReceiveStateMarker(u, actor.size === 'huge') ||
+      hasAbility(u, 'ПРИЗРАЧНЫЙ') || hasMachineImmunity(u) || hasDefenseMask(u)) return 0;
+  if (!hasWalkingArmor(u)) return 1;
+  const faces = DIE_FACES.defense;
+  return faces.filter(face => face === 'blank').length / faces.length;
+};
+
 export const effectValue = (s: GameState, actor: Unit, target: Unit, tile: ActionTile): number => {
   if (!inReach(s, actor, target, tile)) return 0;
   const chance = tile.damage ? 1 - (damageLaw(s, actor, target, tile)[0] ?? 1) : effectHitChance(s, actor, target, tile);
@@ -72,13 +82,14 @@ export const effectValue = (s: GameState, actor: Unit, target: Unit, tile: Actio
           !unitFootprint(u, s.hexsonCenters).hexsons.some(h => hexKey(h) === hexKey(position))) continue;
       let loss = tradeValue(u, tile.poisonCloud);
       if (u.hp > tile.poisonCloud && !u.stateMarkers.includes('poisoned')) {
-        const marked = addStateMarker(u, 'poisoned', actor.size === 'huge');
-        if (marked.applied) {
-          loss += 1;
+        const probability = poisonChance(u, actor);
+        if (probability) {
+          const marked: Unit = { ...u, stateMarkers: [...u.stateMarkers, 'poisoned'] };
+          loss += probability;
           const exploit = s.units.some(a => live(a) && a.player !== u.player && (!a.activated || a.id === actor.id) &&
             a.effects?.length && a.attackTiles.some(t => t.damage &&
-              attackModifiers(a, marked.unit, t).attack > attackModifiers(a, u, t).attack));
-          if (exploit) loss += 2.25;
+              attackModifiers(a, marked, t).attack > attackModifiers(a, u, t).attack));
+          if (exploit) loss += 2.25 * probability;
         }
       }
       value += u.player === actor.player ? -loss * (u.isLeader ? 1.6 : 1.1) : loss * (u.activated ? 1.3 : 1);
