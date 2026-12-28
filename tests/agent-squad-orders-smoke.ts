@@ -1,3 +1,4 @@
+import { hexsonOf } from '../src/lib/hex';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cardActionToTile } from '../src/lib/rosterRules';
@@ -98,3 +99,38 @@ const secondGun = { ...castillaGun, id: 'second-mortar', isLeader: false, positi
 assert.ok(move(field(interceptor, rearLeader, castillaGun), 9) > 0);
 assert.equal(move(field(interceptor, rearLeader, castillaGun, secondGun), 9), 0,
   'Не дублировать поощрение перехвата под второй свободной мортирой');
+
+const endangered = field({ ...chief, faction: 'castilla' }, enemy);
+assert.ok(activate(endangered) > 0, 'Лидер Кастилии не ждёт смертельного выстрела');
+const rescuer = field({ ...soldier, faction: 'engeln' }, { ...enemy, position: at(14) });
+rescuer.scenario = 'rescue';
+rescuer.scenarioMarkers = [{ kind: 'prisoner', position: at(9), hp: 5, id: 'p' } as GameState['scenarioMarkers'][number]];
+assert.ok(move(rescuer, 8) > move(rescuer, 2));
+rescuer.scenario = 'whirlwindHunter';
+rescuer.whirlwinds = [{ position: hexsonOf(at(8), rescuer.hexsonCenters), etherCrystals: 0,
+  special: true } as GameState['whirlwinds'][number]];
+assert.ok(move(rescuer, 8) > move(rescuer, 2));
+const gatherer = field({ ...soldier, faction: 'keld' }, { ...enemy, position: at(14) });
+gatherer.scenario = 'ancientStones';
+gatherer.scenarioMarkers = [{ ...rescuer.scenarioMarkers[0]!, kind: 'portable' }];
+assert.ok(move(gatherer, 8) > move(gatherer, 2));
+
+const investigator = { ...soldier, faction: 'engeln',
+  attackTiles: [{ ...shot, id: 'research', kind: 'investigate' as const, range: 1 }] };
+const study = field(investigator, { ...enemy, position: at(14) });
+study.scenario = 'whirlwindHunter';
+study.whirlwinds = [{ ...rescuer.whirlwinds[0]!, id: 'empty', etherCrystals: 0 }];
+const research = () => squadOrders(study, prompt, { type: 'selectAction', actionId: 'research' });
+assert.ok(research() < 0);
+study.whirlwinds.push({ ...study.whirlwinds[0]!, id: 'full', etherCrystals: 1 });
+assert.ok(research() > 0);
+const chooseVortex = (optionId: string) => squadOrders(study,
+  { ...prompt, payload: { purpose: 'investigateWhirlwind' } }, { type: 'promptOption', optionId });
+assert.ok(chooseVortex('full') > chooseVortex('empty'));
+const dangerShot = field({ ...allyGun, faction: 'engeln' }, victim);
+dangerShot.scenario = 'rescue';
+dangerShot.scenarioMarkers = [{ ...rescuer.scenarioMarkers[0]!, position: at(9), hp: 1 }];
+assert.ok(fire(dangerShot) < 0, 'Не перебрасывать промах по раненому пленнику');
+assert.ok(squadOrders(dangerShot, prompt, { type: 'selectAction', actionId: shot.id }) < 0);
+dangerShot.scenarioMarkers = [];
+assert.equal(fire(dangerShot), 0);

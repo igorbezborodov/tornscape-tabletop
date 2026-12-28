@@ -1,6 +1,6 @@
 import { attackDistance, minHexDistanceBetween, unitFootprint } from '../lib/footprint';
-import { hexsonStepDistance } from '../lib/hex';
-import type { GameState } from '../store/gameStore';
+import { hexDistance, hexsonOf, hexsonStepDistance } from '../lib/hex';
+import { investigateReaches, takeItemCandidates, type GameState } from '../store/gameStore';
 import type { HexCoord, PlayerId, Unit } from '../types/game';
 import { artillery, availableAttacks, positionRisk } from './tactics';
 import { attackLaw, replyLaw } from './sequence';
@@ -81,22 +81,114 @@ const escort = (s: GameState, moved: Unit, allies: Unit[], enemies: Unit[]) => {
   return gap(s, moved, front) <= 3 && gap(s, moved, intercept) < gap(s, front, intercept) ? 2 : 0;
 };
 
+// Бонус получает тот, кто меняет контроль, а не каждый боец на занятой точке.
+const objectiveMove = (s: GameState, moved: Unit, others: Unit[]) => {
+  const footprint = unitFootprint(moved, s.hexsonCenters);
+  const distance = (to: HexCoord) => Math.min(...footprint.hexes.map(h => hexDistance(h, to)));
+  if (s.scenario === 'rescue' || s.scenario === 'ancientStones' || s.scenario === 'cursedArtifact') {
+    const items = s.scenarioMarkers.filter(m => s.scenario === 'rescue'
+      ? m.kind === 'prisoner' && (m.hp ?? 0) > 0 : m.kind === 'portable');
+    if (items.some(m => m.carrierUnitId === moved.id)) {
+      if (s.scenario === 'cursedArtifact') {
+        const goal = s.deploymentZones.find(z => z.player && z.player !== moved.player);
+        if (!goal?.hexsons.length) return 0;
+        const d = Math.min(...footprint.hexsons.flatMap(h => goal.hexsons.map(c => hexsonStepDistance(h, c))));
+        return Math.max(0, 10 - 2 * d);
+      }
+      return -10 * positionRisk(s, moved.player, moved, moved.position).lethal;
+    }
+    const free = items.filter(m => !m.carrierUnitId);
+    if (!free.length) return 0;
+    const d = Math.min(...free.map(m => distance(m.position)));
+    if (d <= 1 && takeItemCandidates(s, moved).some(c =>
+        c.kind === 'marker' && free.some(m => m.id === c.targetId))) return 10;
+    return Math.max(0, 5 - d * 0.75);
+  }
+  if (s.scenario === 'domination') {
+    let best = 0;
+    for (const m of s.scenarioMarkers) {
+      if (m.kind !== 'common' || m.owner === moved.player) continue;
+      const center = hexsonOf(m.position, s.hexsonCenters);
+      // В Доминации захват возможен, только если в Гексоне нет противника.
+      if (others.some(u => unitFootprint(u, s.hexsonCenters).hexsons.some(
+          h => h.q === center.q && h.r === center.r))) continue;
+      const d = Math.min(...footprint.hexsons.map(h => hexsonStepDistance(h, center)));
+      best = Math.max(best, d === 0 ? 9 : 5 - d * 1.5);
+    }
+    return best;
+  }
+  const hunter = s.scenario === 'whirlwindHunter';
+  if (!hunter && s.scenario !== 'source') return 0;
+  let best = 0;
+  const targets = hunter ? s.whirlwinds.filter(w => w.initial || w.special)
+    .map(w => ({ center: w.position, full: w.etherCrystals > 0 })) :
+    s.scenarioMarkers.filter(m => m.kind === 'common')
+      .map(m => ({ center: hexsonOf(m.position, s.hexsonCenters), full: false }));
+  for (const { center, full } of targets) {
+    const d = Math.min(...footprint.hexsons.map(c => hexsonStepDistance(c, center)));
+    if (full) {
+      // Учитываем реальную дальность от края следа, как в движке.
+      if (moved.attackTiles.some(t => t.kind === 'investigate' &&
+          investigateReaches(s, moved, center, t.range))) best = Math.max(best, 5);
+      continue;
+    }
+    const balance = others.reduce((n, u) => unitFootprint(u, s.hexsonCenters).hexsons.some(
+      h => h.q === center.q && h.r === center.r) ? n + (u.player === moved.player ? u.points : -u.points) : n, 0);
+    if (balance > 0 || balance + moved.points <= 0) continue;
+    best = Math.max(best, d === 0 ? (hunter ? 14 : 8) : 5 - d * 1.5);
+  }
+  return best;
+};
+
+const prisonerAtRisk = (s: GameState, target: Unit, damage: number) =>
+  s.scenarioMarkers.some(m => m.kind === 'prisoner' && (m.hp ?? 0) > 0 && damage >= m.hp! &&
+    unitFootprint(target, s.hexsonCenters).hexes.some(h => hexDistance(h, m.position) === 1));
+
 export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand): number => {
   const id = cmd.type === 'selectAttackTarget' ? cmd.targetId :
     cmd.type === 'promptOption' && prompt.payload?.purpose === 'attackTarget' ? cmd.optionId : null;
   const step = cmd.type === 'move' ||
     (cmd.type === 'promptOption' && prompt.payload?.purpose === 'moveDestination');
   const begin = cmd.type === 'beginActivation';
-  if (!step && !id && !begin) return 0;
+  const investigate = s.scenario === 'whirlwindHunter' && (cmd.type === 'selectAction' ||
+    (cmd.type === 'promptOption' && prompt.payload?.purpose === 'investigateWhirlwind'));
+  const rescue = s.scenario === 'rescue' && cmd.type === 'selectAction';
+  if (!step && !id && !begin && !investigate && !rescue) return 0;
   const actor = s.units.find(u => u.id === (begin ? cmd.unitId : s.activation?.unitId));
   if (!actor || actor.player !== prompt.player || !active(actor)) return 0;
   const player = actor.player;
   const leader = s.units.find(u => u.player === player && u.isLeader);
   const faction = leader?.faction ?? actor.faction;
+  if (rescue && faction === 'engeln') {
+    const action = actor.attackTiles.find(t => t.id === cmd.actionId);
+    if (action?.kind === 'takeItem' && takeItemCandidates(s, actor).some(c =>
+        c.kind === 'marker' && s.scenarioMarkers.some(m => m.id === c.targetId && m.kind === 'prisoner'))) return 12;
+    if (action?.kind !== 'rangedAttack' || !action.damage) return 0;
+    // У промаха есть цена даже при одиночном выстреле. Переброс может
+    // попасть в смежного пленника. При безопасной альтернативе выбираем цель позже.
+    const targets = s.units.filter(u => u.player !== player && active(u) &&
+      forecast(attackLaw(s, actor, u, action), u.hp).dealt > 0);
+    return targets.length && targets.every(u => prisonerAtRisk(s, u, action.damage!)) ? -12 : 0;
+  }
+  if (investigate) {
+    if (faction !== 'engeln') return 0;
+    if (cmd.type === 'promptOption') {
+      const w = s.whirlwinds.find(x => x.id === cmd.optionId);
+      if (!w?.etherCrystals) return -10;
+      return w.special || w.initial ? 6 / w.etherCrystals : 0;
+    }
+    const action = actor.attackTiles.find(t => t.id === cmd.actionId);
+    if (action?.kind !== 'investigate') return 0;
+    const reachable = s.whirlwinds.filter(w => w.etherCrystals > 0 &&
+      investigateReaches(s, actor, w.position, action.range));
+    if (!reachable.length) return -10;
+    if (!reachable.some(w => w.initial || w.special)) return 0;
+    return 7 - Math.min(6, positionRisk(s, player, actor, actor.position).lethal * 8);
+  }
   const enemies = s.units.filter(u => u.player !== player && active(u));
-  if (!enemies.length) return 0;
+  if (!enemies.length && faction !== 'engeln' && faction !== 'keld') return 0;
   const enemyFaction = s.units.find(u => u.player !== player && u.isLeader)?.faction;
-  const protect = faction === 'galiath' || (faction === 'engeln' && enemyFaction === 'chasm');
+  const protect = faction === 'castilla' || faction === 'galiath' || (faction === 'engeln' && enemyFaction === 'chasm');
   const vsCastilla = faction === 'engeln' && enemyFaction === 'castilla';
   const commander = leader && active(leader) ? leader : undefined;
   if (id) {
@@ -114,6 +206,14 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     if (protect && commander && !foe.activated) {
       const threat = forecast(replyLaw(s, foe, commander), commander.hp);
       score += Math.min(5, (threat.dealt + 5 * threat.kill) * kill);
+    }
+    if (faction === 'engeln' && s.scenario === 'rescue' && tile.kind === 'rangedAttack' &&
+        prisonerAtRisk(s, foe, tile.damage ?? 0)) {
+      // Не позволяем нескольким бонусам фокусировки перевесить потерю
+      // пленника при наличии другого легального выстрела с уроном.
+      const alternative = enemies.some(e => e !== foe && prompt.options.some(o => o.id === e.id) &&
+        !prisonerAtRisk(s, e, tile.damage ?? 0) && forecast(attackLaw(s, actor, e, tile), e.hp).dealt > 0);
+      score -= alternative && !foe.isLeader ? 40 : 12;
     }
     if (faction === 'krigmark' && foe.stateMarkers.includes('poisoned')) score += Math.min(2, dealt);
     if (faction === 'chasm' && !foe.activated && shooter(foe)) score += kill * 3;
@@ -134,6 +234,10 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const others = allies.filter(u => u !== actor);
   const near = (u: Unit) => gap(s, moved, u);
   let score = 0;
+  if (faction === 'keld' || (faction === 'engeln' &&
+      (s.scenario === 'rescue' || s.scenario === 'whirlwindHunter'))) {
+    score += objectiveMove(s, moved, [...others, ...enemies]);
+  }
   if (vsCastilla && commander) {
     // Не посылаем лидера в одиночку под перекрёстный огонь. Штурмовая
     // группа может связать одно орудие, оставив второе свободным.
@@ -176,6 +280,8 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const touching = enemies.filter(e => near(e) === 1);
   switch (faction) {
     case 'castilla':
+      if (commander && actor !== commander && melee(actor) && near(commander) <= 3 &&
+          enemies.some(e => !e.activated && near(e) < gap(s, commander, e) && gap(s, commander, e) <= 5)) score += 3;
       if (artillery(actor)) {
         if (touching.length) score -= 4;
         else if (others.some(u => melee(u) && near(u) <= 3 && enemies.some(e => gap(s, u, e) < near(e)))) score += 2;
@@ -196,7 +302,13 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
       if (shooter(actor) && !touching.length && enemies.some(e => actor.attackTiles.some(t =>
           t.kind === 'rangedAttack' && !t.reaction && attackDistance(moved, e, s.hexsonCenters, 'ranged') <= t.range &&
           forecast(attackLaw(s, moved, e, t), e.hp).dealt > 0))) {
-        score += Math.max(0, 2 - positionRisk(s, player, moved, to).threat);
+        const risk = positionRisk(s, player, moved, to);
+        const covered = others.some(u => melee(u) && near(u) <= 3 &&
+          enemies.some(e => gap(s, u, e) < near(e)));
+        score += Math.max(0, 3 - risk.threat) + (covered ? 2 : 0) - 5 * risk.lethal;
+      } else if (melee(actor) && touching.some(e => !e.activated &&
+          others.some(u => shooter(u) && gap(s, u, e) <= 4))) {
+        score += 3;
       }
       break;
     case 'krigmark':
