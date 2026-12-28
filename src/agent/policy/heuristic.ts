@@ -1,4 +1,4 @@
-import { relayGain, relayPriority, refinePositionChoices } from '../positionPlan';
+import { type PositionOptions, relayGain, relayPriority, refinePositionChoices } from '../positionPlan';
 import { squadOrders } from '../squadOrders';
 import { factionTactics } from '../factionTactics';
 import { linkedPlan, linkedPosition, linkedPriority } from '../linkedPlan';
@@ -4024,6 +4024,7 @@ export const createHeuristicPolicy = (
   priors?: AgentPriors,
   difficulty: AgentDifficulty = 'normal',
   profile: AgentProfile = 'balanced',
+  positions?: PositionOptions,
 ): AgentPolicy => {
   const random = createSeededRandom(seed);
   return ({ state, prompt, commands }: AgentPolicyInput): AgentDecision | null => {
@@ -4037,7 +4038,7 @@ export const createHeuristicPolicy = (
         profileBonus(prompt, command, profile) +
         random() * 0.001,
     }));
-    if (difficulty === 'hard') refinePositionChoices(state, prompt, plan, scored);
+    if (difficulty === 'hard') refinePositionChoices(state, prompt, plan, scored, positions);
     scored.sort((a, b) => b.score - a.score);
     const best = scored[0]!;
     return {

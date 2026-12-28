@@ -1,6 +1,7 @@
 import {
   autoBuildRoster,
   prioryReserve,
+  prioryTrials,
   rosterStrengthScore,
   type AutoRosterCatalog,
 } from '../src/lib/autoRoster';
@@ -929,3 +930,9 @@ const terrainScore = (size: 'infantry' | 'big', hazard: 'none' | 'quicksand') =>
   { formatPoints: 300, scenario: 'source', hazard });
 const sandDelta = (size: 'infantry' | 'big') => terrainScore(size, 'quicksand') - terrainScore(size, 'none');
 if (sandDelta('big') <= sandDelta('infantry')) throw new Error('Пехота и крупные фигуры на песках');
+
+const trials = (moveStep: number) => prioryTrials({ ...duo, factionSlug: 'priory_of_hope',
+  units: [{ ...template, size: 'infantry', moveStep, quantity: 2, health: 6,
+    actions: [action('blade', 'meleeAttack', 3)] }] });
+if (trials(3) <= trials(1) || trials(3) !== trials(3))
+  throw new Error('Мини-сценарии должны учитывать выход на дистанцию и быть воспроизводимыми');

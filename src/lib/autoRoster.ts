@@ -1234,6 +1234,40 @@ export const prioryReserve = (selection: RosterSelection) => {
     (reserves.some(u => u.guard) ? 6 : 0) - (ranks.some(u => u.guard) ? 0 : 10);
 };
 
+// Мини-сценарии сравнивают готовые отряды против одинакового натиска.
+// Урон здесь усреднён, полная партия и случайные броски не запускаются.
+export function prioryTrials(selection: RosterSelection) {
+  const members = [...selection.units, ...selection.companions].filter(u => !campItem(u))
+    .flatMap(u => Array.from({ length: u.quantity }, () => u));
+  const army = selection.heroCard ? [selection.heroCard, ...members] : members;
+  const trial = (distance: number, pressure: number) => {
+    const squad = army.map(u => ({
+      hp: u.health ?? 3, armor: (u.defenseDice ?? 0) * 0.45 + (u.agilityDice ?? 0) * 0.25,
+      gap: distance, step: (u.moveStep ?? 1) * (u.size && isHexsonMover(u.size) ? 2 : 1),
+      attacks: (u.actions ?? []).filter(a => a.kind === 'rangedAttack' || a.kind === 'meleeAttack'),
+    }));
+    let output = 0;
+    for (let turn = 0; turn < 3; turn++) {
+      for (const u of squad) {
+        if (u.hp <= 0) continue;
+        const hit = (gap: number) => Math.max(0, ...u.attacks.map(a =>
+          (a.range ?? 1) < gap ? 0 : (a.damage ?? 0) * Math.min(1,
+            ((a.pool?.attack ?? 0) + (a.pool?.mastery ?? 0) * 1.3) / 4)));
+        const stationary = hit(u.gap);
+        if (!stationary) u.gap = Math.max(1, u.gap - u.step);
+        output += stationary || hit(u.gap) * 0.7;
+      }
+      const front = squad.filter(u => u.hp > 0).sort((a, b) => a.gap - b.gap || b.hp - a.hp);
+      for (const u of front.slice(0, 2)) u.hp -= Math.max(1, pressure - u.armor);
+    }
+    return Math.min(36, output) + Math.min(6, squad.filter(u => u.hp > 0 && u.gap <= 2).length);
+  };
+  return (trial(8, 3) + trial(4, 5)) / 2;
+}
+
+const prioryFinal = (s: RosterSelection) => s.factionSlug === 'priory_of_hope'
+  ? prioryReserve(s) * 0.35 + prioryTrials(s) * 0.85 : 0;
+
 const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): RatedRoster => {
   const ranked = rosters.sort((a, b) =>
     Number(Boolean(a.problems.length)) - Number(Boolean(b.problems.length)) ||
@@ -1250,8 +1284,7 @@ const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): Rated
   const reference = ranked.filter(entry => !entry.problems.length).length >= 3 && runnerUp
     ? Math.min(first.score, runnerUp.score * 1.1)
     : first.score;
-  const threshold = first.selection.factionSlug === 'priory_of_hope'
-    ? first.score - Math.abs(first.score) * 0.06 : reference - Math.abs(reference) * 0.18;
+  const threshold = reference - Math.abs(reference) * 0.18;
   const pool = ranked.filter(entry => !entry.problems.length && entry.score >= threshold);
   const recent = options.recentHeroSlugs ?? [];
   const fresh = pool.filter(entry => !recent.includes(entry.selection.heroSlug!));
@@ -1261,6 +1294,10 @@ const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): Rated
     );
   }
   // Вероятность убывает с рангом, количество вариантов одного героя её не меняет.
+  if (first.selection.factionSlug === 'priory_of_hope') {
+    const roll = createSeededRandom(seededTieBreak('priory', options.seed))();
+    return fresh[Math.floor(roll * fresh.length)]!;
+  }
   const roll = 1 - createSeededRandom(options.seed)();
   return fresh[Math.min(fresh.length - 1, Math.floor(roll ** 1.55 * fresh.length))]!;
 };
@@ -1321,7 +1358,7 @@ export const autoBuildRoster = async (
       const selection = fillEquipment(withSpells, chosen.detail, options.priors);
       const problems = selectionProblems(selection);
       const score = selectionScore(selection, fillOptions) +
-        (selection.factionSlug === 'priory_of_hope' ? prioryReserve(selection) : 0) - problems.length * 100;
+        prioryFinal(selection) - problems.length * 100;
       if (!problems.length) alternatives.push({ selection, score, problems });
       if (!best || (best.problems.length > 0 && problems.length === 0) ||
           (Boolean(best.problems.length) === Boolean(problems.length) && score > best.score)) {
@@ -1331,7 +1368,7 @@ export const autoBuildRoster = async (
     // При равном бюджете слегка варьируем только близкие по оценке составы.
     if (best && !best.problems.length && options.mode === 'auto' && fillOptions.seed !== undefined) {
       const points = selectionPoints(best.selection);
-      const floor = best.score - Math.abs(best.score) * (best.selection.factionSlug === 'priory_of_hope' ? 0.012 : 0.05);
+      const floor = best.score - Math.abs(best.score) * (best.selection.factionSlug === 'priory_of_hope' ? 0.03 : 0.05);
       const peers = alternatives.filter(x => selectionPoints(x.selection) >= points && x.score >= floor)
         .sort((a, b) => b.score - a.score).slice(0, 8);
       const roll = createSeededRandom(seededTieBreak(chosen.detail.hero.slug, fillOptions.seed))();
@@ -1355,7 +1392,7 @@ export const autoBuildRoster = async (
           const selection = fillEquipment(squad, chosen.detail, options.priors);
           const problems = selectionProblems(selection);
           const score = selectionScore(selection, fillOptions) +
-            (selection.factionSlug === 'priory_of_hope' ? prioryReserve(selection) : 0);
+            prioryFinal(selection);
           if (!problems.length && score > best.score) best = {selection, score, problems};
         }
         if (best === current) break;

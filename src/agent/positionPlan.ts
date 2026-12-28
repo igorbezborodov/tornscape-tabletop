@@ -2,7 +2,7 @@ import { hexDistance, hexKey } from '../lib/hex';
 import { unitDistance, reachableAnchors } from '../lib/footprint';
 import { footprintHazardContacts, movementProfile } from '../lib/movementRules';
 import { agilityDiceAllowed, effectiveMovement } from '../lib/stateMarkers';
-import { MAX_TURNS, type GameState } from '../store/gameStore';
+import { canSeeInState, MAX_TURNS, type GameState } from '../store/gameStore';
 import type { HexCoord, PlayerId, Unit } from '../types/game';
 import { leaderDanger, positionRisk } from './tactics';
 import { scoreForecast } from './scoreForecast';
@@ -27,9 +27,56 @@ export function sandCost(s: GameState, unit: Unit, hex: HexCoord) {
   return Math.max(0, slow) + (agilityDiceAllowed(unit, tile) ? 0 : Math.min(3, unit.defensePool.agility));
 }
 
+// Флаги позволяют сравнить решения на одной позиции без изменения состояния игры.
+export type PositionOptions = { replies?: boolean; retreat?: boolean; sand?: boolean };
+
+function landingCost(s: GameState, actor: Unit, to: HexCoord, options: PositionOptions, gain = 0) {
+  const cost = sandCost(s, actor, to);
+  if (!cost || options.sand === false) return cost;
+  const risk = positionRisk(s, actor.player, actor, to);
+  const exposed = risk.attackers > 0;
+  const deadline = s.turn === MAX_TURNS;
+  const delay = deadline ? 0 : Math.min(1, cost) * 0.45;
+  const danger = exposed ? Math.min(1, risk.lethal + risk.threat / Math.max(1, actor.hp)) : 0;
+  return (delay + cost * danger) * (gain > 0 ? 0.4 : 1);
+}
+
+// Реальный путь одного шага из предполагаемой позиции. Не считаем
+// точку безопасной, если её простреливает второй стрелок.
+export function retreatValue(s: GameState, actor: Unit) {
+  const board = boardWith(s, actor);
+  const foes = board.units.filter(u => live(u) && u.player !== actor.player && !u.activated);
+  if (!foes.length) return 0;
+  const nearest = (hex: HexCoord) => Math.min(...foes.map(u => hexDistance(u.position, hex)));
+  const guns = foes.filter(u => u.attackTiles.some(a => a.kind === 'rangedAttack' && !a.reaction));
+  const visible = (hex: HexCoord) => guns.some(g => {
+    const target = { ...actor, position: hex };
+    const view = canSeeInState(boardWith(board, target), g, target);
+    return view.visible && !view.hidden;
+  });
+  const guarded = screen(board, actor, actor.position);
+  const risk = positionRisk(board, actor.player, actor, actor.position);
+  if (nearest(actor.position) > 7 && !risk.attackers && !visible(actor.position)) return 0;
+  let value = guarded + (guns.length && !visible(actor.position) ? 1.5 : 0);
+  if (actor.canStep === false || !risk.attackers) return value;
+  const p = movementProfile(board, actor);
+  const cells = reachableAnchors(actor.position,
+    effectiveMovement(actor, board.terrain.get(hexKey(actor.position))), p.step, p.isAnchor, p.canPass, p.canStop);
+  const exits = cells.filter(h => nearest(h) >= nearest(actor.position) &&
+    !footprintHazardContacts(board, actor, h).length)
+    .sort((a, b) => nearest(b) - nearest(a)).slice(0, 5);
+  const escape = exits.some(h => {
+    const next = positionRisk(board, actor.player, actor, h);
+    return next.lethal <= risk.lethal && next.threat < risk.threat &&
+      (!visible(h) || next.threat <= risk.threat * 0.5);
+  });
+  value -= escape ? 0 : 2.5;
+  return value - (guarded ? 0 : Math.min(3, risk.attackers * 1.5));
+}
+
 // Вторая позиция оценивается после сближения ближайших противников.
 // Стрелки с доступной целью сохраняют дистанцию.
-export function approachForecast(s: GameState, actor: Unit) {
+export function approachForecast(s: GameState, actor: Unit, options: PositionOptions = {}) {
   let board = boardWith(s, actor);
   const gap = (u: Unit) => hexDistance(u.position, actor.position);
   const enemies = s.units.filter(u => live(u) && u.player !== actor.player && u.canStep !== false &&
@@ -44,7 +91,7 @@ export function approachForecast(s: GameState, actor: Unit) {
     let next = foe.position;
     let best = gap(foe) - reach;
     for (const cell of cells) {
-      const cost = Math.abs(hexDistance(cell, actor.position) - reach) + sandCost(board, foe, cell) +
+      const cost = Math.abs(hexDistance(cell, actor.position) - reach) + landingCost(board, foe, cell, options) +
         (board.terrain.get(hexKey(cell))?.type === 'flame' ? 3 : 0);
       if (cost < best) { next = cell; best = cost; }
     }
@@ -89,9 +136,10 @@ export function relayPriority(s: GameState, actor: Unit, range: number) {
   return best >= 2 ? 10 + Math.min(8, best) : -4;
 }
 
-function transitValue(s: GameState, actor: Unit, hex: HexCoord) {
-  let value = -sandCost(s, actor, hex);
+function transitValue(s: GameState, actor: Unit, hex: HexCoord, options: PositionOptions, gain: number) {
+  let value = -landingCost(s, actor, hex, options, gain);
   const moved = { ...actor, position: hex };
+  if (options.retreat !== false && richard(actor)) value += retreatValue(s, moved);
   const carrier = carrying(s, actor);
   if (carrier || richard(actor)) {
     const risk = positionRisk(s, actor.player, actor, hex);
@@ -115,13 +163,15 @@ function transitValue(s: GameState, actor: Unit, hex: HexCoord) {
 
 // Два последовательных шага. После первого меняются дальность,
 // доступные места остановки и возможный ответ врага.
-export function openingValue(state: GameState, start: Unit, targets: HexCoord[]) {
+export function openingValue(state: GameState, start: Unit, targets: HexCoord[], options: PositionOptions = {}) {
   if (!targets.length || start.canStep === false || start.isItem) return 0;
   let actor = start;
   let board = boardWith(state, start);
+  let hold: GameState | undefined;
   const initial = start.isLeader ? leaderDanger(board, start)?.kill ?? 0 : 0;
   let value = -8 * initial;
   if (richard(start)) {
+    if (options.retreat !== false) value += retreatValue(board, start);
     const front = state.deploymentZones.find(z => z.player && z.player !== start.player)?.hexsons;
     const home = state.deploymentZones.find(z => z.player === start.player)?.hexsons;
     if (front?.length && home?.length) {
@@ -136,22 +186,32 @@ export function openingValue(state: GameState, start: Unit, targets: HexCoord[])
     const reachable = reachableAnchors(actor.position, range, profile.step,
       profile.isAnchor, profile.canPass, profile.canStop);
     const shortlist = [actor.position, ...reachable].map(hex => ({
-      hex, gain: from - distance(hex, targets) - sandCost(board, actor, hex) -
+      hex, gain: from - distance(hex, targets) - landingCost(board, actor, hex, options) -
         3 * footprintHazardContacts(board, actor, hex).filter(c => c.terrain.type !== 'quicksand').length,
     })).sort((a, b) => b.gain - a.gain).slice(0, 3);
     let next = actor.position;
     let best = -Infinity;
     for (const { hex, gain } of shortlist) {
       const risk = positionRisk(board, actor.player, actor, hex);
-      const utility = gain * (actor.isLeader ? 0.35 : 0.65) -
-        risk.lethal * (actor.isLeader ? 9 : 4) - Math.min(3, risk.threat * 0.35);
+      // Оцениваем один и тот же второй шаг при удержании и при сближении.
+      // Если противник занял клетку, она исключена профилем движения.
+      const cost = (r: typeof risk) => r.lethal * (actor.isLeader ? 9 : 4) + Math.min(3, r.threat * 0.35);
+      const waiting = hold ? positionRisk(hold, actor.player, actor, hex) : risk;
+      const penalty = hold ? 0.5 * Math.max(cost(risk), cost(waiting)) +
+        0.3 * cost(risk) + 0.2 * cost(waiting) : cost(risk);
+      const utility = gain * (actor.isLeader ? 0.35 : 0.65) - penalty;
       if (utility > best) { best = utility; next = hex; }
     }
     value += best * (turn === 0 ? 1 : 0.65);
     actor = { ...actor, position: next };
     if (turn === 0) {
-      board = approachForecast(board, actor);
-      if (actor.isLeader) value -= (richard(actor) ? 9 : 6) * (leaderDanger(board, actor)?.kill ?? 0);
+      if (options.replies !== false) hold = boardWith(board, actor);
+      board = approachForecast(board, actor, options);
+      if (actor.isLeader) {
+        const close = leaderDanger(board, actor)?.kill ?? 0;
+        const wait = hold ? leaderDanger(hold, actor)?.kill ?? 0 : close;
+        value -= (richard(actor) ? 9 : 6) * (0.7 * Math.max(close, wait) + 0.3 * close);
+      }
     }
   }
   return Math.max(-6, Math.min(4, value));
@@ -186,7 +246,8 @@ export function objectiveTrade(s: GameState, unit: Unit, hex: HexCoord) {
     reversal * (1 - risk) + (urgent && before < 0 ? delta * (1 - risk) : 0)));
 }
 
-export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: StrategicPlan, choices: Choice[]) {
+export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: StrategicPlan, choices: Choice[],
+  options: PositionOptions = {}) {
   if (choices.length < 2) return;
   const deploying = choices.some(c => c.command.type === 'deployUnit');
   const late = s.turn >= MAX_TURNS - 2;
@@ -210,15 +271,16 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
       const targets = plan.current.objectiveHexes.length ? plan.current.objectiveHexes :
         s.deploymentZones.find(z => z.player && z.player !== unit.player)?.hexsons ?? [];
       choice.score += openingValue(s, { ...unit, position: cmd.hex, deployed: true,
-        reserve: false, orientation: cmd.orientation ?? unit.orientation }, targets);
+        reserve: false, orientation: cmd.orientation ?? unit.orientation }, targets, options);
       checked++;
     } else if (actor && !deploying) {
       if (cmd.type === 'move' || (cmd.type === 'promptOption' && prompt.payload?.purpose === 'moveDestination')) {
         if (checked >= 10 || choice.score < top - 21) continue;
         const [q, r] = cmd.type === 'move' ? [cmd.to.q, cmd.to.r] : cmd.optionId.split(',').map(Number);
         if (q === undefined || r === undefined || !Number.isFinite(q) || !Number.isFinite(r)) continue;
-        choice.score += transitValue(s, actor, { q, r });
-        if (late) choice.score += objectiveTrade(s, actor, { q, r });
+        const trade = late ? objectiveTrade(s, actor, { q, r }) : 0;
+        const progress = carrying(s, actor) ? deliveryGain(s, actor, { ...actor, position: { q, r } }) : 0;
+        choice.score += trade + transitValue(s, actor, { q, r }, options, Math.max(progress, trade));
         checked++;
       } else if (late && cmd.type === 'selectAction') {
         const action = actor.attackTiles.find(t => t.id === cmd.actionId);

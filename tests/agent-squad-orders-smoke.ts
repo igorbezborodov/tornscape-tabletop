@@ -1,5 +1,5 @@
 import { stableBattleOrder } from '../src/lib/battleOrder';
-import { approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -324,3 +324,20 @@ for (const direction of [1, -1]) {
   refinePositionChoices(flankBoard, prompt, strategicPlanFor(flankBoard, 'player1'), options);
   assert.ok(options[0]!.score > options[1]!.score, 'Охрана перекрывает подход к Ричарду с обеих сторон');
 }
+
+const sandBoard = field(artifactRunner, { ...pursuer, activated: true });
+sandBoard.terrain.set('6,0', { type: 'quicksand', coverBonus: 0 });
+const scoreLanding = (sand: boolean) => {
+  const options = [6, 5].map(q => ({ command: { type: 'move' as const, to: at(q) }, score: 0 }));
+  refinePositionChoices(sandBoard, prompt, strategicPlanFor(sandBoard, 'player1'), options, { sand });
+  return options[0]!.score;
+};
+assert.ok(scoreLanding(true) > scoreLanding(false), 'На безопасной точке не списываем всю ловкость');
+assert.equal(retreatValue(sandBoard, artifactRunner), 0);
+const hiddenGuard = { ...soldier, id: 'protector', position: at(6), attackTiles: pursuer.attackTiles };
+const retreatBoard = field(artifactRunner, hiddenGuard, { ...pursuer, position: at(9) });
+assert.ok(retreatValue(retreatBoard, artifactRunner) > retreatValue(field(artifactRunner,
+  { ...pursuer, position: at(9) }), artifactRunner), 'Прикрытие союзником улучшает позицию');
+const quiet = field(artifactRunner, { ...pursuer, activated: true });
+assert.equal(openingValue(quiet, artifactRunner, [at(12)], { replies: false }),
+  openingValue(quiet, artifactRunner, [at(12)]));
