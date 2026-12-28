@@ -1,4 +1,4 @@
-import { refinePositionChoices } from '../positionPlan';
+import { relayGain, relayPriority, refinePositionChoices } from '../positionPlan';
 import { squadOrders } from '../squadOrders';
 import { factionTactics } from '../factionTactics';
 import { linkedPlan, linkedPosition, linkedPriority } from '../linkedPlan';
@@ -1654,7 +1654,7 @@ const scoreSpecialAction = (
   }
   if (category === 'whirlwind') return state.whirlwinds.length > 0 ? 2 : -4;
   if (category === 'telekinesis') {
-    return state.scenarioMarkers.length > 0 ? 2 : -4;
+    return state.scenarioMarkers.length > 0 ? relayPriority(state, unit, tile.range) : -4;
   }
   if (category === 'bane') {
     const targets = specialActionTargets(state, unit, tile);
@@ -2387,7 +2387,11 @@ const scoreSpecialChoice = (
     return 1;
   }
   if (category === 'telekinesis') {
-    return 2;
+    if (unit && optionId.startsWith('give:')) {
+      const ally = unitById(state, optionId.slice(5));
+      return ally ? 4 + relayGain(state, unit, ally) : -4;
+    }
+    return optionId.startsWith('place:') ? 0 : 2;
   }
   if (optionId.startsWith('x:')) {
     const x = Number(optionId.slice(2));

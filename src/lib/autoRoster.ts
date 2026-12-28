@@ -518,6 +518,12 @@ const squadBalance = (s: RosterSelection, options: RosterScoreOptions): number =
       if (campItem(u)) continue;
       const speed = (u.moveRun ?? u.moveStep ?? 0) * (u.size && isHexsonMover(u.size) ? 2 : 1);
       const ranged = u.actions?.some(a => a.kind === 'rangedAttack' && a.damage);
+      if (options.hazard === 'quicksand') {
+        const immune = (u.size && isHexsonMover(u.size)) ||
+          u.abilities?.some(a => /^(ДИТЯ ПУСТЫНИ|ПОЛ[ЕЁ]Т)(?:$|\s|\()/i.test(a.name));
+        const mobility = immune ? 3 : speed >= 5 ? 1 : -1;
+        score += (mobility - (immune ? 0 : Math.min(2, u.agilityDice ?? 0))) * Math.min(2, u.quantity);
+      }
       if (speed >= 5) fast += u.quantity;
       if (ranged) guns += u.quantity;
       if (ranged && speed >= 5) mobileGuns += u.quantity;
@@ -530,13 +536,13 @@ const squadBalance = (s: RosterSelection, options: RosterScoreOptions): number =
       const narrow = layout.covers.length >= 4;
       const open = layout.covers.length <= 2;
       if (race || layout.zones === 'diagonal') score += 5 * Math.min(fast, 2);
-      if (narrow || options.hazard === 'quicksand') score -= 4 * Math.max(0, blockers - 2);
+      if (narrow) score -= 4 * Math.max(0, blockers - 2);
       if (open) score += 4 * Math.min(guns, 2) + 2 * Math.min(guards, 2);
       if (options.hazard === 'flame') score += 3 * Math.min(mobileGuns, 2);
     }
     if (faction === 'priory_of_hope') {
       // Подвижный стрелок меняет фланг, охрана остаётся у командира.
-      score += Math.min(guards, 2) * 5 + Math.min(guns, 2) * 6 + Math.min(mobileGuns, 1) * 6;
+      score += Math.min(guards, 2) * 5 + Math.min(guns, 2) * 3 + Math.min(mobileGuns, 1) * 3;
       score -= Math.max(0, blockers - 3) * 6;
       if (race) score += Math.min(fast, 3) * 4;
     }
@@ -1212,6 +1218,22 @@ const chooseHeroCandidates = async (options: AutoRosterOptions): Promise<HeroCho
 
 type RatedRoster = { selection: RosterSelection; problems: string[]; score: number };
 
+// Сравниваем уже укомплектованные отряды. Какой запас здоровья и
+// огневой мощи останется после потери сильнейшего бойца?
+export const prioryReserve = (selection: RosterSelection) => {
+  const ranks = selection.units.filter(u => !campItem(u)).flatMap(u => {
+    const attacks = (u.actions ?? []).filter(a => a.kind === 'meleeAttack' || a.kind === 'rangedAttack');
+    const hit = Math.max(0, ...attacks.map(a => (a.damage ?? 0) +
+      ((a.pool?.attack ?? 0) + (a.pool?.mastery ?? 0)) * 0.5));
+    const guard = (u.health ?? 0) >= 5 && attacks.some(a => a.kind === 'meleeAttack' && a.damage);
+    const value = Math.min(8, u.health ?? 0) * 0.6 + Math.min(6, hit) + (guard ? 3 : 0);
+    return Array.from({ length: u.quantity }, () => ({ value, guard }));
+  }).sort((a, b) => b.value - a.value);
+  const reserves = ranks.slice(1, 5);
+  return reserves.reduce((n, u) => n + u.value, 0) * 0.6 +
+    (reserves.some(u => u.guard) ? 6 : 0) - (ranks.some(u => u.guard) ? 0 : 10);
+};
+
 const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): RatedRoster => {
   const ranked = rosters.sort((a, b) =>
     Number(Boolean(a.problems.length)) - Number(Boolean(b.problems.length)) ||
@@ -1228,7 +1250,8 @@ const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): Rated
   const reference = ranked.filter(entry => !entry.problems.length).length >= 3 && runnerUp
     ? Math.min(first.score, runnerUp.score * 1.1)
     : first.score;
-  const threshold = reference - Math.abs(reference) * 0.18;
+  const threshold = first.selection.factionSlug === 'priory_of_hope'
+    ? first.score - Math.abs(first.score) * 0.06 : reference - Math.abs(reference) * 0.18;
   const pool = ranked.filter(entry => !entry.problems.length && entry.score >= threshold);
   const recent = options.recentHeroSlugs ?? [];
   const fresh = pool.filter(entry => !recent.includes(entry.selection.heroSlug!));
@@ -1297,7 +1320,8 @@ export const autoBuildRoster = async (
       const withSpells = fillSpells(squad, chosen.detail, options.priors);
       const selection = fillEquipment(withSpells, chosen.detail, options.priors);
       const problems = selectionProblems(selection);
-      const score = selectionScore(selection, fillOptions) - problems.length * 100;
+      const score = selectionScore(selection, fillOptions) +
+        (selection.factionSlug === 'priory_of_hope' ? prioryReserve(selection) : 0) - problems.length * 100;
       if (!problems.length) alternatives.push({ selection, score, problems });
       if (!best || (best.problems.length > 0 && problems.length === 0) ||
           (Boolean(best.problems.length) === Boolean(problems.length) && score > best.score)) {
@@ -1307,7 +1331,7 @@ export const autoBuildRoster = async (
     // При равном бюджете слегка варьируем только близкие по оценке составы.
     if (best && !best.problems.length && options.mode === 'auto' && fillOptions.seed !== undefined) {
       const points = selectionPoints(best.selection);
-      const floor = best.score - Math.abs(best.score) * 0.05;
+      const floor = best.score - Math.abs(best.score) * (best.selection.factionSlug === 'priory_of_hope' ? 0.012 : 0.05);
       const peers = alternatives.filter(x => selectionPoints(x.selection) >= points && x.score >= floor)
         .sort((a, b) => b.score - a.score).slice(0, 8);
       const roll = createSeededRandom(seededTieBreak(chosen.detail.hero.slug, fillOptions.seed))();
@@ -1330,7 +1354,8 @@ export const autoBuildRoster = async (
           if (!repairSupported(squad, base) || selectionPoints(squad) <= selectionPoints(current.selection)) continue;
           const selection = fillEquipment(squad, chosen.detail, options.priors);
           const problems = selectionProblems(selection);
-          const score = selectionScore(selection, fillOptions);
+          const score = selectionScore(selection, fillOptions) +
+            (selection.factionSlug === 'priory_of_hope' ? prioryReserve(selection) : 0);
           if (!problems.length && score > best.score) best = {selection, score, problems};
         }
         if (best === current) break;

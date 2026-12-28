@@ -1,5 +1,6 @@
 import {
   autoBuildRoster,
+  prioryReserve,
   rosterStrengthScore,
   type AutoRosterCatalog,
 } from '../src/lib/autoRoster';
@@ -918,3 +919,13 @@ const speedGain = (f: string) => mobileScore(f, 6) - mobileScore(f, 3);
 if (speedGain('priory_of_hope') <= speedGain('test')) throw new Error('Подвижные стрелки Приората');
 if (mobileScore('test', 6, 'flame') - mobileScore('test', 3, 'flame') <= speedGain('test'))
   throw new Error('Мобильность стрелков на огненной карте');
+
+const frontLine = (quantity: number) => prioryReserve({ ...duo, factionSlug: 'priory_of_hope',
+  units: [{ ...template, health: 6, quantity, actions: [action('blade', 'meleeAttack', 2)] }] });
+if (frontLine(2) <= frontLine(1)) throw new Error('Охрана Приората после потери бойца');
+const terrainScore = (size: 'infantry' | 'big', hazard: 'none' | 'quicksand') =>
+  rosterStrengthScore({ ...duo, factionSlug: 'test',
+    units: [{ ...template, size, agilityDice: 2, quantity: 1, moveRun: 3 }] },
+  { formatPoints: 300, scenario: 'source', hazard });
+const sandDelta = (size: 'infantry' | 'big') => terrainScore(size, 'quicksand') - terrainScore(size, 'none');
+if (sandDelta('big') <= sandDelta('infantry')) throw new Error('Пехота и крупные фигуры на песках');

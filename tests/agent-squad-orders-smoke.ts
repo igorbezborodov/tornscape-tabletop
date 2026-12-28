@@ -1,5 +1,5 @@
 import { stableBattleOrder } from '../src/lib/battleOrder';
-import { openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -289,3 +289,38 @@ const grabScore = (vpLead: number) => {
   return choices[0]!.score;
 };
 assert.ok(grabScore(-2) > grabScore(2));
+
+const artifactRunner = { ...raceRunner, size: 'infantry' as const, position: at(4), movement: 3,
+  defensePool: { defense: 1, agility: 2 } };
+const receiver = { ...artifactRunner, id: 'relay', position: at(6) };
+const pursuer = { ...enemy, canStep: true, position: at(11), movement: 2,
+  attackTiles: [{ ...shot, kind: 'meleeAttack' as const, range: 1 }] };
+const delivery = field(artifactRunner, receiver, pursuer);
+delivery.scenario = 'cursedArtifact';
+delivery.deploymentZones = [...raceBoard.deploymentZones, { id: 'west', player: 'player1', hexsons: [at(0)] }];
+delivery.scenarioMarkers = [{ id: 'item', kind: 'portable', owner: null, position: at(4), carrierUnitId: artifactRunner.id }];
+assert.ok(deliveryGain(delivery, artifactRunner, receiver) > 0);
+assert.ok(relayPriority(delivery, artifactRunner, 3) > relayPriority(delivery, artifactRunner, 1));
+assert.equal(relayGain(delivery, artifactRunner, pursuer), -Infinity);
+assert.equal(relayGain(delivery, artifactRunner, { ...receiver, attackTiles: [] }), -Infinity);
+delivery.scenario = 'rescue';
+assert.ok(deliveryGain(delivery, artifactRunner, receiver) < 0);
+delivery.terrain.set('6,0', { type: 'quicksand' });
+assert.ok(sandCost(delivery, artifactRunner, at(6)) > 0);
+assert.equal(sandCost(delivery, { ...artifactRunner, size: 'huge' }, at(6)), 0);
+assert.equal(sandCost(delivery, artifactRunner, at(4)), 0);
+const closing = approachForecast(delivery, artifactRunner);
+assert.ok(closing.units[2]!.position.q < 11);
+assert.deepEqual(delivery.units[2]!.position, at(11));
+assert.deepEqual(approachForecast(field(artifactRunner, { ...pursuer, activated: true }), artifactRunner).units[1]!.position, at(11));
+
+for (const direction of [1, -1]) {
+  const knight = { ...engelnLeader, id: 'knight', name: 'Ричард, Первый Рыцарь', position: at(8) };
+  const escort = { ...soldier, id: 'escort', position: at(8, 1), attackTiles: pursuer.attackTiles };
+  const flankBoard = field(escort, knight, { ...pursuer, position: at(8 + direction * 5) });
+  const options = [direction, -direction].map(side => ({
+    command: { type: 'move' as const, to: at(8 + side * 2) }, score: 0,
+  }));
+  refinePositionChoices(flankBoard, prompt, strategicPlanFor(flankBoard, 'player1'), options);
+  assert.ok(options[0]!.score > options[1]!.score, 'Охрана перекрывает подход к Ричарду с обеих сторон');
+}
