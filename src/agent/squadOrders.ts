@@ -250,7 +250,13 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
       return 8 * keyThreat(s, actor, enemies).risk;
     }
     if (!protect || actor !== commander) return 0;
-    return 10 * keyThreat(s, actor, enemies).risk;
+    const danger = keyThreat(s, actor, enemies);
+    // Дать заслону время перехватить атакующего. Переставляем лидера
+    // вперёд в очереди только при высокой угрозе без готовой помощи.
+    if (priory && (danger.risk < 0.65 || s.units.some(u => u !== actor && active(u) &&
+        u.player === player && !u.activated && melee(u) && danger.attacker &&
+        gap(s, u, danger.attacker) <= u.movement + 1))) return 0;
+    return 10 * danger.risk;
   }
   const [q, r] = cmd.type === 'promptOption' ? cmd.optionId.split(',').map(Number) : [];
   const to: HexCoord = cmd.type === 'move' ? cmd.to : { q: q!, r: r! };
@@ -291,7 +297,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   }
   if (protect && commander) {
     const { risk, attacker } = keyThreat(s, actor === commander ? moved : commander, enemies);
-    if (priory && attacker) {
+    if (priory && attacker && risk >= 0.15) {
       const screened = others.some(u => u !== commander && melee(u) && gap(s, u, commander) <= 3 &&
         gap(s, u, attacker) < gap(s, commander, attacker));
       if (actor === commander && !others.some(u => melee(u) && near(u) <= 3 &&
@@ -299,12 +305,12 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
       if (actor !== commander && melee(actor) && !screened && near(commander) <= 3 &&
           near(attacker) < gap(s, commander, attacker)) score += 3 + 3 * risk;
     }
-    if (actor === commander) {
+    if (actor === commander && (!priory || risk >= 0.15)) {
       const exposed = enemyFaction === 'krigmark' || moved.stateMarkers.includes('poisoned');
       score -= risk * (exposed ? 15 : 10);
       if (attacker && near(attacker) <= 5 && !others.some(u => melee(u) && near(u) <= 3 &&
           gap(s, u, attacker) < near(attacker))) score -= risk * 5;
-    } else if (attacker && risk >= 0.15 && melee(actor) && near(attacker) === 1) score += 2 + risk * 4;
+    } else if (actor !== commander && attacker && risk >= 0.15 && melee(actor) && near(attacker) === 1) score += 2 + risk * 4;
   }
   if (s.scenario === 'breakthrough' && (faction === 'galiath' || faction === 'keld')) score += escort(s, moved, allies, enemies);
   if (faction === 'engeln' && enemyFaction === 'chasm' && shooter(actor)) {

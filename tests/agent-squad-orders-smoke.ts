@@ -143,7 +143,10 @@ study.units.push({ ...enemy, position: at(8) });
 assert.equal(research(), 0);
 
 const prior = { ...chief, faction: 'priory_of_hope' };
-assert.ok(activate(field(prior, enemy)) > 0);
+const critical = { ...prior, hp: 1, defensePool: { defense: 0, agility: 0 } };
+const crossfire = { ...enemy, id: 'flank', position: at(9, 1) };
+assert.ok(activate(field(critical, enemy, crossfire)) > 0);
+assert.equal(activate(field(critical, enemy, crossfire, { ...soldier, id: 'ready', position: at(9) })), 0);
 assert.ok(move(field(prior, enemy), 9) < move(field(prior, enemy), 4));
 assert.equal(activate(field(prior, { ...enemy, activated: true })), 0);
 const orc = { ...soldier, faction: 'broomgar_horde' };
