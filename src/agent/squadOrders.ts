@@ -23,7 +23,8 @@ const regroupTarget = (s: GameState, player: PlayerId) => {
   if (cache.has(player)) return cache.get(player);
   let best: Unit | null = null;
   let value = 0;
-  if (s.units.some(u => u.player === player && u.dead && !u.isItem &&
+  if (s.units.some(u => u.player !== player && active(u) && worm(u)) ||
+      s.units.some(u => u.player === player && u.dead && !u.isItem &&
       (u.isLeader || u.points >= 35 || u.linkRole === 'leader'))) {
     const ready = s.units.filter(u => u.player === player && active(u) &&
       (u.id === s.activation?.unitId ? !s.activation.usage.attackUsed : !u.activated)).map(u => availableAttacks(s, u));
@@ -159,6 +160,90 @@ const objectiveMove = (s: GameState, moved: Unit, others: Unit[]) => {
   return best;
 };
 
+const worm = (u: Unit) => u.attackTiles.some(t => t.id.startsWith('lindwurm_blackthorn-action-'));
+const carrying = (s: GameState, u: Unit) => s.scenarioMarkers.some(m =>
+  m.carrierUnitId === u.id && (m.kind === 'portable' || m.kind === 'prisoner'));
+
+// Сравниваем два последовательных ответа с шансом пережить первый удар.
+// Поддержка учитывается только у союзника, способного атаковать с места.
+const exchange = (s: GameState, moved: Unit, allies: Unit[], enemies: Unit[]) => {
+  const ready = enemies.filter(e => !e.activated);
+  if (ready.length < 2) return 0;
+  const replies = ready.map(e => {
+    const law = replyLaw(s, e, moved);
+    return { e, law, ...forecast(law, moved.hp) };
+  }).filter(x => x.dealt > 0).sort((a, b) => b.kill - a.kill || b.dealt - a.dealt);
+  const [first, second] = replies;
+  if (!first || !second) return 0;
+  const lethal = forecast(combineDamage(first.law, second.law), moved.hp).kill;
+  const extra = lethal - first.kill;
+  if (extra < 0.1) return 0;
+  let cover = 0;
+  for (const u of allies) {
+    if (u.activated) continue;
+    const { actor, tiles } = availableAttacks(s, u);
+    for (const t of tiles) {
+      if (!t.reaction) cover = Math.max(cover,
+        forecast(attackLaw(s, actor, second.e, t), second.e.hp).kill);
+    }
+  }
+  const value = moved.isLeader || carrying(s, moved) ? 9 : Math.min(6, moved.points / 7);
+  return -extra * value * (1 - 0.6 * cover);
+};
+
+// Для последнего захвата оставляем свободного бойца, пока соперник
+// может ответить. Выбор точки учитывает уже стоящие на ней миниатюры.
+const lateControl = (s: GameState, u: Unit, others: Unit[], activation: boolean) => {
+  if (s.turn < 5 || !['whirlwindHunter', 'source', 'domination'].includes(s.scenario)) return 0;
+  const hunter = s.scenario === 'whirlwindHunter';
+  const targets = hunter ? s.whirlwinds.filter(w => (w.initial || w.special) && !w.etherCrystals)
+    .map(w => w.position) : s.scenarioMarkers.filter(m => m.kind === 'common' &&
+      (s.scenario !== 'domination' || m.owner !== u.player))
+    .map(m => hexsonOf(m.position, s.hexsonCenters));
+  const footprint = unitFootprint(u, s.hexsonCenters);
+  let best = 0;
+  for (const center of targets) {
+    const inside = (v: Unit) => unitFootprint(v, s.hexsonCenters).hexsons.some(
+      h => h.q === center.q && h.r === center.r);
+    const here = footprint.hexsons.some(h => h.q === center.q && h.r === center.r);
+    if (!here && (!activation || hexDistance(u.position, center) > u.movement + 1)) continue;
+    const present = others.filter(inside);
+    if (s.scenario === 'domination' && present.length) continue;
+    const balance = present.reduce((n, v) => n + (u.player === v.player ? v.points : -v.points), 0);
+    if (balance > 0 || balance + u.points <= 0) continue;
+    const reply = others.some(e => !e.activated && e.player !== u.player && !inside(e) &&
+      hexDistance(e.position, center) <= (e.runMovement ?? e.movement) + 1 &&
+      (s.scenario === 'domination' || e.points >= balance + u.points));
+    if (activation) {
+      if (here) continue;
+      if (!reply) return 4;
+      if (others.some(a => a.player === u.player && !a.activated)) best = -2;
+    } else best = Math.max(best, reply ? 3 : s.turn >= 6 ? 10 : 6);
+  }
+  return best;
+};
+
+const protectCarrier = (s: GameState, moved: Unit, allies: Unit[], enemies: Unit[]) => {
+  if (!s.scenarioMarkers.some(m => m.carrierUnitId)) return 0;
+  if (carrying(s, moved)) {
+    const { risk, attacker } = keyThreat(s, moved, enemies);
+    if (!attacker) return 0;
+    const screened = allies.some(a => melee(a) && gap(s, a, moved) <= 3 &&
+      gap(s, a, attacker) < gap(s, moved, attacker));
+    return -risk * (screened ? 3 : 7);
+  }
+  if (!melee(moved)) return 0;
+  let best = 0;
+  for (const carrier of allies.filter(a => carrying(s, a))) {
+    const { attacker, risk } = keyThreat(s, carrier, enemies);
+    if (!attacker || gap(s, moved, carrier) > 3) continue;
+    if (gap(s, moved, attacker) === 1) best = Math.max(best, 4 + 4 * risk);
+    else if (gap(s, moved, attacker) < gap(s, carrier, attacker) &&
+        !allies.some(a => a !== carrier && melee(a) && gap(s, a, attacker) === 1)) best = Math.max(best, 2);
+  }
+  return best;
+};
+
 const prisonerAtRisk = (s: GameState, target: Unit, damage: number) =>
   s.scenarioMarkers.some(m => m.kind === 'prisoner' && (m.hp ?? 0) > 0 && damage >= m.hp! &&
     unitFootprint(target, s.hexsonCenters).hexes.some(h => hexDistance(h, m.position) === 1));
@@ -212,6 +297,8 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   if (!enemies.length && faction !== 'engeln' && faction !== 'keld' && faction !== 'galiath') return 0;
   const enemyFaction = s.units.find(u => u.player !== player && u.isLeader)?.faction;
   const priory = faction === 'priory_of_hope';
+  const counterThorn = enemyFaction === 'blackthorn' && enemies.some(worm);
+  const rally = priory && leader?.dead;
   const protect = priory || faction === 'castilla' || faction === 'galiath' || (faction === 'engeln' && enemyFaction === 'chasm');
   const vsCastilla = faction === 'engeln' && enemyFaction === 'castilla';
   const commander = leader && active(leader) ? leader : undefined;
@@ -241,22 +328,37 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     }
     if (faction === 'broomgar_horde' && s.units.some(u => u !== actor && active(u) &&
         u.player === player && melee(u) && gap(s, u, foe) === 1)) score += 2 + 3 * kill;
+    if (rally && regroupTarget(s, player) === foe) score += 3 + kill * 3;
+    if (counterThorn && worm(foe)) {
+      if (kill >= 0.4 || regroupTarget(s, player) === foe) score += 4 + 3 * kill;
+      else if (kill < 0.1 && prompt.options.some(o => enemies.some(e => e.id === o.id &&
+          !worm(e) && forecast(attackLaw(s, actor, e, tile), e.hp).kill >= 0.6))) score -= 3;
+    }
     if (faction === 'krigmark' && foe.stateMarkers.includes('poisoned')) score += Math.min(2, dealt);
     if (faction === 'chasm' && !foe.activated && shooter(foe)) score += kill * 3;
     return score;
   }
   if (begin) {
-    if (vsCastilla && actor === commander && enemies.some(e => !e.activated && artillery(e))) {
-      return 8 * keyThreat(s, actor, enemies).risk;
+    const endgame = lateControl(s, actor, s.units.filter(u => u !== actor && active(u)), true);
+    if (rally) {
+      const target = regroupTarget(s, player);
+      if (target) {
+        const ready = availableAttacks(s, actor);
+        if (ready.tiles.some(t => !t.reaction &&
+            forecast(attackLaw(s, ready.actor, target, t), target.hp).dealt > 0)) return 5 + endgame;
+      }
     }
-    if (!protect || actor !== commander) return 0;
+    if (vsCastilla && actor === commander && enemies.some(e => !e.activated && artillery(e))) {
+      return endgame + 8 * keyThreat(s, actor, enemies).risk;
+    }
+    if (!protect || actor !== commander) return endgame;
     const danger = keyThreat(s, actor, enemies);
     // Дать заслону время перехватить атакующего. Переставляем лидера
     // вперёд в очереди только при высокой угрозе без готовой помощи.
     if (priory && (danger.risk < 0.65 || s.units.some(u => u !== actor && active(u) &&
         u.player === player && !u.activated && melee(u) && danger.attacker &&
-        gap(s, u, danger.attacker) <= u.movement + 1))) return 0;
-    return 10 * danger.risk;
+        gap(s, u, danger.attacker) <= u.movement + 1))) return endgame;
+    return endgame + 10 * danger.risk;
   }
   const [q, r] = cmd.type === 'promptOption' ? cmd.optionId.split(',').map(Number) : [];
   const to: HexCoord = cmd.type === 'move' ? cmd.to : { q: q!, r: r! };
@@ -265,7 +367,22 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const allies = s.units.filter(u => u.player === player && active(u));
   const others = allies.filter(u => u !== actor);
   const near = (u: Unit) => gap(s, moved, u);
-  let score = 0;
+  let score = exchange(s, moved, others, enemies) + protectCarrier(s, moved, others, enemies) +
+    lateControl(s, moved, [...others, ...enemies], false);
+  if (counterThorn) {
+    const predator = enemies.find(e => worm(e) && !e.activated && near(e) <= e.movement + 1);
+    if (predator && (moved.isLeader || shooter(moved)) && !others.some(a => melee(a) &&
+        gap(s, a, predator) === 1)) {
+      const threat = forecast(replyLaw(s, predator, moved), moved.hp);
+      score -= Math.min(6, threat.dealt + 4 * threat.kill);
+    }
+  }
+  if (rally) {
+    const target = regroupTarget(s, player);
+    if (target && near(target) === 1 && melee(moved)) score += 4;
+    else if (melee(moved) && enemies.some(e => near(e) === 1 && others.some(a =>
+        melee(a) && gap(s, a, e) <= 2))) score += 2;
+  }
   if (faction === 'keld' || faction === 'galiath' || (faction === 'engeln' &&
       (s.scenario === 'rescue' || s.scenario === 'whirlwindHunter'))) {
     score += objectiveMove(s, moved, [...others, ...enemies]);

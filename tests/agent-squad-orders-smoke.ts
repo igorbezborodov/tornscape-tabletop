@@ -166,3 +166,44 @@ gatherer.units[0]!.faction = 'galiath';
 assert.ok(move(gatherer, 8) > move(gatherer, 2));
 race.units[0]!.faction = 'keld';
 assert.ok(move(race, 11) > move(race, 5));
+
+const wormTarget = { ...victim, isLeader: true, faction: 'blackthorn',
+  attackTiles: [{ ...shot, id: 'lindwurm_blackthorn-action-0' }] };
+assert.ok(fire(field(allyGun, wormTarget)) > fire(field(allyGun, victim)));
+const lost = { ...fallen, isLeader: true, faction: 'priory_of_hope' };
+assert.ok(fire(field(allyGun, victim, lost)) > fire(field(allyGun, victim, fallen)));
+assert.ok(activate(field(allyGun, victim, lost)) > 0);
+
+const courier = { ...soldier, id: 'courier', hp: 2, position: at(7) };
+const convoy = field({ ...soldier, position: at(6) }, courier, { ...enemy });
+convoy.scenario = 'rescue';
+convoy.scenarioMarkers = [{ ...rescuer.scenarioMarkers[0]!, carrierUnitId: courier.id }];
+assert.ok(move(convoy, 9) > move(convoy, 3));
+convoy.units[2]!.activated = true;
+assert.equal(move(convoy, 9), 0);
+
+const finisher = field({ ...soldier, position: at(5), movement: 5 }, { ...enemy, position: at(13), activated: true });
+finisher.scenario = 'whirlwindHunter';
+finisher.whirlwinds = [vortex];
+finisher.turn = 6;
+assert.ok(move(finisher, 8) > move(finisher, 2));
+assert.ok(activate(finisher) > 0);
+finisher.units.push({ ...second, position: at(3) });
+finisher.units[1]!.activated = false;
+finisher.units[1]!.runMovement = 8;
+assert.ok(activate(finisher) < 0);
+finisher.turn = 3;
+assert.equal(activate(finisher), 0);
+
+const exposed = { ...soldier, points: 40, hp: 4, defensePool: { defense: 0, agility: 0 } };
+const ambush = field(exposed, enemy, crossfire);
+assert.ok(move(ambush, 8) < 0);
+ambush.units[2]!.activated = true;
+assert.equal(move(ambush, 8), 0);
+
+finisher.turn = 6;
+finisher.scenario = 'domination';
+finisher.scenarioMarkers = [{ ...rescuer.scenarioMarkers[0]!, kind: 'common', position: at(8), owner: 'player1' }];
+assert.equal(move(finisher, 8), 0);
+finisher.scenarioMarkers[0]!.owner = 'player2';
+assert.ok(move(finisher, 8) > 0);
