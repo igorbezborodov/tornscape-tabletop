@@ -1,4 +1,4 @@
-import { godCardAttackContextFor, godCardCost, godCardDomainCost, godCardTargetCandidates, type GameState } from '../store/gameStore';
+import { godCardVictim, godCardAttackContextFor, godCardCost, godCardDomainCost, godCardTargetCandidates, type GameState } from '../store/gameStore';
 import { SIMPLE_GOD_CARD_EFFECTS } from '../lib/godCardEffects';
 import { footprintTouchesHexes, regionAttackHexes, unitDistance, unitFootprint } from '../lib/footprint';
 import { hexKey, hexsonOf } from '../lib/hex';
@@ -43,6 +43,19 @@ export const cardTargetValue = (state: GameState, player: PlayerId, slug: string
     return cardDamageLaw({ ...victim, defensePool }, action, defensePool.defense + (ctx.defenseBonus ?? 0));
   };
   let score = 0;
+  if (state.scenario === 'rescue' && tile.area) {
+    for (const m of state.scenarioMarkers) {
+      if (m.kind !== 'prisoner' || !m.hp || m.hp < 0) continue;
+      const inZone = tile.area === 'field' || (tile.area === 'area'
+        ? hexKey(hexsonOf(m.position, state.hexsonCenters)) === center
+        : region.some(h => hexKey(h) === hexKey(m.position)));
+      if (!inZone) continue;
+      const victim = godCardVictim(state, 'marker-unit-' + m.id, player);
+      if (!victim) continue;
+      const risk = forecast(cardDamageLaw(victim, tile, m.defense ?? 1), m.hp);
+      score -= 8 + 30 * risk.kill + 4 * risk.dealt;
+    }
+  }
   for (const u of affected) {
     const law = lawFor(u, tile);
     const value = law.reduce((sum, p, damage) => sum + p * (tradeValue(u, damage) +

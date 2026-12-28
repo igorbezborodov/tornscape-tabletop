@@ -1,10 +1,10 @@
 import { regionAttackHexesForOrientation, regionAttackOrientations, attackDistance, minHexDistanceBetween, unitFootprint } from '../lib/footprint';
 import { hexDistance, hexsonOf, hexsonStepDistance } from '../lib/hex';
-import { attackZone, investigateReaches, takeItemCandidates, type GameState } from '../store/gameStore';
+import { godCardVictim, attackZone, investigateReaches, takeItemCandidates, type GameState } from '../store/gameStore';
 import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
 import { salvoRisk, artillery, availableAttacks, positionRisk } from './tactics';
 import { attackLaw, replyLaw } from './sequence';
-import { combineDamage, forecast, miss } from './odds';
+import { combineDamage, damageLaw, forecast, miss } from './odds';
 import type { AgentCommand, AgentPrompt } from './types';
 
 const active = (u: Unit) => !u.dead && u.hp > 0 && u.deployed && !u.reserve && !u.underground && !u.isItem;
@@ -259,12 +259,18 @@ const collateral = (
     for (const m of prisoners) {
       if (!zone.marker(m)) continue;
       const carrier = s.units.find(u => u.id === m.carrierUnitId);
-      loss += (tile.damage! >= m.hp! ? 18 : 8) + (carrier?.player === actor.player ? 8 : 0);
+      // Урон указан за успех, поэтому даже граната с уроном 1
+      // способна убить раненого пленника несколькими успехами.
+      const prisoner = godCardVictim(s, 'marker-unit-' + m.id, actor.player);
+      if (!prisoner) continue;
+      const hit = forecast(damageLaw(s, actor, prisoner, tile), prisoner.hp);
+      loss += 8 + 30 * hit.kill + 4 * hit.dealt + (carrier?.player === actor.player ? 8 : 0);
     }
     for (const a of s.units) {
       if (a !== actor && active(a) && a.player === actor.player && zone.unit(a) &&
           prisoners.some(m => m.carrierUnitId === a.id || hexDistance(a.position, m.position) === 1)) {
-        loss += a.hp <= tile.damage! ? 10 : 4;
+        const hit = forecast(damageLaw(s, actor, a, tile), a.hp);
+        loss += 4 + 8 * hit.kill + hit.dealt;
       }
     }
     return loss;

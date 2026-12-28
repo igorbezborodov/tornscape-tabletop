@@ -1,3 +1,5 @@
+import { cardTargetValue } from '../src/agent/cardPlan';
+import { regionAttackHexes } from '../src/lib/footprint';
 import { regionAttackHexesForOrientation, regionAttackOrientations } from '../src/lib/footprint';
 import { hexsonOf } from '../src/lib/hex';
 import assert from 'node:assert/strict';
@@ -239,3 +241,20 @@ blast.activation!.regionOrientation = rotations[0]!;
 assert.equal(squadOrders(blast, prompt, { type: 'confirmRegionAttack' }), turnGun(rotations[0]!));
 blast.scenarioMarkers[0]!.hp = 0;
 assert.ok(turnGun(rotations[0]!) === 0);
+
+blast.scenarioMarkers[0]!.hp = 3;
+const grenade = { ...shot, area: 'region' as const, damage: 1 };
+blast.units[0]!.attackTiles = [{ ...grenade, pool: { ...shot.pool, attack: 1 } }];
+const lightBlast = turnGun(rotations[0]!);
+blast.units[0]!.attackTiles = [{ ...grenade, pool: { ...shot.pool, attack: 5 } }];
+assert.ok(turnGun(rotations[0]!) < lightBlast, 'Учитывать число успехов гранаты');
+
+const spellBoard = field(allyGun, victim);
+spellBoard.scenario = 'rescue';
+const dustValue = () => cardTargetValue(spellBoard, 'player1', 'dust_fist', victim)!;
+const clearValue = dustValue();
+const splash = regionAttackHexes(victim, allyGun, spellBoard.hexsonCenters);
+spellBoard.scenarioMarkers = [{ ...rescuer.scenarioMarkers[0]!, position: splash[1]!, hp: 2 }];
+assert.ok(dustValue() < clearValue, 'Учесть пленника в Регионе Пылевого Кулака');
+spellBoard.scenarioMarkers[0]!.position = at(2);
+assert.equal(dustValue(), clearValue);
