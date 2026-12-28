@@ -134,3 +134,10 @@ assert.ok(fire(dangerShot) < 0, 'Не перебрасывать промах п
 assert.ok(squadOrders(dangerShot, prompt, { type: 'selectAction', actionId: shot.id }) < 0);
 dangerShot.scenarioMarkers = [];
 assert.equal(fire(dangerShot), 0);
+
+const watched = field(engelnLeader, { ...soldier, id: 'helper', position: at(10) }, { ...enemy, position: at(14) });
+watched.scenario = 'rescue';
+watched.scenarioMarkers = rescuer.scenarioMarkers;
+assert.equal(move(watched, 8), 0);
+study.units.push({ ...enemy, position: at(8) });
+assert.equal(research(), 0);

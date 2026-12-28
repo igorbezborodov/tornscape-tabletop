@@ -99,9 +99,20 @@ const objectiveMove = (s: GameState, moved: Unit, others: Unit[]) => {
     }
     const free = items.filter(m => !m.carrierUnitId);
     if (!free.length) return 0;
-    const d = Math.min(...free.map(m => distance(m.position)));
+    // Сохраняем боевой порядок. За каждым свободным пленником идёт
+    // ближайший неактивированный боец, лидер подбирает его при отсутствии замены.
+    const goals = s.scenario === 'rescue' ? free.filter(m => !others.some(u => {
+      if (u.player !== moved.player || u.activated || u.isLeader ||
+          items.some(item => item.carrierUnitId === u.id)) return false;
+      const gap = hexDistance(u.position, m.position);
+      const current = s.units.find(unit => unit.id === moved.id)!;
+      return gap <= (moved.isLeader ? u.runMovement ?? u.movement : hexDistance(current.position, m.position) - 1);
+    })) : free;
+    if (!goals.length) return 0;
+    const d = Math.min(...goals.map(m => distance(m.position)));
     if (d <= 1 && takeItemCandidates(s, moved).some(c =>
-        c.kind === 'marker' && free.some(m => m.id === c.targetId))) return 10;
+        c.kind === 'marker' && goals.some(m => m.id === c.targetId))) return 10;
+    if (s.scenario === 'rescue' && (moved.isLeader || d > 3)) return 0;
     return Math.max(0, 5 - d * 0.75);
   }
   if (s.scenario === 'domination') {
@@ -128,7 +139,7 @@ const objectiveMove = (s: GameState, moved: Unit, others: Unit[]) => {
     const d = Math.min(...footprint.hexsons.map(c => hexsonStepDistance(c, center)));
     if (full) {
       // Учитываем реальную дальность от края следа, как в движке.
-      if (moved.attackTiles.some(t => t.kind === 'investigate' &&
+      if (moved.attackTiles.some(t => t.kind === 'investigate' && (t.pool?.attack ?? 0) >= 2 &&
           investigateReaches(s, moved, center, t.range))) best = Math.max(best, 5);
       continue;
     }
@@ -161,7 +172,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const faction = leader?.faction ?? actor.faction;
   if (rescue && faction === 'engeln') {
     const action = actor.attackTiles.find(t => t.id === cmd.actionId);
-    if (action?.kind === 'takeItem' && takeItemCandidates(s, actor).some(c =>
+    if (!actor.isLeader && action?.kind === 'takeItem' && takeItemCandidates(s, actor).some(c =>
         c.kind === 'marker' && s.scenarioMarkers.some(m => m.id === c.targetId && m.kind === 'prisoner'))) return 12;
     if (action?.kind !== 'rangedAttack' || !action.damage) return 0;
     // У промаха есть цена даже при одиночном выстреле. Переброс может
@@ -183,7 +194,11 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
       investigateReaches(s, actor, w.position, action.range));
     if (!reachable.length) return -10;
     if (!reachable.some(w => w.initial || w.special)) return 0;
-    return 7 - Math.min(6, positionRisk(s, player, actor, actor.position).lethal * 8);
+    // Сначала устраняем непосредственную угрозу. Исследование выгоднее
+    // всего, если можно забрать последние кристаллы за одно действие.
+    if (s.units.some(e => e.player !== player && active(e) && gap(s, actor, e) === 1)) return 0;
+    const finish = reachable.some(w => w.etherCrystals <= (action.pool?.attack ?? 1));
+    return Math.max(0, (finish ? 6 : 2) - positionRisk(s, player, actor, actor.position).lethal * 8);
   }
   const enemies = s.units.filter(u => u.player !== player && active(u));
   if (!enemies.length && faction !== 'engeln' && faction !== 'keld') return 0;
