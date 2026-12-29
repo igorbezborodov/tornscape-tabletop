@@ -246,3 +246,20 @@ for (const [slug, phase, conditionText] of [
   if (slug === 'counterattack' && !store.getState().pendingAttackStage?.ctx.defenseSuccessesAsCriticals)
     throw Error('Контрудар не изменил защиту');
 }
+
+// При разрешении реакции вложенное окно может закончить атаку до возврата к выбору цели.
+setup([unit('a', 'player1'), unit('b', 'player2')], card('luck', 'Удача'), {
+  pendingGodCard: null, resolvingGodCardPlayer: null,
+  selectionStack: [{ id: 'target', kind: 'unit', selectedId: 'b', options: [], payload: { purpose: 'attackTarget' } }],
+});
+store.getState().confirmAttack('b');
+if (store.getState().selectionStack.length) throw Error('Осталась цель завершённой атаки');
+
+const active = store.getState().activation!;
+store.setState({
+  units: [unit('a', 'player1', { hp: 0, dead: true }), unit('b', 'player2'), unit('c', 'player1')],
+  activation: { ...active, selectedActionId: attack.id, selectedTargetId: 'b', targetIds: ['b'], targetConfirmed: true },
+});
+store.getState().confirmAttack('b');
+if (store.getState().activation?.unitId === 'a' || store.getState().pendingAttackStage)
+  throw Error('Погибшая миниатюра повторяет атаку');

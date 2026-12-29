@@ -115,6 +115,7 @@ export class AgentRunner {
    * Окна начала/конца Активации и боя, в которых бот уже сыграл карту.
    * После разрешения карты окно ещё живо — вторую карту в нём не играем.
    */
+  private readonly cancelledResponses = new WeakMap<GameState['godStack'][number], Set<string>>();
   private readonly godWindowHandled = new Set<string>();
   /** Моменты хода, в которых бот уже использовал свою Карту Бога. */
   private readonly proactiveGodHandled = new Set<string>();
@@ -934,6 +935,14 @@ export class AgentRunner {
           this.blockedActions.has(command.actionId)
         ),
     );
+    // Отказ от невыгодной цели не должен приводить к повторному выбору
+    // той же карты при неизменной вершине стека.
+    const top = state.godStack.at(-1);
+    if (top && prompt.kind === 'godCard' && !state.pendingGodCard) {
+      const skipped = this.cancelledResponses.get(top);
+      if (skipped) commands = commands.filter(c =>
+        c.type !== 'promptOption' || !skipped.has(prompt.player + ':' + c.optionId));
+    }
     if (godWindowKey && this.godWindowHandled.has(godWindowKey)) {
       commands = commands.filter(
         command =>
@@ -964,6 +973,12 @@ export class AgentRunner {
       });
       if (!decision) return null;
       if (applyAgentCommand(decision.command)) {
+        if (top && state.pendingGodCard && decision.command.type === 'promptOption' &&
+            decision.command.optionId === 'cancelGodCard') {
+          const skipped = this.cancelledResponses.get(top) ?? new Set<string>();
+          skipped.add(prompt.player + ':card:' + state.pendingGodCard.slug);
+          this.cancelledResponses.set(top, skipped);
+        }
         if (decision.command.type === 'finishActivation') {
           const afterFinish = useGameStore.getState();
           const afterPrompt = promptFor(afterFinish);

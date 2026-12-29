@@ -31874,6 +31874,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     let activation = state.activation;
     if (!activation || !activation.selectedActionId) {
+      // После атаки по области окно цели иногда остаётся под окном реакции.
+      const selection = currentSelection(state.selectionStack);
+      if (selection?.payload?.purpose === 'attackTarget' && selection.selectedId === targetId) {
+        get().closeSelection();
+        return;
+      }
       log('Сначала заявите Действие Атаки.', 'Шаг 5');
       return;
     }
@@ -31884,6 +31890,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     const markerTarget = state.scenarioMarkers.find(marker => marker.id === targetId);
     let target = state.units.find(item => item.id === targetId);
     let preAttackUnits: Unit[] | null = null;
+    // Ответный урон по площади может убить и действующую миниатюру,
+    // и выбранную цель до повторного подтверждения. Не запускаем бросок заново.
+    if (attacker?.dead && !state.pendingAttackStage && !state.pendingAreaTargets.length &&
+        !state.godStack.length && !state.pendingGodCard && !state.godReactionWindow) {
+      get().finishActivation();
+      return;
+    }
     if (!attacker || (!target && !markerTarget)) return;
 
     // «Прикрой Меня!» может подставить Импа вне списка исходных целей.
