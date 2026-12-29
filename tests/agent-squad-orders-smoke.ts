@@ -1,5 +1,6 @@
 import { stableBattleOrder } from '../src/lib/battleOrder';
-import { richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { turningPoints } from '../scripts/battleTurningPoints';
+import { formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -357,3 +358,24 @@ assert.ok(contest(at(9)) > 0, 'Оспорить цель, к которой ид
 const firingLine = field(artifactRunner, { ...enemy, position: at(8), attackTiles: [shot] },
   { ...enemy, id: 'otherGun', position: at(7, 1), attackTiles: [shot] });
 assert.ok(enemyReplies(firingLine, artifactRunner, [])(at(6)) < 0, 'Не останавливаться под двойным огнём');
+
+const undefended = { ...artifactRunner, isLeader: true, faction: 'chasm', hp: 1 };
+const exposedBoard = field(undefended, ...firingLine.units.slice(1));
+assert.ok(formationValue(exposedBoard, undefended, at(6), 0) < 0);
+assert.ok(formationValue(exposedBoard, undefended, at(6), 2) >
+  formationValue(exposedBoard, undefended, at(6), 0), 'При захвате разрешён больший риск');
+const important = { ...undefended, isLeader: false, faction: 'krigmark', scenarioRole: 'secondTarget' as const };
+assert.ok(formationValue(field(important, ...firingLine.units.slice(1)), important, at(6), 0) < 0);
+assert.ok(contest(at(9)) < enemyReplies(field(artifactRunner, pursuer), artifactRunner, [at(9)], false)(at(9)));
+const trace = turningPoints();
+const held = { ...exposedBoard, phase: 'activation' as const,
+  scenarioMarkers: [{ id: 'node', position: at(4), kind: 'common' as const,
+    owner: undefended.player, carrierUnitId: null }] };
+trace(held);
+const lostControl = { ...held, units: held.units.map(u => u.id === undefended.id ? { ...u, dead: true, hp: 0 } : u),
+  scenarioMarkers: [], activation: null };
+const losses = trace(lostControl).filter(e => e.player === undefended.player);
+assert.equal(losses.length, 1);
+assert.ok(losses[0]!.reasons.includes('leader') && losses[0]!.reasons.includes('marker/node'));
+assert.equal(losses[0]!.actor, undefended.id);
+assert.equal(trace(lostControl).filter(e => e.player === undefended.player).length, 1);

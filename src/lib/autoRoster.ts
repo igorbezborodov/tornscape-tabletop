@@ -1242,7 +1242,8 @@ export function rosterTrials(selection: RosterSelection, opponent?: string | nul
     !u.abilities?.some(a => /ПОХОДНОЕ СНАРЯЖЕНИЕ/i.test(a.name)));
   const battery = opponent === 'castilla' || opponent === 'krigmark';
   const swarm = opponent === 'broomgar_horde' || opponent === 'blackthorn';
-  const trial = (distance: number, pressure: number) => {
+  const trial = (distance: number, pressure: number, profile: 'battery' | 'swarm' | 'heavy') => {
+    const artillery = profile === 'battery';
     const squad = army.map(u => {
       const tiles = [...u.attackTiles, ...u.specialAttackTiles ?? []];
       const support = tiles.some(a => a.kind === 'healWounds' || /ЛЕЧЕНИЕ|ИСЦЕЛЕНИЕ/i.test(a.name));
@@ -1250,13 +1251,13 @@ export function rosterTrials(selection: RosterSelection, opponent?: string | nul
       return {
         hp: u.maxHp, max: u.maxHp, support, order, leader: u.isLeader,
         armor: u.defensePool.defense * 0.45 + u.defensePool.agility * 0.25 +
-          (battery ? (u.equipmentBonuses?.rangedRangeReduction ?? 0) * 0.4 : 0),
+          (artillery ? (u.equipmentBonuses?.rangedRangeReduction ?? 0) * 0.4 : 0),
         gap: distance, step: u.canStep === false ? 0 : u.movement * (isHexsonMover(u.size) ? 2 : 1),
         attacks: tiles.filter(a => !a.reaction && (a.kind === 'rangedAttack' || a.kind === 'meleeAttack'))
-          .map(a => ({ reach: a.range ?? 1, power: (a.damage ?? 0) *
+          .map(a => ({ reach: a.range ?? 1, power: Math.max(0, (a.damage ?? 0) - (profile === 'heavy' ? 1 : 0)) *
             Math.min(1, ((a.pool?.attack ?? 0) + (a.pool?.mastery ?? 0) * 1.3 +
               (u.equipmentBonuses?.attackAgility ?? 0) * 0.6) / 4) *
-            (a.area === 'region' || a.area === 'area' ? (swarm ? 1.6 : 1.2) : 1) })),
+            (a.area === 'region' || a.area === 'area' ? (profile === 'swarm' ? 1.6 : profile === 'heavy' ? 1 : 1.2) : 1) })),
       };
     });
     let output = 0;
@@ -1278,13 +1279,19 @@ export function rosterTrials(selection: RosterSelection, opponent?: string | nul
       const front = alive.sort((a, b) => a.gap - b.gap || b.hp - a.hp);
       for (const u of front.slice(0, 2)) u.hp -= Math.max(1, pressure - u.armor);
       const leader = front.find(u => u.leader);
-      if (battery && leader) leader.hp -= Math.max(1, 3 - leader.armor);
+      if (artillery && leader) leader.hp -= Math.max(1, 3 - leader.armor);
     }
     return Math.min(36, output) + Math.min(6, squad.filter(u => u.hp > 0 && u.gap <= 2).length)
       - (squad.some(u => u.leader && u.hp <= 0) ? 5 : 0);
   };
-  const rangedWeight = battery ? 0.7 : swarm ? 0.35 : 0.5;
-  return trial(8, 3) * rangedWeight + trial(4, 5) * (1 - rangedWeight);
+  // Слабый матч ограничивает оценку даже при известной фракции соперника.
+  const guns = trial(8, 3, 'battery');
+  const mass = trial(4, 5, 'swarm');
+  const armor = trial(6, 6, 'heavy');
+  const weights = battery ? [5, 2, 1] as const : swarm ? [2, 5, 1] as const :
+    opponent === 'keld' || opponent === 'priory_of_hope' ? [2, 2, 4] as const : [3, 3, 2] as const;
+  return (guns * weights[0] + mass * weights[1] + armor * weights[2] +
+    2 * Math.min(guns, mass, armor)) / 10;
 }
 
 const trialScore = (s: RosterSelection, options: RosterScoreOptions) =>

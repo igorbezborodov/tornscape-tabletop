@@ -1,3 +1,4 @@
+import { turningPoints } from './battleTurningPoints';
 /** node --import tsx scripts/compare-position.ts <fixture.json> [worker] [--paired] [--isolate] [--fail-on-regression]
  * A fixture lists games and references gzipped {roster, godCards, summary}
  * teams and an array of terrain entries per map. Results use one file per job.
@@ -33,7 +34,7 @@ const base = process.argv.includes('--paired') ? inputs.flatMap(j => [
 const strict = process.argv.includes('--fail-on-regression');
 const isolate = strict || process.argv.includes('--isolate');
 if (!base.length || (isolate && base.some(j => j.off))) throw Error('Нужны базовые старты без отключённых оценок');
-const variants: (keyof PositionOptions)[] = ['holdPoints', 'initiative', 'enemyPlans'];
+const variants: (keyof PositionOptions)[] = ['formation', 'alternatives', 'contest'];
 const jobs = isolate ? base.flatMap(job => [job, ...variants.map(off => ({
   ...job, off, id: off + job.id,
 }))]) : base;
@@ -56,11 +57,13 @@ function fight(job: Job) {
   const men = store.getState().units.filter(u => !u.isItem).map(u => ({
     id: u.id, p: u.player, name: u.name, L: !!u.isLeader, dead: 0,
   }));
+  const trace = turningPoints();
   const player = (who: PlayerId): ReturnType<typeof createHeuristicPolicy> => {
-    const options = who !== novel ? { holdPoints: false, initiative: false, enemyPlans: false } :
+    const options = who !== novel ? { formation: false, alternatives: false, contest: false } :
       job.off ? { [job.off]: false } : {};
     const choose = createHeuristicPolicy(42, undefined, 'hard', 'balanced', options);
     return input => {
+      trace(store.getState());
       const kind = input.prompt.kind;
       if (kind !== 'setupAttacker' && kind !== 'setupZone') return choose(input);
       const optionId = kind === 'setupAttacker' ? attacker : who === west ? 'west' : 'east';
@@ -87,7 +90,7 @@ function fight(job: Job) {
   });
   const result = runner.run(8000);
   const end = store.getState();
-  return { ...job, initial, opening, actualFirst, actualAttacker: end.attacker,
+  return { ...job, critical: trace(end, true), initial, opening, actualFirst, actualAttacker: end.attacker,
     actualWest: end.deploymentZones.find(z => z.id === 'west')?.player,
     teams: teams.map(t => t.summary), men, reason: result.reason, steps: result.steps, turn: end.turn,
     score: result.finished ? end.score : null };

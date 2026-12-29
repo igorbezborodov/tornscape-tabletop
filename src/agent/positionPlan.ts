@@ -29,7 +29,7 @@ export function sandCost(s: GameState, unit: Unit, hex: HexCoord) {
 
 // Флаги позволяют сравнить решения на одной позиции без изменения состояния игры.
 export type PositionOptions = { replies?: boolean; retreat?: boolean; sand?: boolean;
-  holdPoints?: boolean; initiative?: boolean; enemyPlans?: boolean };
+  holdPoints?: boolean; initiative?: boolean; enemyPlans?: boolean; formation?: boolean; alternatives?: boolean; contest?: boolean };
 
 function landingCost(s: GameState, actor: Unit, to: HexCoord, options: PositionOptions, gain = 0) {
   const cost = sandCost(s, actor, to);
@@ -162,7 +162,58 @@ export function richardExit(exit: number, trade: number, turn: number) {
 
 // Два альтернативных ответа из одной позиции. Противник может оспорить
 // ближайшую цель или обойти прикрытие, не проходя сквозь занятые клетки.
-export function enemyReplies(s: GameState, actor: Unit, targets: HexCoord[]) {
+// Сравниваем позиции внутри одного решения. Поддержка должна доставать
+// до того же противника, а не просто находиться поблизости.
+export function formationValue(s: GameState, actor: Unit, hex: HexCoord, trade: number) {
+  const legion = actor.faction === 'krigmark';
+  const abyss = actor.faction === 'chasm';
+  const priority = actor.isLeader || actor.scenarioRole === 'firstTarget' || actor.scenarioRole === 'secondTarget';
+  const attack = s.attacker === actor.player && s.turn <= 3;
+  if (!legion && !abyss && !attack) return 0;
+  const enemies = s.units.filter(u => live(u) && u.player !== actor.player);
+  const target = enemies.reduce<Unit | undefined>((best, e) =>
+    !best || hexDistance(e.position, hex) < hexDistance(best.position, hex) ? e : best, undefined);
+  if (!target || hexDistance(target.position, hex) > 8) return 0;
+  const moved = { ...actor, position: hex };
+  const board = boardWith(s, moved);
+  const allies = s.units.filter(u => live(u) && u.player === actor.player && u.id !== actor.id);
+  const risk = positionRisk(board, actor.player, moved, hex);
+  const covered = allies.some(u => !u.activated && u.attackTiles.some(a => !a.reaction &&
+    (a.kind === 'rangedAttack' || a.kind === 'meleeAttack') &&
+    a.range >= unitDistance(u, target, s.hexsonCenters) &&
+    (a.kind === 'meleeAttack' || canSeeInState(board, u, target).visible)));
+  const escorts = allies.filter(u => hexDistance(u.position, hex) <= 3 &&
+    u.attackTiles.some(a => a.kind === 'meleeAttack'));
+  const protectedSide = escorts.some(u => hexDistance(u.position, target.position) < hexDistance(hex, target.position));
+  let value = 0;
+  if (priority && (abyss || legion)) {
+    const exposure = risk.lethal * 8 + Math.min(4, risk.threat / Math.max(1, actor.hp) * 4);
+    value -= exposure * (trade > 0 ? 0.45 : 1);
+    if (risk.attackers && protectedSide) value += 1.5;
+  }
+  if (trade <= 0 && (attack || abyss) && risk.attackers) {
+    const advance = hexDistance(target.position, actor.position) - hexDistance(target.position, hex);
+    const support = actor.attackTiles.some(a => a.kind === 'healWounds' || a.kind === 'rangedAttack');
+    if (advance > 0 && !covered && !escorts.length) value -= support ? 2 : 1;
+    if (covered && advance > 0 && risk.lethal < 0.35) value += 1;
+    if (support && protectedSide) value += 0.8;
+    if (abyss && !priority) {
+      // Не отдаём дорогую миниатюру за возможность атаковать дешёвую.
+      const cost = Math.max(0, actor.points - target.points) / Math.max(1, actor.points);
+      value -= 4 * cost * risk.lethal;
+    }
+  }
+  if ((abyss || legion) && !priority && actor.attackTiles.some(a => a.kind === 'meleeAttack')) {
+    const leader = allies.find(u => u.isLeader);
+    if (leader && hexDistance(hex, leader.position) <= 2 && enemies.some(e => !e.activated &&
+      hexDistance(e.position, leader.position) <= 6 &&
+      hexDistance(e.position, hex) + hexDistance(hex, leader.position) === hexDistance(e.position, leader.position)))
+      value += 1.8;
+  }
+  return value;
+}
+
+export function enemyReplies(s: GameState, actor: Unit, targets: HexCoord[], alternatives = true) {
   const close = (u: Unit) => hexDistance(u.position, actor.position);
   const ready = s.units.filter(u => live(u) && !u.activated && u.player !== actor.player);
   const nearest = ready.filter(u => u.canStep !== false && close(u) <= 9)
@@ -196,21 +247,40 @@ export function enemyReplies(s: GameState, actor: Unit, targets: HexCoord[]) {
   const guns = ready.filter(u => u.attackTiles.some(a => a.kind === 'rangedAttack' && !a.reaction));
   return (hex: HexCoord) => {
     const moved = { ...actor, position: hex };
+    // У одного бойца манёвр и захват конкурируют с прямой атакой.
+    const weight = (foe: Unit, gain: number) => {
+      if (!alternatives) return 1;
+      const direct = ready.find(u => u.id === foe.id)!;
+      const shots = direct.attackTiles.filter(a => !a.reaction &&
+        (a.kind === 'rangedAttack' || a.kind === 'meleeAttack'));
+      const choices = [moved, ...s.units.filter(u => u.id !== actor.id && live(u) && u.player === actor.player)];
+      const attacks = choices.filter(t => shots.some(a => a.range >= unitDistance(direct, t, s.hexsonCenters) &&
+        (a.kind === 'meleeAttack' || canSeeInState(boardWith(s, moved), direct, t).visible)));
+      const competing = (capture?.id === flank?.id && capture?.id === foe.id) ? Math.min(angle, progress) : 0;
+      return gain / (gain + 1 + competing + Math.min(3, attacks.length) * 2);
+    };
     let penalty = 0;
     if (capture && goal && hexDistance(capture.position, goal) <= 1 && hexDistance(hex, goal) <= 1) {
-      penalty += hexDistance(hex, goal) === 0 ? 1.5 : 0.5;
+      penalty += weight(capture, progress) * (hexDistance(hex, goal) === 0 ? 1.5 : 0.5);
     }
     if (flank && hexKey(flank.position) !== hexKey(hex)) {
       const via = boardWith(boardWith(s, moved), flank);
       const threat = positionRisk(via, actor.player, moved, hex);
       const direct = positionRisk(s, actor.player, moved, hex);
-      penalty -= Math.min(3, Math.max(0, threat.threat - direct.threat) * 0.5);
+      penalty -= weight(flank, angle) * Math.min(3, Math.max(0, threat.threat - direct.threat) * 0.5);
     }
     if (guns.length > 1) {
       const board = boardWith(s, moved);
       const shooters = guns.filter(u => u.attackTiles.some(a => a.kind === 'rangedAttack' && !a.reaction &&
         a.range >= unitDistance(u, moved, s.hexsonCenters)) && canSeeInState(board, u, moved).visible);
-      penalty -= Math.min(4, Math.max(0, shooters.length - 1) * (actor.isLeader ? 2 : 1));
+      const focus = shooters.reduce((sum, gun) => {
+        if (!alternatives) return sum + 1;
+        const others = board.units.filter(u => live(u) && u.id !== actor.id && u.player === actor.player &&
+          (u.isLeader || u.hp <= actor.hp) && gun.attackTiles.some(a => a.kind === 'rangedAttack' &&
+            !a.reaction && a.range >= unitDistance(gun, u, s.hexsonCenters)) && canSeeInState(board, gun, u).visible);
+        return sum + 1 / (1 + others.length * (actor.isLeader ? 0.2 : 0.5));
+      }, 0);
+      penalty -= Math.min(4, Math.max(0, focus - 1) * (actor.isLeader ? 2 : 1));
     }
     return penalty;
   };
@@ -341,7 +411,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
   const close = moving && options.initiative !== false ? closingExposure(s, actor) : null;
   const forecast = moving && options.enemyPlans !== false && (actor.isLeader || carrying(s, actor) ||
     plan.current.objectiveHexes.some(h => hexDistance(h, actor.position) <= 4))
-    ? enemyReplies(s, actor, plan.current.objectiveHexes) : null;
+    ? enemyReplies(s, actor, plan.current.objectiveHexes, options.alternatives !== false) : null;
   const sorted = choices.slice().sort((a, b) => b.score - a.score);
   const top = sorted[0]!.score;
   let checked = 0;
@@ -367,14 +437,22 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         if (checked >= 10 || choice.score < top - 21) continue;
         const [q, r] = cmd.type === 'move' ? [cmd.to.q, cmd.to.r] : cmd.optionId.split(',').map(Number);
         if (q === undefined || r === undefined || !Number.isFinite(q) || !Number.isFinite(r)) continue;
-        const trade = late || (richard(actor) && options.holdPoints !== false) ? objectiveTrade(s, actor, { q, r }) : 0;
+        const guard = actor.faction === 'krigmark' && options.contest !== false;
+        const trade = late || guard || (richard(actor) && options.holdPoints !== false) ? objectiveTrade(s, actor, { q, r }) : 0;
         const progress = carrying(s, actor) ? deliveryGain(s, actor, { ...actor, position: { q, r } }) : 0;
         const gain = progress > 0 ? Math.max(progress, trade) : trade;
         choice.score += trade + transitValue(s, actor, { q, r }, options, gain);
+        if (options.formation !== false) choice.score += formationValue(s, actor, { q, r }, gain);
+        if (guard && trade < 0 && !actor.isLeader) choice.score += Math.max(-4, trade * 0.6);
         if (close) choice.score += close({ q, r }) * (trade > 0 ? 0.4 : 1);
         if (forecast) choice.score += forecast({ q, r });
         checked++;
-      } else if (late && cmd.type === 'selectAction') {
+      } else if (cmd.type === 'selectAction') {
+        if (actor.faction === 'krigmark' && options.contest !== false && s.scenario === 'source' &&
+            actor.attackTiles.some(a => a.id === cmd.actionId && a.kind === 'investigate') &&
+            s.scenarioMarkers.some(m => m.kind === 'common' && m.owner !== actor.player &&
+              hexDistance(m.position, actor.position) <= 1)) choice.score += 4;
+        if (!late) continue;
         const action = actor.attackTiles.find(t => t.id === cmd.actionId);
         if (plan.vpLead < 0 && (action?.kind === 'takeItem' || action?.kind === 'investigate')) choice.score += 2;
         if (plan.vpLead > 0 && (action?.kind === 'defend' || action?.kind === 'healWounds') &&

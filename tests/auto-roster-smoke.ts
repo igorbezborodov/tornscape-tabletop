@@ -942,3 +942,7 @@ const opponentTrial = (opponent: string) => rosterTrials({ ...duo, factionSlug: 
     actions: [action('blade', 'meleeAttack', 3)] }] }, opponent);
 if (opponentTrial('castilla') >= opponentTrial('broomgar_horde'))
   throw new Error('Встреча с батареей должна менять оценку короткой дистанции');
+
+if (opponentTrial('keld') === opponentTrial('broomgar_horde') ||
+    opponentTrial('keld') === opponentTrial('castilla'))
+  throw new Error('Проверка против тяжёлой армии должна менять оценку финалистов');
