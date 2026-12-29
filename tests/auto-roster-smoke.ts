@@ -946,3 +946,22 @@ if (opponentTrial('castilla') >= opponentTrial('broomgar_horde'))
 if (opponentTrial('keld') === opponentTrial('broomgar_horde') ||
     opponentTrial('keld') === opponentTrial('castilla'))
   throw new Error('Проверка против тяжёлой армии должна менять оценку финалистов');
+
+const abyssHeroes = ['faceless', 'abgorr', 'garkrand'].map(slug =>
+  heroSummary(slug, slug, 'chasm', 'Бездна', 'life', 100));
+const abyssCatalog: AutoRosterCatalog = {
+  ...catalog,
+  listFactions: async () => [{ ...factions[0]!, slug: 'chasm', domainSlug: 'life', name: 'Бездна' }],
+  listHeroes: async () => abyssHeroes,
+  loadHero: async slug => heroDetail(abyssHeroes.find(h => h.slug === slug)!, 'melee', 'Бездна'),
+};
+const seenLeaders: string[] = [];
+for (let n = 0; n < 3; n++) {
+  const request = { mode: 'auto' as const, seed: 33, formatPoints: 300, catalog: abyssCatalog,
+    factionSlug: 'chasm', recentHeroSlugs: seenLeaders };
+  const pick = await autoBuildRoster(request);
+  const again = await autoBuildRoster(request);
+  if (!pick.selection.heroSlug || seenLeaders.includes(pick.selection.heroSlug) || pick.problems.length ||
+      pick.selection.heroSlug !== again.selection.heroSlug) throw Error('Ротация лидеров Бездны');
+  seenLeaders.push(pick.selection.heroSlug);
+}

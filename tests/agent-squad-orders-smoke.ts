@@ -1,6 +1,6 @@
 import { stableBattleOrder } from '../src/lib/battleOrder';
 import { turningPoints } from '../scripts/battleTurningPoints';
-import { formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -386,3 +386,20 @@ const stale = turningPoints();
 stale({ ...held, score: { scenario: 'source', player1: 7, player2: 0, winner: 'player1' } });
 assert.equal(stale({ ...held, activation: null, score: { scenario: 'source',
   player1: 0, player2: 7, winner: 'player2' } }).length, 0, 'До конца боя нужен живой прогноз ПО');
+
+const flameBoard = field(artifactRunner, pursuer);
+flameBoard.terrain.set('6,0', { type: 'flame', coverBonus: 0 });
+assert.equal(fireExposure(flameBoard, artifactRunner, at(5), 0), 0);
+assert.ok(fireExposure(flameBoard, artifactRunner, at(6), 0) < fireExposure(flameBoard, artifactRunner, at(6), 4));
+assert.ok(fireExposure(flameBoard, { ...artifactRunner, hp: 1, canStep: false }, at(6), 0) <
+  fireExposure(flameBoard, artifactRunner, at(6), 0));
+const batteryGun = { ...allyGun, faction: 'castilla', attackTiles: [shot] };
+const closeFoe = { ...pursuer, position: at(8) };
+assert.ok(batteryValue(field(batteryGun, closeFoe, soldier), batteryGun, at(6), []) >
+  batteryValue(field(batteryGun, closeFoe), batteryGun, at(6), []));
+assert.ok(batteryValue(field({ ...soldier, faction: 'priory_of_hope' }, batteryGun, closeFoe),
+  { ...soldier, faction: 'priory_of_hope' }, at(7), []) > 0);
+assert.equal(exchangeForecast(field(artifactRunner, { ...pursuer, activated: true }), artifactRunner, at(9)), 0);
+assert.ok(exchangeForecast(exposedBoard, undefended, at(6)) < 0);
+assert.equal(formationValue(exposedBoard, undefended, at(6), 0,
+  { leaderGuard: false, tradeRisk: false, support: false }), 0);

@@ -1314,7 +1314,8 @@ const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): Rated
   const reference = ranked.filter(entry => !entry.problems.length).length >= 3 && runnerUp
     ? Math.min(first.score, runnerUp.score * 1.1)
     : first.score;
-  const threshold = reference - Math.abs(reference) * 0.18;
+  const chasm = first.selection.factionSlug === 'chasm' && options.factionSlug === 'chasm';
+  const threshold = reference - Math.abs(reference) * (chasm ? 0.24 : 0.18);
   const pool = ranked.filter(entry => !entry.problems.length && entry.score >= threshold);
   const recent = options.recentHeroSlugs ?? [];
   const fresh = pool.filter(entry => !recent.includes(entry.selection.heroSlug!));
@@ -1322,6 +1323,19 @@ const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): Rated
     return pool.reduce((a, b) =>
       recent.indexOf(a.selection.heroSlug!) > recent.indexOf(b.selection.heroSlug!) ? a : b,
     );
+  }
+  if (chasm) {
+    // Сравниваем уже экипированные отряды. Разброс оценок ограничен порогом выше.
+    const trials = fresh.map(entry => rosterTrials(entry.selection, options.opponentFaction));
+    const best = Math.max(...trials);
+    const weights = trials.map(value => 1 / (1 + Math.max(0, best - value) / 8));
+    let ticket = createSeededRandom(seededTieBreak('chasm', options.seed))() *
+      weights.reduce((sum, weight) => sum + weight, 0);
+    for (const [i, weight] of weights.entries()) {
+      ticket -= weight;
+      if (ticket <= 0) return fresh[i]!;
+    }
+    return fresh[0]!;
   }
   // Вероятность убывает с рангом, количество вариантов одного героя её не меняет.
   if (first.selection.factionSlug === 'priory_of_hope') {

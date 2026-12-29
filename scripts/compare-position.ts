@@ -1,3 +1,5 @@
+import { cardAudit } from './cardAudit';
+import type { AgentCommand } from '../src/agent/types';
 import { turningPoints } from './battleTurningPoints';
 /** node --import tsx scripts/compare-position.ts <fixture.json> [worker] [--paired] [--isolate] [--fail-on-regression]
  * A fixture lists games and references gzipped {roster, godCards, summary}
@@ -34,7 +36,7 @@ const base = process.argv.includes('--paired') ? inputs.flatMap(j => [
 const strict = process.argv.includes('--fail-on-regression');
 const isolate = strict || process.argv.includes('--isolate');
 if (!base.length || (isolate && base.some(j => j.off))) throw Error('Нужны базовые старты без отключённых оценок');
-const variants: (keyof PositionOptions)[] = ['formation', 'alternatives', 'contest'];
+const variants: (keyof PositionOptions)[] = ['leaderGuard', 'support', 'tradeRisk', 'battery', 'fire', 'exchange'];
 const jobs = isolate ? base.flatMap(job => [job, ...variants.map(off => ({
   ...job, off, id: off + job.id,
 }))]) : base;
@@ -45,7 +47,8 @@ for (const job of jobs) {
 }
 const ctrl = { kind: 'bot', difficulty: 'hard', profile: 'balanced', seed: 42 } as const;
 
-function fight(job: Job) {
+type Pivot = { step: number; turn: number; actor: string; choices: AgentCommand[] };
+function fight(job: Job, change?: { step: number; rank: number; expected: AgentCommand }) {
   const { k, seed, scenario, hazard, novel, west, attacker, first } = job;
   const teams = job.teams.map(file => JSON.parse(gunzipSync(readFileSync(join(root, file))).toString()));
   const terrain = JSON.parse(readFileSync(join(root, 'm' + k + '.json'), 'utf8'));
@@ -58,14 +61,50 @@ function fight(job: Job) {
     id: u.id, p: u.player, name: u.name, L: !!u.isLeader, dead: 0,
   }));
   const trace = turningPoints();
+  const audit = cardAudit();
+  const recordCards = process.argv.includes('--cards') && !change;
+  if (recordCards) audit.observe(store.getState());
+  const unsubscribe = recordCards ? store.subscribe(audit.observe) : undefined;
+  let step = 0, seen = 0, priority = 0;
+  let last: Pivot | undefined, pivot: Pivot | undefined;
+  let pending: AgentCommand | undefined, applied = false;
+  const observe = (final = false) => {
+    const events = trace(store.getState(), final);
+    for (const e of events.slice(seen)) {
+      if (e.player !== novel || !last || e.turn - last.turn > 1) continue;
+      const weight = e.reasons.includes('leader') ? 3 : e.reasons.includes('lead') ? 2 : 1;
+      if (weight >= priority) { priority = weight; pivot = last; }
+    }
+    seen = events.length;
+    return events;
+  };
   const player = (who: PlayerId): ReturnType<typeof createHeuristicPolicy> => {
-    const options = who !== novel ? { formation: false, alternatives: false, contest: false } :
+    const options = who !== novel ? { legacy: true } :
       job.off ? { [job.off]: false } : {};
     const choose = createHeuristicPolicy(42, undefined, 'hard', 'balanced', options);
     return input => {
-      trace(store.getState());
+      observe();
+      step++;
       const kind = input.prompt.kind;
-      if (kind !== 'setupAttacker' && kind !== 'setupZone') return choose(input);
+      if (kind !== 'setupAttacker' && kind !== 'setupZone') {
+        if (recordCards) audit.window(input.state, who, kind, input.commands.flatMap(c =>
+          c.type === 'promptOption' && c.optionId.startsWith('card:') ? [c.optionId.slice(5)] : []));
+        const decision = choose(input);
+        if (!decision || who !== novel) return decision;
+        const choices = [decision.command, ...(decision.alternatives ?? []).map(a => a.command)];
+        if (change && change.step === step) {
+          const command = choices[change.rank - 1];
+          if (!command || JSON.stringify(command) !== JSON.stringify(change.expected))
+            throw Error('Несовпадение решения ' + job.id);
+          pending = command;
+          return { ...decision, command };
+        }
+        if (choices.length >= 3 && (decision.command.type === 'move' ||
+            input.prompt.payload?.purpose === 'moveDestination' || decision.command.type === 'selectAction')) {
+          last = { step, turn: input.state.turn, actor: input.state.activation?.unitId ?? '', choices: choices.slice(0, 3) };
+        }
+        return decision;
+      }
       const optionId = kind === 'setupAttacker' ? attacker : who === west ? 'west' : 'east';
       return { promptId: input.prompt.id, command: { type: 'promptOption', optionId }, score: 0, rationale: kind };
     };
@@ -76,7 +115,11 @@ function fight(job: Job) {
   const runner = new AgentRunner({
     policies: { player1: player('player1'), player2: player('player2') },
     controllers: { player1: ctrl, player2: ctrl }, reactions: true,
-    onDecision: () => {
+    onDecision: decision => {
+      if (pending) {
+        applied = JSON.stringify(pending) === JSON.stringify(decision.command);
+        pending = undefined;
+      }
       const e = store.getState();
       // По правилам первый ход открывает атакующий. Первая инициатива на втором ходу.
       if (e.turn === 1 && e.phase === 'activation' && !opening) opening = e.currentPlayer;
@@ -88,9 +131,12 @@ function fight(job: Job) {
       for (const m of men) if (!m.dead && e.units.find(u => u.id === m.id)?.dead) m.dead = e.turn;
     },
   });
-  const result = runner.run(8000);
+  const result = (() => {
+    try { return runner.run(8000); } finally { unsubscribe?.(); }
+  })();
   const end = store.getState();
-  return { ...job, critical: trace(end, true), initial, opening, actualFirst, actualAttacker: end.attacker,
+  const critical = observe(true);
+  return { ...job, critical, pivot, applied, cards: recordCards ? audit.events : undefined, initial, opening, actualFirst, actualAttacker: end.attacker,
     actualWest: end.deploymentZones.find(z => z.id === 'west')?.player,
     teams: teams.map(t => t.summary), men, reason: result.reason, steps: result.steps, turn: end.turn,
     score: result.finished ? end.score : null };
@@ -128,4 +174,33 @@ if (isolate && jobs.every(j => existsSync(join(root, j.id + '.json')))) {
 } else if (strict) {
   console.error('Сравнение не завершено. Проверьте незавершённые задания.');
   process.exitCode = 2;
+}
+
+// Запуск после базовой серии. Каждый повтор начинается с того же сида.
+// При расхождении префикса или отказе движка результат не засчитывается.
+if (process.argv.includes('--retry-losses')) {
+  for (const job of base) {
+    const file = join(root, job.id + '.json');
+    if (!existsSync(file)) throw Error('Сначала завершите базовую серию');
+    const original: ReturnType<typeof fight> = JSON.parse(readFileSync(file, 'utf8'));
+    if (original.score?.winner !== other(job.novel) || !original.pivot) continue;
+    for (const rank of [2, 3]) {
+      const expected = original.pivot.choices[rank - 1];
+      if (!expected) continue;
+      const id = job.id + '-rank' + rank;
+      const dest = join(root, id + '.json');
+      if (existsSync(dest)) continue;
+      try { writeFileSync(dest + '.run', String(process.pid), { flag: 'wx' }); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue; throw error; }
+      const random = Math.random;
+      try {
+        const result = fight({ ...job, id }, { step: original.pivot.step, rank, expected });
+        if (!result.score || !result.applied || result.actualWest !== job.west ||
+            result.actualAttacker !== job.attacker || result.opening !== job.attacker ||
+            (result.turn >= 2 && result.actualFirst !== job.first)) throw Error('Не подтверждён повтор ' + id);
+        writeFileSync(dest, JSON.stringify({ ...result, changed: original.pivot, rank }), { flag: 'wx' });
+        console.log(id, original.score.winner, result.score.winner);
+      } finally { Math.random = random; }
+    }
+  }
 }
