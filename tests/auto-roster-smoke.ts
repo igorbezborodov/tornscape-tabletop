@@ -1,5 +1,6 @@
 import {
   autoBuildRoster,
+  completeSpellDeck,
   prioryReserve,
   rosterTrials,
   rosterStrengthScore,
@@ -965,3 +966,12 @@ for (let n = 0; n < 3; n++) {
       pick.selection.heroSlug !== again.selection.heroSlug) throw Error('Ротация лидеров Бездны');
   seenLeaders.push(pick.selection.heroSlug);
 }
+
+const awkward = { ...darkDetail.spells[0]!, slug: 'sudden_attack', limit: 3, weight: 500 };
+const optionsWithAmbush = { ...darkDetail, spells: [awkward, ...darkDetail.spells.slice(1)] };
+const plain = completeSpellDeck({ ...dark.selection, spells: [] }, optionsWithAmbush, 'castilla');
+if (selectionSpellCount(plain) !== 10 || plain.spells.some(c => c.slug === awkward.slug))
+  throw Error('Автоколода взяла Внезапную Атаку без Дриадинты');
+const keep = completeSpellDeck({ ...dark.selection, spells: [{ ...awkward, quantity: 1 }] }, optionsWithAmbush);
+if (selectionSpellCount(keep) !== 10 || keep.spells.find(c => c.slug === awkward.slug)?.quantity !== 1)
+  throw Error('Дополнение изменило выбранную карту или добавило лишние копии');

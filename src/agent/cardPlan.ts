@@ -1,4 +1,5 @@
-import { godCardVictim, godCardAttackContextFor, godCardCost, godCardDomainCost, godCardTargetCandidates, type GameState } from '../store/gameStore';
+import { scoreForecast } from './scoreForecast';
+import { MAX_TURNS, suddenAttackPlan, godCardVictim, godCardAttackContextFor, godCardCost, godCardDomainCost, godCardTargetCandidates, type GameState } from '../store/gameStore';
 import { SIMPLE_GOD_CARD_EFFECTS } from '../lib/godCardEffects';
 import { footprintTouchesHexes, regionAttackHexes, unitDistance, unitFootprint } from '../lib/footprint';
 import { hexKey, hexsonOf } from '../lib/hex';
@@ -25,7 +26,49 @@ const strike = (slug: string) => {
   return op?.op === 'godAttack' ? { ...op.action, id: slug + '-attack' } : undefined;
 };
 
+// Оцениваем последствия устранения выбранной фигуры при текущем положении
+// остальных. Предметы и лидер ценны даже до ближайшего подсчёта ПО.
+function stakes(state: GameState, target: Unit) {
+  const carrier = state.scenarioMarkers.some(m => m.carrierUnitId === target.id);
+  const foe = target.player === 'player1' ? 'player2' : 'player1';
+  const base = scoreForecast(state).next;
+  const lost = scoreForecast({ ...state,
+    units: state.units.map(u => u.id === target.id ? { ...u, dead: true, hp: 0 } : u),
+    stats: { ...state.stats, [target.player]: { ...state.stats[target.player],
+      leaderAlive: state.stats[target.player].leaderAlive && !target.isLeader },
+      [foe]: { ...state.stats[foe], lossesPoints: state.stats[foe].lossesPoints + target.points } },
+  }).next;
+  const swing = base[target.player] - base[foe] - lost[target.player] + lost[foe];
+  return (carrier ? 3 : 0) + (target.isLeader ? 3 : 0) + Math.max(0, Math.min(5, swing * 2));
+}
+
+export function faithReserve(state: GameState, player: PlayerId, card: GodCardInput) {
+  if (state.turn >= MAX_TURNS && state.phase === 'endOfTurn') return 0;
+  const leader = state.units.find(u => u.player === player && u.isLeader && u.deployed && !u.dead && u.hp > 0);
+  const enemies = state.units.filter(u => u.player !== player && u.deployed && !u.dead && !u.activated && !u.isItem);
+  if (!enemies.length || protective.has(card.slug)) return 0;
+  const reserve = state.godHand[player].some(c => c !== card && protective.has(c.slug) &&
+    canFund(state, player, [c]) && !canFund(state, player, [card, c]));
+  if (!reserve) return 0;
+  if (leader && enemies.some(e => e.attackTiles.some(a => !a.reaction &&
+    (a.kind === 'rangedAttack' || a.kind === 'meleeAttack') &&
+    unitDistance(e, leader, state.hexsonCenters) <= a.range + e.movement))) {
+    return leader.hp <= leader.maxHp / 2 ? 4 : 2;
+  }
+  return 1.25;
+}
+
 export const cardTargetValue = (state: GameState, player: PlayerId, slug: string, target: Unit) => {
+  if (slug === 'sudden_attack') return suddenAttackPlan(state, target)?.value ?? -5;
+  if (slug === 'strike_from_the_shadows') return target.reserve ? 2 + target.points / 20 : -5;
+  if (slug === 'blindness') {
+    const guns = target.attackTiles.filter(a => a.kind === 'rangedAttack' && !a.reaction && a.range > 1);
+    const exposed = state.units.filter(u => u.player === player && u.deployed && !u.dead && !u.isItem &&
+      guns.some(a => a.range === unitDistance(target, u, state.hexsonCenters)));
+    return exposed.length ? 2 + Math.max(...exposed.map(u => stakes(state, u))) : -1;
+  }
+  if (slug === 'return' || slug === 'restlessness') return 2 + target.points / 20;
+  if (slug === 'champion_of_death') return target.isLeader || target.hp > 3 ? -5 : 3;
   if (slug === 'chain_lightning') return chainLightningScore(state, player, target.id, 0);
   const tile = strike(slug);
   if (!tile || slug === 'lightning') return undefined;
@@ -60,7 +103,9 @@ export const cardTargetValue = (state: GameState, player: PlayerId, slug: string
     const law = lawFor(u, tile);
     const value = law.reduce((sum, p, damage) => sum + p * (tradeValue(u, damage) +
       (damage >= u.hp ? finishValue(state, u) : 0)), 0);
-    score += u.player === player ? -value : value;
+    const priority = forecast(law, u.hp).kill;
+    const worth = value + (priority > 0 ? priority * stakes(state, u) : 0);
+    score += u.player === player ? -worth : worth;
   }
   // Вероятность добивания следующей картой в будущем окне. Не считаем
   // уже смертельный удар дважды и не читаем скрытые карты соперника.
@@ -85,9 +130,16 @@ export const cardTargetValue = (state: GameState, player: PlayerId, slug: string
 
 export const cardPlanScore = (state: GameState, player: PlayerId, slug: string, base: number) => {
   const card = state.godHand[player].find(c => c.slug === slug);
-  if (!card || protective.has(slug) || state.pendingAttackStage || state.godStack.length) return base;
+  if (!card) return base;
+  const stage = state.pendingAttackStage;
+  if (slug === 'counterattack' && stage) {
+    const successes = (stage.defenseDice ?? []).filter(d => d.face === 'success').length;
+    return successes && stage.ctx.kind === 'melee' ? 2 + successes : -1;
+  }
+  if (protective.has(slug) || stage || state.godStack.length) return base;
   let value = base;
-  if (strike(slug) && slug !== 'lightning') {
+  if ((strike(slug) && slug !== 'lightning') || ['blindness', 'sudden_attack', 'strike_from_the_shadows',
+      'champion_of_death'].includes(slug)) {
     const targets = slug === 'fire_rain' ? state.units.filter(u => u.player !== player && u.deployed && !u.dead && !u.isItem).slice(0, 1)
       : godCardTargetCandidates(state, card, player);
     if (targets.length) value = Math.max(...targets.map(u => cardTargetValue(state, player, slug, u) ?? base));
@@ -95,10 +147,5 @@ export const cardPlanScore = (state: GameState, player: PlayerId, slug: string, 
   const foe = player === 'player1' ? 'player2' : 'player1';
   const cost = godCardCost(card);
   if (cost && card.limit !== 1 && state.faithByDomain[foe].noktiis >= cost && state.godHand[foe].length) value *= 0.9;
-  const reserve = state.godHand[player].some(c => protective.has(c.slug) &&
-    canFund(state, player, [c]) && !canFund(state, player, [card, c]));
-  if (reserve && state.units.some(u => u.player !== player && u.deployed && !u.dead && !u.activated)) {
-    value -= 1.25;
-  }
-  return value;
+  return value - faithReserve(state, player, card);
 };

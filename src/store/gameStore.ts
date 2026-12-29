@@ -9179,6 +9179,30 @@ const safeReactionAnchors = (state: GameState, unit: Unit, distance: number) => 
     hex => safe(hex) && profile.canPass(hex), hex => safe(hex) && profile.canStop(hex));
 };
 
+// Для обеих частей рывка строим путь с учётом занятых клеток и ландшафта.
+export function suddenAttackPlan(state: GameState, unit: Unit) {
+  if (unit.size !== 'infantry' || !hasKeyword(unit, 'ДРИАДИНТА') ||
+      unit.reserve || !unit.deployed || unit.dead || unit.hp <= 0) return null;
+  const attacks = unit.attackTiles.filter(t => t.kind === 'meleeAttack' && !t.reaction && !t.requiresRunAction);
+  if (!attacks.length) return null;
+  const enemies = deployedUnits(state.units).filter(e => !e.isItem && e.player !== unit.player && e.hp > 0);
+  const anchors = unit.canStep === false || unit.statuses.includes('entangled')
+    ? [] : safeReactionAnchors(state, unit, 3);
+  const options = [unit.position, ...anchors].flatMap(hex => {
+    const moved = { ...unit, position: hex };
+    const board = { ...state, units: state.units.map(u => u.id === unit.id ? moved : u) };
+    return enemies.flatMap(enemy => {
+      const gap = unitDistance(moved, enemy, state.hexsonCenters);
+      const melee = attacks.filter(a => a.range >= gap).sort((a,b) => (b.damage ?? 0) - (a.damage ?? 0))[0];
+      if (!melee || !canSeeInState(board, moved, enemy).visible) return [];
+      const value = (enemy.isLeader ? 4 : 0) + (enemy.hp <= (melee.damage ?? 0) ? 3 : 0) +
+        Math.min(3, enemy.points / 25) - hexDistance(unit.position, hex) * 0.1;
+      return [{ enemy, melee, hex, value }];
+    });
+  });
+  return options.sort((a,b) => b.value - a.value)[0] ?? null;
+}
+
 export const ambushDestinations = (state: GameState, unit: Unit) =>
   safeReactionAnchors(state, unit, Math.min(3, effectiveMovement(unit, terrainAt(state.terrain, unit.position))))
     .filter(hex => {
@@ -11720,6 +11744,10 @@ const GOD_CARD_WINDOW_RULES: Partial<
     reason:
       '«Не-Жизнь» разыгрывается в отдельном окне после провального броска «Зомби» или «Сыворотки Не-Жизни».',
   }),
+  shield_of_fire: state => state.pendingAttackStage?.phase === 'attackAgility' &&
+    state.pendingAttackStage.ctx.kind === 'melee'
+    ? { allowed: true, reason: null }
+    : { allowed: false, reason: 'Щит Огня действует после броска ближней атаки.' },
   luck: (state, card) => attackRollWindowRule(state, card.slug),
   interference: (state, card) => attackRollWindowRule(state, card.slug),
 };
@@ -12366,10 +12394,12 @@ const GOD_CARD_PLAY_GUARD_RULES: Partial<
     }
     return null;
   },
+  sudden_attack: (state, _card, target) => target && !suddenAttackPlan(state, target)
+    ? 'Нужна пехота Дриадинта с доступной целью для ближней атаки.' : null,
   strike_from_the_shadows: (_state, _card, target) => {
     if (
       target &&
-      (!target.reserve || !hasAbility(target, 'ЛЕСНАЯ ЗАСАДА'))
+      (!target.reserve || !hasAbility(target, 'ЛЕСНАЯ ЗАСАДА') || !strikeShadowHexes(_state, target).length)
     ) {
       return '«Удар из Тени»: цель должна быть союзником с правилом «Лесная Засада» в Резерве.';
     }
@@ -12588,7 +12618,8 @@ export const godCardTargetCandidates = (
     const dying =
       dyingCard &&
       Boolean(state.pendingStep11?.dyingIds.includes(unit.id));
-    if (!dying && (unit.hp <= 0 || unit.dead || !unit.deployed)) {
+    const fromReserve = card.slug === 'strike_from_the_shadows' && unit.reserve;
+    if (!dying && (unit.hp <= 0 || unit.dead || (!unit.deployed && !fromReserve))) {
       return false;
     }
     if (!(ally ? unit.player === player : unit.player !== player)) {
@@ -13583,6 +13614,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   godCardStatus: slug => {
     const state = get();
     const preferred =
+      (state.godStack.length ? state.godPriority : null) ??
       state.godReactionWindow?.player ??
       state.godPriority ??
       state.currentPlayer;
@@ -13652,6 +13684,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const candidates = state.units.filter(unit => {
         if (unit.isItem) return false;
         if (canReturn) return canReturnUnit(unit, player, state.turn);
+        if (card.slug === 'strike_from_the_shadows') return unit.reserve && unit.hp > 0 && !unit.dead;
         if (dyingCard) {
           return Boolean(state.pendingStep11?.dyingIds.includes(unit.id));
         }
@@ -13808,6 +13841,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
     const preferred =
+      (state.godStack.length ? state.godPriority : null) ??
       state.godReactionWindow?.player ??
       state.godPriority ??
       state.currentPlayer;
@@ -17287,22 +17321,12 @@ export const useGameStore = create<GameState>((set, get) => ({
           continue;
         }
         if (operation.op === 'attackNearest') {
-          const enemy = deployedUnits(units)
-            .filter(
-              unit =>
-                unit.player !== player &&
-                unitDistance(target, unit, state.hexsonCenters) <=
-                  operation.maxDistance,
-            )
-            .sort(
-              (a, b) =>
-                unitDistance(target, a, state.hexsonCenters) -
-                unitDistance(target, b, state.hexsonCenters),
-            )[0];
-          const melee = target.attackTiles.find(
-            tile => tile.kind === 'meleeAttack',
-          );
-          if (melee && enemy) {
+          const plan = suddenAttackPlan({ ...state, units }, target);
+          if (plan) {
+            const { enemy, melee, hex } = plan;
+            const start = target.position;
+            units = units.map(u => u.id === target.id ? { ...u, position: hex } : u);
+            entries.push('Внезапная Атака: выход на ' + hexKey(hex) + ', цель — ' + enemy.name + '.');
             const sudden = resolveAttack(
               {
                 action: melee,
@@ -17328,6 +17352,13 @@ export const useGameStore = create<GameState>((set, get) => ({
             );
             if (sudden.damageToDefender > 0) {
               applyDamage(enemy.id, sudden.damageToDefender);
+            }
+            if (sudden.damageToAttacker > 0) applyDamage(target.id, sudden.damageToAttacker);
+            const survivor = units.find(u => u.id === target.id && u.hp > 0 && !u.dead);
+            if (survivor && hexKey(start) !== hexKey(hex) && safeReactionAnchors({ ...state, units }, survivor, 3)
+                .some(h => hexKey(h) === hexKey(start))) {
+              units = units.map(u => u.id === target.id ? { ...u, position: start } : u);
+              entries.push('Внезапная Атака: возврат на ' + hexKey(start) + '.');
             }
             entries.push(`Внезапная Атака: ${sudden.summary}`);
           } else {
@@ -18879,7 +18910,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   passGodReactionWindow: () => {
     const state = get();
     const window = state.godReactionWindow;
-    if (!window) return;
+    if (!window || state.godStack.length || (state.pendingGodCard && !state.resolvingGodCardPlayer && !state.pendingGodAttack)) return;
     set({
       godReactionWindow: null,
       godPriority: null,
@@ -30897,6 +30928,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!stage) return;
     // Атака Карты Бога может быть начата из открытого окна Карт Богов;
     // её этапы должны разрешаться, иначе окно и атака блокируют друг друга.
+    if (state.godStack.length && stage.role !== 'god') return;
     if (state.godReactionWindow && stage.role !== 'god') return;
     if (
       stage.phase !== 'attackAgility' &&

@@ -194,7 +194,8 @@ export function exchangeForecast(s: GameState, actor: Unit, hex: HexCoord) {
 }
 
 export function batteryValue(s: GameState, actor: Unit, hex: HexCoord, targets: HexCoord[]) {
-  if (actor.faction !== 'castilla' && actor.faction !== 'priory_of_hope') return 0;
+  if (actor.faction !== 'castilla' && actor.faction !== 'priory_of_hope' &&
+      actor.faction !== 'engeln' && actor.faction !== 'broomgar_horde') return 0;
   const moved = { ...actor, position: hex };
   const board = boardWith(s, moved);
   const enemies = board.units.filter(u => live(u) && u.player !== actor.player);
@@ -211,6 +212,14 @@ export function batteryValue(s: GameState, actor: Unit, hex: HexCoord, targets: 
     const support = allies.some(u => unitDistance(u, moved, s.hexsonCenters) <= 3 &&
       u.attackTiles.some(a => a.kind === 'meleeAttack'));
     const lane = shots.some(e => e.isLeader || carrying(s, e)) ? 2 : shots.length ? 1 : 0;
+    if (actor.faction !== 'priory_of_hope') {
+      const exposed = enemies.filter(e => !e.activated && canFire(e, moved)).length;
+      const lostShot = !shots.length && enemies.some(e => guns(actor).some(a =>
+        a.range >= unitDistance(actor, e, s.hexsonCenters)) && canSeeInState(s, actor, e).visible);
+      return lane + (lane === 2 ? 1 : 0) - (danger && !support ? 3 : 0)
+        - Math.min(3, Math.max(0, exposed - 1) * 2) - (lostShot && !pressure && !danger ? 2 : 0)
+        + (pressure && (!shots.length || s.turn >= 4) ? 1 : 0);
+    }
     return lane - (danger && !support ? 2 : 0) + (pressure && (!shots.length || s.turn >= 4) ? 1 : 0);
   }
   if (!actor.attackTiles.some(a => a.kind === 'meleeAttack')) return 0;
@@ -544,6 +553,12 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
             actor.attackTiles.some(a => a.id === cmd.actionId && a.kind === 'investigate') &&
             s.scenarioMarkers.some(m => m.kind === 'common' && m.owner !== actor.player &&
               hexDistance(m.position, actor.position) <= 1)) choice.score += 4;
+        if (actor.faction === 'broomgar_horde' && plan.vpLead <= 0 && !carrying(s, actor)) {
+          const kind = actor.attackTiles.find(t => t.id === cmd.actionId)?.kind;
+          if (kind === 'takeItem' || kind === 'investigate') choice.score += 3;
+          if (kind === 'healWounds' && actor.hp > 2 && !actor.isLeader &&
+              plan.current.objectiveHexes.some(h => hexDistance(actor.position, h) <= 3)) choice.score -= 2;
+        }
         if (!late) continue;
         const action = actor.attackTiles.find(t => t.id === cmd.actionId);
         if (plan.vpLead < 0 && (action?.kind === 'takeItem' || action?.kind === 'investigate')) choice.score += 2;

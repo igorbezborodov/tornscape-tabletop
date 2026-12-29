@@ -368,7 +368,7 @@ const GodHandPanel = () => {
             }}
           >
             <b>{godReactionWindow.title}</b>
-            {windowOwnerIsHuman ? (
+            {godStack.length ? null : windowOwnerIsHuman ? (
               <button
                 type="button"
                 onClick={passGodReactionWindow}

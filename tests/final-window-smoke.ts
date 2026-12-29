@@ -189,8 +189,8 @@ Math.random = () => 0;
 try {
   setup(
     [
-      unit('a', 'player1', { position: { q: 0, r: 0 } }),
-      unit('b', 'player2', { position: { q: 1, r: 0 } }),
+      unit('a', 'player1', { position: { q: 0, r: 0 }, keywords: ['Дриадинта'] }),
+      unit('b', 'player2', { position: { q: 4, r: 0 } }),
     ],
     card('sudden_attack', 'Внезапная Атака', 'Союзная Миниатюра атакует ближайшего врага.'),
   );
@@ -220,3 +220,29 @@ if (burned.hp >= 10) {
   throw new Error('Пламенная Земля не нанесла урон');
 }
 console.log('flaming earth Ok');
+
+for (const [slug, phase, conditionText] of [
+  ['counterattack', 'comparison', 'После совершения бросков кубиков Защиты.'],
+  ['shield_of_fire', 'attackAgility', 'После совершения броска кубиков Атаки для определения успеха Действия: Атака Ближнего Боя, которое совершает Вражеская Миниатюра.'],
+] as const) {
+  const reaction = { ...card(slug, slug), conditionText, faithCost: 3 };
+  const attackStage = stage('a', 'b');
+  setup([unit('a', 'player1'), unit('b', 'player2')], reaction, {
+    pendingGodCard: null, resolvingGodCardPlayer: null,
+    godHand: { player1: [], player2: [reaction] },
+    pendingAttackStage: { ...attackStage, phase, staged: { ...attackStage.staged, phase } },
+    godReactionWindow: { timing: 'combat', player: 'player2', key: phase, title: phase },
+  });
+  const status = store.getState().godCardStatus(slug);
+  if (!status.allowed) throw Error(slug + ' ' + status.reason);
+  store.getState().prepareGodCard(slug);
+  store.getState().playGodCard();
+  store.getState().passGodReactionWindow();
+  if (!store.getState().godReactionWindow || !store.getState().godStack.length) throw Error(slug + ' потерял стек');
+  store.getState().passGodPriority();
+  store.getState().passGodPriority();
+  if (store.getState().godStack.length || !store.getState().godDiscard.player2.some(c => c.slug === slug))
+    throw Error(slug + ' не разрешился');
+  if (slug === 'counterattack' && !store.getState().pendingAttackStage?.ctx.defenseSuccessesAsCriticals)
+    throw Error('Контрудар не изменил защиту');
+}

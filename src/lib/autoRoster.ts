@@ -953,13 +953,75 @@ const spellWindowGroup = (spell: RosterSpellOption): string => {
   return 'other';
 };
 
+// Число подходящих носителей влияет и на ценность второй копии.
+export function spellRosterFit(spell: RosterSpellOption,
+  army: ReturnType<typeof expandUnitsForBattle>, opponent?: string | null) {
+  const trait = (u: typeof army[number], re: RegExp) =>
+    u.keywords?.some(k => re.test(k)) || u.abilities?.some(a => re.test(a.name));
+  const infantry = (u: typeof army[number]) => u.size === 'infantry';
+  const shoots = (u: typeof army[number]) => u.attackTiles.some(a => a.kind === 'rangedAttack' && !a.reaction);
+  const melee = (u: typeof army[number]) => u.attackTiles.some(a => a.kind === 'meleeAttack' && !a.reaction);
+  const gunners = army.filter(shoots).length;
+  const fighters = army.filter(melee).length;
+  const guns = opponent === 'castilla' || opponent === 'krigmark' || opponent === 'engeln';
+  const horde = opponent === 'blackthorn' || opponent === 'broomgar_horde';
+  let targets = army.length;
+  let bonus = 0;
+  switch (spell.slug) {
+    case 'strike_from_the_shadows': targets = army.filter(u => trait(u, /лесная засада/i)).length; break;
+    case 'sudden_attack': targets = army.filter(u => infantry(u) && melee(u) && trait(u, /дриадинта/i)).length; break;
+    case 'ritual_of_pain': targets = army.filter(u => trait(u, /дриадинта/i)).length; break;
+    case 'blackthorn_champion': targets = army.filter(u => melee(u) && trait(u, /проводник смерти/i)).length; break;
+    case 'wrath_of_blackthorn': bonus = army.some(u => trait(u, /проводник смерти/i)) ? 1 : -2; break;
+    case 'vengeance_of_thorns': targets = army.filter(u => infantry(u) && melee(u)).length; bonus = guns ? -2 : -1; break;
+    case 'return': case 'restlessness': targets = army.filter(u => infantry(u) && trait(u, /живой/i)).length; break;
+    case 'unlife': targets = army.filter(u => trait(u, /зомби|сыворотка не-жизни/i)).length; break;
+    case 'masters_word': targets = army.filter(u => trait(u, /оптический контрол[её]р/i)).length; break;
+    case 'feast_of_zurbags': case 'thick_skin': targets = army.filter(u => trait(u, /зурбаг/i)).length; break;
+    case 'feast': case 'hungry_twin': targets = army.filter(u => trait(u, /брумгар/i)).length; break;
+    case 'accuracy': targets = gunners; bonus = Math.min(3, gunners * 0.8); break;
+    case 'blindness': bonus = guns ? 2 : -1; break;
+    case 'word_of_war': bonus = fighters * 2 + gunners >= 16 && !horde ? 1 : -3; break;
+    case 'lightning': case 'teleport': bonus = guns || fighters > gunners ? 1.5 : 0; break;
+    case 'shield_of_fire': case 'counterattack': bonus = guns ? -1 : 0.7; break;
+    case 'chain_lightning': case 'fire_rain': bonus = horde ? 2 : -0.5; break;
+    case 'healing': case 'recovery': case 'shield_of_faith':
+      bonus = army.some(u => u.isLeader && u.points >= 60) ? 2 : 1; break;
+  }
+  return { targets, bonus };
+}
+
+// На каждом из шести ходов часть Веры уходит на уже отобранные карты.
+// Дорогие копии конкурируют за один и тот же запас своего домена.
+function deckCost(spell: RosterSpellOption, selected: RosterSelection, sources: FaithSources) {
+  const total = [...sources.values()].reduce((s, n) => s + n, 0);
+  let penalty = 0;
+  for (const { domain, amount } of spellFaithRequirements(spell)) {
+    if (amount <= 0) continue;
+    const income = domain ? sources.get(domain) ?? 0 : total;
+    const demand = selected.spells.reduce((sum, s) => sum + s.quantity * spellFaithRequirements(s)
+      .filter(r => r.domain === domain).reduce((n, r) => n + r.amount, 0), 0);
+    let balance = 0, ready = 7;
+    for (let turn = 1; turn <= 6; turn++) {
+      balance = Math.max(0, balance + income * 0.5 - demand * 0.4 / 6);
+      if (balance >= amount) { ready = turn; break; }
+    }
+    penalty += Math.max(0, ready - 2) * 0.55 + Math.max(0, amount - 4) * 0.6;
+  }
+  return penalty;
+}
+
 const fillSpells = (
   selection: RosterSelection,
   detail: HeroDetailDto,
   priors?: AgentPriors,
+  opponent?: string | null,
 ): RosterSelection => {
   let next = selection;
   const sources = faithSourcesOf(selection);
+  const army = expandUnitsForBattle(selection).filter(u => u.compositeRole !== 'tail' &&
+    !u.abilities?.some(a => /ПОХОДНОЕ СНАРЯЖЕНИЕ/i.test(a.name)));
+  const fit = new Map(detail.spells.map(s => [s.slug, spellRosterFit(s, army, opponent)]));
   const candidates = [...detail.spells];
   // Жадно добираем колоду, но с бонусом за ещё не покрытые окна:
   // десять карт одного типа хуже, чем боевая, защитная и рубежная основа.
@@ -970,7 +1032,11 @@ const fillSpells = (
     for (const spell of candidates) {
       if (!canAddSpell(next, spell).allowed) continue;
       const group = spellWindowGroup(spell);
-      const score =
+      const { targets, bonus } = fit.get(spell.slug)!;
+      const copies = next.spells.find(s => s.slug === spell.slug)?.quantity ?? 0;
+      // При узком каталоге оставляем возможность заполнить обязательные десять мест.
+      const repetition = copies * (targets <= 1 ? 3.5 : targets <= 3 ? 2.4 : 1.6);
+      const score = bonus - repetition - (targets === 0 ? 100 : 0) - deckCost(spell, next, sources) +
         spellValue(spell, sources, priors) +
         (covered.has(group) ? 0 : 2.4) +
         (spell.weight ?? 0) * 0.01;
@@ -997,7 +1063,9 @@ const fillSpells = (
 export const completeSpellDeck = (
   selection: RosterSelection,
   detail: HeroDetailDto,
-): RosterSelection => fillSpells(selection, detail);
+  opponent?: string | null,
+  priors?: AgentPriors,
+): RosterSelection => fillSpells(selection, detail, priors, opponent);
 
 /** Кому снаряжение полезнее по роли, а не просто первому подходящему. */
 const equipmentBearerFit = (
@@ -1398,7 +1466,7 @@ export const autoBuildRoster = async (
     const alternatives: RatedRoster[] = [];
     for (const squad of unitFinalists(initial, chosen.detail, fillOptions)) {
       compared += 1;
-      const withSpells = fillSpells(squad, chosen.detail, options.priors);
+      const withSpells = fillSpells(squad, chosen.detail, options.priors, options.opponentFaction);
       const selection = fillEquipment(withSpells, chosen.detail, options.priors);
       const problems = selectionProblems(selection);
       const score = selectionScore(selection, fillOptions) +
