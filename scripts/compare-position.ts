@@ -1,4 +1,4 @@
-/** node --import tsx scripts/compare-position.ts <fixture.json> [worker] [--isolate]
+/** node --import tsx scripts/compare-position.ts <fixture.json> [worker] [--paired] [--isolate] [--fail-on-regression]
  * A fixture lists games and references gzipped {roster, godCards, summary}
  * teams and an array of terrain entries per map. Results use one file per job.
  */
@@ -21,9 +21,19 @@ type Job = {
 };
 const source = process.argv[2]!;
 const root = dirname(source);
-const base: Job[] = JSON.parse(readFileSync(source, 'utf8'));
-const isolate = process.argv.includes('--isolate');
-const variants: (keyof PositionOptions)[] = ['replies', 'retreat', 'sand'];
+const inputs: Job[] = JSON.parse(readFileSync(source, 'utf8'));
+const other = (p: PlayerId): PlayerId => p === 'player1' ? 'player2' : 'player1';
+// Один исходный старт разворачивается в четыре партии. Смена зон
+// не меняет атакующего и победителя инициативы второго хода.
+const base = process.argv.includes('--paired') ? inputs.flatMap(j => [
+  j, { ...j, novel: other(j.novel), id: j.id + '-other' },
+  { ...j, west: other(j.west), id: j.id + '-mirror' },
+  { ...j, west: other(j.west), novel: other(j.novel), id: j.id + '-both' },
+]) : inputs;
+const strict = process.argv.includes('--fail-on-regression');
+const isolate = strict || process.argv.includes('--isolate');
+if (!base.length || (isolate && base.some(j => j.off))) throw Error('Нужны базовые старты без отключённых оценок');
+const variants: (keyof PositionOptions)[] = ['holdPoints', 'initiative', 'enemyPlans'];
 const jobs = isolate ? base.flatMap(job => [job, ...variants.map(off => ({
   ...job, off, id: off + job.id,
 }))]) : base;
@@ -47,7 +57,7 @@ function fight(job: Job) {
     id: u.id, p: u.player, name: u.name, L: !!u.isLeader, dead: 0,
   }));
   const player = (who: PlayerId): ReturnType<typeof createHeuristicPolicy> => {
-    const options = who !== novel ? { replies: false, retreat: false, sand: false } :
+    const options = who !== novel ? { holdPoints: false, initiative: false, enemyPlans: false } :
       job.off ? { [job.off]: false } : {};
     const choose = createHeuristicPolicy(42, undefined, 'hard', 'balanced', options);
     return input => {
@@ -106,8 +116,13 @@ if (isolate && jobs.every(j => existsSync(join(root, j.id + '.json')))) {
   };
   for (const off of variants) {
     const deltas = base.map(j => points(j.id) - points(off + j.id));
+    const pointsDelta = deltas.reduce((s, d) => s + d, 0);
+    if (pointsDelta < 0 && strict) process.exitCode = 1;
     console.log(off, { better: deltas.filter(d => d > 0).length,
       same: deltas.filter(d => d === 0).length, worse: deltas.filter(d => d < 0).length,
-      points: deltas.reduce((s, d) => s + d, 0) });
+      points: pointsDelta, losses: base.filter((_, i) => deltas[i]! < 0).map(j => j.id) });
   }
+} else if (strict) {
+  console.error('Сравнение не завершено. Проверьте незавершённые задания.');
+  process.exitCode = 2;
 }

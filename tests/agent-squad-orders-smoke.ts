@@ -1,5 +1,5 @@
 import { stableBattleOrder } from '../src/lib/battleOrder';
-import { retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -341,3 +341,19 @@ assert.ok(retreatValue(retreatBoard, artifactRunner) > retreatValue(field(artifa
 const quiet = field(artifactRunner, { ...pursuer, activated: true });
 assert.equal(openingValue(quiet, artifactRunner, [at(12)], { replies: false }),
   openingValue(quiet, artifactRunner, [at(12)]));
+
+assert.equal(richardExit(-4, 3, 5), 0, 'Путь отхода не отменяет выгодный захват');
+assert.equal(richardExit(2, -3, 4), 0, 'Не отступать с точки ради премии за путь');
+assert.equal(richardExit(-4, 0, 6), 0);
+const closingRisk = closingExposure(quiet, artifactRunner);
+assert.ok(closingRisk);
+assert.equal(closingRisk(artifactRunner.position), 0);
+assert.ok(closingRisk(at(10)) < 0, 'Ходивший враг снова опасен на следующем ходу');
+assert.equal(closingExposure({ ...quiet, turn: 6 }, artifactRunner), null);
+assert.equal(closingExposure(retreatBoard, artifactRunner), null);
+assert.equal(enemyReplies(quiet, artifactRunner, [at(8)])(at(8)), 0);
+const contest = enemyReplies(field(artifactRunner, pursuer), artifactRunner, [at(9)]);
+assert.ok(contest(at(9)) > 0, 'Оспорить цель, к которой идёт противник');
+const firingLine = field(artifactRunner, { ...enemy, position: at(8), attackTiles: [shot] },
+  { ...enemy, id: 'otherGun', position: at(7, 1), attackTiles: [shot] });
+assert.ok(enemyReplies(firingLine, artifactRunner, [])(at(6)) < 0, 'Не останавливаться под двойным огнём');

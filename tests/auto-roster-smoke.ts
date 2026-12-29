@@ -1,7 +1,7 @@
 import {
   autoBuildRoster,
   prioryReserve,
-  prioryTrials,
+  rosterTrials,
   rosterStrengthScore,
   type AutoRosterCatalog,
 } from '../src/lib/autoRoster';
@@ -931,8 +931,14 @@ const terrainScore = (size: 'infantry' | 'big', hazard: 'none' | 'quicksand') =>
 const sandDelta = (size: 'infantry' | 'big') => terrainScore(size, 'quicksand') - terrainScore(size, 'none');
 if (sandDelta('big') <= sandDelta('infantry')) throw new Error('Пехота и крупные фигуры на песках');
 
-const trials = (moveStep: number) => prioryTrials({ ...duo, factionSlug: 'priory_of_hope',
+const trials = (moveStep: number) => rosterTrials({ ...duo, factionSlug: 'priory_of_hope',
   units: [{ ...template, size: 'infantry', moveStep, quantity: 2, health: 6,
     actions: [action('blade', 'meleeAttack', 3)] }] });
 if (trials(3) <= trials(1) || trials(3) !== trials(3))
   throw new Error('Мини-сценарии должны учитывать выход на дистанцию и быть воспроизводимыми');
+
+const opponentTrial = (opponent: string) => rosterTrials({ ...duo, factionSlug: 'engeln',
+  units: [{ ...template, size: 'infantry', moveStep: 2, quantity: 2, health: 6,
+    actions: [action('blade', 'meleeAttack', 3)] }] }, opponent);
+if (opponentTrial('castilla') >= opponentTrial('broomgar_horde'))
+  throw new Error('Встреча с батареей должна менять оценку короткой дистанции');

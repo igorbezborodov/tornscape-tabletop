@@ -2,6 +2,7 @@ import { SCENARIO_LAYOUTS } from './scenarioLayouts';
 import { isHexsonMover } from './footprint';
 import {
   SPELLS_PER_ROSTER,
+  expandUnitsForBattle,
   addCompanion,
   addSpell,
   addUnit,
@@ -1234,39 +1235,61 @@ export const prioryReserve = (selection: RosterSelection) => {
     (reserves.some(u => u.guard) ? 6 : 0) - (ranks.some(u => u.guard) ? 0 : 10);
 };
 
-// Мини-сценарии сравнивают готовые отряды против одинакового натиска.
-// Урон здесь усреднён, полная партия и случайные броски не запускаются.
-export function prioryTrials(selection: RosterSelection) {
-  const members = [...selection.units, ...selection.companions].filter(u => !campItem(u))
-    .flatMap(u => Array.from({ length: u.quantity }, () => u));
-  const army = selection.heroCard ? [selection.heroCard, ...members] : members;
+// Упрощённые три хода для финалистов. Используем те же карточки,
+// способности и модификаторы носителей, что и при старте партии.
+export function rosterTrials(selection: RosterSelection, opponent?: string | null) {
+  const army = expandUnitsForBattle(selection).filter(u => u.compositeRole !== 'tail' &&
+    !u.abilities?.some(a => /ПОХОДНОЕ СНАРЯЖЕНИЕ/i.test(a.name)));
+  const battery = opponent === 'castilla' || opponent === 'krigmark';
+  const swarm = opponent === 'broomgar_horde' || opponent === 'blackthorn';
   const trial = (distance: number, pressure: number) => {
-    const squad = army.map(u => ({
-      hp: u.health ?? 3, armor: (u.defenseDice ?? 0) * 0.45 + (u.agilityDice ?? 0) * 0.25,
-      gap: distance, step: (u.moveStep ?? 1) * (u.size && isHexsonMover(u.size) ? 2 : 1),
-      attacks: (u.actions ?? []).filter(a => a.kind === 'rangedAttack' || a.kind === 'meleeAttack'),
-    }));
+    const squad = army.map(u => {
+      const tiles = [...u.attackTiles, ...u.specialAttackTiles ?? []];
+      const support = tiles.some(a => a.kind === 'healWounds' || /ЛЕЧЕНИЕ|ИСЦЕЛЕНИЕ/i.test(a.name));
+      const order = tiles.some(a => /ПРИКАЗ|ВДОХНОВЕНИЕ/i.test(a.name));
+      return {
+        hp: u.maxHp, max: u.maxHp, support, order, leader: u.isLeader,
+        armor: u.defensePool.defense * 0.45 + u.defensePool.agility * 0.25 +
+          (battery ? (u.equipmentBonuses?.rangedRangeReduction ?? 0) * 0.4 : 0),
+        gap: distance, step: u.canStep === false ? 0 : u.movement * (isHexsonMover(u.size) ? 2 : 1),
+        attacks: tiles.filter(a => !a.reaction && (a.kind === 'rangedAttack' || a.kind === 'meleeAttack'))
+          .map(a => ({ reach: a.range ?? 1, power: (a.damage ?? 0) *
+            Math.min(1, ((a.pool?.attack ?? 0) + (a.pool?.mastery ?? 0) * 1.3 +
+              (u.equipmentBonuses?.attackAgility ?? 0) * 0.6) / 4) *
+            (a.area === 'region' || a.area === 'area' ? (swarm ? 1.6 : 1.2) : 1) })),
+      };
+    });
     let output = 0;
     for (let turn = 0; turn < 3; turn++) {
-      for (const u of squad) {
-        if (u.hp <= 0) continue;
-        const hit = (gap: number) => Math.max(0, ...u.attacks.map(a =>
-          (a.range ?? 1) < gap ? 0 : (a.damage ?? 0) * Math.min(1,
-            ((a.pool?.attack ?? 0) + (a.pool?.mastery ?? 0) * 1.3) / 4)));
-        const stationary = hit(u.gap);
+      const alive = squad.filter(u => u.hp > 0);
+      let orders = 0, best = 0;
+      for (const u of alive) {
+        const patient = u.support && alive.find(a => a.hp <= a.max - 2 && Math.abs(a.gap - u.gap) <= 2);
+        if (patient) { patient.hp += 2; continue; }
+        const hit = () => Math.max(0, ...u.attacks.map(a => a.reach < u.gap ? 0 : a.power));
+        const stationary = hit();
         if (!stationary) u.gap = Math.max(1, u.gap - u.step);
-        output += stationary || hit(u.gap) * 0.7;
+        const damage = stationary || hit() * 0.7;
+        if (u.order && !damage) orders++;
+        best = Math.max(best, damage);
+        output += damage;
       }
-      const front = squad.filter(u => u.hp > 0).sort((a, b) => a.gap - b.gap || b.hp - a.hp);
+      if (orders && alive.length > 1) output += best * 0.5;
+      const front = alive.sort((a, b) => a.gap - b.gap || b.hp - a.hp);
       for (const u of front.slice(0, 2)) u.hp -= Math.max(1, pressure - u.armor);
+      const leader = front.find(u => u.leader);
+      if (battery && leader) leader.hp -= Math.max(1, 3 - leader.armor);
     }
-    return Math.min(36, output) + Math.min(6, squad.filter(u => u.hp > 0 && u.gap <= 2).length);
+    return Math.min(36, output) + Math.min(6, squad.filter(u => u.hp > 0 && u.gap <= 2).length)
+      - (squad.some(u => u.leader && u.hp <= 0) ? 5 : 0);
   };
-  return (trial(8, 3) + trial(4, 5)) / 2;
+  const rangedWeight = battery ? 0.7 : swarm ? 0.35 : 0.5;
+  return trial(8, 3) * rangedWeight + trial(4, 5) * (1 - rangedWeight);
 }
 
-const prioryFinal = (s: RosterSelection) => s.factionSlug === 'priory_of_hope'
-  ? prioryReserve(s) * 0.35 + prioryTrials(s) * 0.85 : 0;
+const trialScore = (s: RosterSelection, options: RosterScoreOptions) =>
+  (s.factionSlug === 'priory_of_hope' ? prioryReserve(s) * 0.35 : 0) +
+  rosterTrials(s, options.opponentFaction) * 0.85;
 
 const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): RatedRoster => {
   const ranked = rosters.sort((a, b) =>
@@ -1358,7 +1381,7 @@ export const autoBuildRoster = async (
       const selection = fillEquipment(withSpells, chosen.detail, options.priors);
       const problems = selectionProblems(selection);
       const score = selectionScore(selection, fillOptions) +
-        prioryFinal(selection) - problems.length * 100;
+        trialScore(selection, fillOptions) - problems.length * 100;
       if (!problems.length) alternatives.push({ selection, score, problems });
       if (!best || (best.problems.length > 0 && problems.length === 0) ||
           (Boolean(best.problems.length) === Boolean(problems.length) && score > best.score)) {
@@ -1392,11 +1415,23 @@ export const autoBuildRoster = async (
           const selection = fillEquipment(squad, chosen.detail, options.priors);
           const problems = selectionProblems(selection);
           const score = selectionScore(selection, fillOptions) +
-            prioryFinal(selection);
+            trialScore(selection, fillOptions);
           if (!problems.length && score > best.score) best = {selection, score, problems};
         }
         if (best === current) break;
       }
+    }
+    if (best && !best.problems.length && options.mode === 'auto' && options.opponentFaction) {
+      // Не полагаемся на единственную удачную сборку за лидера.
+      const seen = new Set<string>();
+      const top = [...alternatives, best].sort((a, b) => b.score - a.score).filter(entry => {
+        const key = signature(entry.selection);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).slice(0, 3);
+      if (top.length) best = { ...best, score: 0.7 * best.score +
+        0.3 * top.reduce((sum, entry) => sum + entry.score, 0) / top.length };
     }
     if (best) rosters.push(best);
   }
