@@ -48,7 +48,7 @@ for (const job of jobs) {
 const ctrl = { kind: 'bot', difficulty: 'hard', profile: 'balanced', seed: 42 } as const;
 
 type Pivot = { step: number; turn: number; actor: string; choices: AgentCommand[] };
-function fight(job: Job, change?: { step: number; rank: number; expected: AgentCommand }) {
+function fight(job: Job, change?: { pivot: Pivot; rank: number }) {
   const { k, seed, scenario, hazard, novel, west, attacker, first } = job;
   const teams = job.teams.map(file => JSON.parse(gunzipSync(readFileSync(join(root, file))).toString()));
   const terrain = JSON.parse(readFileSync(join(root, 'm' + k + '.json'), 'utf8'));
@@ -67,6 +67,7 @@ function fight(job: Job, change?: { step: number; rank: number; expected: AgentC
   const unsubscribe = recordCards ? store.subscribe(audit.observe) : undefined;
   let step = 0, seen = 0, priority = 0;
   let last: Pivot | undefined, pivot: Pivot | undefined;
+  let candidate: Pivot | undefined, previous: Pivot | undefined;
   let pending: AgentCommand | undefined, applied = false;
   const observe = (final = false) => {
     const events = trace(store.getState(), final);
@@ -85,6 +86,7 @@ function fight(job: Job, change?: { step: number; rank: number; expected: AgentC
     return input => {
       observe();
       step++;
+      candidate = undefined;
       const kind = input.prompt.kind;
       if (kind !== 'setupAttacker' && kind !== 'setupZone') {
         if (recordCards) audit.window(input.state, who, kind, input.commands.flatMap(c =>
@@ -92,16 +94,19 @@ function fight(job: Job, change?: { step: number; rank: number; expected: AgentC
         const decision = choose(input);
         if (!decision || who !== novel) return decision;
         const choices = [decision.command, ...(decision.alternatives ?? []).map(a => a.command)];
-        if (change && change.step === step) {
+        if (change && change.pivot.step === step) {
           const command = choices[change.rank - 1];
-          if (!command || JSON.stringify(command) !== JSON.stringify(change.expected))
+          if (!command || change.pivot.actor !== (input.state.activation?.unitId ?? '') ||
+              change.pivot.turn !== input.state.turn ||
+              JSON.stringify(choices.slice(0, 3)) !== JSON.stringify(change.pivot.choices))
             throw Error('Несовпадение решения ' + job.id);
+          previous = last;
           pending = command;
           return { ...decision, command };
         }
         if (choices.length >= 3 && (decision.command.type === 'move' ||
             input.prompt.payload?.purpose === 'moveDestination' || decision.command.type === 'selectAction')) {
-          last = { step, turn: input.state.turn, actor: input.state.activation?.unitId ?? '', choices: choices.slice(0, 3) };
+          candidate = { step, turn: input.state.turn, actor: input.state.activation?.unitId ?? '', choices: choices.slice(0, 3) };
         }
         return decision;
       }
@@ -116,6 +121,8 @@ function fight(job: Job, change?: { step: number; rank: number; expected: AgentC
     policies: { player1: player('player1'), player2: player('player2') },
     controllers: { player1: ctrl, player2: ctrl }, reactions: true,
     onDecision: decision => {
+      if (candidate && candidate.choices[0] === decision.command) last = candidate;
+      candidate = undefined;
       if (pending) {
         applied = JSON.stringify(pending) === JSON.stringify(decision.command);
         pending = undefined;
@@ -136,7 +143,7 @@ function fight(job: Job, change?: { step: number; rank: number; expected: AgentC
   })();
   const end = store.getState();
   const critical = observe(true);
-  return { ...job, critical, pivot, applied, cards: recordCards ? audit.events : undefined, initial, opening, actualFirst, actualAttacker: end.attacker,
+  return { ...job, critical, pivot, previous, applied, cards: recordCards ? audit.events : undefined, initial, opening, actualFirst, actualAttacker: end.attacker,
     actualWest: end.deploymentZones.find(z => z.id === 'west')?.player,
     teams: teams.map(t => t.summary), men, reason: result.reason, steps: result.steps, turn: end.turn,
     score: result.finished ? end.score : null };
@@ -185,8 +192,7 @@ if (process.argv.includes('--retry-losses')) {
     const original: ReturnType<typeof fight> = JSON.parse(readFileSync(file, 'utf8'));
     if (original.score?.winner !== other(job.novel) || !original.pivot) continue;
     for (const rank of [2, 3]) {
-      const expected = original.pivot.choices[rank - 1];
-      if (!expected) continue;
+      if (!original.pivot.choices[rank - 1]) continue;
       const id = job.id + '-rank' + rank;
       const dest = join(root, id + '.json');
       if (existsSync(dest)) continue;
@@ -194,12 +200,22 @@ if (process.argv.includes('--retry-losses')) {
       catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue; throw error; }
       const random = Math.random;
       try {
-        const result = fight({ ...job, id }, { step: original.pivot.step, rank, expected });
+        // Движок может отвергнуть предложенное перемещение. В этом случае
+        // проверяем предыдущую подтверждённую развилку, помечая замену.
+        let changed = original.pivot;
+        let result = fight({ ...job, id }, { pivot: changed, rank });
+        if (!result.applied && result.previous && result.previous.turn >= changed.turn - 1) {
+          changed = result.previous;
+          result = fight({ ...job, id }, { pivot: changed, rank });
+        }
         if (!result.score || !result.applied || result.actualWest !== job.west ||
             result.actualAttacker !== job.attacker || result.opening !== job.attacker ||
             (result.turn >= 2 && result.actualFirst !== job.first)) throw Error('Не подтверждён повтор ' + id);
-        writeFileSync(dest, JSON.stringify({ ...result, changed: original.pivot, rank }), { flag: 'wx' });
+        writeFileSync(dest, JSON.stringify({ ...result, changed, rank, earlier: changed.step !== original.pivot.step }), { flag: 'wx' });
         console.log(id, original.score.winner, result.score.winner);
+      } catch (error) {
+        console.error(id, error);
+        process.exitCode = 2;
       } finally { Math.random = random; }
     }
   }
