@@ -27,11 +27,13 @@ const roster = (slug: string, id = slug): RosterUnitInput => {
   };
 };
 
+store.setState({ score: { scenario: 'source', player1: 5, player2: 1, winner: 'player1' } });
 store.getState().startGameWithRosters(
   [roster('lindwurm_blackthorn'), roster('alraune_blackthorn')],
   [roster('guardsman_musketeer')], { scenario: 'meetingEngagement', hazard: 'none' },
 );
 const base = store.getState();
+assert.equal(base.score, null, 'Счёт предыдущей игры не переходит в новую');
 const [, ally, foe] = base.units.map(u => ({
   ...u, deployed: true, reserve: false, faction: 'blackthorn',
 }));
@@ -379,3 +381,8 @@ assert.equal(losses.length, 1);
 assert.ok(losses[0]!.reasons.includes('leader') && losses[0]!.reasons.includes('marker/node'));
 assert.equal(losses[0]!.actor, undefended.id);
 assert.equal(trace(lostControl).filter(e => e.player === undefended.player).length, 1);
+
+const stale = turningPoints();
+stale({ ...held, score: { scenario: 'source', player1: 7, player2: 0, winner: 'player1' } });
+assert.equal(stale({ ...held, activation: null, score: { scenario: 'source',
+  player1: 0, player2: 7, winner: 'player2' } }).length, 0, 'До конца боя нужен живой прогноз ПО');

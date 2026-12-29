@@ -2,8 +2,9 @@ import { scoreForecast } from '../src/agent/scoreForecast';
 import type { GameState } from '../src/store/gameStore';
 import type { PlayerId } from '../src/types/game';
 
-function snapshot(s: GameState) {
-  const score = s.score ?? scoreForecast(s).current;
+function snapshot(s: GameState, final: boolean) {
+  // Между партиями хранилище может содержать результат предыдущей игры.
+  const score = (final && s.score) || scoreForecast(s).current;
   const control = new Map<string, PlayerId>();
   for (const m of s.scenarioMarkers) {
     const carrier = s.units.find(u => u.id === m.carrierUnitId && !u.dead);
@@ -23,7 +24,7 @@ export function turningPoints() {
     const actor = s.activation?.unitId ?? '';
     const key = [s.turn, s.phase, actor].join('/');
     if (!final && (previous === key || s.turn < 1)) return events;
-    const now = snapshot(s);
+    const now = snapshot(s, final);
     if (last) for (const player of ['player1', 'player2'] as const) {
       const other = player === 'player1' ? 'player2' : 'player1';
       const before = last.score[player] - last.score[other];

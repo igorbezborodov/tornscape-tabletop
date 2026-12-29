@@ -13138,6 +13138,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       relicDeck: scenario === 'lostRelic' ? createRelicDeck() : [],
       deploymentZones: field.zones,
       scenario,
+      score: null,
       turn: 1,
       phase: 'startOfTurn',
       currentPlayer: 'player1',
