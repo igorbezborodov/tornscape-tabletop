@@ -1,6 +1,6 @@
 import { stableBattleOrder } from '../src/lib/battleOrder';
 import { turningPoints } from '../scripts/battleTurningPoints';
-import { exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -403,3 +403,13 @@ assert.equal(exchangeForecast(field(artifactRunner, { ...pursuer, activated: tru
 assert.ok(exchangeForecast(exposedBoard, undefended, at(6)) < 0);
 assert.equal(formationValue(exposedBoard, undefended, at(6), 0,
   { leaderGuard: false, tradeRisk: false, support: false }), 0);
+
+const vulnerable = { ...undefended, faction: 'castilla', position: at(1) };
+const ambushLine = field(vulnerable, { ...pursuer, position: at(7), attackTiles: [{ ...shot, kind: 'meleeAttack', range: 1 }],
+  movement: 1, runMovement: 1 });
+assert.ok(preservationValue(ambushLine, vulnerable, at(6), 0, 0) < 0);
+const escort = { ...vulnerable, isLeader: false, points: 50 };
+const ahead = { ...ambushLine, turn: 5, units: [escort, ...ambushLine.units.slice(1)] };
+assert.equal(preservationValue(ahead, escort, at(6), 0, 0), 0);
+assert.ok(preservationValue(ahead, escort, at(6), 2, 0) < 0);
+assert.equal(preservationValue({ ...ahead, turn: 6 }, escort, at(6), 2, 1), 0);

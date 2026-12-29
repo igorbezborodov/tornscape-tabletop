@@ -1,6 +1,7 @@
 import {
   autoBuildRoster,
   completeSpellDeck,
+  spellOpportunity,
   prioryReserve,
   rosterTrials,
   rosterStrengthScore,
@@ -975,3 +976,10 @@ if (selectionSpellCount(plain) !== 10 || plain.spells.some(c => c.slug === awkwa
 const keep = completeSpellDeck({ ...dark.selection, spells: [{ ...awkward, quantity: 1 }] }, optionsWithAmbush);
 if (selectionSpellCount(keep) !== 10 || keep.spells.find(c => c.slug === awkward.slug)?.quantity !== 1)
   throw Error('Дополнение изменило выбранную карту или добавило лишние копии');
+
+if (spellOpportunity('ray_of_chaos', 'broomgar_horde', 6, 2) <=
+    spellOpportunity('ray_of_chaos', 'chasm', 6, 2)) throw Error('Орда потеряла приоритет Луча Хаоса');
+if (spellOpportunity('vengeance_of_thorns', 'blackthorn', 1, 1, 'engeln') >=
+    spellOpportunity('vengeance_of_thorns', 'blackthorn', 4, 0, 'chasm')) throw Error('Редкое окно Мести Шипов');
+if (spellOpportunity('slow_down', 'krigmark', 6, 1) <=
+    spellOpportunity('wave_of_fear', 'krigmark', 6, 0)) throw Error('Кригмарк не предпочитает контроль');

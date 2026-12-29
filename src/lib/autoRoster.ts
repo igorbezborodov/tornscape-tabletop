@@ -979,6 +979,7 @@ export function spellRosterFit(spell: RosterSpellOption,
     case 'masters_word': targets = army.filter(u => trait(u, /оптический контрол[её]р/i)).length; break;
     case 'feast_of_zurbags': case 'thick_skin': targets = army.filter(u => trait(u, /зурбаг/i)).length; break;
     case 'feast': case 'hungry_twin': targets = army.filter(u => trait(u, /брумгар/i)).length; break;
+    case 'champion_of_death': targets = army.filter(u => !u.isLeader && melee(u)).length; break;
     case 'accuracy': targets = gunners; bonus = Math.min(3, gunners * 0.8); break;
     case 'blindness': bonus = guns ? 2 : -1; break;
     case 'word_of_war': bonus = fighters * 2 + gunners >= 16 && !horde ? 1 : -3; break;
@@ -1011,6 +1012,42 @@ function deckCost(spell: RosterSpellOption, selected: RosterSelection, sources: 
   return penalty;
 }
 
+// Оцениваем доступность окна, отдельно от силы эффекта. Условные карты
+// конкурируют за одни и те же события, поэтому их копии быстрее теряют ценность.
+export function spellOpportunity(slug: string, faction: string | null | undefined,
+  targets: number, copies: number, opponent?: string | null) {
+  if (!targets) return 0;
+  const shooters = ['castilla', 'engeln', 'krigmark'].includes(opponent ?? '');
+  switch (slug) {
+    case 'vengeance_of_thorns':
+      return -3 - (shooters ? 2 : 0) - (targets < 3 ? 2 : 0) - copies * 5;
+    case 'return':
+      return (targets < 4 ? -4 : -1) - copies * 4;
+    case 'restlessness': case 'unlife':
+      return (targets >= 3 ? 1 : 0) - copies * 2;
+    case 'strike_from_the_shadows': case 'sudden_attack':
+      return copies >= targets ? -6 : 1;
+    case 'wave_of_fear':
+      return -3;
+    case 'slow_down':
+      return faction === 'krigmark' ? 3 + (shooters ? 0 : 1) : 0;
+    case 'approach_of_doom': case 'extinction':
+      return faction === 'krigmark' ? 2 : 0;
+    case 'ray_of_chaos':
+      return faction === 'broomgar_horde' ? 4 + copies : 1;
+    case 'ignition': case 'shield_of_fire':
+      return faction === 'broomgar_horde' ? 2 : 0;
+    case 'seeds_of_death':
+      return opponent === 'krigmark' ? -2 : 2;
+    case 'champion_of_death':
+      return faction === 'blackthorn' || faction === 'krigmark'
+        ? (targets >= 3 ? 3 : 1) - copies * 1.5 : 0;
+    case 'enchant_weapon': case 'healing': case 'strengthen_the_armor':
+      return targets >= 4 && copies === 1 ? 1.75 : 0;
+    default: return 0;
+  }
+}
+
 const fillSpells = (
   selection: RosterSelection,
   detail: HeroDetailDto,
@@ -1036,7 +1073,8 @@ const fillSpells = (
       const copies = next.spells.find(s => s.slug === spell.slug)?.quantity ?? 0;
       // При узком каталоге оставляем возможность заполнить обязательные десять мест.
       const repetition = copies * (targets <= 1 ? 3.5 : targets <= 3 ? 2.4 : 1.6);
-      const score = bonus - repetition - (targets === 0 ? 100 : 0) - deckCost(spell, next, sources) +
+      const windowValue = spellOpportunity(spell.slug, selection.factionSlug, targets, copies, opponent);
+      const score = bonus + windowValue - repetition - (targets === 0 ? 100 : 0) - deckCost(spell, next, sources) +
         spellValue(spell, sources, priors) +
         (covered.has(group) ? 0 : 2.4) +
         (spell.weight ?? 0) * 0.01;
