@@ -1,7 +1,7 @@
 import { researchPosition } from '../src/agent/policy/heuristic';
 import { stableBattleOrder } from '../src/lib/battleOrder';
 import { turningPoints } from '../scripts/battleTurningPoints';
-import { frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -428,3 +428,37 @@ const researchScore = (etherCrystals: number) => researchPosition({ ...base, sce
   whirlwinds: [{ id: 'w', position: hexsonOf(at(0), base.hexsonCenters), etherCrystals, allegiance: null, domain: null }] },
   explorer, hexsonNeighbors(hexsonOf(at(0), base.hexsonCenters))[0]!);
 assert(researchScore(1) > researchScore(3) && researchScore(3) > researchScore(0));
+
+const courier18 = { ...soldier, faction: 'chasm', isLeader: false, carriedCrystals: 1,
+  attackTiles: [{ ...shot, id: 'pickup', kind: 'takeItem' as const }] };
+const wells18 = field(courier18);
+wells18.scenario = 'etherWells';
+wells18.crystals = { player1: 1, player2: 0 };
+wells18.scenarioMarkers = [{ ...rescuer.scenarioMarkers[0]!, kind: 'common', isWell: true, position: at(9) }];
+assert.equal(abyssDelivery(wells18, courier18, at(8)), 6);
+assert.equal(abyssDelivery(wells18, { ...courier18, carriedCrystals: 0 }, at(8)), 0);
+assert.ok(abyssDelivery(wells18, courier18, at(4)) < 0);
+assert.equal(abyssDelivery({ ...rescuer, scenario: 'rescue' }, courier18, at(8)), 6);
+assert.equal(abyssDelivery({ ...rescuer, scenario: 'rescue' }, { ...courier18, isLeader: true }, at(8)), 0);
+
+const exposedChief = { ...undefended, faction: 'galiath' };
+const earlyBoard = { ...exposedBoard, turn: 2 };
+assert.ok(galiathExposure(earlyBoard, exposedChief) > 0);
+assert.equal(galiathExposure({ ...earlyBoard, turn: 4 }, exposedChief), 0);
+assert.equal(galiathExposure(earlyBoard, undefended), 0);
+const western = field(chief);
+western.scenario = 'rescue';
+western.deploymentZones = [{ id: 'west', player: 'player1', hexsons: [at(7)] },
+  { id: 'east', player: 'player2', hexsons: [at(13)] }];
+western.terrain.set('7,0', { type: 'ruins', coverBonus: 1 });
+const fixed = { ...chief, canStep: false };
+assert.ok(horizontalOpening(western, fixed, []) > 0);
+assert.equal(horizontalOpening({ ...western, scenario: 'meetingEngagement' }, fixed, []), 0);
+const legionary = { ...undefended, faction: 'krigmark', attackTiles: [{ ...shot, id: 'probe', kind: 'investigate' as const }] };
+const nodeBoard = field(legionary);
+nodeBoard.scenario = 'source';
+nodeBoard.scenarioMarkers = [{ ...rescuer.scenarioMarkers[0]!, kind: 'common', position: legionary.position }];
+const probe = { command: { type: 'selectAction' as const, actionId: 'probe' }, score: 0 };
+refinePositionChoices(nodeBoard, prompt, strategicPlanFor(nodeBoard, 'player1'),
+  [probe, { command: { type: 'finishActivation' }, score: 0 }]);
+assert.equal(probe.score, 0, 'Исследование не захватывает узел');
