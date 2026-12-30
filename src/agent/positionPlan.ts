@@ -409,8 +409,25 @@ function transitValue(s: GameState, actor: Unit, hex: HexCoord, options: Positio
   return value;
 }
 
-// Два последовательных шага. После первого меняются дальность,
-// доступные места остановки и возможный ответ врага.
+// Направление задают центры зон, в том числе при диагональной расстановке.
+export function frontAxis(state: GameState, player: PlayerId) {
+  const center = (own: boolean) => {
+    const cells = state.deploymentZones.find(z => z.player && (z.player === player) === own)?.hexsons;
+    if (!cells?.length) return null;
+    return cells.reduce((v, h) => ({ q: v.q + h.q / cells.length, r: v.r + h.r / cells.length }), { q: 0, r: 0 });
+  };
+  const home = center(true), foe = center(false);
+  if (!home || !foe) return () => 0;
+  // Скалярное произведение в аксиальных координатах, затем поперечная ось.
+  const q = foe.q - home.q, r = foe.r - home.r;
+  return (a: HexCoord, b: HexCoord) => {
+    const x = b.q - a.q, y = b.r - a.r;
+    const forward = (2 * q + r) * x + (2 * r + q) * y;
+    return Math.abs(forward) > 1e-8 ? forward : q * y - r * x;
+  };
+}
+
+// Два шага с прогнозом ответа противника.
 export function openingValue(state: GameState, start: Unit, targets: HexCoord[], options: PositionOptions = {}) {
   if (!targets.length || start.canStep === false || start.isItem) return 0;
   let actor = start;
@@ -437,10 +454,8 @@ export function openingValue(state: GameState, start: Unit, targets: HexCoord[],
       hex, gain: from - distance(hex, targets) - landingCost(board, actor, hex, options) -
         3 * footprintHazardContacts(board, actor, hex).filter(c => c.terrain.type !== 'quicksand').length,
     }));
-    // Разрываем равенства в системе координат своей зоны. При смене сторон
-    // порядок обхода соседей больше не отдаёт предпочтение одному краю поля.
-    const west = state.deploymentZones.find(z => z.player === actor.player)?.id === 'west';
     const useRoutes = actor.faction === 'castilla' && options.openingRoutes !== false;
+    const west = state.deploymentZones.find(z => z.player === actor.player)?.id === 'west';
     const direction = useRoutes ? (west ? 1 : -1) : 0;
     shortlist.sort((a, b) => b.gain - a.gain ||
       direction * (b.hex.q - a.hex.q || b.hex.r - a.hex.r));
@@ -451,7 +466,17 @@ export function openingValue(state: GameState, start: Unit, targets: HexCoord[],
     }
     let next = actor.position;
     let best = -Infinity;
-    for (const { hex, gain } of shortlist.slice(0, 3)) {
+    // Если все три прямых выхода под огнём, проверяем ещё два обхода.
+    // Боковое смещение измеряем относительно оси зон, а не номера игрока.
+    const candidates = shortlist.slice(0, 3);
+    if (options.openingRoutes !== false && shortlist.length > 3 && candidates.every(c =>
+      positionRisk(board, actor.player, actor, c.hex).lethal >= 0.25)) {
+      const order = frontAxis(state, actor.player);
+      const exits = shortlist.slice(3).filter(c => c.gain >= -1);
+      exits.sort((a, b) => b.gain - a.gain || order(a.hex, b.hex));
+      candidates.push(...exits.slice(0, 2));
+    }
+    for (const { hex, gain } of candidates) {
       const risk = positionRisk(board, actor.player, actor, hex);
       // Оцениваем один и тот же второй шаг при удержании и при сближении.
       // Если противник занял клетку, она исключена профилем движения.
@@ -569,12 +594,18 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         if (checked >= 10 || choice.score < top - 21) continue;
         const [q, r] = cmd.type === 'move' ? [cmd.to.q, cmd.to.r] : cmd.optionId.split(',').map(Number);
         if (q === undefined || r === undefined || !Number.isFinite(q) || !Number.isFinite(r)) continue;
-        const guard = actor.faction === 'krigmark' && options.contest !== false;
+        const guard = options.contest !== false && (actor.faction === 'krigmark' ||
+          ((actor.faction === 'keld' || actor.faction === 'engeln') && s.scenarioMarkers.length > 0));
         const trade = late || guard || (richard(actor) && options.holdPoints !== false) ? objectiveTrade(s, actor, { q, r }) : 0;
         const progress = carrying(s, actor) ? deliveryGain(s, actor, { ...actor, position: { q, r } }) : 0;
         const gain = progress > 0 ? Math.max(progress, trade) : trade;
         if (options.preservation !== false) {
           choice.score += preservationValue(s, actor, { q, r }, plan.vpLead, gain);
+        }
+        // Во Встречном Бою потеря лидера меняет счёт обеих сторон.
+        if (s.scenario === 'meetingEngagement' && actor.isLeader && gain <= 0) {
+          const risk = (h: HexCoord) => positionRisk(s, actor.player, actor, h).lethal;
+          choice.score += 5 * (risk(actor.position) - risk({ q, r }));
         }
         choice.score += trade + transitValue(s, actor, { q, r }, options, gain);
         if (options.formation !== false) choice.score += formationValue(s, actor, { q, r }, gain, options);

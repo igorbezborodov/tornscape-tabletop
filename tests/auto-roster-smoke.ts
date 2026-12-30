@@ -1,5 +1,6 @@
 import {
   autoBuildRoster,
+  faithForecast,
   completeSpellDeck,
   refineSpellDeck,
   prioryReserve,
@@ -1029,3 +1030,12 @@ if (spellQuantityOf(splitCost, oneRed.slug) !== 1 || spellQuantityOf(splitCost, 
   throw Error('Смешанная стоимость должна занимать часть бюджета каждого цвета');
 
 console.log('OK: автоподбор ростера и частичные ограничения');
+
+const producer = { ...expandUnitsForBattle(dark.selection)[0]!, maxHp: 4, movement: 3, canStep: true,
+  faithDomains: ['otraaks'] as const };
+const forecastOf = (hp: number, step: number) => faithForecast([
+  { ...producer, faithDomains: [...producer.faithDomains], maxHp: hp, movement: step },
+], 'godsHearUs').get('otraaks')!;
+const fragile = forecastOf(4, 3);
+if (!(fragile[0]! > fragile[5]! && forecastOf(16, 3)[5]! > fragile[5]! &&
+    forecastOf(4, 0)[0]! < fragile[0]!)) throw Error('Прогноз Веры не учитывает доступ и живучесть');

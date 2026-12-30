@@ -1,11 +1,12 @@
+import { researchPosition } from '../src/agent/policy/heuristic';
 import { stableBattleOrder } from '../src/lib/battleOrder';
 import { turningPoints } from '../scripts/battleTurningPoints';
-import { preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
 import { regionAttackHexesForOrientation, regionAttackOrientations } from '../src/lib/footprint';
-import { hexsonOf } from '../src/lib/hex';
+import { hexsonNeighbors, hexsonOf } from '../src/lib/hex';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cardActionToTile } from '../src/lib/rosterRules';
@@ -416,3 +417,14 @@ assert.equal(preservationValue({ ...ahead, turn: 6 }, escort, at(6), 2, 1), 0);
 
 assert.equal(preservationValue({ ...ahead, turn: 3 }, escort, at(6), 2, 0), 0);
 assert.equal(preservationValue(ahead, escort, at(6), 2, 1), 0);
+
+const rotated = { ...base, deploymentZones: base.deploymentZones.map((z, i) =>
+  ({ ...z, player: i ? 'player2' as const : 'player1' as const, hexsons: [at(0, i ? 6 : -6)] })) };
+assert(frontAxis(rotated, 'player1')(at(0, 1), at(0, -1)) < 0);
+assert(frontAxis(rotated, 'player2')(at(0, 1), at(0, -1)) > 0);
+const explorer = { ...ally!, attackTiles: [{ ...ally!.attackTiles[0]!, kind: 'investigate' as const,
+  pool: { attack: 1, mastery: 0, agility: 0 } }] };
+const researchScore = (etherCrystals: number) => researchPosition({ ...base, scenario: 'godsHearUs',
+  whirlwinds: [{ id: 'w', position: hexsonOf(at(0), base.hexsonCenters), etherCrystals, allegiance: null, domain: null }] },
+  explorer, hexsonNeighbors(hexsonOf(at(0), base.hexsonCenters))[0]!);
+assert(researchScore(1) > researchScore(3) && researchScore(3) > researchScore(0));

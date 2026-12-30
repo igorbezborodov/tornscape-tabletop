@@ -995,8 +995,43 @@ export function spellRosterFit(spell: RosterSpellOption,
 }
 
 // На каждом из шести ходов часть Веры уходит на уже отобранные карты.
+// До расстановки сторона ещё не известна. Берём среднюю доступность
+// ближайшего Вихря с обоих краёв схемы. Это оценка, а не правило начисления.
+export function faithForecast(army: ReturnType<typeof expandUnitsForBattle>, scenario?: ScenarioId) {
+  const layout = scenario && SCENARIO_LAYOUTS[scenario];
+  const active = layout?.whirlwinds.filter(w => w.ether > 0);
+  const reach = (reverse: boolean) => {
+    if (!layout || !active) return 1;
+    return Math.max(0, ...active.map(w => {
+      const along = layout.zones === 'topBottom' ? w.y :
+        layout.zones === 'leftRight' ? w.x : (w.x + w.y) / 2;
+      const gap = reverse ? 1 - along : along;
+      return Math.min(1, (1.25 - gap) * Math.min(1, w.ether / 3));
+    }));
+  };
+  const access = (reach(false) + reach(true)) / 2;
+  const income = new Map<string, number[]>();
+  for (const u of army) {
+    if (!u.faithDomains?.length || u.maxHp <= 0) continue;
+    const step = u.canStep === false ? 0 : u.movement * (isHexsonMover(u.size) ? 2 : 1);
+    const research = [...u.attackTiles, ...u.specialAttackTiles ?? []].some(t => t.kind === 'investigate');
+    const durability = u.maxHp + u.defensePool.defense + u.defensePool.agility * 0.5;
+    const survival = Math.min(0.98, 0.72 + durability / 60);
+    // Сохраняем часть дохода от прочих источников Веры. Два домена одной
+    // миниатюры конкурируют за её действия и не удваивают прогноз.
+    const rate = (0.2 + access * Math.min(1, step / 3) * (research ? 0.4 : 0.12)) / u.faithDomains.length;
+    for (const domain of u.faithDomains) {
+      const turns = income.get(domain) ?? Array<number>(6).fill(0);
+      for (let t = 0; t < turns.length; t++) turns[t] = turns[t]! + rate * survival ** t;
+      income.set(domain, turns);
+    }
+  }
+  return income;
+}
+
 // Дорогие копии конкурируют за один и тот же запас своего домена.
-function deckCost(spell: RosterSpellOption, selected: RosterSelection, sources: FaithSources) {
+function deckCost(spell: RosterSpellOption, selected: RosterSelection, sources: FaithSources,
+  forecast: ReturnType<typeof faithForecast>) {
   const total = [...sources.values()].reduce((s, n) => s + n, 0);
   let penalty = 0;
   for (const { domain, amount } of spellFaithRequirements(spell)) {
@@ -1006,7 +1041,8 @@ function deckCost(spell: RosterSpellOption, selected: RosterSelection, sources: 
       .filter(r => r.domain === domain).reduce((n, r) => n + r.amount, 0), 0);
     let balance = 0, ready = 7;
     for (let turn = 1; turn <= 6; turn++) {
-      balance = Math.max(0, balance + income * 0.5 - demand * 0.4 / 6);
+      const expected = domain ? forecast.get(domain)?.[turn - 1] : undefined;
+      balance = Math.max(0, balance + (expected ?? income * 0.5) - demand * 0.4 / 6);
       if (balance >= amount) { ready = turn; break; }
     }
     penalty += Math.max(0, ready - 2) * 0.55 + Math.max(0, amount - 4) * 0.6;
@@ -1068,11 +1104,13 @@ const fillSpells = (
   detail: HeroDetailDto,
   priors?: AgentPriors,
   opponent?: string | null,
+  scenario?: ScenarioId,
 ): RosterSelection => {
   let next = selection;
   const sources = faithSourcesOf(selection);
   const army = expandUnitsForBattle(selection).filter(u => u.compositeRole !== 'tail' &&
     !u.abilities?.some(a => /ПОХОДНОЕ СНАРЯЖЕНИЕ/i.test(a.name)));
+  const forecast = faithForecast(army, scenario);
   const fit = new Map(detail.spells.map(s => [s.slug, spellRosterFit(s, army, opponent)]));
   const candidates = [...detail.spells];
   // Жадно добираем колоду, но с бонусом за ещё не покрытые окна:
@@ -1091,7 +1129,7 @@ const fillSpells = (
       const copies = next.spells.find(s => s.slug === spell.slug)?.quantity ?? 0;
       // При узком каталоге оставляем возможность заполнить обязательные десять мест.
       const repetition = copies * (targets <= 1 ? 3.5 : targets <= 3 ? 2.4 : 1.6);
-      const score = bonus - repetition - (targets === 0 ? 100 : 0) - deckCost(spell, next, sources) +
+      const score = bonus - repetition - (targets === 0 ? 100 : 0) - deckCost(spell, next, sources, forecast) +
         spellValue(spell, sources, priors) +
         (covered.has(group) ? 0 : 2.4) +
         (spell.weight ?? 0) * 0.01;
@@ -1121,7 +1159,8 @@ export const completeSpellDeck = (
   detail: HeroDetailDto,
   opponent?: string | null,
   priors?: AgentPriors,
-): RosterSelection => fillSpells(selection, detail, priors, opponent);
+  scenario?: ScenarioId,
+): RosterSelection => fillSpells(selection, detail, priors, opponent, scenario);
 
 /** Кому снаряжение полезнее по роли, а не просто первому подходящему. */
 const equipmentBearerFit = (
@@ -1522,7 +1561,7 @@ export const autoBuildRoster = async (
     const alternatives: RatedRoster[] = [];
     for (const squad of unitFinalists(initial, chosen.detail, fillOptions)) {
       compared += 1;
-      const withSpells = fillSpells(squad, chosen.detail, options.priors, options.opponentFaction);
+      const withSpells = fillSpells(squad, chosen.detail, options.priors, options.opponentFaction, options.scenario);
       const selection = fillEquipment(withSpells, chosen.detail, options.priors);
       const problems = selectionProblems(selection);
       const score = selectionScore(selection, fillOptions) +

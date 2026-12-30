@@ -172,6 +172,22 @@ const nearestEnemyDistance = (
 const objectivePositions = (state: GameState): HexCoord[] =>
   state.scenarioMarkers.map(marker => marker.position);
 
+// В этом сценарии нет обычных маркеров. Исследователю нужна соседняя
+// клетка, а снятие последней единицы Эфира даёт отдельные ПО.
+export function researchPosition(state: GameState, unit: Unit, hex: HexCoord) {
+  if (state.scenario !== 'godsHearUs' || !investigateDiceFor(unit)) return 0;
+  const center = hexsonOf(hex, state.hexsonCenters);
+  let best = 0;
+  for (const w of state.whirlwinds) {
+    if (w.etherCrystals <= 0) continue;
+    const d = hexsonDistance(center, hexsonOf(w.position, state.hexsonCenters));
+    if (d === 0) return 0;
+    const value = w.etherCrystals === 1 ? 6 : 4;
+    best = Math.max(best, value - (d - 1) * 2);
+  }
+  return best;
+}
+
 const nearestObjectiveDistance = (
   state: GameState,
   hex: HexCoord,
@@ -737,7 +753,7 @@ const positionScore = (
     vortex +
     extraHazards * -5 +
     smoke +
-    investigateSpot +
+    investigateSpot + researchPosition(state, unit, hex) +
     safety +
     arcScore +
     rangedFocusPositionScore(state, player, unit, hex) +
@@ -1749,6 +1765,7 @@ const scoreAction = (
     const plan = battlePlanFor(state, player);
     return (
       2 +
+      researchPosition(state, unit, unit.position) +
       equipmentInvestigateScore(unit) * 2 - stationaryExposure(state, unit) +
       (investigateDiceFor(unit) > 1 ? 1.5 : 0) +
       (state.whirlwinds.length > 0 ? 1 : 0) +
@@ -2089,7 +2106,7 @@ const scoreDeployment = (
         ? -4
         : compass
       : 0;
-  const whirlwindPlan = Math.max(investigateBias, compassBias);
+  const whirlwindPlan = Math.max(investigateBias, compassBias, researchPosition(state, unit, hex));
   return (
     (unit.size === 'huge' ? forestObjective(state, { ...placed, position: hex }) : 0) +
     -enemyDistance * distanceWeight - supportFogRisk(state, { ...placed, position: hex }) +
@@ -3666,6 +3683,10 @@ const scoreCommandBase = (
     case 'rotateWhirlwind':
       return 0.5;
     case 'promptOption': {
+      if (state.scenario === 'godsHearUs' && prompt.payload?.purpose === 'investigateWhirlwind') {
+        const ether = state.whirlwinds.find(w => w.id === command.optionId)?.etherCrystals;
+        return ether ? 6 / ether : -10;
+      }
       if (prompt.kind === 'ambushEntry') {
         const unit = unitById(state, String(prompt.payload?.unitId));
         const enter = unit && ambushPlan(state, unit).enter;
