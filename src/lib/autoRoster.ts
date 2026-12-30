@@ -5,6 +5,8 @@ import {
   expandUnitsForBattle,
   addCompanion,
   addSpell,
+  removeSpell,
+  spellQuantityOf,
   addUnit,
   removeUnit,
   removeCompanion,
@@ -703,7 +705,7 @@ const spellFaithValue = (
     cost += requirement.amount;
   }
   if (cost <= 0) return 0;
-  // Один источник примерно покрывает 3 очка стоимости за партию.
+  // Грубая оценка дохода за партию. Для единственного источника faithTier оставляет запас.
   const covered = Number.isFinite(support) ? support * 3 : 0;
   const deficit = Math.max(0, cost - covered);
   const missingDomain = Number.isFinite(support) && support === 0 ? 20 : 0;
@@ -1012,40 +1014,53 @@ function deckCost(spell: RosterSpellOption, selected: RosterSelection, sources: 
   return penalty;
 }
 
-// Оцениваем доступность окна, отдельно от силы эффекта. Условные карты
-// конкурируют за одни и те же события, поэтому их копии быстрее теряют ценность.
-export function spellOpportunity(slug: string, faction: string | null | undefined,
-  targets: number, copies: number, opponent?: string | null) {
-  if (!targets) return 0;
-  const shooters = ['castilla', 'engeln', 'krigmark'].includes(opponent ?? '');
-  switch (slug) {
-    case 'vengeance_of_thorns':
-      return -3 - (shooters ? 2 : 0) - (targets < 3 ? 2 : 0) - copies * 5;
-    case 'return':
-      return (targets < 4 ? -4 : -1) - copies * 4;
-    case 'restlessness': case 'unlife':
-      return (targets >= 3 ? 1 : 0) - copies * 2;
-    case 'strike_from_the_shadows': case 'sudden_attack':
-      return copies >= targets ? -6 : 1;
-    case 'wave_of_fear':
-      return -3;
-    case 'slow_down':
-      return faction === 'krigmark' ? 3 + (shooters ? 0 : 1) : 0;
-    case 'approach_of_doom': case 'extinction':
-      return faction === 'krigmark' ? 2 : 0;
-    case 'ray_of_chaos':
-      return faction === 'broomgar_horde' ? 4 + copies : 1;
-    case 'ignition': case 'shield_of_fire':
-      return faction === 'broomgar_horde' ? 2 : 0;
-    case 'seeds_of_death':
-      return opponent === 'krigmark' ? -2 : 2;
-    case 'champion_of_death':
-      return faction === 'blackthorn' || faction === 'krigmark'
-        ? (targets >= 3 ? 3 : 1) - copies * 1.5 : 0;
-    case 'enchant_weapon': case 'healing': case 'strengthen_the_armor':
-      return targets >= 4 && copies === 1 ? 1.75 : 0;
-    default: return 0;
+// Ранг отражает доступность цвета. Сила текста и статистика побед
+// сравниваются только внутри одного ранга. При слишком узком каталоге
+// сначала допускаем лишнюю дешёвую копию, затем дорогую карту.
+function faithTier(spell: RosterSpellOption, selected: RosterSelection, sources: FaithSources) {
+  let tier = 0;
+  for (const { domain, amount } of spellFaithRequirements(spell)) {
+    if (!domain || amount <= 0) continue;
+    const producers = sources.get(domain) ?? 0;
+    if (!producers) return 3;
+    if (producers > 1) continue;
+    if (amount > 2) {
+      tier = Math.max(tier, 2);
+      continue;
+    }
+    const committed = selected.spells.reduce((sum, card) => sum + card.quantity *
+      spellFaithRequirements(card).reduce((n, r) => n + (r.domain === domain ? r.amount : 0), 0), 0);
+    if (committed + amount > 2) tier = Math.max(tier, 1);
   }
+  return tier;
+}
+
+// Сначала заполняем колоду, затем меняем максимум одну автоматически
+// добавленную карту. Остальные места и ручные назначения сохраняются.
+export function refineSpellDeck(
+  initial: RosterSelection,
+  filled: RosterSelection,
+  detail: HeroDetailDto,
+  army: ReturnType<typeof expandUnitsForBattle>,
+): RosterSelection {
+  if (selectionSpellCount(filled) !== SPELLS_PER_ROSTER) return filled;
+  const count = (slug: string) => spellQuantityOf(filled, slug);
+  const replace = (drop: string, take: string) => {
+    if (count(drop) <= spellQuantityOf(initial, drop)) return filled;
+    const spell = detail.spells.find(c => c.slug === take);
+    if (!spell) return filled;
+    const reduced = removeSpell(filled, drop);
+    if (!canAddSpell(reduced, spell).allowed || faithTier(spell, reduced, faithSourcesOf(filled)) > 0) return filled;
+    return addSpell(reduced, spell);
+  };
+  if (filled.factionSlug === 'blackthorn' && count('vengeance_of_thorns') >= 3 &&
+      !count('gift_of_life') && army.some(u => u.keywords?.some(k => /^живой$/i.test(k)))) {
+    return replace('vengeance_of_thorns', 'gift_of_life');
+  }
+  if (filled.factionSlug === 'broomgar_horde' && count('ray_of_chaos') === 1) {
+    return replace('blades_of_flame', 'ray_of_chaos');
+  }
+  return filled;
 }
 
 const fillSpells = (
@@ -1064,26 +1079,29 @@ const fillSpells = (
   // десять карт одного типа хуже, чем боевая, защитная и рубежная основа.
   while (selectionSpellCount(next) < SPELLS_PER_ROSTER) {
     const covered = new Set(next.spells.map(spellWindowGroup));
+    let bestTier = Infinity;
     let best: RosterSpellOption | null = null;
     let bestScore = Number.NEGATIVE_INFINITY;
     for (const spell of candidates) {
       if (!canAddSpell(next, spell).allowed) continue;
+      const tier = faithTier(spell, next, sources);
+      if (tier > bestTier) continue;
       const group = spellWindowGroup(spell);
       const { targets, bonus } = fit.get(spell.slug)!;
       const copies = next.spells.find(s => s.slug === spell.slug)?.quantity ?? 0;
       // При узком каталоге оставляем возможность заполнить обязательные десять мест.
       const repetition = copies * (targets <= 1 ? 3.5 : targets <= 3 ? 2.4 : 1.6);
-      const windowValue = spellOpportunity(spell.slug, selection.factionSlug, targets, copies, opponent);
-      const score = bonus + windowValue - repetition - (targets === 0 ? 100 : 0) - deckCost(spell, next, sources) +
+      const score = bonus - repetition - (targets === 0 ? 100 : 0) - deckCost(spell, next, sources) +
         spellValue(spell, sources, priors) +
         (covered.has(group) ? 0 : 2.4) +
         (spell.weight ?? 0) * 0.01;
       if (
-        score > bestScore ||
+        tier < bestTier || score > bestScore ||
         (score === bestScore &&
           best &&
           spell.slug.localeCompare(best.slug) < 0)
       ) {
+        bestTier = tier;
         best = spell;
         bestScore = score;
       }
@@ -1091,7 +1109,7 @@ const fillSpells = (
     if (!best) break;
     next = addSpell(next, best);
   }
-  return next;
+  return refineSpellDeck(selection, next, detail, army);
 };
 
 /**

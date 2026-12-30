@@ -1,13 +1,15 @@
 import {
   autoBuildRoster,
   completeSpellDeck,
-  spellOpportunity,
+  refineSpellDeck,
   prioryReserve,
   rosterTrials,
   rosterStrengthScore,
   type AutoRosterCatalog,
 } from '../src/lib/autoRoster';
 import {
+  expandUnitsForBattle,
+  spellQuantityOf,
   createEmptySelection,
   selectionPoints,
   selectionSpellCount,
@@ -878,7 +880,6 @@ if (await technicians(1, 10) !== 0 || await technicians(1, 90) !== 1 ||
   throw new Error('Неверный лимит ремонтников по числу или стоимости Машин');
 }
 
-console.log('OK: автоподбор ростера и частичные ограничения');
 
 const duo = { ...dark.selection, equipment: [], companions: [],
   units: specialists.map(u => ({ ...u, quantity: 1 })) };
@@ -977,9 +978,54 @@ const keep = completeSpellDeck({ ...dark.selection, spells: [{ ...awkward, quant
 if (selectionSpellCount(keep) !== 10 || keep.spells.find(c => c.slug === awkward.slug)?.quantity !== 1)
   throw Error('Дополнение изменило выбранную карту или добавило лишние копии');
 
-if (spellOpportunity('ray_of_chaos', 'broomgar_horde', 6, 2) <=
-    spellOpportunity('ray_of_chaos', 'chasm', 6, 2)) throw Error('Орда потеряла приоритет Луча Хаоса');
-if (spellOpportunity('vengeance_of_thorns', 'blackthorn', 1, 1, 'engeln') >=
-    spellOpportunity('vengeance_of_thorns', 'blackthorn', 4, 0, 'chasm')) throw Error('Редкое окно Мести Шипов');
-if (spellOpportunity('slow_down', 'krigmark', 6, 1) <=
-    spellOpportunity('wave_of_fear', 'krigmark', 6, 0)) throw Error('Кригмарк не предпочитает контроль');
+const thorn = { ...darkDetail.spells[0]!, slug: 'vengeance_of_thorns', limit: 3, quantity: 3 };
+const gift = { ...darkDetail.spells[1]!, slug: 'gift_of_life', faithCost: 'X', limit: 1 };
+const sample = { ...dark.selection, factionSlug: 'blackthorn', spells: [thorn,
+  ...darkDetail.spells.slice(2, 9).map(c => ({ ...c, quantity: 1 }))] };
+const empty = { ...sample, spells: [] };
+const living = expandUnitsForBattle(dark.selection).map(u => ({ ...u, keywords: ['Живой'] }));
+const catalogWithGift = { ...darkDetail, spells: [thorn, gift, ...darkDetail.spells.slice(2)] };
+const swapped = refineSpellDeck(empty, sample, catalogWithGift, living);
+if (selectionSpellCount(swapped) !== 10 || spellQuantityOf(swapped, gift.slug) !== 1 ||
+    spellQuantityOf(swapped, thorn.slug) !== 2) throw Error('Замена одной копии Мести Шипов');
+if (refineSpellDeck(sample, sample, catalogWithGift, living) !== sample ||
+    refineSpellDeck(empty, sample, catalogWithGift, []) !== sample ||
+    refineSpellDeck(empty, sample, darkDetail, living) !== sample) throw Error('Ручные карты и доступность Дара Жизни');
+const ray = { ...gift, slug: 'ray_of_chaos', domainSlug: 'destruction', faithCost: 1, limit: 3, quantity: 1 };
+const blades = { ...thorn, slug: 'blades_of_flame', quantity: 1 };
+const horde = { ...sample, heroCard: { ...sample.heroCard!, faith: ['destruction'] }, factionSlug: 'broomgar_horde', spells: [ray, blades, ...sample.spells.slice(1), { ...darkDetail.spells[9]!, quantity: 1 }] };
+const withRay = refineSpellDeck(empty, horde, { ...darkDetail, spells: [ray, blades] }, living);
+if (spellQuantityOf(withRay, ray.slug) !== 2 || selectionSpellCount(withRay) !== 10 ||
+    refineSpellDeck(horde, horde, { ...darkDetail, spells: [ray, blades] }, living) !== horde)
+  throw Error('Вторая копия Луча Хаоса не должна вытеснять ручной выбор');
+
+const scarce = {
+  ...dark.selection, units: [{ ...darkDetail.units[0]!, quantity: 1, faith: ['death'] }], companions: [], spells: [],
+  heroCard: { ...dark.selection.heroCard!, faith: ['destruction', 'death'] },
+};
+const rareRed = { ...darkDetail.spells[0]!, slug: 'rare-red', domainSlug: 'destruction',
+  faithCost: 3, limit: 3, weight: 100000 };
+const mixed = { ...rareRed, slug: 'mixed', faithCost: { destruction: 3, death: 1 } };
+const cheapRed = { ...rareRed, slug: 'cheap-red', faithCost: 2 };
+const noSource = { ...rareRed, slug: 'missing', domainSlug: 'life', faithCost: 1 };
+const limited = { ...darkDetail, spells: [rareRed, mixed, cheapRed, noSource,
+  ...darkDetail.spells.slice(2).map(s => ({ ...s, domainSlug: 'death' }))] };
+const checkScarce = completeSpellDeck(scarce, limited);
+if (selectionSpellCount(checkScarce) !== 10 || spellQuantityOf(checkScarce, cheapRed.slug) !== 1 ||
+    [mixed, rareRed, noSource].some(c => spellQuantityOf(checkScarce, c.slug)))
+  throw Error('Один источник не покрывает дорогую, смешанную или повторную карту');
+const manualRed = completeSpellDeck({ ...scarce, spells: [{ ...rareRed, quantity: 1 }] }, limited);
+if (spellQuantityOf(manualRed, rareRed.slug) !== 1 || spellQuantityOf(manualRed, cheapRed.slug))
+  throw Error('Ручной выбор должен сохраняться и занимать бюджет цвета');
+const supportedRed = completeSpellDeck({ ...scarce,
+  units: [{ ...darkDetail.units[0]!, quantity: 1, faith: ['destruction'] }] }, limited);
+if (!spellQuantityOf(supportedRed, rareRed.slug)) throw Error('Второй источник не открыл карту');
+
+const oneRed = { ...cheapRed, slug: 'one-red', faithCost: 1 };
+const partRed = { ...mixed, slug: 'part-red', faithCost: { destruction: 1, death: 1 } };
+const splitCost = completeSpellDeck({ ...scarce, spells: [{ ...partRed, quantity: 1 }] },
+  { ...limited, spells: [oneRed, ...limited.spells] });
+if (spellQuantityOf(splitCost, oneRed.slug) !== 1 || spellQuantityOf(splitCost, cheapRed.slug))
+  throw Error('Смешанная стоимость должна занимать часть бюджета каждого цвета');
+
+console.log('OK: автоподбор ростера и частичные ограничения');

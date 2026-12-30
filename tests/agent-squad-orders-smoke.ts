@@ -413,3 +413,6 @@ const ahead = { ...ambushLine, turn: 5, units: [escort, ...ambushLine.units.slic
 assert.equal(preservationValue(ahead, escort, at(6), 0, 0), 0);
 assert.ok(preservationValue(ahead, escort, at(6), 2, 0) < 0);
 assert.equal(preservationValue({ ...ahead, turn: 6 }, escort, at(6), 2, 1), 0);
+
+assert.equal(preservationValue({ ...ahead, turn: 3 }, escort, at(6), 2, 0), 0);
+assert.equal(preservationValue(ahead, escort, at(6), 2, 1), 0);

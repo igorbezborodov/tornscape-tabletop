@@ -33,7 +33,7 @@ export function sandCost(s: GameState, unit: Unit, hex: HexCoord) {
 export type PositionOptions = { replies?: boolean; retreat?: boolean; sand?: boolean;
   holdPoints?: boolean; initiative?: boolean; enemyPlans?: boolean; formation?: boolean; alternatives?: boolean; contest?: boolean;
   legacy?: boolean; leaderGuard?: boolean; support?: boolean; tradeRisk?: boolean;
-  battery?: boolean; fire?: boolean; exchange?: boolean };
+  openingRoutes?: boolean; preservation?: boolean; battery?: boolean; fire?: boolean; exchange?: boolean };
 
 function landingCost(s: GameState, actor: Unit, to: HexCoord, options: PositionOptions, gain = 0) {
   const cost = sandCost(s, actor, to);
@@ -440,10 +440,11 @@ export function openingValue(state: GameState, start: Unit, targets: HexCoord[],
     // Разрываем равенства в системе координат своей зоны. При смене сторон
     // порядок обхода соседей больше не отдаёт предпочтение одному краю поля.
     const west = state.deploymentZones.find(z => z.player === actor.player)?.id === 'west';
-    const direction = west ? 1 : -1;
+    const useRoutes = actor.faction === 'castilla' && options.openingRoutes !== false;
+    const direction = useRoutes ? (west ? 1 : -1) : 0;
     shortlist.sort((a, b) => b.gain - a.gain ||
       direction * (b.hex.q - a.hex.q || b.hex.r - a.hex.r));
-    if (turn === 0) {
+    if (turn === 0 && useRoutes) {
       const exits = shortlist.filter(h => h.gain > 0);
       if (exits.length < 2) value -= actor.isLeader ? 0.5 : 1.5;
       if (actor.isLeader && !richard(actor)) value += screen(board, actor, actor.position);
@@ -509,13 +510,17 @@ export function objectiveTrade(s: GameState, unit: Unit, hex: HexCoord) {
 // клетки остаётся выгодным даже тогда, когда безопасных маршрутов нет.
 export function preservationValue(s: GameState, actor: Unit, hex: HexCoord, lead: number, gain: number) {
   const critical = actor.isLeader || carrying(s, actor);
-  if ((!critical && (lead <= 0 || s.turn < 3)) || (gain > 0 && s.turn === MAX_TURNS)) return 0;
+  // Сохранение фигур не должно задерживать продвижение основной группы.
+  // Дополнительная осторожность для рядовых нужна лишь у конца партии.
+  if (!critical && (s.turn < MAX_TURNS - 1 || gain > 0)) return 0;
+  if ((!critical && lead <= 0) || (gain > 0 && s.turn === MAX_TURNS)) return 0;
   const danger = (u: Unit) => {
     const board = boardWith(s, u);
     const risk = positionRisk(board, u.player, u, u.position);
     const exposed = Math.min(1, risk.threat / Math.max(1, u.hp));
     const fatal = u.isLeader && risk.attackers >= 2
       ? Math.max(risk.lethal, leaderDanger(board, u)?.kill ?? 0) : risk.lethal;
+    if (!critical && fatal < 0.25) return 0;
     const value = critical ? 8 : Math.min(5, 1 + u.points / 15);
     const isolated = risk.attackers && !screen(board, u, u.position);
     return fatal * value + exposed * (isolated ? 3 : 1);
@@ -565,10 +570,12 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         const [q, r] = cmd.type === 'move' ? [cmd.to.q, cmd.to.r] : cmd.optionId.split(',').map(Number);
         if (q === undefined || r === undefined || !Number.isFinite(q) || !Number.isFinite(r)) continue;
         const guard = actor.faction === 'krigmark' && options.contest !== false;
-        const trade = late || guard || plan.vpLead > 0 || (richard(actor) && options.holdPoints !== false) ? objectiveTrade(s, actor, { q, r }) : 0;
+        const trade = late || guard || (richard(actor) && options.holdPoints !== false) ? objectiveTrade(s, actor, { q, r }) : 0;
         const progress = carrying(s, actor) ? deliveryGain(s, actor, { ...actor, position: { q, r } }) : 0;
         const gain = progress > 0 ? Math.max(progress, trade) : trade;
-        choice.score += preservationValue(s, actor, { q, r }, plan.vpLead, gain);
+        if (options.preservation !== false) {
+          choice.score += preservationValue(s, actor, { q, r }, plan.vpLead, gain);
+        }
         choice.score += trade + transitValue(s, actor, { q, r }, options, gain);
         if (options.formation !== false) choice.score += formationValue(s, actor, { q, r }, gain, options);
         if (!options.legacy) {
@@ -604,7 +611,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
     // над тройкой лучших благодаря нормированию по худшей из проверенных ветвей.
     const topMoves = branches.sort((a, b) => b.choice.score - a.choice.score).slice(0, 3);
     const evaluated = topMoves.filter(m => m.choice.score >= topMoves[0]!.choice.score - 4)
-      .map(m => ({ choice: m.choice, value: exchangeForecast(s, actor, m.hex) * (plan.vpLead > 0 && late ? 1.5 : 1) * (m.gain > 0 ? 0.4 : 1) }));
+      .map(m => ({ choice: m.choice, value: exchangeForecast(s, actor, m.hex) * (m.gain > 0 ? 0.4 : 1) }));
     const floor = Math.min(...evaluated.map(m => m.value));
     for (const m of evaluated) m.choice.score += m.value - floor;
   }
