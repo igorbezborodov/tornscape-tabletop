@@ -1,4 +1,7 @@
-import { researchPosition } from '../src/agent/policy/heuristic';
+import { commandsForPrompt } from '../src/agent/legal';
+import { machineFacing, openingResearch, researchDeployment } from '../src/agent/openingTactics';
+import { defenseArcFor } from '../src/lib/technique';
+import { createHeuristicPolicy, researchPosition } from '../src/agent/policy/heuristic';
 import { stableBattleOrder } from '../src/lib/battleOrder';
 import { turningPoints } from '../scripts/battleTurningPoints';
 import { crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
@@ -473,4 +476,55 @@ assert.equal(probe.score, 0, 'Исследование не захватывае
   assert.ok(crystalRelay(board, receiver, donor) > 0);
   assert.equal(crystalRelay(board, { ...receiver, position: at(10) }, donor), 0);
   assert.equal(crystalRelay(board, { ...receiver, size: 'infantry', carriedCrystals: 1 }, donor), 0);
+}
+
+{
+  const center = hexsonOf(at(10), base.hexsonCenters);
+  const tank = { ...soldier, size: 'big' as const, orientation: 0, position: center,
+    defenseArcs: { front: 2, right: 4, rear: 1, left: 3 }, timeMarkers: 2, attackTiles: [] };
+  const attacker = { ...enemy, position: at(2, -3), attackTiles: [{ ...shot, range: 4, damage: 5 }] };
+  const game = field(tank, attacker);
+  game.phase = 'activation';
+  game.setupStage = 'complete';
+  game.whirlwinds = [];
+  for (const pos of hexsonNeighbors(center)) {
+    const threat = { ...attacker, position: pos };
+    game.units = [tank, threat];
+    const face = machineFacing(game, tank);
+    const turned = { ...tank, orientation: face.orientation };
+    assert.equal(defenseArcFor(turned, threat, game.hexsonCenters), 'right');
+    assert.equal(machineFacing(game, turned).gain, 0);
+  }
+  game.units = [tank, { ...attacker, position: hexsonNeighbors(center)[4]! }];
+  const action = { ...prompt, kind: 'actionSelect' as const, payload: {} };
+  const commands = commandsForPrompt(game, action);
+  const rotate = commands.find(c=>c.type === 'rotateUnit');
+  assert.ok(rotate);
+  const choose = createHeuristicPolicy(42);
+  assert.deepEqual(choose({ state: game, observation: {} as never, prompt: action,
+    commands: [rotate, {type:'finishActivation'}] })?.command, rotate);
+  game.units = [{ ...tank, orientation: rotate.orientation! }, game.units[1]!];
+  assert.ok(!commandsForPrompt(game, action).some(c=>c.type==='rotateUnit'));
+}
+
+{
+  const tile = { ...investigator.attackTiles[0]!, timeCost: 1, pool: { attack: 3, mastery: 0, agility: 0 } };
+  const scout = { ...investigator, attackTiles: [tile], size: 'infantry' as const,
+    timeMarkers: 2, position: at(4), movement: 2, canStep: true };
+  const board = field(scout);
+  board.turn = 1;
+  board.whirlwinds = [{ ...study.whirlwinds[0]!, position: at(0), etherCrystals: 3 }];
+  const direct = { ...scout, position: at(2) };
+  assert.ok(openingResearch(board, direct, 1, false)>0);
+  assert.equal(openingResearch(board, scout, 1, true), 0);
+  assert.ok(researchDeployment(board, scout) > 0);
+  assert.equal(researchDeployment(board, {...scout, position:at(5)}),0);
+  assert.equal(researchDeployment(board, {...scout, position:at(0)}),0);
+  const weaker = { ...scout, attackTiles: [{ ...tile, pool: { ...tile.pool, attack: 2 } }] };
+  assert.ok(researchDeployment(board, scout) > researchDeployment(board, weaker));
+  board.terrain.set('3,0',{type:'flame',coverBonus:0});
+  assert.equal(researchDeployment(board, scout),0);
+  board.terrain.clear();
+  board.whirlwinds[0]!.etherCrystals = 0;
+  assert.equal(researchDeployment(board, scout),0);
 }

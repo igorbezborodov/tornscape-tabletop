@@ -1,3 +1,4 @@
+import { machineFacing } from './openingTactics';
 import {
   activeActions,
   summonSlot,
@@ -374,7 +375,11 @@ export const commandsForPrompt = (
       const unit = state.units.find(item => item.id === state.activation?.unitId);
       const usage = state.activation?.usage;
       if (!unit || !usage) return [];
+      const facing = unit.defenseArcs && !state.activation?.selectedActionId
+        ? machineFacing(state, unit).orientation : unit.orientation;
       return [
+        ...(facing !== unit.orientation && rotationAllowed(state, unit, facing)
+          ? [{ type: 'rotateUnit' as const, unitId: unit.id, orientation: facing }] : []),
         ...activeActions(state)
           .filter(
             tile =>
@@ -762,7 +767,9 @@ const commandsForDeployment = (
         type: 'deployUnit',
         unitId: unit.id,
         hex: placement.hex,
-        orientation: placement.orientation,
+        orientation: unit.defenseArcs
+          ? machineFacing(state, { ...unit, deployed: true, position: placement.hex }).orientation
+          : placement.orientation,
       });
     }
     if (unitHasRuleText(unit, 'АТАКА С ФЛАНГА')) {

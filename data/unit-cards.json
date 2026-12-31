@@ -31999,6 +31999,27 @@
         },
         {
           "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
           "row": 2,
           "sortOrder": 4,
           "name": "ИССЛЕДОВАТЬ",

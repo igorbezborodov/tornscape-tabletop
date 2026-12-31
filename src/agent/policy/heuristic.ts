@@ -1,3 +1,4 @@
+import { machineFacing, openingResearch, researchDeployment, researchDice } from '../openingTactics';
 import { type PositionOptions, relayGain, relayPriority, refinePositionChoices } from '../positionPlan';
 import { squadOrders } from '../squadOrders';
 import { factionTactics } from '../factionTactics';
@@ -209,24 +210,7 @@ const isRangedUnit = (unit: Unit): boolean =>
   unit.attackTiles.some(tile => tile.kind === 'rangedAttack');
 
 /** Сколько кубиков даёт лучшее действие «Исследовать» (0 — его нет). */
-const investigateDiceFor = (unit: Unit): number => {
-  const tiles = [
-    ...(unit.attackTiles ?? []),
-    ...(unit.specialAttackTiles ?? []),
-    ...(unit.temporaryActionTiles ?? []),
-  ].filter(
-    tile => tile.kind === 'investigate' || /ИССЛЕДОВАТЬ/i.test(tile.name),
-  );
-  if (tiles.length === 0) return 0;
-  return Math.max(
-    ...tiles.map(
-      tile =>
-        (tile.pool?.attack ?? 0) +
-        (tile.pool?.mastery ?? 0) +
-        (tile.pool?.agility ?? 0),
-    ),
-  );
-};
+const investigateDiceFor = (unit: Unit): number => researchDice(unit)?.dice ?? 0;
 
 /** Действия лечения, доступные миниатюре (включая карточные). */
 const healActionTilesFor = (unit: Unit) =>
@@ -887,6 +871,10 @@ const scoreRotation = (
   orientation: number,
 ): number => {
   if (orientation === (unit.orientation ?? 0)) return -0.5;
+  if (unit.defenseArcs && unit.size === 'big') {
+    const best = machineFacing(state, unit);
+    return best.orientation === orientation ? 8 + Math.min(12, best.gain) : -1;
+  }
   if (unit.size !== 'largeInfantry' && unit.size !== 'huge') return -0.5;
   const rotationCost = unit.defenseArcs ? 0 : 1;
   if (
@@ -1752,6 +1740,11 @@ const scoreAction = (
     if (tile.kind === 'leap') return leapScore(state, unit, tile);
     const fog = supportFogRisk(state, unit);
     if (fog >= 10) return tile.kind === 'run' && fog >= 30 && (unit.runMovement ?? 0) > unit.movement ? 15 : 13;
+    if (state.turn === 1 && tile.kind === 'step' && investigateDiceFor(unit) > 1 &&
+        !openingResearch(state, unit, unit.timeMarkers, false)) {
+      const plan = openingResearch(state, unit, unit.timeMarkers, true);
+      if (plan > 0) return 4 + plan;
+    }
     if (rearSupport(unit) && tile.kind === 'step') return 4;
     if (closest <= 1) return 1;
     const reach = Math.max(2, unit.runMovement ?? unit.movement * 2);
@@ -1771,7 +1764,8 @@ const scoreAction = (
     const plan = battlePlanFor(state, player);
     return (
       2 +
-      researchPosition(state, unit, unit.position) +
+      Math.max(researchPosition(state, unit, unit.position),
+        state.turn === 1 ? 1.5 * openingResearch(state, unit, unit.timeMarkers, false) : 0) +
       equipmentInvestigateScore(unit) * 2 - stationaryExposure(state, unit) +
       (investigateDiceFor(unit) > 1 ? 1.5 : 0) +
       (state.whirlwinds.length > 0 ? 1 : 0) +
@@ -2093,17 +2087,8 @@ const scoreDeployment = (
   );
   // Исследователи с >1 кубиком Исследования ставятся ближе к Вихрям,
   // чтобы быстрее начать исследование; центр Вихря всё ещё штрафуется.
-  const investigateDice = investigateDiceFor(unit);
-  const investigateBias =
-    Number.isFinite(whirlwindDistance) &&
-    whirlwindDistance <= 2 &&
-    investigateDice > 1
-      ? whirlwindDistance === 0
-        ? -4
-        : whirlwindDistance === 1
-          ? 1.2 + Math.min(1.2, (investigateDice - 1) * 0.5)
-          : 0.6 + Math.min(0.8, (investigateDice - 1) * 0.3)
-      : 0;
+  const investigateBias = onWhirlwind || extraHazards ? 0 :
+    researchDeployment(state, { ...placed, position: hex, deployed: true, reserve: false });
   const compassBias =
     Number.isFinite(whirlwindDistance) &&
     whirlwindDistance <= 2 &&
@@ -2112,7 +2097,8 @@ const scoreDeployment = (
         ? -4
         : compass
       : 0;
-  const whirlwindPlan = Math.max(investigateBias, compassBias, researchPosition(state, unit, hex));
+  const whirlwindPlan = Math.max(investigateBias, compassBias,
+    investigateDiceFor(unit) <= 1 ? researchPosition(state, unit, hex) : 0);
   return (
     (unit.size === 'huge' ? forestObjective(state, { ...placed, position: hex }) : 0) +
     -enemyDistance * distanceWeight - supportFogRisk(state, { ...placed, position: hex }) +
@@ -3644,7 +3630,9 @@ const scoreCommandBase = (
           !crossesFlame(state, unit, unit.position)) return -1000;
       const risk = move && command.path ? freeAttackRisk(state, unit, command.path, move.kind) : 0;
       const exposure = risk * (unit.isLeader ? 1.7 : 1) + (risk >= unit.hp * 0.75 ? 6 : 0);
-      return escape - exposure + (strike?.to === hexKey(command.to) ? Math.min(5, strike.value) : 0) +
+      const research = state.turn === 1 && move?.kind === 'step'
+        ? openingResearch(state, { ...unit, position: command.to }, unit.timeMarkers - move.timeCost, false) : 0;
+      return research * 2 + escape - exposure + (strike?.to === hexKey(command.to) ? Math.min(5, strike.value) : 0) +
         positionScore(state, player, unit, command.to) + (move?.kind === 'leap' ? 0 : pathRiskScore(state, unit, command.path)) +
         formationValue(state, { ...unit, position: command.to }) + (follow > 0 ? 5 + follow * 2 : 0);
     }
@@ -3689,9 +3677,9 @@ const scoreCommandBase = (
     case 'rotateWhirlwind':
       return 0.5;
     case 'promptOption': {
-      if (state.scenario === 'godsHearUs' && prompt.payload?.purpose === 'investigateWhirlwind') {
+      if (prompt.payload?.purpose === 'investigateWhirlwind') {
         const ether = state.whirlwinds.find(w => w.id === command.optionId)?.etherCrystals;
-        return ether ? 6 / ether : -10;
+        return ether ? (state.scenario === 'godsHearUs' ? 6 / ether : Math.min(6, ether)) : -10;
       }
       if (prompt.kind === 'ambushEntry') {
         const unit = unitById(state, String(prompt.payload?.unitId));

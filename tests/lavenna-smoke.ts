@@ -88,4 +88,5 @@ assert.equal(store.getState().faithByDomain.player1.rouna,3);
 assert.equal(lav!.attackTiles[0]!.ether,true);
 assert.equal(pastor!.attackTiles[0]!.ether,true);
 assert.equal(pastor!.attackTiles[1]!.ether,true);
+assert.ok(roster("na'atly_unit").attackTiles.some(t=>t.kind==='defend' && t.reaction));
 console.log('Lavenna OK');

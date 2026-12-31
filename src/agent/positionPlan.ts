@@ -34,7 +34,7 @@ export function sandCost(s: GameState, unit: Unit, hex: HexCoord) {
 export type PositionOptions = { replies?: boolean; retreat?: boolean; sand?: boolean;
   holdPoints?: boolean; initiative?: boolean; enemyPlans?: boolean; formation?: boolean; alternatives?: boolean; contest?: boolean;
   legacy?: boolean; leaderGuard?: boolean; support?: boolean; tradeRisk?: boolean;
-  openingRoutes?: boolean; preservation?: boolean; battery?: boolean; fire?: boolean; exchange?: boolean };
+  verticalDeployment?: boolean; openingRoutes?: boolean; preservation?: boolean; battery?: boolean; fire?: boolean; exchange?: boolean };
 
 function landingCost(s: GameState, actor: Unit, to: HexCoord, options: PositionOptions, gain = 0) {
   const cost = sandCost(s, actor, to);
@@ -782,7 +782,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
       const placed = { ...unit, position: cmd.hex, deployed: true,
         reserve: false, orientation: cmd.orientation ?? unit.orientation };
       choice.score += openingValue(s, placed, targets, options) + horizontalOpening(s, placed, targets) +
-        verticalOpening(s, placed, targets) -
+        (options.verticalDeployment ? verticalOpening(s, placed, targets) : 0) -
         galiathExposure(s, placed) * 0.6;
       checked++;
     } else if (actor && !deploying) {
