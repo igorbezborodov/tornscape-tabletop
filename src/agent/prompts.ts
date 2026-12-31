@@ -675,7 +675,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
     return makePrompt(state, {
       kind: 'officer',
       player: officer.player,
-      title: '«Офицер»: выберите союзников для совместной Активации',
+      title: officer.sild ? 'Сила Сильдов — один союзник за 2 Веры Жизни' : '«Офицер»: выберите союзников для совместной Активации',
       required: true,
       selectedIds: officer.selectedIds.map(id => `unit:${id}`),
       options: [

@@ -3,7 +3,7 @@ import { unitDistance, reachableAnchors } from '../lib/footprint';
 import { SCENARIO_LAYOUTS } from '../lib/scenarioLayouts';
 import { footprintHazardContacts, movementProfile, unitInWhirlwind } from '../lib/movementRules';
 import { agilityDiceAllowed, effectiveMovement } from '../lib/stateMarkers';
-import { canSeeInState, takeItemCandidates, MAX_TURNS, type GameState } from '../store/gameStore';
+import { canSeeInState, crystalCarryLimit, takeItemCandidates, MAX_TURNS, type GameState } from '../store/gameStore';
 import type { HexCoord, PlayerId, Unit } from '../types/game';
 import { initiativeChance, leaderDanger, positionRisk } from './tactics';
 import { replyLaw } from './sequence';
@@ -611,6 +611,141 @@ export function abyssDelivery(s: GameState, actor: Unit, hex: HexCoord) {
   return ready ? 6 : Math.max(-3, Math.min(3, progress));
 }
 
+// Для вертикальных зон учитываем не только глубину, но и свободные
+// выходы на разных флангах. Ось строится от своей зоны к чужой.
+export function verticalOpening(s: GameState, actor: Unit, goals: HexCoord[]) {
+  if (SCENARIO_LAYOUTS[s.scenario]?.zones !== 'topBottom' || actor.isItem || !goals.length) return 0;
+  const board = boardWith(s, actor);
+  const ahead = frontAxis(board, actor.player);
+  const crowded = board.units.filter(u => live(u) && u.player === actor.player && u.id !== actor.id &&
+    unitDistance(actor, u, s.hexsonCenters) <= 1 && ahead(actor.position, u.position) > 0).length;
+  const ranged = actor.attackTiles.some(a => a.kind === 'rangedAttack' && !a.reaction);
+  const terrain = s.terrain.get(hexKey(actor.position));
+  const cover = terrain?.type === 'ruins' || terrain?.type === 'etherCrystals';
+  let score = (ranged || actor.isLeader) && cover ? 1.4 : 0;
+  if (actor.canStep === false) return score;
+  const route = movementProfile(board, actor);
+  const gap = distance(actor.position, goals);
+  const exits = reachableAnchors(actor.position, effectiveMovement(actor, terrain), route.step,
+    route.isAnchor, route.canPass, route.canStop).filter(h => distance(h, goals) < gap &&
+      !footprintHazardContacts(board, actor, h).length && !unitInWhirlwind(board, { ...actor, position: h }));
+  if (!exits.length && gap > 1) score -= ranged ? 0.6 : 2;
+  if (exits.length && crowded > 1) score -= Math.min(1.5, (crowded - 1) * 0.6);
+  if (exits.some(a => exits.some(b => hexDistance(a, b) >= 3))) score += 0.5;
+  return score;
+}
+
+const crystalPace = (u: Unit) => Math.max(1, u.movement * (u.size === 'big' || u.size === 'huge' ? 3 : 1));
+const canDeposit = (u: Unit) => u.attackTiles.some(t => t.kind === 'takeItem');
+const wellsOf = (s: GameState) => s.scenarioMarkers.filter(m => m.isWell).map(m => m.position);
+
+// Получатель забирает груз сам. Строгое улучшение времени доставки
+// исключает обмен туда и обратно между двумя соседними фигурами.
+export function crystalRelay(s: GameState, receiver: Unit, donor: Unit) {
+  if (s.scenario !== 'etherWells' || !live(donor) || !live(receiver) ||
+      donor.player !== receiver.player || donor.id === receiver.id || !donor.carriedCrystals ||
+      !canDeposit(receiver) || (receiver.carriedCrystals ?? 0) >= crystalCarryLimit(receiver)) return 0;
+  const wells = wellsOf(s);
+  if (!wells.length) return 0;
+  const eta = (u: Unit) => Math.max(0, distance(u.position, wells) - 1) / crystalPace(u);
+  if (canDeposit(donor) && (eta(receiver) + 0.35 >= eta(donor) ||
+      takeItemCandidates(s, donor).some(c => c.kind === 'well'))) return 0;
+  const danger = positionRisk(s, receiver.player, receiver, receiver.position);
+  return danger.lethal > 0.55 ? 0 : 7 + Math.min(3, donor.carriedCrystals);
+}
+
+function crystalChoice(s: GameState, actor: Unit, choices: Choice[]) {
+  if (s.scenario !== 'etherWells' || !canDeposit(actor)) return;
+  const options = s.pendingTakeItem?.candidates ?? takeItemCandidates(s, actor);
+  const value = (id: string) => {
+    const candidate = options.find(c => c.id === id);
+    if (candidate?.kind === 'well') return 20;
+    if (candidate?.kind !== 'allyCrystals') return 0;
+    const donor = s.units.find(u => u.id === candidate.targetId);
+    return (donor && crystalRelay(s, actor, donor)) || -6;
+  };
+  if (!options.length) return;
+  const best = Math.max(...options.map(c => value(c.id)));
+  for (const choice of choices) {
+    const cmd = choice.command;
+    if (cmd.type === 'selectAction' && actor.attackTiles.some(t => t.kind === 'takeItem' && t.id === cmd.actionId)) {
+      choice.score += best < 0 ? -12 : Math.min(8, best);
+    }
+    if (!s.pendingTakeItem || cmd.type !== 'promptOption') continue;
+    const id = s.pendingTakeItem.selectedId;
+    if (cmd.optionId === 'resolve' && id) choice.score += value(id) + 1;
+    else if (cmd.optionId !== 'cancel') choice.score += value(cmd.optionId);
+  }
+}
+
+// Выбираем исследователя по запасу места и расстоянию. Ближайший
+// свободный боец прикрывает носителя, оставляя проход к колодцу.
+export function crystalRoles(s: GameState, actor: Unit, hex: HexCoord) {
+  if (s.scenario !== 'etherWells' || actor.isItem) return 0;
+  const wells = wellsOf(s);
+  if (!wells.length) return 0;
+  const moved = { ...actor, position: hex };
+  const board = boardWith(s, moved);
+  if (actor.carriedCrystals && canDeposit(actor)) {
+    if (takeItemCandidates(board, moved).some(c => c.kind === 'well')) return 6;
+    if (s.turn >= MAX_TURNS) return 0;
+    const progress = distance(actor.position, wells) - distance(hex, wells);
+    if (actor.faction !== 'chasm' || actor.canStep === false) return Math.max(-2, Math.min(2, progress));
+    const route = movementProfile(board, moved);
+    const reach = effectiveMovement(moved, s.terrain.get(hexKey(hex)));
+    const options = reachableAnchors(hex, reach, route.step, route.isAnchor, route.canPass, route.canStop);
+    const next = options.filter(h => !footprintHazardContacts(board, moved, h).length)
+      .sort((a,b) => distance(a, wells) - distance(b, wells)).slice(0, 5);
+    const canFinish = next.some(h => {
+      const future = { ...moved, position: h };
+      return takeItemCandidates(boardWith(board, future), future).some(c => c.kind === 'well');
+    });
+    const danger = positionRisk(board, actor.player, moved, hex);
+    return (canFinish ? 4 : 0) - 5 * danger.lethal - (next.length ? 0 : 2);
+  }
+  const allies = s.units.filter(u => live(u) && u.player === actor.player);
+  const carriers = allies.filter(u => u.carriedCrystals && u.id !== actor.id);
+  if (carriers.length && canDeposit(actor)) {
+    for (const candidate of takeItemCandidates(board, moved)) {
+      if (candidate.kind !== 'allyCrystals') continue;
+      const donor = carriers.find(u => u.id === candidate.targetId);
+      if (donor && crystalRelay(board, moved, donor)) return 4;
+    }
+  }
+  const collectors = allies.filter(u => !u.activated && canDeposit(u) &&
+    (u.carriedCrystals ?? 0) < crystalCarryLimit(u) && u.attackTiles.some(t => t.kind === 'investigate'));
+  for (const wind of s.whirlwinds) {
+    if (!wind.etherCrystals) continue;
+    const cost = (u: Unit) => hexDistance(u.position, wind.position) / crystalPace(u) +
+      (u.isLeader ? 0.7 : 0) - 0.15 * Math.min(wind.etherCrystals, crystalCarryLimit(u));
+    collectors.sort((a,b) => cost(a) - cost(b) || a.id.localeCompare(b.id));
+    if (collectors[0]?.id === actor.id && cost(actor) < 3) {
+      return Math.max(-2, Math.min(2, hexDistance(actor.position, wind.position) - hexDistance(hex, wind.position)));
+    }
+  }
+  if (actor.isLeader || !actor.attackTiles.some(a => a.kind === 'meleeAttack')) return 0;
+  const escort = (u: Unit) => {
+    const near = unitDistance(moved, u, s.hexsonCenters);
+    if (near > 2 || !s.units.some(e => live(e) && e.player !== u.player &&
+        unitDistance(e, u, s.hexsonCenters) <= 5)) return 0;
+    return distance(hex, wells) < distance(u.position, wells) && near <= 1 ? -1 : 1.5;
+  };
+  return carriers.length ? Math.max(...carriers.map(escort)) : 0;
+}
+
+export function protectGaliath(s: GameState, actor: Unit, hex: HexCoord) {
+  if (actor.faction !== 'galiath' || actor.isLeader || actor.isItem || s.turn > 3) return 0;
+  const leader = s.units.find(u => live(u) && u.player === actor.player && u.isLeader);
+  if (!leader || Math.min(hexDistance(actor.position, leader.position), hexDistance(hex, leader.position)) > 5) return 0;
+  const moved = { ...actor, position: hex };
+  const board = boardWith(s, moved);
+  const before = galiathExposure(s, leader);
+  const after = galiathExposure(board, leader);
+  if (after >= before) return Math.max(-4, before - after);
+  const risk = positionRisk(board, actor.player, moved, hex);
+  return Math.min(6, (before - after) * 1.4) * (1 - 0.7 * risk.lethal);
+}
+
 export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: StrategicPlan, choices: Choice[],
   options: PositionOptions = {}) {
   if (choices.length < 2) return;
@@ -618,6 +753,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
   const late = s.turn >= MAX_TURNS - 2;
   const actor = s.units.find(u => u.id === s.activation?.unitId);
   if (!deploying && !actor) return;
+  if (actor && !deploying) crystalChoice(s, actor, choices);
   const moving = actor && !deploying && (prompt.payload?.purpose === 'moveDestination' ||
     choices.some(c => c.command.type === 'move'));
   const exposure = moving ? galiathExposure(s, actor) : 0;
@@ -645,7 +781,8 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         s.deploymentZones.find(z => z.player && z.player !== unit.player)?.hexsons ?? [];
       const placed = { ...unit, position: cmd.hex, deployed: true,
         reserve: false, orientation: cmd.orientation ?? unit.orientation };
-      choice.score += openingValue(s, placed, targets, options) + horizontalOpening(s, placed, targets) -
+      choice.score += openingValue(s, placed, targets, options) + horizontalOpening(s, placed, targets) +
+        verticalOpening(s, placed, targets) -
         galiathExposure(s, placed) * 0.6;
       checked++;
     } else if (actor && !deploying) {
@@ -659,7 +796,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         const progress = carrying(s, actor) ? deliveryGain(s, actor, { ...actor, position: { q, r } }) : 0;
         const delivery = abyssDelivery(s, actor, { q, r });
         const gain = Math.max(progress, delivery) > 0 ? Math.max(progress, delivery, trade) : trade;
-        choice.score += delivery;
+        choice.score += delivery + crystalRoles(s, actor, { q, r }) + protectGaliath(s, actor, { q, r });
         if (actor.isLeader && actor.faction === 'galiath') {
           const moved = { ...actor, position: { q, r } };
           choice.score += (exposure - galiathExposure(s, moved)) * (gain > 0 ? 0.4 : 1);

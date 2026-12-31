@@ -631,7 +631,7 @@ export const deploymentPlacements = (
     .filter(item => item.deployed && !item.dead && item.hp > 0)
     .map(item => unitFootprint(item, state.hexsonCenters));
   const orientations =
-    unit.size === 'infantry'
+    unit.size === 'infantry' || (unit.size === 'big' && unit.defenseArcs)
       ? [unit.orientation ?? 0]
       : [0, 1, 2, 3, 4, 5];
   const seen = new Set<string>();

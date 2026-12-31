@@ -1,3 +1,7 @@
+import { deploymentPlacements } from '../src/agent/legal';
+import assert from 'node:assert/strict';
+import { machineFrontAngle } from '../src/lib/technique';
+import { HEXSON_DIRS, hexToPixel } from '../src/lib/hex';
 /**
  * «Техника»: игнорирует 1 некритический урон, иммунна к ментальному,
  * Кровотечению и Отравлению, не получает Панику, а против Оглушения,
@@ -93,4 +97,33 @@ try {
   Math.random = originalRandomForAttack;
 }
 
+
+const machine = { ...base, keywords: ['Машина'], defenseArcs: { front: 2, left: 2, rear: 2, right: 2 } };
+assert.equal(machineFrontAngle({ ...machine, defenseArcs: undefined }), null);
+assert.equal(machineFrontAngle({ ...machine, keywords: [] }), null);
+for (let orientation = 0; orientation < 6; orientation++) {
+  const angle = machineFrontAngle({ ...machine, orientation })! * Math.PI / 180;
+  const front = HEXSON_DIRS.flatMap((dir, index) => {
+    const { x, y } = hexToPixel(dir);
+    return (x * Math.cos(angle) + y * Math.sin(angle)) / Math.hypot(x, y) > 0.8 ? [index] : [];
+  });
+  assert.deepEqual(front, [orientation, (orientation + 1) % 6].sort());
+}
+
+const setup = store.getState();
+const queued: Unit = { ...machine, size: 'big', deployed: false, reserve: false, orientation: 0 };
+const zones = setup.deploymentZones.map((z, i) => ({...z, player: i ? 'player2' as const : 'player1' as const}));
+store.setState({ setupStage: 'deployment', deployingPlayer: queued.player, deploymentZones: zones,
+  units: [queued, ...setup.units.filter(u => u.player !== queued.player).map(u=>({...u,deployed:false}))] });
+const places = () => deploymentPlacements(store.getState(), store.getState().units[0]!);
+const first = places()[0]!;
+assert.ok(first);
+const cells = places().map(p => p.hex);
+for (let i = 1; i < 6; i++) {
+  store.getState().rotateUnit(queued.id);
+  assert.deepEqual(places().map(p => p.hex), cells);
+  assert.equal(places()[0]!.orientation, i);
+}
+assert.ok(store.getState().deployUnit(queued.id, first.hex));
+assert.equal(store.getState().units[0]!.orientation, 5);
 console.log('technique-smoke: ok');

@@ -175,6 +175,7 @@ export type AttackContext = {
   defenderEffects?: EffectDefinition[];
   /** Ключевые слова, ранение и статусы цели — условия эффектов. */
   defenderKeywords?: string[];
+  oakPower?: boolean;
   defenderWounded?: boolean;
   defenderStatuses?: MiniStatus[];
   /** Защищающаяся миниатюра: её параметры нужны для Критического Успеха Защиты. */
@@ -420,6 +421,11 @@ const mustEvadeFor = (
  * Бронебойность снижает Защиту, но не ниже 1 Кубика Защиты, если он был.
  * Правило Ур.1; для Ур.2 сохраняем тот же минимум по требованию игры.
  */
+export const effectivePiercing = (base: number, entangled: boolean, oakPower?: boolean) => {
+  const level = entangled ? Math.max(base, base >= 1 ? 2 : 1) : base;
+  return oakPower ? Math.max(0, level - 1) : level;
+};
+
 const armorPiercingDefense = (
   defense: number,
   armorPiercing: number,
@@ -756,9 +762,7 @@ export const resolveAttack = (ctx: AttackContext, targetName: string): AttackRes
     // «Опутан»: атакующий получает Бронебойность 1 (или 2, если она уже есть).
     const armorPiercing = ignoresArmorPiercing
       ? 0
-      : entangled
-        ? Math.max(baseArmorPiercing, baseArmorPiercing >= 1 ? 2 : 1)
-        : baseArmorPiercing;
+      : effectivePiercing(baseArmorPiercing, Boolean(entangled), ctx.oakPower);
     const deniedDefense = Boolean(
       ctx.ignoreDefenseDice && !defenderTechnique,
     );
@@ -1401,9 +1405,7 @@ export const previewDefensePool = (
   const baseArmorPiercing = action.armorPiercing ?? 0;
   const armorPiercing = ignoresArmorPiercing
     ? 0
-    : entangled
-      ? Math.max(baseArmorPiercing, baseArmorPiercing >= 1 ? 2 : 1)
-      : baseArmorPiercing;
+    : effectivePiercing(baseArmorPiercing, Boolean(entangled), ctx.oakPower);
   const deniedDefense = Boolean(ctx.ignoreDefenseDice && !defenderTechnique);
   const baseDefense = deniedDefense ? 0 : shield.defense + defenseBonus;
   const defense = deniedDefense
@@ -1819,9 +1821,7 @@ export const advanceStagedAttack = (
         const baseArmorPiercing = next.ctx.action.armorPiercing ?? 0;
         const armorPiercing = ignoresArmorPiercing
           ? 0
-          : entangled
-            ? Math.max(baseArmorPiercing, baseArmorPiercing >= 1 ? 2 : 1)
-            : baseArmorPiercing;
+          : effectivePiercing(baseArmorPiercing, Boolean(entangled), next.ctx.oakPower);
         const deniedDefense = Boolean(
           next.ctx.ignoreDefenseDice && !defenderTechnique,
         );

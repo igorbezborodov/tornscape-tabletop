@@ -16,7 +16,8 @@ const OfficerActivationPanel = () => {
 
   const { unitName, keywords, candidates, selectedIds } =
     pendingOfficerActivation;
-  const atLimit = selectedIds.length >= 2;
+  const limit = pendingOfficerActivation.sild ? 1 : 2;
+  const atLimit = selectedIds.length >= limit;
 
   const buttonStyle = {
     padding: '6px 10px',
@@ -38,11 +39,11 @@ const OfficerActivationPanel = () => {
         fontSize: 13,
       }}
     >
-      <b>Офицер: совместная Активация</b>
+      <b>{pendingOfficerActivation.sild ? 'Сила Сильдов' : 'Офицер'}: совместная Активация</b>
       <div style={{ opacity: 0.85, margin: '4px 0 8px', lineHeight: 1.45 }}>
-        «{unitName}» может заявить совместную Активацию с одним или двумя
+        {pendingOfficerActivation.sild ? 'Один Древесный союзник в пределах 2 Гексонов за 2 Веры Жизни. +1 красный кубик и +1 урон в ближнем бою до конца активации.' : <>«{unitName}» может заявить совместную Активацию с одним или двумя
         союзниками в пределах 1 Гексона. Нужны ключевые слова:{' '}
-        <b>{keywords.join(' + ')}</b>.
+        <b>{keywords.join(' + ')}</b>.</>}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {candidates.map(candidate => {
@@ -70,7 +71,7 @@ const OfficerActivationPanel = () => {
         })}
       </div>
       <div style={{ fontSize: 12, opacity: 0.7, margin: '8px 0' }}>
-        Выбрано: {selectedIds.length} / 2
+        Выбрано: {selectedIds.length} / {limit}
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         <button

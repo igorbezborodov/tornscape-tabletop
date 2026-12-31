@@ -550,6 +550,7 @@ export type Unit = {
   /** «Слово Войны»: бонус Кубиков Атаки Ближнего Боя до конца Хода. */
   meleeAttackBonus?: number;
   /** Бонус Кубиков Атаки Ближнего Боя до конца Активации. */
+  sildPowerUntilActivation?: boolean;
   meleeAttackBonusUntilActivation?: number;
   /** Бонус Кубиков Атаки Дистанционной Атаки до конца Активации. */
   rangedAttackBonusUntilActivation?: number;

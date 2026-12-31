@@ -4,6 +4,8 @@
  * Явная таблица не даёт им остаться без карточных данных при сиде.
  */
 export const CARD_SLUG_ALIASES: Record<string, string> = {
+  virmgling_lavenna: 'virmgling',
+  "na'atly_unit_lavenna": "na'atly_unit",
   hronk_grrokh: 'grrokh',
   hronk_zur_tank: 'zur_tank',
   hronk_zurbag_shooter: 'zurbag_shooter',

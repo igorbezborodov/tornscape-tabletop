@@ -25,7 +25,7 @@ import {
   unitFootprint,
   unitsAdjacent,
 } from './footprint';
-import { flightLevel, hasAbility } from './abilities';
+import { flightLevel, hasAbility, hasToughStance } from './abilities';
 import { effectiveMovement } from './stateMarkers';
 import { isInWhirlwind } from './whirlwinds';
 import { deployedUnits } from './unitFactory';
@@ -152,6 +152,7 @@ export const movementProfile = (
     }
 
     for (const other of overlapsAt(footprint)) {
+      if (other.player !== unit.player && hasToughStance(other, state.units, state.hexsonCenters, unit)) return false;
       const pushable =
         unit.size === 'largeInfantry'
           ? other.size === 'infantry'
@@ -500,6 +501,9 @@ export const resolvePull = (
     (target.size !== 'infantry' && target.size !== 'big')
   ) {
     return { units: state.units, logs: [] };
+  }
+  if (target.player !== puller.player && hasToughStance(target, state.units, state.hexsonCenters, puller)) {
+    return { units: state.units, logs: ['«Твёрдая Стойка»: цель не притягивается.'] };
   }
   const hexsonMover = target.size === 'big';
   const distance = hexsonMover ? 1 : 3;

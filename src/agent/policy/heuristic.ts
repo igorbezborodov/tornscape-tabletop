@@ -1596,6 +1596,12 @@ const scoreSpecialAction = (
     );
     return (rearSupport(unit) ? 9 : 5) + Math.min(8, bestTarget * 0.55) + conduit;
   }
+  if (category === 'regenerate') {
+    const value = specialActionTargets(state, unit, tile).reduce((sum, ally) =>
+      sum + Math.min(2, ally.maxHp - ally.hp) * (ally.id === unit.id ? 3 : 2) +
+      (ally.stateMarkers.length ? 1 : 0), 0);
+    return value >= 3 ? 3 + value : -4;
+  }
   if (category === 'inspire') {
     const targets = specialActionTargets(state, unit, tile);
     const ready = targets.filter(t => t.id !== unit.id && !t.activated && !t.inspiredUntilTurn);
@@ -3772,6 +3778,18 @@ const scoreCommandBase = (
       if (prompt.kind === 'officer' && state.pendingOfficerActivation) {
         const ask = state.pendingOfficerActivation;
         const officer = unitById(state, ask.unitId);
+        if (ask.sild) {
+          if (command.optionId === 'confirm') return 10;
+          if (ask.selectedIds.length || !command.optionId.startsWith('unit:')) return -1;
+          const ally = unitById(state, command.optionId.slice(5));
+          if (!ally) return -1;
+          const enemies = state.units.filter(e => e.player !== player && !e.dead && !e.isItem && e.hp > 0 && e.deployed && !e.reserve);
+          return Math.max(-1, ...ally.attackTiles.filter(t => t.kind === 'meleeAttack' && !t.reaction)
+            .map(t => {
+              const gap = Math.min(...enemies.map(e => unitDistance(ally, e, state.hexsonCenters))) - t.range;
+              return gap <= ally.movement ? 15 + (t.damage ?? 0) - Math.max(0, gap) : -1;
+            }));
+        }
         const wanted = officer ? officerPlan(state, officer).ids : [];
         const pick = wanted.find(id => !ask.selectedIds.includes(id) && ask.candidates.some(c => c.id === id));
         if (ask.selectedIds.length < 2 && pick && command.optionId === 'unit:' + pick) return 20;

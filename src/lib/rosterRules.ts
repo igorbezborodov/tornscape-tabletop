@@ -1366,6 +1366,7 @@ export const cardCombatStats = (
     | 'moveRun'
     | 'size'
     | 'actions'
+    | 'abilities'
     | 'faith'
   >,
   derived: ReturnType<typeof deriveCombatStats>,
@@ -1399,9 +1400,17 @@ export const cardCombatStats = (
         : derived.defensePool,
     attackTiles:
       actions.length > 0
-        ? actions.map(action =>
-            cardActionToTile(action, { faith: unit.faith }),
-          )
+        ? actions.flatMap((action): ActionTile[] => {
+            const tile = cardActionToTile(action, { faith: unit.faith });
+            if (tile.kind !== 'meleeAttack' || !unit.abilities?.some(a => a.name === 'МОГУЧИЙ УДАР')) {
+              return [tile];
+            }
+            return [tile, {
+              ...tile, id: 'mighty:' + tile.id, name: tile.name + ' · МОГУЧИЙ УДАР',
+              area: 'region', faithCost: { domain: 'rouna', amount: 2 },
+              description: 'Атака по Региону до конца активации. ' + (tile.description ?? ''),
+            }];
+          })
         : derived.attackTiles,
     cardActions: actions.length > 0,
   };
@@ -1427,6 +1436,8 @@ export const faithDomainsOf = (faith: string[] | undefined): DomainSlug[] =>
 
 /** Арки Защиты распознанных машин. */
 const DEFENSE_ARCS: Record<string, DefenseArcs> = {
+  elder_arsild_hive: { front: 2, left: 2, right: 2, rear: 2 },
+  elder_arsild_crossbow: { front: 2, left: 2, right: 2, rear: 2 },
   thunder_guardian_sword: { front: 3, left: 3, right: 2, rear: 2 },
   thunder_guardian_fist: { front: 3, left: 2, right: 2, rear: 2 },
   altar_coloss: { front: 2, left: 2, right: 2, rear: 1 },
@@ -1444,6 +1455,7 @@ export const defenseArcsFor = (slug: string): DefenseArcs | undefined =>
   DEFENSE_ARCS[slug];
 
 const TECHNIQUE_UNITS = new Set([
+  'elder_arsild_hive', 'elder_arsild_crossbow',
   'thunder_guardian_sword',
   'thunder_guardian_fist',
   'altar_coloss',

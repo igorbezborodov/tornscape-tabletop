@@ -9,8 +9,19 @@
  * миниатюр используется обычный единый пул Защиты.
  */
 
+import { hasKeyword } from './abilities';
 import type { DefenseArc, Unit } from '../types/game';
 import { hexsonOf, hexToPixel, HEXSON_DIRS } from './hex';
+
+/** Биссектриса двух передних направлений в координатах поля. */
+export const machineFrontAngle = (unit: Unit): number | null => {
+  if (!unit.defenseArcs || !hasKeyword(unit, 'Машина')) return null;
+  const n = HEXSON_DIRS.length;
+  const index = ((unit.orientation ?? 0) % n + n) % n;
+  const a = hexToPixel(HEXSON_DIRS[index]!);
+  const b = hexToPixel(HEXSON_DIRS[(index + 1) % n]!);
+  return Math.atan2(a.y + b.y, a.x + b.x) * 180 / Math.PI;
+};
 
 const directionIndexFor = (defender: Unit, attacker: Unit, centers: Set<string>): number => {
   const from = hexsonOf(defender.position, centers);

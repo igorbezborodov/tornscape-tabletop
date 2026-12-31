@@ -5389,6 +5389,204 @@
         "No size keyword printed; size set to largeInfantry from the Хограм family (Курош, Гар-Дайчин).",
         "Faction chips ОТРАКС/ВАРГАТ at the bottom are not keywords."
       ]
+    },
+    {
+      "slug": "lavenna",
+      "catalogName": "Лавенна, Хранительница Дуба",
+      "name": "Лавенна, Хранительница Дуба",
+      "health": 15,
+      "defenseDice": 2,
+      "agilityDice": 2,
+      "moveStep": 2,
+      "moveRun": 3,
+      "size": "big",
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР КОПЬЁМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "ether",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Кавалерийский натиск",
+            "Эфирная атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УКУС ЗВЕРЯ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [
+            "Притянуть",
+            "Быстрая атака",
+            "Кровотечение"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "ИМПУЛЬС ВОССТАНОВЛЕНИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Стоимость Веры: 3 (жизнь)"
+          ],
+          "text": "Она и союзники в пределах 2 Гексонов с правилом Регенерация немедленно используют его."
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 5,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 3,
+          "sortOrder": 6,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МОЩЬ ДУБА",
+          "text": "Она и союзники в пределах 1 Гексона игнорируют Бронебойность Ур. 1, а Бронебойность Ур. 2 считают как Ур. 1."
+        },
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: ПОЖИГАТЕЛЬ",
+          "text": "+1 красный кубик атаки против цели с действием, наносящим урон огнём."
+        },
+        {
+          "name": "РЕГЕНЕРАЦИЯ - УРОВЕНЬ 1",
+          "text": "В начале активации сделайте бросок 1 красный кубик. При успехе излечивает 1 Жизнь. Критический успех вместо излечивания может снять Маркер Эффекта."
+        },
+        {
+          "name": "УЯЗВИМОСТЬ К ОГНЮ УРОВЕНЬ 1",
+          "text": "Огненные Атаки огонь по нему получают +1 чёрный кубик. При получении урона от Огненной Атаки получает Маркер Эффекта Горение."
+        },
+        {
+          "name": "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 2",
+          "text": ""
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": "Бросает 2 белый кубик при прохождении Теста на Панику."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Дриадинта",
+        "Древесный",
+        "Кельд",
+        "Воин",
+        "Проводник Эфира",
+        "Кавалерист",
+        "Персонаж",
+        "Древковое"
+      ],
+      "notes": []
     }
   ]
 }

@@ -240,8 +240,11 @@ export const hasToughStance = (
   unit: Unit,
   units: Unit[],
   hexsonCenters: Set<string>,
+  pusher?: Unit,
 ): boolean =>
-  hasAbility(unit, 'ТВЁРДАЯ СТОЙКА') ||
+  (hasAbility(unit, 'ТВЁРДАЯ СТОЙКА') &&
+    !(pusher?.size === 'huge' && unit.abilities?.some(a =>
+      normalize(a.name) === 'ТВЁРДАЯ СТОЙКА' && /Пехотными или Большими/i.test(a.text ?? '')))) ||
   (hasAbility(unit, 'СЦЕПИТЬ ЩИТЫ') &&
     units.some(
       other =>

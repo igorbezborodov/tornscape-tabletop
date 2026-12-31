@@ -1,7 +1,7 @@
 import { researchPosition } from '../src/agent/policy/heuristic';
 import { stableBattleOrder } from '../src/lib/battleOrder';
 import { turningPoints } from '../scripts/battleTurningPoints';
-import { abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -462,3 +462,15 @@ const probe = { command: { type: 'selectAction' as const, actionId: 'probe' }, s
 refinePositionChoices(nodeBoard, prompt, strategicPlanFor(nodeBoard, 'player1'),
   [probe, { command: { type: 'finishActivation' }, score: 0 }]);
 assert.equal(probe.score, 0, 'Исследование не захватывает узел');
+
+{
+  const take = { ...soldier.attackTiles[0]!, kind: 'takeItem' as const };
+  const donor = { ...soldier, id: 'donor', carriedCrystals: 1, attackTiles: [take], position: at(9) };
+  const receiver = { ...soldier, id: 'receiver', attackTiles: [take], position: at(1) };
+  const board = state([receiver, donor]);
+  board.scenario = 'etherWells';
+  board.scenarioMarkers = [{ id: 'testWell', position: at(0), isWell: true } as GameState['scenarioMarkers'][number]];
+  assert.ok(crystalRelay(board, receiver, donor) > 0);
+  assert.equal(crystalRelay(board, { ...receiver, position: at(10) }, donor), 0);
+  assert.equal(crystalRelay(board, { ...receiver, size: 'infantry', carriedCrystals: 1 }, donor), 0);
+}

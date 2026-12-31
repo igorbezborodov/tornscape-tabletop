@@ -42060,6 +42060,25 @@
             "+1 Кубик Защиты"
           ],
           "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
         }
       ],
       "abilities": [
@@ -42164,6 +42183,25 @@
             "+1 Кубик Защиты"
           ],
           "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
         }
       ],
       "abilities": [
@@ -42264,6 +42302,25 @@
             "+1 Кубик Защиты"
           ],
           "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
         }
       ],
       "abilities": [
@@ -43572,6 +43629,1028 @@
         "abilities: СКРЫТНОСТЬ, ДИТЯ ПУСТЫНИ (ignores Зыбучие Пески), ХАДИР-АЙН: ЭФИРНЫЙ КОМПАС (reroll one red die on Исследовать once per activation).",
         "Faith emblem is the gold crown on gold: creation. No «Линейная Пехота» keyword; size matches old Саах infantry."
       ]
+    },
+    {
+      "slug": "arsild_aethernaut",
+      "catalogName": "Ар'Сильд пастырь древ",
+      "name": "Ар'Сильд пастырь древ",
+      "health": 14,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": "largeInfantry",
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "ВИХРЬ ЛИСТВЫ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 1,
+          "damageType": "poison",
+          "pool": {
+            "attack": 5,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по площади",
+            "Эфирная атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "УДАР ПОСОХОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 2,
+          "damage": 2,
+          "damageType": "mental",
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Последний удар",
+            "Эфирная атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 2,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "СИЛА СИЛЬДОВ",
+          "text": "За 2 Веры Жизни может объявить совместную активацию с одним Древесным союзником в пределах 2 Гексонов. До конца активации тот получает +1 красный кубик и +1 урон в ближнем бою."
+        },
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: ПОЖИГАТЕЛЬ",
+          "text": "+1 красный кубик атаки против цели с действием, наносящим урон огнём."
+        },
+        {
+          "name": "РЕГЕНЕРАЦИЯ - УРОВЕНЬ 1",
+          "text": "В начале активации сделайте бросок 1 красный кубик. При успехе излечивает 1 Жизнь. Критический успех вместо излечивания может снять Маркер Эффекта."
+        },
+        {
+          "name": "УЯЗВИМОСТЬ К ОГНЮ УРОВЕНЬ 1",
+          "text": "Огненные Атаки огонь по нему получают +1 чёрный кубик. При получении урона от Огненной Атаки получает Маркер Эффекта Горение."
+        },
+        {
+          "name": "ТВЁРДАЯ СТОЙКА",
+          "text": "Не может быть сдвинут или смещён с Гекса, который занимает, Пехотными или Большими врагами."
+        },
+        {
+          "name": "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 1",
+          "text": "Получая или теряя Жизни, может перенести 1 единицу потерянной или полученной Жизни на одного Союзника с Проводником Жизни в пределах дистанции 1 Гексона."
+        },
+        {
+          "name": "ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ",
+          "text": "Не получает Урон и игнорирует эффекты от Ментальных источников. Не получает маркер Паника."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Древесный",
+        "Кельд",
+        "Воин",
+        "Проводник Эфира",
+        "Древковое"
+      ],
+      "notes": []
+    },
+    {
+      "slug": "arsild_glavie",
+      "catalogName": "Ар'Сильд с глефой",
+      "name": "Ар'Сильд с глефой",
+      "health": 14,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": "largeInfantry",
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР ГЛЕФОЙ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [
+            "Последний удар",
+            "Кровотечение"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 1,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 2,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МОГУЧИЙ УДАР",
+          "text": "За 2 Веры Жизни атака ближнего боя получает свойство Атака по Региону до конца активации."
+        },
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: ПОЖИГАТЕЛЬ",
+          "text": "+1 красный кубик атаки против цели с действием, наносящим урон огнём."
+        },
+        {
+          "name": "РЕГЕНЕРАЦИЯ - УРОВЕНЬ 1",
+          "text": "В начале активации сделайте бросок 1 красный кубик. При успехе излечивает 1 Жизнь. Критический успех вместо излечивания может снять Маркер Эффекта."
+        },
+        {
+          "name": "УЯЗВИМОСТЬ К ОГНЮ УРОВЕНЬ 1",
+          "text": "Огненные Атаки огонь по нему получают +1 чёрный кубик. При получении урона от Огненной Атаки получает Маркер Эффекта Горение."
+        },
+        {
+          "name": "ТВЁРДАЯ СТОЙКА",
+          "text": "Не может быть сдвинут или смещён с Гекса, который занимает, Пехотными или Большими врагами."
+        },
+        {
+          "name": "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 1",
+          "text": "Получая или теряя Жизни, может перенести 1 единицу потерянной или полученной Жизни на одного Союзника с Проводником Жизни в пределах дистанции 1 Гексона."
+        },
+        {
+          "name": "ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ",
+          "text": "Не получает Урон и игнорирует эффекты от Ментальных источников. Не получает маркер Паника."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Древесный",
+        "Кельд",
+        "Воин",
+        "Древковое"
+      ],
+      "notes": []
+    },
+    {
+      "slug": "arsild_cleaver",
+      "catalogName": "Ар'Сильд с клевцом",
+      "name": "Ар'Сильд с клевцом",
+      "health": 14,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": "largeInfantry",
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР КЛЕВЦОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [
+            "Последний удар",
+            "Бронебойный"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 1,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 2,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МОГУЧИЙ УДАР",
+          "text": "За 2 Веры Жизни атака ближнего боя получает свойство Атака по Региону до конца активации."
+        },
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: ПОЖИГАТЕЛЬ",
+          "text": "+1 красный кубик атаки против цели с действием, наносящим урон огнём."
+        },
+        {
+          "name": "РЕГЕНЕРАЦИЯ - УРОВЕНЬ 1",
+          "text": "В начале активации сделайте бросок 1 красный кубик. При успехе излечивает 1 Жизнь. Критический успех вместо излечивания может снять Маркер Эффекта."
+        },
+        {
+          "name": "УЯЗВИМОСТЬ К ОГНЮ УРОВЕНЬ 1",
+          "text": "Огненные Атаки огонь по нему получают +1 чёрный кубик. При получении урона от Огненной Атаки получает Маркер Эффекта Горение."
+        },
+        {
+          "name": "ТВЁРДАЯ СТОЙКА",
+          "text": "Не может быть сдвинут или смещён с Гекса, который занимает, Пехотными или Большими врагами."
+        },
+        {
+          "name": "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 1",
+          "text": "Получая или теряя Жизни, может перенести 1 единицу потерянной или полученной Жизни на одного Союзника с Проводником Жизни в пределах дистанции 1 Гексона."
+        },
+        {
+          "name": "ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ",
+          "text": "Не получает Урон и игнорирует эффекты от Ментальных источников. Не получает маркер Паника."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Древесный",
+        "Кельд",
+        "Воин",
+        "Древковое"
+      ],
+      "notes": []
+    },
+    {
+      "slug": "arsild_flail",
+      "catalogName": "Ар'Сильд с цепом",
+      "name": "Ар'Сильд с цепом",
+      "health": 14,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 3,
+      "moveRun": 5,
+      "size": "largeInfantry",
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР ЦЕПОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 4,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [
+            "Последний удар",
+            "Оглушение"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 1,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 2,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "МОГУЧИЙ УДАР",
+          "text": "За 2 Веры Жизни атака ближнего боя получает свойство Атака по Региону до конца активации."
+        },
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: ПОЖИГАТЕЛЬ",
+          "text": "+1 красный кубик атаки против цели с действием, наносящим урон огнём."
+        },
+        {
+          "name": "РЕГЕНЕРАЦИЯ - УРОВЕНЬ 1",
+          "text": "В начале активации сделайте бросок 1 красный кубик. При успехе излечивает 1 Жизнь. Критический успех вместо излечивания может снять Маркер Эффекта."
+        },
+        {
+          "name": "УЯЗВИМОСТЬ К ОГНЮ УРОВЕНЬ 1",
+          "text": "Огненные Атаки огонь по нему получают +1 чёрный кубик. При получении урона от Огненной Атаки получает Маркер Эффекта Горение."
+        },
+        {
+          "name": "ТВЁРДАЯ СТОЙКА",
+          "text": "Не может быть сдвинут или смещён с Гекса, который занимает, Пехотными или Большими врагами."
+        },
+        {
+          "name": "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 1",
+          "text": "Получая или теряя Жизни, может перенести 1 единицу потерянной или полученной Жизни на одного Союзника с Проводником Жизни в пределах дистанции 1 Гексона."
+        },
+        {
+          "name": "ИММУНИТЕТ К МЕНТАЛЬНЫМ ИСТОЧНИКАМ",
+          "text": "Не получает Урон и игнорирует эффекты от Ментальных источников. Не получает маркер Паника."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Древесный",
+        "Кельд",
+        "Воин",
+        "Древковое"
+      ],
+      "notes": []
+    },
+    {
+      "slug": "oak_daughter_sword",
+      "catalogName": "Дочь Дуба с мечом",
+      "name": "Дочь Дуба с мечом",
+      "health": 5,
+      "defenseDice": 2,
+      "agilityDice": 2,
+      "moveStep": 4,
+      "moveRun": 6,
+      "size": "infantry",
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Кровотечение"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "КРУГОВАЯ АТАКА",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Круговая атака",
+            "Кровотечение"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 3,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 5,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 1",
+          "text": "Получая или теряя Жизни, может перенести 1 единицу потерянной или полученной Жизни на одного Союзника с Проводником Жизни в пределах дистанции 1 Гексона."
+        },
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: ПОЖИГАТЕЛЬ",
+          "text": "+1 красный кубик атаки против цели с действием, наносящим урон огнём."
+        },
+        {
+          "name": "ЗАЩИТА ОТ ФИЗИЧЕСКОГО УРОНА УРОВЕНЬ 1",
+          "text": "+1 белый кубик при бросках Защиты от Физических Атак кулак. Не получает Маркер Эффекта от Физических Атак."
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": "Бросает 2 белый кубик при прохождении Теста на Панику."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Дриадинта",
+        "Кельд",
+        "Воин",
+        "Меч"
+      ],
+      "notes": []
+    },
+    {
+      "slug": "oak_daughter_cleaver",
+      "catalogName": "Дочь Дуба с клевцом",
+      "name": "Дочь Дуба с клевцом",
+      "health": 5,
+      "defenseDice": 2,
+      "agilityDice": 2,
+      "moveStep": 4,
+      "moveRun": 6,
+      "size": "infantry",
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР КЛЕВЦОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 2,
+            "agility": 2
+          },
+          "properties": [
+            "Бронебойный"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 1,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "ЗАЩИТА",
+          "kind": "reaction",
+          "timeCost": null,
+          "costGems": 0,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "+1 Кубик Защиты"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 3,
+          "name": "ИССЛЕДОВАТЬ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 2,
+          "sortOrder": 4,
+          "name": "ВЗЯТЬ ПРЕДМЕТ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 0,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": "Возьмите или бросьте Маркер"
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 1",
+          "text": "Получая или теряя Жизни, может перенести 1 единицу потерянной или полученной Жизни на одного Союзника с Проводником Жизни в пределах дистанции 1 Гексона."
+        },
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: ПОЖИГАТЕЛЬ",
+          "text": "+1 красный кубик атаки против цели с действием, наносящим урон огнём."
+        },
+        {
+          "name": "ЗАЩИТА ОТ ФИЗИЧЕСКОГО УРОНА УРОВЕНЬ 1",
+          "text": "+1 белый кубик при бросках Защиты от Физических Атак кулак. Не получает Маркер Эффекта от Физических Атак."
+        },
+        {
+          "name": "ВЕТЕРАН",
+          "text": "Бросает 2 белый кубик при прохождении Теста на Панику."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Дриадинта",
+        "Кельд",
+        "Воин",
+        "Молот"
+      ],
+      "notes": []
+    },
+    {
+      "slug": "elder_arsild_hive",
+      "catalogName": "Древний Ар'Сильд с роем шершней",
+      "name": "Древний Ар'Сильд с роем шершней",
+      "health": 19,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 1,
+      "moveRun": 2,
+      "size": "big",
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 5,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [
+            "Последний удар",
+            "Кровотечение"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "ПОТОК ШЕРШНЕЙ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 3,
+          "damage": 1,
+          "damageType": "poison",
+          "pool": {
+            "attack": 6,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [
+            "Атака по площади",
+            "Отравление"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: ПОЖИГАТЕЛЬ",
+          "text": "+1 красный кубик атаки против цели с действием, наносящим урон огнём."
+        },
+        {
+          "name": "РЕГЕНЕРАЦИЯ - УРОВЕНЬ 2",
+          "text": "В начале активации сделайте бросок 2 красных кубика. За каждый успех излечивает 1 Жизнь. Критический успех вместо излечения может снять Маркер Эффекта."
+        },
+        {
+          "name": "УЯЗВИМОСТЬ К ОГНЮ УРОВЕНЬ 1",
+          "text": "Огненные Атаки огонь по нему получают +1 чёрный кубик. При получении урона от Огненной Атаки получает Маркер Эффекта Горение."
+        },
+        {
+          "name": "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 2",
+          "text": ""
+        },
+        {
+          "name": "ТЕХНИКА",
+          "text": "Миниатюра игнорирует урон со значением 1, кроме критического урона. Иммунитет к ментальным источникам и Маркерам Кровотечение и Отравление. Если миниатюра должна получить Маркеры Оглушение, Горение или Замедление, то она совершает бросок одного Кубика Защиты, при успехе она не получает маркер состояния. Миниатюра имеет четыре арки: переднюю, две боковые и заднюю. Игнорирует эффекты и способности, которые говорят, что цель не может использовать Кубики Защиты при совершении Броска Защиты."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Древесный",
+        "Кельд",
+        "Воин",
+        "Меч",
+        "Машина"
+      ],
+      "notes": []
+    },
+    {
+      "slug": "elder_arsild_crossbow",
+      "catalogName": "Древний Ар'Сильд с самострелом",
+      "name": "Древний Ар'Сильд с самострелом",
+      "health": 19,
+      "defenseDice": 2,
+      "agilityDice": null,
+      "moveStep": 1,
+      "moveRun": 2,
+      "size": "big",
+      "faith": [
+        "life"
+      ],
+      "actions": [
+        {
+          "source": "front",
+          "row": 1,
+          "sortOrder": 0,
+          "name": "УДАР МЕЧОМ",
+          "kind": "meleeAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 1,
+          "damage": 5,
+          "damageType": "physical",
+          "pool": {
+            "attack": 2,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [
+            "Последний удар",
+            "Кровотечение"
+          ],
+          "text": null
+        },
+        {
+          "source": "front",
+          "row": 2,
+          "sortOrder": 1,
+          "name": "САМОСТРЕЛ",
+          "kind": "rangedAttack",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": 4,
+          "damage": 3,
+          "damageType": "physical",
+          "pool": {
+            "attack": 1,
+            "mastery": 1,
+            "agility": 0
+          },
+          "properties": [
+            "Бронебойный",
+            "Быстрая атака"
+          ],
+          "text": null
+        },
+        {
+          "source": "back",
+          "row": 1,
+          "sortOrder": 2,
+          "name": "КОНЦЕНТРАЦИЯ",
+          "kind": "action",
+          "timeCost": 1,
+          "costGems": 1,
+          "range": null,
+          "damage": null,
+          "damageType": null,
+          "pool": {
+            "attack": 1,
+            "mastery": 0,
+            "agility": 0
+          },
+          "properties": [],
+          "text": null
+        }
+      ],
+      "abilities": [
+        {
+          "name": "ЗАКЛЯТЫЙ ВРАГ: ПОЖИГАТЕЛЬ",
+          "text": "+1 красный кубик атаки против цели с действием, наносящим урон огнём."
+        },
+        {
+          "name": "РЕГЕНЕРАЦИЯ - УРОВЕНЬ 2",
+          "text": "В начале активации сделайте бросок 2 красных кубика. За каждый успех излечивает 1 Жизнь. Критический успех вместо излечения может снять Маркер Эффекта."
+        },
+        {
+          "name": "УЯЗВИМОСТЬ К ОГНЮ УРОВЕНЬ 1",
+          "text": "Огненные Атаки огонь по нему получают +1 чёрный кубик. При получении урона от Огненной Атаки получает Маркер Эффекта Горение."
+        },
+        {
+          "name": "ПРОВОДНИК ЖИЗНИ - УРОВЕНЬ 2",
+          "text": ""
+        },
+        {
+          "name": "ТЕХНИКА",
+          "text": "Миниатюра игнорирует урон со значением 1, кроме критического урона. Иммунитет к ментальным источникам и Маркерам Кровотечение и Отравление. Если миниатюра должна получить Маркеры Оглушение, Горение или Замедление, то она совершает бросок одного Кубика Защиты, при успехе она не получает маркер состояния. Миниатюра имеет четыре арки: переднюю, две боковые и заднюю. Игнорирует эффекты и способности, которые говорят, что цель не может использовать Кубики Защиты при совершении Броска Защиты."
+        }
+      ],
+      "keywords": [
+        "Живой",
+        "Древесный",
+        "Кельд",
+        "Воин",
+        "Меч",
+        "Машина"
+      ],
+      "notes": []
     }
   ]
 }

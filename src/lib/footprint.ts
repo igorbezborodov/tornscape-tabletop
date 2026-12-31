@@ -132,7 +132,7 @@ export const footprintFor = (
 
 /** След конкретной Миниатюры с её текущей ориентацией. */
 export const unitFootprint = (unit: Unit, hexsonCenters: Set<string>): Footprint =>
-  footprintFor(unit.size, unit.position, unit.orientation ?? 0, hexsonCenters);
+  footprintAt(unit, unit.position, hexsonCenters);
 
 /** След Миниатюры, как если бы она стояла в другом якоре. */
 export const footprintAt = (
@@ -140,7 +140,12 @@ export const footprintAt = (
   anchor: HexCoord,
   hexsonCenters: Set<string>,
   orientation = unit.orientation ?? 0,
-): Footprint => footprintFor(unit.size, anchor, orientation, hexsonCenters);
+): Footprint => {
+  const footprint = footprintFor(unit.size, anchor, orientation, hexsonCenters);
+  // У круглой подставки поворот не меняет клетки, но задаёт арки машины.
+  if (unit.size === 'big' && unit.defenseArcs) footprint.orientation = ((orientation % 6) + 6) % 6;
+  return footprint;
+};
 
 export const footprintHexKeys = (footprint: Footprint): Set<string> =>
   new Set(footprint.hexes.map(hexKey));

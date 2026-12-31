@@ -1573,6 +1573,7 @@ export const freeAttackChoicesFor = (
     .filter(
       tile =>
         tile.kind === 'meleeAttack' &&
+        !tile.id.startsWith('mighty:') &&
         shieldStrikeAllowsTarget(unit, targetAtPass, tile) &&
         (!isHexsonMover(unit.size) || hexAdjacent) &&
         targetMaxRange(targetAtPass, tile.range, 'melee') >= meleeDistance,
@@ -1819,7 +1820,7 @@ const freeAttackContextFor = (
     defenseBonus,
     attackerEffects: freeAttacker.effects,
     defenderEffects: target.effects,
-    defenderKeywords: target.keywords,
+    ...oakDefense(state, target),
     defenderWounded: target.hp < target.maxHp,
     defenderStatuses: target.statuses,
     attackerBonuses: {
@@ -2746,7 +2747,7 @@ const resolveEtherealMelee = (
       defenseBonus,
       attackerEffects: attacker.effects,
       defenderEffects: target.effects,
-      defenderKeywords: target.keywords,
+      ...oakDefense(state, target),
       defenderWounded: target.hp < target.maxHp,
       defenderStatuses: target.statuses,
       attackerBonuses: {
@@ -3245,7 +3246,7 @@ const resolvePush = (
   }
 
   // «Твёрдая Стойка»: Миниатюру нельзя сдвинуть с занимаемого Гекса/Гексона.
-  if (hasToughStance(target, units, state.hexsonCenters)) {
+  if (hasToughStance(target, units, state.hexsonCenters, pusher)) {
     logs.push(
       `«${target.name}» имеет «Твёрдую Стойку» и не смещается от Толчка.`,
     );
@@ -3424,7 +3425,7 @@ const resolvePush = (
           kind: 'melee',
           attackerEffects: pusher.effects,
           defenderEffects: targetNow.effects,
-          defenderKeywords: targetNow.keywords,
+          ...oakDefense(state, targetNow),
           defenderWounded: targetNow.hp < targetNow.maxHp,
           defenderStatuses: targetNow.statuses,
           defender: {
@@ -4142,6 +4143,7 @@ export type GameState = {
   pendingActivationGroupId: string | null;
   /** «Офицер»: выбор одного-двух союзников перед началом Активации. */
   pendingOfficerActivation: {
+    sild?: boolean;
     unitId: string;
     player: PlayerId;
     unitName: string;
@@ -5010,6 +5012,10 @@ export const specialActionAvailable = (
       return false;
     }
   }
+  if (category === 'regenerate') {
+    return specialActionTargets(state, unit, tile).some(ally =>
+      ally.hp < ally.maxHp || ally.stateMarkers.length > 0);
+  }
   if (category === 'flight') {
     return !unit.airborne && unit.stateMarkers.length === 0;
   }
@@ -5505,8 +5511,50 @@ export const autoActivationCompanionsFor = (
 };
 
 /** Союзники, которых «Офицер» может взять в совместную Активацию. */
+export const oakDefense = (state: GameState, target: Unit) => ({
+  defenderKeywords: target.attackTiles.some(tile => tile.damageType === 'fire' && (tile.damage ?? 0) > 0)
+    ? [...(target.keywords ?? []), 'ПОЖИГАТЕЛЬ'] : target.keywords,
+  oakPower: state.units.some(ally => ally.player === target.player && !ally.dead && ally.hp > 0 &&
+    ally.deployed && !ally.reserve && !ally.underground && hasAbility(ally, 'МОЩЬ ДУБА') &&
+    minHexsonDistanceBetween(unitFootprint(ally, state.hexsonCenters),
+      unitFootprint(target, state.hexsonCenters)) <= 1),
+});
+
+const rollRegeneration = (working: Unit, logs: Array<{ text: string; step?: string }>): Unit => {
+  const regenLevel = regenerationLevel(working);
+  if (regenLevel > 0 && working.hp > 0 && !working.dead && !working.underground) {
+    const regenDice = rollPool({ attack: regenLevel, agility: 0, mastery: 0 });
+    const successes = countAnySuccess(regenDice);
+    const cleanse = countCriticals(regenDice) > 0 && working.stateMarkers.length > 0;
+    const healed = Math.min(successes - Number(cleanse), working.maxHp - working.hp);
+    working = { ...working, hp: working.hp + healed };
+    queueLifeConduitHeal(working, healed);
+    logs.push({
+      text:
+        `«${working.name}» — Регенерация ${regenLevel}: ${describeDice(regenDice)}; ` +
+        `вылечено ${healed} Жизней (${working.hp}/${working.maxHp}).`,
+      step: 'Шаг 3',
+    });
+    if (cleanse) {
+      const marker = working.stateMarkers[0];
+      working = removeStateMarker(working, marker);
+      logs.push({
+        text: `Критический Успех Регенерации снимает Маркер «${marker}».`,
+        step: 'Шаг 3',
+      });
+    }
+  }
+  return working;
+};
+
+const sildPower = (unit: Unit) => hasAbility(unit, 'СИЛА СИЛЬДОВ');
+const jointKeywords = (unit: Unit) =>
+  sildPower(unit) ? ['Древесный'] : officerKeywords(unit.abilities);
+
 export const officerCandidatesFor = (state: GameState, officer: Unit): Unit[] => {
-  const keywords = officerKeywords(officer.abilities);
+  const sild = sildPower(officer);
+  if (sild && (state.faithByDomain[officer.player].rouna ?? 0) < 2) return [];
+  const keywords = jointKeywords(officer);
   if (keywords.length === 0) return [];
   const officerHexson = hexsonOf(officer.position, state.hexsonCenters);
   return deployedUnits(state.units)
@@ -5517,10 +5565,11 @@ export const officerCandidatesFor = (state: GameState, officer: Unit): Unit[] =>
         !unit.isItem &&
         !unit.activated &&
         keywords.every(keyword => hasKeyword(unit, keyword)) &&
-        hexsonDistance(
+        (sild ? minHexsonDistanceBetween(unitFootprint(officer, state.hexsonCenters),
+          unitFootprint(unit, state.hexsonCenters)) <= 2 : hexsonDistance(
           officerHexson,
           hexsonOf(unit.position, state.hexsonCenters),
-        ) <= 1,
+        ) <= 1),
     )
     .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
 };
@@ -5849,7 +5898,7 @@ const prepareChargedWeapon = (
     defenseBonus,
     attackerEffects: condenser.effects,
     defenderEffects: target.effects,
-    defenderKeywords: target.keywords,
+    ...oakDefense(state, target),
     defenderWounded: target.hp < target.maxHp,
     defenderStatuses: target.statuses,
     defender: {
@@ -6294,7 +6343,7 @@ const resolveHazardAttack = (
         typedDefenseBonus(target, profile.damageType),
       attackerEffects: [],
       defenderEffects: target.effects,
-      defenderKeywords: target.keywords,
+      ...oakDefense(state, target),
       defenderWounded: target.hp < target.maxHp,
       defenderStatuses: target.statuses,
       defender: {
@@ -6586,7 +6635,7 @@ const resolveFinaleAttack = (
         kind: fireFinale ? 'ranged' : 'melee',
         attackerEffects: unit.effects,
         defenderEffects: target.effects,
-        defenderKeywords: target.keywords,
+        ...oakDefense(state, target),
         defenderWounded: target.hp < target.maxHp,
         defenderStatuses: target.statuses,
         defenseBonus:
@@ -9073,7 +9122,7 @@ const buildAttackContextFor = (
       poorVisibility,
       attackerEffects: attacker.effects,
       defenderEffects: target.effects,
-      defenderKeywords: target.keywords,
+      ...oakDefense(state, target),
       defenderWounded: target.hp < target.maxHp,
       defenderStatuses: target.statuses,
       attackerBonuses: {
@@ -10266,7 +10315,7 @@ const counterAttackContextFor = (
     poorVisibility: counterPoorVisibility,
     attackerEffects: reactor.effects,
     defenderEffects: attacker.effects,
-    defenderKeywords: attacker.keywords,
+    ...oakDefense(state, attacker),
     defenderWounded: attacker.hp < attacker.maxHp,
     defenderStatuses: attacker.statuses,
     attackerBonuses: {
@@ -10696,7 +10745,7 @@ export const markerCarryLimit = (unit: Unit): number =>
   hasAbility(unit, 'ВМЕСТИТЕЛЬНЫЙ') ? 2 : 1;
 
 /** «Эфирные колодцы»: сколько Кристаллов Эфира вмещает миниатюра. */
-const crystalCarryLimit = (unit: Unit): number =>
+export const crystalCarryLimit = (unit: Unit): number =>
   unit.size === 'infantry'
     ? 1
     : unit.size === 'largeInfantry'
@@ -12287,7 +12336,7 @@ export const godCardAttackContextFor = (
     : {}),
   defenderEffects: defender.effects,
   rerollSuccessfulAttackDice: symbolOfFaithProtects(state, defender),
-  defenderKeywords: defender.keywords,
+  ...oakDefense(state, defender),
   defenderWounded: defender.hp < defender.maxHp,
   defenderStatuses: defender.statuses,
   defenseBonus:
@@ -16868,7 +16917,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               ),
               attackerEffects: defenderUnit.effects,
               defenderEffects: attackerUnit.effects,
-              defenderKeywords: attackerUnit.keywords,
+              ...oakDefense(state, attackerUnit),
               defenderWounded: attackerUnit.hp < attackerUnit.maxHp,
               defenderStatuses: attackerUnit.statuses,
               defenseBonus:
@@ -17333,7 +17382,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                 kind: 'melee',
                 attackerEffects: target.effects,
                 defenderEffects: enemy.effects,
-                defenderKeywords: enemy.keywords,
+                ...oakDefense(state, enemy),
                 defenderWounded: enemy.hp < enemy.maxHp,
                 defenderStatuses: enemy.statuses,
                 defender: {
@@ -18169,7 +18218,7 @@ export const useGameStore = create<GameState>((set, get) => ({
                   kind: 'melee',
                   attackerEffects: twin.effects,
                   defenderEffects: enemy.effects,
-                  defenderKeywords: enemy.keywords,
+                  ...oakDefense(state, enemy),
                   defenderWounded: enemy.hp < enemy.maxHp,
                   defenderStatuses: enemy.statuses,
                   defender: {
@@ -18384,7 +18433,7 @@ export const useGameStore = create<GameState>((set, get) => ({
               kind: 'melee',
               attackerEffects: target.effects,
               defenderEffects: killer.effects,
-              defenderKeywords: killer.keywords,
+              ...oakDefense(state, killer),
               defenderWounded: killer.hp < killer.maxHp,
               defenderStatuses: killer.statuses,
               defenseBonus:
@@ -20306,7 +20355,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const rotated: Unit = { ...unit, orientation };
     if (!unit.deployed && state.setupStage === 'deployment') {
       set({
-        selectionStack: state.selectionStack.filter(s => s.payload?.purpose !== 'deployHex' || s.payload.unitId !== unit.id),
+        selectionStack: unit.defenseArcs ? state.selectionStack :
+          state.selectionStack.filter(s => s.payload?.purpose !== 'deployHex' || s.payload.unitId !== unit.id),
         units: state.units.map(item => (item.id === unit.id ? rotated : item)),
       });
       log(
@@ -20367,7 +20417,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         : {}),
     });
     log(
-      `«${unit.name}» поворачивает след (ориентация ${orientation + 1}/${orientationCount(unit.size)})${battleTraceRotation ? ': −1 от дистанции движения' : ''}.`,
+      `«${unit.name}» поворачивает ${unit.defenseArcs ? 'сектор' : 'след'} (ориентация ${orientation + 1}/${orientations})${battleTraceRotation ? ': −1 от дистанции движения' : ''}.`,
       rotateStep,
     );
   },
@@ -22751,7 +22801,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       return;
     }
 
-    const officerRuleKeywords = officerKeywords(unit.abilities);
+    const officerRuleKeywords = jointKeywords(unit);
     if (
       !unit.activated &&
       !options?.skipOfficerPrompt &&
@@ -22765,6 +22815,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             unitId: unit.id,
             player: unit.player,
             unitName: unit.name,
+            sild: sildPower(unit),
             keywords: officerRuleKeywords,
             candidates: candidates.map(candidate => ({
               id: candidate.id,
@@ -22774,7 +22825,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           },
         });
         log(
-          `«${unit.name}»: «Офицер» может заявить совместную Активацию с одним или двумя союзниками.`,
+          sildPower(unit) ? '«Сила Сильдов» — один Древесный союзник за 2 Веры Жизни.' : `«${unit.name}»: «Офицер» может заявить совместную Активацию с одним или двумя союзниками.`,
           'Фаза IV',
         );
         return;
@@ -23136,28 +23187,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // «Регенерация»: в начале Активации лечит по успехам.
-    const regenLevel = regenerationLevel(working);
-    if (regenLevel > 0 && working.hp > 0 && !working.dead && !working.underground) {
-      const regenDice = rollPool({ attack: regenLevel, agility: 0, mastery: 0 });
-      const successes = countAnySuccess(regenDice);
-      const healed = Math.min(successes, working.maxHp - working.hp);
-      working = { ...working, hp: working.hp + healed };
-      queueLifeConduitHeal(working, healed);
-      logs.push({
-        text:
-          `«${working.name}» — Регенерация ${regenLevel}: ${describeDice(regenDice)}; ` +
-          `вылечено ${healed} Жизней (${working.hp}/${working.maxHp}).`,
-        step: 'Шаг 3',
-      });
-      if (countCriticals(regenDice) > 0 && working.stateMarkers.length > 0) {
-        const marker = working.stateMarkers[0];
-        working = removeStateMarker(working, marker);
-        logs.push({
-          text: `Критический Успех Регенерации снимает Маркер «${marker}».`,
-          step: 'Шаг 3',
-        });
-      }
-    }
+    working = rollRegeneration(working, logs);
 
     // Эффекты способностей «в начале Активации».
     const activationStart = working.underground
@@ -24118,7 +24148,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!prompt.candidates.some(candidate => candidate.id === unitId)) return;
     const selectedIds = prompt.selectedIds.includes(unitId)
       ? prompt.selectedIds.filter(id => id !== unitId)
-      : prompt.selectedIds.length >= 2
+      : prompt.selectedIds.length >= (prompt.sild ? 1 : 2)
         ? prompt.selectedIds
         : [...prompt.selectedIds, unitId];
     set({
@@ -24139,16 +24169,25 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
       return;
     }
-    const candidateIds = new Set(prompt.candidates.map(candidate => candidate.id));
+    const candidateIds = new Set(officerCandidatesFor(state, officer).map(candidate => candidate.id));
     const selectedIds = prompt.selectedIds
       .filter(id => candidateIds.has(id))
-      .slice(0, 2);
+      .slice(0, sildPower(officer) ? 1 : 2);
+    const paid = sildPower(officer) && selectedIds.length > 0;
     const groupId = `officer:${officer.id}:${Date.now()}`;
     const units =
       selectedIds.length > 0
         ? state.units.map(unit =>
             unit.id === officer.id || selectedIds.includes(unit.id)
-              ? { ...unit, temporaryActivationGroupId: groupId }
+              ? {
+                  ...unit, temporaryActivationGroupId: groupId,
+                  ...(paid && unit.id !== officer.id ? {
+                    sildPowerUntilActivation: true,
+                    meleeAttackBonusUntilActivation: (unit.meleeAttackBonusUntilActivation ?? 0) + 1,
+                    attackTiles: unit.attackTiles.map(tile => tile.kind === 'meleeAttack'
+                      ? { ...tile, damage: (tile.damage ?? 0) + 1 } : tile),
+                  } : {}),
+                }
               : unit,
           )
         : state.units;
@@ -24157,6 +24196,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       units,
       pendingOfficerActivation: null,
+      ...(paid ? {
+        faithByDomain: payDomainCost(officer.player, { rouna: 2 }, state.faithByDomain),
+        faithMarkers: { ...state.faithMarkers, [officer.player]: state.faithMarkers[officer.player] - 2 },
+      } : {}),
       currentPlayer: officer.player,
     });
     get().beginActivation(officer.id, undefined, { skipOfficerPrompt: true });
@@ -26792,6 +26835,15 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Новое Действие вместо ещё не подтверждённого особого: сначала
     // закрываем его выбор, чтобы не оставить чужое окно и оплату.
     const pendingChoiceActionId = state.pendingAbilityChoice?.payload?.actionId;
+    if (state.activation?.specialCostSnapshot &&
+        state.activation.selectedActionId === state.activation.specialCostSnapshot.actionId &&
+        !state.pendingAttackStage && !state.pendingStep11 && !state.activation.forcedAction) {
+      get().cancelActionSelection();
+      if (state.activation.selectedActionId !== actionId && !get().activation?.selectedActionId) {
+        get().selectAction(actionId, options);
+      }
+      return;
+    }
     if (
       typeof pendingChoiceActionId === 'string' &&
       pendingChoiceActionId !== actionId &&
@@ -27114,6 +27166,26 @@ export const useGameStore = create<GameState>((set, get) => ({
         ) &&
         !payCost()
       ) {
+        return;
+      }
+      if (category === 'regenerate') {
+        if (!targets.length || !payCost()) return;
+        const logs: Array<{ text: string; step: string }> = [{ text: tile.name, step: 'Шаг 6' }];
+        const affected = new Set(targets.map(ally => ally.id));
+        const units = state.units.map(item => {
+          const next = affected.has(item.id) ? rollRegeneration(item, logs) : item;
+          return item.id === unit.id ? { ...next, timeMarkers: next.timeMarkers - tile.timeCost } : next;
+        });
+        set({
+          units, reachable: [],
+          activation: {
+            ...activation, specialCostSnapshot: undefined, selectedActionId: null,
+            selectedTargetId: null, targetIds: [], reachable: [],
+            usage: { ...activation.usage, actionIds: [...activation.usage.actionIds, tile.id],
+              timeSpent: activation.usage.timeSpent + tile.timeCost },
+          },
+        });
+        addLogs(logs);
         return;
       }
       if (category === 'inspire') {
@@ -27783,6 +27855,11 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // Стоимость Веры обычной атаки/рывка: до этого она проверялась, но не
     // списывалась. «Печать Искоренения Ереси» может перехватить оплату.
+    const legality = checkActionLegality(unit, tile, activation.usage);
+    if (!legality.allowed) {
+      log(legality.reason ?? 'Действие недоступно.', 'Шаг 5');
+      return;
+    }
     const actionFaithCosts = faithCostsOf(tile);
     if (
       Object.keys(actionFaithCosts).length > 0 &&
@@ -27820,11 +27897,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     }
 
-    const legality = checkActionLegality(unit, tile, activation.usage);
-    if (!legality.allowed) {
-      log(legality.reason ?? 'Действие недоступно.', 'Шаг 5');
-      return;
-    }
     // Атаки с «Однозарядным» тратят заряд при подтверждении атаки:
     // иначе маркер «Разряжена» блокирует собственный confirmAttack.
     if (
@@ -30090,6 +30162,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       set({
         activation: {
           ...activation,
+          specialCostSnapshot: get().activation?.specialCostSnapshot,
           selectedActionId: tile.id,
           reachable: [],
           targetIds: [
@@ -32718,7 +32791,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           poorVisibility: counterPoorVisibility,
           attackerEffects: reactor.effects,
           defenderEffects: attacker.effects,
-          defenderKeywords: attacker.keywords,
+          ...oakDefense(state, attacker),
           defenderWounded: attacker.hp < attacker.maxHp,
           defenderStatuses: attacker.statuses,
           attackerBonuses: {
@@ -33449,7 +33522,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           kind: 'melee',
           attackerEffects: attacker.effects,
           defenderEffects: current.effects,
-          defenderKeywords: current.keywords,
+          ...oakDefense(state, current),
           defenderWounded: current.hp < current.maxHp,
           defenderStatuses: current.statuses,
           defenseBonus:
@@ -34061,6 +34134,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       : null;
 
+    // При повторном ударе тем же оружием эффект уже оплачен.
+    if (tile.id.startsWith('mighty:')) {
+      const originalId = tile.id.slice('mighty:'.length);
+      units = units.map(item => item.id !== attacker.id ? item : {
+        ...item,
+        attackTiles: item.attackTiles.map(t => t.id === originalId
+          ? { ...t, area: 'region' as const } : t),
+      });
+    }
     const nextActivation: ActivationState = {
       ...activation,
       overload: false,
@@ -34397,7 +34479,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             kind: 'melee',
             attackerEffects: attacker.effects,
             defenderEffects: current.effects,
-            defenderKeywords: current.keywords,
+            ...oakDefense(state, current),
             defenderWounded: current.hp < current.maxHp,
             defenderStatuses: current.statuses,
             defender: {
@@ -36245,7 +36327,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         kind: 'melee',
         attackerEffects: actor.effects,
         defenderEffects: victim.effects,
-        defenderKeywords: victim.keywords,
+        ...oakDefense(state, victim),
         defenderWounded: victim.hp < victim.maxHp,
         defenderStatuses: victim.statuses,
         defenseBonus:
@@ -39762,6 +39844,15 @@ export const useGameStore = create<GameState>((set, get) => ({
           : rawBase;
       const withoutTemporaryMovement: Unit = {
         ...base,
+        ...(isActive && (base.sildPowerUntilActivation || hasAbility(base, 'МОГУЧИЙ УДАР')) ? {
+          sildPowerUntilActivation: false,
+          attackTiles: base.attackTiles.map(tile => {
+            if (tile.kind !== 'meleeAttack') return tile;
+            const normal = base.attackTiles.some(other => other.id === 'mighty:' + tile.id);
+            return { ...tile, area: normal ? undefined : tile.area,
+              damage: base.sildPowerUntilActivation ? (tile.damage ?? 0) - 1 : tile.damage };
+          }),
+        } : {}),
         movement: Math.max(1, base.movement - (base.movementBonus ?? 0)),
         runMovement:
           base.runMovement !== undefined
@@ -39778,7 +39869,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         ignoreArmorPiercing: false,
         deathConduitLevel: 0,
         deathConduitBonus: 0,
-        meleeAttackBonusUntilActivation: 0,
+        meleeAttackBonusUntilActivation: !isActive && base.sildPowerUntilActivation ? 1 : 0,
         meleeMasteryBonusUntilActivation: 0,
         meleeAgilityBonusUntilActivation: 0,
         rangedAttackBonusUntilActivation: 0,
@@ -40919,7 +41010,7 @@ const groupAttackContextFor = (
     defenseBonus,
     attackerEffects: attacker.effects,
     defenderEffects: second.effects,
-    defenderKeywords: second.keywords,
+    ...oakDefense(state, second),
     defenderWounded: second.hp < second.maxHp,
     defenderStatuses: second.statuses,
     attackerBonuses: {

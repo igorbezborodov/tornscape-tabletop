@@ -11,7 +11,7 @@ import {
   unitFootprint,
 } from './footprint';
 import { deployedUnits } from './unitFactory';
-import { hasAbility, hasKeyword } from './abilities';
+import { hasAbility, hasKeyword, regenerationLevel } from './abilities';
 
 /** Поля состояния, нужные особым Действиям. */
 type SpecialActionState = {
@@ -40,6 +40,7 @@ export type SpecialActionCategory =
   | 'telekinesis'
   | 'bane'
   /** «Вдохновение»: +1 красный кубик союзникам до конца Хода. */
+  | 'regenerate'
   | 'inspire'
   /** «Восстановление»: лечение себя за X Веры и X красных кубиков. */
   | 'restore'
@@ -55,6 +56,7 @@ export const specialActionCategory = (
     return 'heal';
   }
   if (/ВОССТАНОВЛЕНИЕ/i.test(name)) return 'restore';
+  if (/ИМПУЛЬС ВОССТАНОВЛЕНИЯ/i.test(name)) return 'regenerate';
   if (/ВДОХНОВЕНИЕ/i.test(name)) return 'inspire';
   if (/ПЕРЕЗАРЯДИТЬ|ПОМОЩЬ|ВЗЯТЬ КАМЕНЬ/i.test(name)) {
     return 'cleanse';
@@ -121,6 +123,7 @@ export const specialActionCost = (
   tile: ActionTile,
 ): SpecialActionCost | null => {
   const text = `${tile.description ?? ''} ${tile.name}`;
+  if (/ИМПУЛЬС ВОССТАНОВЛЕНИЯ/i.test(tile.name)) return { domain: 'rouna', amount: 3 };
   const faith = /Стоимость Веры:\s*(\d+|X)/i.exec(text);
   if (faith) {
     return faith[1].toUpperCase() === 'X'
@@ -356,6 +359,11 @@ export const specialActionTargets = (
           /ЧЕЛОВЕК/i.test(keyword),
         ),
     );
+  }
+  if (category === 'regenerate') {
+    const origin = unitFootprint(unit, state.hexsonCenters);
+    return allies.filter(ally => !ally.underground && regenerationLevel(ally) > 0 &&
+      minHexsonDistanceBetween(origin, unitFootprint(ally, state.hexsonCenters)) <= 2);
   }
   if (category === 'inspire') {
     const range = specialActionRange(tile);

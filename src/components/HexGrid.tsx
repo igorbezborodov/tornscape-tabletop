@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { ARTIFACT_NAME, attackForecastFor, attackForecastForTarget, autoMovePathFor, canSeeInState, movePathOptionsFor, pendingLinkedDeploymentIds, hugeMustDeploy, reservePlacementOptions, useGameStore } from '../store/gameStore';
+import { MachineArcs } from './MachineArcs';
+import { machineFrontAngle } from '../lib/technique';
 import { hasAbility } from '../lib/abilities';
 import { promptFor } from '../agent/prompts';
 import { deploymentPlacements } from '../agent/legal';
@@ -2501,6 +2503,7 @@ const HexGrid = () => {
                     ? getInscribedCircleForHexes(footprint.hexes, HEX_SIZE)
                     : null;
                   const iconRadius = circle?.radius ?? UNIT_RADIUS;
+                  const frontAngle = machineFrontAngle(unit);
                   const centerX = circle?.center.x ?? x;
                   const centerY = circle?.center.y ?? y;
                   const clip = `unit-clip-${unit.id}-${key}`;
@@ -2824,9 +2827,14 @@ const HexGrid = () => {
                           </g>
                         );
                       })()}
+                      <MachineArcs unit={unit} x={centerX} y={centerY} radius={iconRadius}
+                        counterRotation={ICON_COUNTER_ROTATION} />
                       <text
                         x={centerX}
-                        y={centerY + iconRadius * 0.95}
+                        y={centerY + iconRadius * (frontAngle === null ? 0.95 : 0.27)}
+                        stroke={frontAngle === null ? undefined : "#101827"}
+                        strokeWidth={frontAngle === null ? 0 : 4}
+                        paintOrder="stroke"
                         textAnchor="middle"
                         fontSize={UNIT_HP_FONT}
                         fill="#fff"
@@ -2841,6 +2849,17 @@ const HexGrid = () => {
               </g>
             );
           })}
+
+          {activeDeployUnit && selectedDeployHex && activeDeployUnit.defenseArcs && (() => {
+            const footprint = footprintAt(activeDeployUnit, selectedDeployHex, hexsonCenters);
+            const { center, radius } = getInscribedCircleForHexes(footprint.hexes, HEX_SIZE);
+            return (
+              <g transform={`rotate(${ICON_COUNTER_ROTATION} ${center.x} ${center.y})`}>
+                <MachineArcs unit={activeDeployUnit} x={center.x} y={center.y}
+                  radius={radius} counterRotation={ICON_COUNTER_ROTATION} />
+              </g>
+            );
+          })()}
 
           {/*
             СЛОЙ 4: Эфирные Вихри. Вихрь занимает целый гексон, поэтому
@@ -3637,8 +3656,8 @@ const HexGrid = () => {
                   fontSize: 12,
                 }}
               >
-                Повернуть след ({activeDeployUnit.orientation + 1}/
-                {orientationCount(activeDeployUnit.size)})
+                {activeDeployUnit.defenseArcs ? 'Повернуть сектор' : 'Повернуть след'} ({(activeDeployUnit.orientation ?? 0) + 1}/
+                {activeDeployUnit.defenseArcs ? 6 : orientationCount(activeDeployUnit.size)})
               </button>
             )}
           {selectedDeployHex && activeDeployId && (
