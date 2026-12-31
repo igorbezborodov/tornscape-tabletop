@@ -5,7 +5,8 @@ import { attackDistance, reachableAnchors, unitsAdjacent, unitDistance } from '.
 import { hexDistance, hexKey } from '../lib/hex';
 import { footprintHazardContacts, movementProfile, unitInWhirlwind } from '../lib/movementRules';
 import { ACTIVATION_TIME_MARKERS, effectiveMovement } from '../lib/stateMarkers';
-import { targetMaxRange } from '../lib/abilities';
+import { damageLaw, forecast, pool } from './odds';
+import { hasAbility, targetMaxRange } from '../lib/abilities';
 import type { HexCoord, Unit } from '../types/game';
 import { positionRisk } from './tactics';
 
@@ -24,20 +25,29 @@ export function machineFacing(state: GameState, unit: Unit) {
   for (const enemy of enemies) {
     const visible = canSeeInState(state, enemy, unit).visible;
     const distance = unitDistance(unit, enemy, centers);
-    let danger = 0;
-    let piercing = 0;
+    // Один противник выбирает наиболее опасную атаку для каждой арки.
+    // Разные противники могут атаковать последовательно.
+    const expected = facing.map(() => 0);
     for (const t of enemy.attackTiles) {
       if (t.reaction || (t.kind !== 'meleeAttack' && t.kind !== 'rangedAttack')) continue;
       const kind = t.kind === 'rangedAttack' ? 'ranged' : 'melee';
       const gap = attackDistance(enemy, unit, centers, kind) - targetMaxRange(unit, t.range, kind);
       const direct = gap <= 0 && (kind === 'melee' || visible);
-      const mobile = enemy.canStep !== false && gap <= enemy.movement;
-      const risk = (t.damage ?? 0) * (direct ? 1 : mobile ? 0.35 : 0.08) *
-        (enemy.activated ? 0.25 : 1) * (1 + (t.pool?.attack ?? 0) * 0.12);
-      if (risk > danger) {
-        danger = risk;
-        piercing = t.armorPiercing ?? 0;
-      }
+      const mobile = enemy.canStep !== false && gap <= effectiveMovement(enemy, state.terrain.get(hexKey(enemy.position))) &&
+        t.timeCost + 1 <= ACTIVATION_TIME_MARKERS;
+      const weight = (direct ? 1 : mobile ? 0.45 : 0) * (enemy.activated ? 0.25 : 1);
+      if (!weight) continue;
+      const byShield = new Map<number, number>();
+      facing.forEach((candidate, i) => {
+        const shield = defenseDiceForArc(candidate, defenseArcFor(candidate, enemy, centers));
+        let cost = byShield.get(shield);
+        if (cost === undefined) {
+          const hit = forecast(damageLaw(state, enemy, candidate, t), unit.hp);
+          cost = weight * (hit.dealt + 2 * hit.kill);
+          byShield.set(shield, cost);
+        }
+        expected[i] = Math.max(expected[i]!, cost);
+      });
     }
     const canHit = unit.attackTiles.some(t => !t.reaction &&
       (t.kind === 'meleeAttack' || (t.kind === 'rangedAttack' && (!engaged || t.assault))) &&
@@ -45,9 +55,8 @@ export function machineFacing(state: GameState, unit: Unit) {
       canSeeInState(state, unit, enemy).visible);
     facing.forEach((candidate, i) => {
       const arc = defenseArcFor(candidate, enemy, centers);
-      const dice = defenseDiceForArc(candidate, arc);
-      const protection = dice ? Math.max(1, dice - piercing) : 0;
-      scores[i] += protection * danger + (arc === 'front' ? (canHit ? 1.5 : 0.4) + 1 / (1 + distance) : 0);
+      const front = arc === 'front' && canHit ? 1.5 + 1 / (1 + distance) : 0;
+      scores[i] += front - 4 * expected[i]! + 0.05 * defenseDiceForArc(candidate, arc) / (1 + distance);
     });
   }
   if (!enemies.length) {
@@ -64,18 +73,40 @@ export function machineFacing(state: GameState, unit: Unit) {
   return { orientation: best, gain: scores[best]! - scores[current]! };
 }
 
+// Мастерство удваивает только успешные красные кубики. Компас
+// перебрасывает один промах до определения добычи.
+export function expectedCrystals(red: number, mastery: number, stock: number, compass = false) {
+  if (stock <= 0 || red <= 0) return 0;
+  let total = 0;
+  for (const a of pool('attack', red)) {
+    const hits = a.normal + a.critical;
+    for (const m of pool('mastery', mastery)) {
+      const yieldFor = (n: number) => Math.min(stock, n + Math.min(n, m.normal + m.critical));
+      const extra = compass && hits < red ? (yieldFor(hits + 1) - yieldFor(hits)) * 2 / 3 : 0;
+      total += a.p * m.p * (yieldFor(hits) + extra);
+    }
+  }
+  return total;
+}
+
 export const researchDice = (u: Unit) => {
   const tiles = [...u.attackTiles, ...(u.specialAttackTiles ?? []), ...(u.temporaryActionTiles ?? [])]
     .filter(t => t.kind === 'investigate' && !t.reaction);
-  const dice = (t: typeof tiles[number]) => (t.pool?.attack ?? 0) + (t.pool?.mastery ?? 0) + (t.pool?.agility ?? 0);
-  return tiles.sort((a, b) => dice(b) - dice(a)).map(tile => ({ tile, dice: dice(tile) }))[0];
+  const compass = !u.aetherCompassUsed && (u.equipment?.some(e => e.slug === 'aether_compass' && !e.discarded) ||
+    hasAbility(u, 'ЭФИРНЫЙ КОМПАС') || hasAbility(u, 'ХАДИР-АЙН: ЭФИРНЫЙ КОМПАС'));
+  return tiles.map(tile => {
+    const dice = (tile.pool?.attack ?? 1) + (u.concentrationPool?.attack ?? u.concentration ?? 0) +
+      Number(!!u.inspiredUntilTurn) + Number(hasAbility(u, 'ПЫТЛИВЫЙ УМ') && u.statuses.includes('rampage'));
+    const mastery = (tile.pool?.mastery ?? 0) + (u.concentrationPool?.mastery ?? 0);
+    return { tile, dice, mastery, compass };
+  }).sort((a, b) => b.dice - a.dice || b.mastery - a.mastery)[0];
 };
 
 // Бонус за возможность закончить исследование в этот же ход.
 // Дальность до края Вихря и стоимость учитываются как при выполнении действия.
 export function openingResearch(state: GameState, unit: Unit, time: number, allowStep: boolean) {
   const action = researchDice(unit);
-  if (!action || action.dice < 2 || time < action.tile.timeCost ||
+  if (!action || action.dice < 1 || time < action.tile.timeCost ||
       state.activation?.unitId === unit.id && state.activation.usage.actionIds.includes(action.tile.id)) return 0;
   if (state.scenario === 'etherWells' && (unit.carriedCrystals ?? 0) >= crystalCarryLimit(unit)) return 0;
   const winds = state.whirlwinds.filter(w => w.etherCrystals > 0);
@@ -95,14 +126,20 @@ export function openingResearch(state: GameState, unit: Unit, time: number, allo
       if (!investigateReaches(state, moved, w.position, action.tile.range)) continue;
       const assigned = state.units.some(u => u.id !== unit.id && u.player === unit.player && live(u) &&
         !u.activated && (researchDice(u)?.dice ?? 0) >= action.dice && investigateReaches(state, u, w.position, 1));
-      const yieldValue = Math.min(w.etherCrystals, action.dice);
-      const objective = state.scenario === 'godsHearUs' || state.scenario === 'etherWells';
-      best = Math.max(best, (yieldValue + 0.6 * (action.dice - 1) + (objective ? 1 : 0)) * (assigned ? 0.3 : 1));
+      const wells = state.scenario === 'etherWells';
+      const stock = wells ? Math.min(w.etherCrystals, crystalCarryLimit(unit) - (unit.carriedCrystals ?? 0)) : w.etherCrystals;
+      const yieldValue = expectedCrystals(action.dice, action.mastery, stock, action.compass);
+      const objective = state.scenario === 'godsHearUs' || wells || state.scenario === 'etherealMaelstrom';
+      const priority = (state.scenario === 'rescue' || state.scenario === 'exodus') || state.scenario === 'bloodAndFlame';
+      const cost = action.tile.timeCost * 0.55 + (unit.isLeader ? 0.8 : 0) +
+        (unit.faction === 'chasm' && unit.defenseArcs ? 0.9 : 0);
+      const benefit = yieldValue * (objective ? 2.6 : priority ? 0.85 : 1.6);
+      best = Math.max(best, benefit * (assigned ? 0.3 : 1) - cost);
     }
     if (!best) return 0;
     const risk = positionRisk(state, unit.player, moved, hex);
-    if (risk.lethal >= (unit.isLeader ? 0.2 : 0.45)) return 0;
-    return Math.max(0, best * (1 - risk.lethal) - risk.threat * (unit.isLeader ? 1 : 0.45));
+    if (risk.lethal >= (unit.isLeader ? 0.12 : 0.35)) return 0;
+    return Math.max(0, best * (1 - risk.lethal) - risk.threat * (unit.isLeader ? 1.5 : 0.7));
   };
   const ready = value(unit.position);
   // Без подхода остаётся время для второго действия или отхода.
@@ -112,8 +149,8 @@ export function openingResearch(state: GameState, unit: Unit, time: number, allo
   const free = (h: HexCoord) => safe(h) && route.canPass(h);
   const anchors = reachableAnchors(unit.position, step, route.step, route.isAnchor, free,
     h => route.canStop(h) && free(h));
-  return Math.max(0, ...anchors.map(value)) * 0.8;
+  return Math.max(0, ...anchors.map(h => value(h) - 0.45)) * 0.8;
 }
 
 export const researchDeployment = (state: GameState, unit: Unit) =>
-  openingResearch(state, unit, ACTIVATION_TIME_MARKERS, true);
+  (researchDice(unit)?.dice ?? 0) >= 2 ? openingResearch(state, unit, ACTIVATION_TIME_MARKERS, true) : 0;

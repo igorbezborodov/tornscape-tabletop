@@ -1208,11 +1208,11 @@ const scoreTakeItemAction = (
       const marker = state.scenarioMarkers.find(
         item => item.id === candidate.targetId,
       );
-      if (state.scenario === 'rescue' && marker?.kind === 'prisoner') {
+      if ((state.scenario === 'rescue' || state.scenario === 'exodus') && marker?.kind === 'prisoner') {
         const carried = state.scenarioMarkers.filter(
           item => item.kind === 'prisoner' && item.carrierUnitId,
         ).length;
-        best = Math.max(best, 7 + (carried === 0 ? 2 : 0));
+        best = Math.max(best, 12 + (carried === 0 ? 2 : 0) - (unit.isLeader ? 4 : 0));
       }
       continue;
     }
@@ -1761,16 +1761,10 @@ const scoreAction = (
   }
   if (tile.kind === 'dispel') return 6;
   if (tile.kind === 'investigate') {
-    const plan = battlePlanFor(state, player);
-    return (
-      2 +
-      Math.max(researchPosition(state, unit, unit.position),
-        state.turn === 1 ? 1.5 * openingResearch(state, unit, unit.timeMarkers, false) : 0) +
-      equipmentInvestigateScore(unit) * 2 - stationaryExposure(state, unit) +
-      (investigateDiceFor(unit) > 1 ? 1.5 : 0) +
-      (state.whirlwinds.length > 0 ? 1 : 0) +
-      (plan.mode === 'objective' ? 0.8 : 0)
-    );
+    const value = openingResearch(state, unit, unit.timeMarkers, false);
+    if (!value) return 0.5;
+    const urgency = state.scenario === 'godsHearUs' ? researchPosition(state, unit, unit.position) : 0;
+    return 2 + Math.max(urgency, value * 1.8) - stationaryExposure(state, unit);
   }
   if (tile.kind === 'takeItem') {
     return scoreTakeItemAction(state, player, unit);

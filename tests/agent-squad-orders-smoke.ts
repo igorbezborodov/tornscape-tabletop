@@ -1,10 +1,10 @@
 import { commandsForPrompt } from '../src/agent/legal';
-import { machineFacing, openingResearch, researchDeployment } from '../src/agent/openingTactics';
+import { expectedCrystals, machineFacing, openingResearch, researchDeployment } from '../src/agent/openingTactics';
 import { defenseArcFor } from '../src/lib/technique';
 import { createHeuristicPolicy, researchPosition } from '../src/agent/policy/heuristic';
 import { stableBattleOrder } from '../src/lib/battleOrder';
 import { turningPoints } from '../scripts/battleTurningPoints';
-import { crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { leaderSwing, swampRisk, crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -528,4 +528,33 @@ assert.equal(probe.score, 0, 'Исследование не захватывае
   board.terrain.clear();
   board.whirlwinds[0]!.etherCrystals = 0;
   assert.equal(researchDeployment(board, scout),0);
+}
+
+{
+  const close = (x: number, y: number) => assert.ok(Math.abs(x - y) < 1e-9);
+  close(expectedCrystals(0, 3, 5), 0);
+  close(expectedCrystals(1, 0, 3), 2 / 3);
+  close(expectedCrystals(1, 1, 3), 8 / 9);
+  close(expectedCrystals(1, 0, 3, true), 8 / 9);
+  close(expectedCrystals(2, 2, 1), 8 / 9);
+  close(expectedCrystals(3, 1, 0), 0);
+  const rescue = { ...rescuer, scenario: 'rescue' as const };
+  assert.ok(abyssDelivery(rescue, { ...courier18, faction: 'castilla' }, at(8)) >= 6);
+  const exodus = { ...rescue, scenario: 'exodus' as const,
+    deploymentZones: western.deploymentZones };
+  assert.ok(abyssDelivery(exodus, { ...courier18, faction: 'castilla' }, at(8)) >= 6);
+  assert.ok(deliveryGain(exodus, { ...courier18, position: at(9) }, { ...courier18, position: at(7) }) > 0);
+  assert.equal(leaderSwing(rescue), 0);
+  assert.equal(leaderSwing({ ...base, scenario: 'bloodAndFlame' }), 3);
+  assert.equal(leaderSwing({ ...base, scenario: 'meetingEngagement' }), 4);
+  const marsh = field(allyGun);
+  marsh.terrain.set('7,0', { type: 'swamp', coverBonus: 0 });
+  assert.equal(swampRisk(marsh, allyGun, [at(8)]), 0);
+  const pending = store.getState().pendingRampageCancel;
+  const raging = { ...allyGun, statuses: ['rampage'] } as typeof allyGun;
+  assert.ok(swampRisk(marsh, raging, [at(7)]) > 0);
+  assert.equal(store.getState().pendingRampageCancel, pending);
+  assert.equal(swampRisk(marsh, { ...allyGun, technique: true }, [at(7)]), 0);
+  assert.ok(swampRisk(marsh, allyGun, [at(7), at(8)]) > 0);
+  assert.equal(swampRisk(marsh, { ...allyGun, abilities: [{ name: 'БОЛОТНЫЙ ШАГАТЕЛЬ' }] } as typeof allyGun, [at(7)]), 0);
 }

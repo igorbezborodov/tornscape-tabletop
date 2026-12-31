@@ -6,7 +6,7 @@ import {
   specialActionCategory, specialActionCost, specialActionTargets, specialCleanseMarkers,
 } from '../lib/specialActions';
 import { movementProfile, footprintHazardContacts } from '../lib/movementRules';
-import { effectiveMovement, effectiveRunMovement } from '../lib/stateMarkers';
+import { canReceiveStateMarker, effectiveMovement, effectiveRunMovement } from '../lib/stateMarkers';
 import { actionById, actionsFor, checkActionLegality } from '../lib/actions';
 import { hexDistance, hexKey, hexNeighbors, hexsonNeighbors, hexsonOf } from '../lib/hex';
 import {
@@ -14,7 +14,7 @@ import {
 } from '../lib/footprint';
 import { damageLaw, combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
 import { attackLaw, activationBudget, replyLaw, enemyThreat, expectedDamageOf } from './sequence';
-import { officerKeywords, flightLevel, highPlatformLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
+import { hasDefenseMask, hasMachineImmunity, hasWalkingArmor, officerKeywords, flightLevel, highPlatformLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
 import { scoreForecast } from './scoreForecast';
 import { scoreMatch } from '../lib/scenarios';
 import type { ActionTile, GodCardInput, HexCoord, PlayerId, Unit } from '../types/game';
@@ -879,6 +879,14 @@ export function ambushTerrainRisk(state: GameState, unit: Unit, route: HexCoord[
   return risk;
 }
 
+// Прогноз не должен бросать кубики и вызывать обработчик «Разгула».
+export function swampPoisonChance(unit: Unit) {
+  if (!canReceiveStateMarker(unit) || unit.technique || unit.stateMarkers.includes('poisoned') ||
+      hasAbility(unit, 'ПРИЗРАЧНЫЙ') || hasAbility(unit, 'БОЛОТНЫЙ ШАГАТЕЛЬ') ||
+      hasMachineImmunity(unit) || hasDefenseMask(unit)) return 0;
+  return hasWalkingArmor(unit) ? 0.5 : 1;
+}
+
 const routeFor = (state: GameState, unit: Unit, move: ActionTile, to: HexCoord, range: number) => {
   let cache = routes.get(state);
   if (!cache) {
@@ -896,6 +904,10 @@ const routeFor = (state: GameState, unit: Unit, move: ActionTile, to: HexCoord, 
     !(state.activation?.unitId === unit.id && state.activation.hazardsTriggered.includes('flame'));
   const burns = (path: HexCoord[]) => avoidFire &&
     path.slice(1).some(cell => crossesFlame(state, unit, cell));
+  const avoidSwamp = move.kind !== 'leap' && flightLevel(unit) === 0 &&
+    !state.activation?.hazardsTriggered?.includes('swamp');
+  const poison = (route: HexCoord[]) => avoidSwamp &&
+    route.slice(1).some(h => footprintHazardContacts(state, unit, h).some(c => c.terrain.type === 'swamp')) ? swampPoisonChance(unit) : 0;
   const preferred = find(vortex);
   const path = preferred && preferred.length - 1 > range
     ? find(() => false) : preferred;
@@ -904,7 +916,7 @@ const routeFor = (state: GameState, unit: Unit, move: ActionTile, to: HexCoord, 
   const postAmbush = unit.ambushEnteredTurn === state.turn - 1 || unit.ambushEnteredTurn === state.turn;
   const exposure = (route: HexCoord[]) => {
     const free = freeAttackRisk(state, unit, route, move.kind);
-    if (!postAmbush) return free + (burns(route) ? 2 : 0);
+    if (!postAmbush) return free + (burns(route) ? 2 : 0) + 2 * poison(route);
     return free + ambushTerrainRisk(state, unit, route, move.kind);
   };
   const risk = exposure(path);

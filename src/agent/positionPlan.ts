@@ -2,10 +2,11 @@ import { hexDistance, hexKey } from '../lib/hex';
 import { unitDistance, reachableAnchors } from '../lib/footprint';
 import { SCENARIO_LAYOUTS } from '../lib/scenarioLayouts';
 import { footprintHazardContacts, movementProfile, unitInWhirlwind } from '../lib/movementRules';
+import { flightLevel } from '../lib/abilities';
 import { agilityDiceAllowed, effectiveMovement } from '../lib/stateMarkers';
 import { canSeeInState, crystalCarryLimit, takeItemCandidates, MAX_TURNS, type GameState } from '../store/gameStore';
 import type { HexCoord, PlayerId, Unit } from '../types/game';
-import { initiativeChance, leaderDanger, positionRisk } from './tactics';
+import { swampPoisonChance, initiativeChance, leaderDanger, positionRisk } from './tactics';
 import { replyLaw } from './sequence';
 import { forecast } from './odds';
 import { scoreForecast } from './scoreForecast';
@@ -114,10 +115,11 @@ function screen(s: GameState, actor: Unit, hex: HexCoord) {
   return near.some(u => distance(u.position, front) < distance(hex, front)) ? 1 : 0;
 }
 
+const prisonerScenario = (s: GameState) => s.scenario === 'rescue' || s.scenario === 'exodus';
 const carrying = (s: GameState, u: Unit) => s.scenarioMarkers.some(m => m.carrierUnitId === u.id);
 
 export function deliveryGain(s: GameState, from: Unit, to: Unit) {
-  const home = s.scenario === 'rescue';
+  const home = prisonerScenario(s);
   if (!home && s.scenario !== 'cursedArtifact') return 0;
   const zone = s.deploymentZones.find(z => z.player && (z.player === from.player) === home);
   if (!zone?.hexsons.length) return 0;
@@ -269,6 +271,20 @@ export function formationValue(s: GameState, actor: Unit, hex: HexCoord, trade: 
     u.attackTiles.some(a => a.kind === 'meleeAttack'));
   const protectedSide = escorts.some(u => hexDistance(u.position, target.position) < hexDistance(hex, target.position));
   let value = 0;
+  if (abyss && trade <= 0) {
+    // Машине нужен сектор огня за прикрытием. Пехота закрывает подход
+    // к машине со стороны ближайшей угрозы.
+    if (actor.defenseArcs) {
+      const shot = actor.attackTiles.some(t => t.kind === 'rangedAttack' && !t.reaction &&
+        t.range >= unitDistance(moved, target, s.hexsonCenters)) && canSeeInState(board, moved, target).visible;
+      if (shot && protectedSide) value += 2;
+      if (!protectedSide && !covered) value -= Math.min(4, risk.threat + risk.lethal * 3);
+    } else if (!actor.isLeader && actor.attackTiles.some(t => t.kind === 'meleeAttack') &&
+      allies.some(u => u.defenseArcs && hexDistance(hex, u.position) <= 2 &&
+        hexDistance(hex, target.position) < hexDistance(u.position, target.position))) {
+      value += 2 * (1 - risk.lethal);
+    }
+  }
   if (options.leaderGuard !== false && (legion || abyss) && priority && risk.attackers && trade <= 0 && !protectedSide) {
     value -= Math.min(4, risk.lethal * 4 + Math.max(0, risk.attackers - 1));
   }
@@ -385,6 +401,25 @@ export function enemyReplies(s: GameState, actor: Unit, targets: HexCoord[], alt
   };
 }
 
+// Изменение счёта при гибели своего лидера, включая очки соперника.
+export const leaderSwing = (s: GameState) => ({
+  meetingEngagement: 4, lostRelic: 1, bloodAndFlame: 3, cursedArtifact: 2,
+  exodus: 2, embraceOfDeath: 2, etherealMaelstrom: 3, etherWells: 2,
+} as Partial<Record<GameState['scenario'], number>>)[s.scenario] ?? 0;
+
+function commandExposure(s: GameState, actor: Unit, hex: HexCoord) {
+  const stakes = actor.isLeader ? leaderSwing(s) : 0;
+  if (!stakes) return 0;
+  const risk = positionRisk(s, actor.player, actor, hex);
+  const fraction = Math.min(1, risk.threat / Math.max(1, actor.hp));
+  return stakes * (risk.lethal * 3 + fraction * (risk.attackers > 1 ? 1.4 : 0.65));
+}
+
+export function swampRisk(s: GameState, actor: Unit, path: HexCoord[]) {
+  if (flightLevel(actor) > 0 || !path.some(h => footprintHazardContacts(s, actor, h).some(c => c.terrain.type === 'swamp'))) return 0;
+  return swampPoisonChance(actor) * ((actor.isLeader || carrying(s, actor) ? 4 : 2) + (actor.hp <= 2 ? 2 : 0));
+}
+
 function transitValue(s: GameState, actor: Unit, hex: HexCoord, options: PositionOptions, gain: number) {
   let value = -landingCost(s, actor, hex, options, gain);
   const moved = { ...actor, position: hex };
@@ -396,7 +431,15 @@ function transitValue(s: GameState, actor: Unit, hex: HexCoord, options: Positio
   if (carrier || richard(actor)) {
     const risk = positionRisk(s, actor.player, actor, hex);
     value -= Math.min(5, risk.threat * 0.45) + 6 * risk.lethal;
-    if (carrier) value += deliveryGain(s, actor, moved) * (s.turn >= MAX_TURNS - 1 ? 2 : 1);
+    if (carrier) {
+      const delivery = deliveryGain(s, actor, moved);
+      value += delivery * (s.turn >= MAX_TURNS - 1 ? 2 : 1);
+      if (prisonerScenario(s)) {
+        const home = s.deploymentZones.find(z => z.player === actor.player)?.hexsons;
+        if (home?.length && distance(hex, home) === 0) value += 5;
+        value += Math.min(3, delivery) * (1 - risk.lethal) * (s.scenario === 'exodus' ? 2 : 1);
+      }
+    }
     if (risk.threat > 0) value += screen(s, actor, hex) * 1.5;
   } else if (actor.attackTiles.some(t => t.kind === 'meleeAttack')) {
     for (const ally of s.units) {
@@ -576,9 +619,13 @@ export function horizontalOpening(s: GameState, actor: Unit, goals: HexCoord[]) 
   const targets = goals.length ? goals : front;
   const gap = distance(actor.position, targets);
   const exits = reachableAnchors(actor.position, reach, route.step, route.isAnchor,
-    route.canPass, route.canStop).filter(h => distance(h, targets) < gap &&
+    h => route.canPass(h) && !swampRisk(board, actor, [h]), route.canStop).filter(h => distance(h, targets) < gap &&
       !footprintHazardContacts(board, actor, h).length &&
       !unitInWhirlwind(board, { ...actor, position: h }));
+  if (exits.length) {
+    const progress = gap - Math.min(...exits.map(h => distance(h, targets)));
+    value += Math.min(1.5, progress * 0.35) + Math.min(0.75, (exits.length - 1) * 0.15);
+  }
   if (!exits.length && gap > 1) value -= ranged ? 0.6 : 1.8;
   if (actor.isLeader && screen(board, actor, actor.position)) value += 1;
   return value;
@@ -597,9 +644,9 @@ export function galiathExposure(s: GameState, actor: Unit) {
 }
 
 export function abyssDelivery(s: GameState, actor: Unit, hex: HexCoord) {
-  if (actor.faction !== 'chasm' || !actor.attackTiles.some(a => a.kind === 'takeItem')) return 0;
+  if ((actor.faction !== 'chasm' && !prisonerScenario(s)) || !actor.attackTiles.some(a => a.kind === 'takeItem')) return 0;
   const wells = s.scenario === 'etherWells' && (actor.carriedCrystals ?? 0) > 0;
-  const rescue = s.scenario === 'rescue' && !actor.isLeader && !carrying(s, actor);
+  const rescue = prisonerScenario(s) && !actor.isLeader && !carrying(s, actor);
   if (!wells && !rescue) return 0;
   const targets = s.scenarioMarkers.filter(m => wells ? m.isWell : m.kind === 'prisoner' && !m.carrierUnitId);
   if (!targets.length) return 0;
@@ -608,6 +655,13 @@ export function abyssDelivery(s: GameState, actor: Unit, hex: HexCoord) {
   const moved = { ...actor, position: hex };
   const ready = takeItemCandidates(boardWith(s, moved), moved).some(c =>
     c.kind === (wells ? 'well' : 'marker') && targets.some(m => m.id === c.targetId));
+  if (rescue) {
+    const risk = positionRisk(s, actor.player, actor, hex);
+    const pickup = actor.attackTiles.find(t => t.kind === 'takeItem');
+    const canPick = ready && actor.timeMarkers >= (pickup?.timeCost ?? 1);
+    if (ready) return 6 + (canPick && risk.lethal < 0.3 ? 2 : 0);
+    return Math.max(-3, Math.min(4, progress * 1.5)) * (1 - risk.lethal);
+  }
   return ready ? 6 : Math.max(-3, Math.min(3, progress));
 }
 
@@ -783,7 +837,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         reserve: false, orientation: cmd.orientation ?? unit.orientation };
       choice.score += openingValue(s, placed, targets, options) + horizontalOpening(s, placed, targets) +
         (options.verticalDeployment ? verticalOpening(s, placed, targets) : 0) -
-        galiathExposure(s, placed) * 0.6;
+        galiathExposure(s, placed) * 0.6 - commandExposure(s, placed, placed.position);
       checked++;
     } else if (actor && !deploying) {
       if (cmd.type === 'move' || (cmd.type === 'promptOption' && prompt.payload?.purpose === 'moveDestination')) {
@@ -809,10 +863,11 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         if (options.preservation !== false) {
           choice.score += preservationValue(s, actor, { q, r }, plan.vpLead, gain);
         }
-        // Во Встречном Бою потеря лидера меняет счёт обеих сторон.
-        if (s.scenario === 'meetingEngagement' && actor.isLeader && gain <= 0) {
-          const risk = (h: HexCoord) => positionRisk(s, actor.player, actor, h).lethal;
-          choice.score += 5 * (risk(actor.position) - risk({ q, r }));
+        const path = cmd.type === 'move' && cmd.path?.length ? cmd.path.slice(1) : [{ q, r }];
+        if (!s.activation?.hazardsTriggered?.includes('swamp')) choice.score -= swampRisk(s, actor, path) * (gain > 0 ? 0.35 : 1);
+        if (actor.isLeader) {
+          const safer = commandExposure(s, actor, actor.position) - commandExposure(s, actor, { q, r });
+          choice.score += safer * (gain > 0 && safer < 0 ? 0.5 : 1);
         }
         choice.score += trade + transitValue(s, actor, { q, r }, options, gain);
         if (options.formation !== false) choice.score += formationValue(s, actor, { q, r }, gain, options);
@@ -826,7 +881,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         if (forecast) choice.score += forecast({ q, r });
         checked++;
       } else if (cmd.type === 'selectAction') {
-        if (actor.faction === 'chasm' && (s.scenario === 'etherWells' || s.scenario === 'rescue') &&
+        if (actor.faction === 'chasm' && (s.scenario === 'etherWells' || prisonerScenario(s)) &&
             actor.attackTiles.some(a => a.id === cmd.actionId && a.kind === 'takeItem') &&
             abyssDelivery(s, actor, actor.position) > 0) choice.score += 6;
         if (actor.faction === 'krigmark' && actor.isLeader && s.turn <= 3 &&
