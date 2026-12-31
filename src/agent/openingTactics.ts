@@ -1,5 +1,6 @@
 import type { GameState } from '../store/gameStore';
-import { canSeeInState, investigateReaches, crystalCarryLimit } from '../store/gameStore';
+import { SCENARIOS } from '../lib/scenarios';
+import { godCardDomainCost, canSeeInState, investigateReaches, crystalCarryLimit } from '../store/gameStore';
 import { defenseArcFor, defenseDiceForArc } from '../lib/technique';
 import { attackDistance, reachableAnchors, unitsAdjacent, unitDistance } from '../lib/footprint';
 import { hexDistance, hexKey } from '../lib/hex';
@@ -7,10 +8,22 @@ import { footprintHazardContacts, movementProfile, unitInWhirlwind } from '../li
 import { ACTIVATION_TIME_MARKERS, effectiveMovement } from '../lib/stateMarkers';
 import { damageLaw, forecast, pool } from './odds';
 import { hasAbility, targetMaxRange } from '../lib/abilities';
-import type { HexCoord, Unit } from '../types/game';
+import type { DomainSlug, HexCoord, Unit } from '../types/game';
 import { positionRisk } from './tactics';
 
 const live = (u: Unit) => u.deployed && !u.reserve && !u.dead && u.hp > 0 && !u.isItem && !u.underground;
+
+// При расстановке учитываем след предполагаемой машины, чтобы противник
+// не мог пройти сквозь неё. Учитываем только легальные точки остановки.
+function flankPositions(state: GameState, unit: Unit, enemy: Unit) {
+  if (enemy.activated || enemy.canStep === false) return [];
+  const board = { ...state, units: state.units.map(u => u.id === unit.id ? unit : u) };
+  const route = movementProfile(board, enemy);
+  const reach = effectiveMovement(enemy, board.terrain.get(hexKey(enemy.position)));
+  return reachableAnchors(enemy.position, reach, route.step, route.isAnchor, route.canPass, route.canStop)
+    .filter(h => !footprintHazardContacts(board, enemy, h).length)
+    .map(position => ({ ...enemy, position }));
+}
 
 // При равной защите оставляем возможность выстрела и встречной атаки.
 // Ничья сохраняет текущее направление, чтобы не повторять бесплатный поворот.
@@ -28,6 +41,7 @@ export function machineFacing(state: GameState, unit: Unit) {
     // Один противник выбирает наиболее опасную атаку для каждой арки.
     // Разные противники могут атаковать последовательно.
     const expected = facing.map(() => 0);
+    let steps: Unit[] | undefined;
     for (const t of enemy.attackTiles) {
       if (t.reaction || (t.kind !== 'meleeAttack' && t.kind !== 'rangedAttack')) continue;
       const kind = t.kind === 'rangedAttack' ? 'ranged' : 'melee';
@@ -35,19 +49,33 @@ export function machineFacing(state: GameState, unit: Unit) {
       const direct = gap <= 0 && (kind === 'melee' || visible);
       const mobile = enemy.canStep !== false && gap <= effectiveMovement(enemy, state.terrain.get(hexKey(enemy.position))) &&
         t.timeCost + 1 <= ACTIVATION_TIME_MARKERS;
-      const weight = (direct ? 1 : mobile ? 0.45 : 0) * (enemy.activated ? 0.25 : 1);
-      if (!weight) continue;
-      const byShield = new Map<number, number>();
-      facing.forEach((candidate, i) => {
-        const shield = defenseDiceForArc(candidate, defenseArcFor(candidate, enemy, centers));
-        let cost = byShield.get(shield);
-        if (cost === undefined) {
-          const hit = forecast(damageLaw(state, enemy, candidate, t), unit.hp);
-          cost = weight * (hit.dealt + 2 * hit.kill);
-          byShield.set(shield, cost);
-        }
-        expected[i] = Math.max(expected[i]!, cost);
-      });
+      if (!direct && !mobile) continue;
+      const assess = (source: Unit, weight: number) => {
+        const byShield = new Map<number, number>();
+        facing.forEach((candidate, i) => {
+          const arc = defenseArcFor(candidate, source, centers);
+          const shield = defenseDiceForArc(candidate, arc);
+          let cost = byShield.get(shield);
+          if (cost === undefined) {
+            const hit = forecast(damageLaw(state, source, candidate, t), unit.hp);
+            cost = hit.dealt + 2 * hit.kill;
+            byShield.set(shield, cost);
+          }
+          expected[i] = Math.max(expected[i]!, cost * weight);
+        });
+      };
+      if (direct) assess(enemy, enemy.activated ? 0.25 : 1);
+      if (!mobile || enemy.activated) continue;
+      steps ??= flankPositions(state, unit, enemy);
+      // Одна атака с каждого направления. Не суммируем альтернативы одного бойца.
+      const seen = new Set<number>();
+      for (const moved of steps) {
+        if (attackDistance(moved, unit, centers, kind) > targetMaxRange(unit, t.range, kind)) continue;
+        const direction = facing.findIndex(u => defenseArcFor(u, moved, centers) === 'right');
+        if (seen.has(direction) || (kind === 'ranged' && !canSeeInState(state, moved, unit).visible)) continue;
+        seen.add(direction);
+        assess(moved, direct ? 0.65 : 0.8);
+      }
     }
     const canHit = unit.attackTiles.some(t => !t.reaction &&
       (t.kind === 'meleeAttack' || (t.kind === 'rangedAttack' && (!engaged || t.assault))) &&
@@ -102,6 +130,28 @@ export const researchDice = (u: Unit) => {
   }).sort((a, b) => b.dice - a.dice || b.mastery - a.mastery)[0];
 };
 
+// Как и в tallyBattle, потраченные кристаллы не приносят ПО.
+export function crystalDemand(state: GameState, unit: Unit, amount: number) {
+  const p = unit.player;
+  const stock = state.crystals[p];
+  let need = Infinity;
+  for (const card of state.godHand[p] ?? []) {
+    const cost = godCardDomainCost(card);
+    const missing = (Object.keys(cost) as DomainSlug[]).reduce((n, d) =>
+      n + Math.max(0, (cost[d] ?? 0) - (state.faithByDomain[p][d] ?? 0)), 0) - stock;
+    if (missing > 0) need = Math.min(need, missing);
+  }
+  const other = p === 'player1' ? 'player2' : 'player1';
+  const own = { ...state.stats[p], crystals: stock };
+  const foe = { ...state.stats[other], crystals: state.crystals[other] };
+  const vp = SCENARIOS[state.scenario].vp;
+  const after = { ...own, crystals: own.crystals + amount };
+  const lead = vp(own, foe) - vp(foe, own);
+  const gain = vp(after, foe) - vp(foe, after) - lead;
+  return (need <= amount ? 1.3 : stock >= 2 ? -0.5 : 0) +
+    Math.min(3, Math.max(0, gain) * (lead <= 0 || state.turn >= 5 ? 1.6 : 1));
+}
+
 // Бонус за возможность закончить исследование в этот же ход.
 // Дальность до края Вихря и стоимость учитываются как при выполнении действия.
 export function openingResearch(state: GameState, unit: Unit, time: number, allowStep: boolean) {
@@ -119,6 +169,7 @@ export function openingResearch(state: GameState, unit: Unit, time: number, allo
   const safe = (hex: HexCoord) => !footprintHazardContacts(state, unit, hex).length &&
     !unitInWhirlwind(state, { ...unit, position: hex });
   if (!safe(unit.position)) return 0;
+  const demand = new Map<number, number>();
   const value = (hex: HexCoord) => {
     const moved = { ...unit, position: hex };
     let best = 0;
@@ -134,7 +185,11 @@ export function openingResearch(state: GameState, unit: Unit, time: number, allo
       const cost = action.tile.timeCost * 0.55 + (unit.isLeader ? 0.8 : 0) +
         (unit.faction === 'chasm' && unit.defenseArcs ? 0.9 : 0);
       const benefit = yieldValue * (objective ? 2.6 : priority ? 0.85 : 1.6);
-      best = Math.max(best, benefit * (assigned ? 0.3 : 1) - cost);
+      if (!yieldValue) continue;
+      const amount = Math.max(1, Math.round(yieldValue));
+      if (!demand.has(amount)) demand.set(amount, crystalDemand(state, unit, amount));
+      const bonus = demand.get(amount)! * Math.min(1, yieldValue);
+      best = Math.max(best, (benefit + bonus) * (assigned ? 0.3 : 1) - cost);
     }
     if (!best) return 0;
     const risk = positionRisk(state, unit.player, moved, hex);

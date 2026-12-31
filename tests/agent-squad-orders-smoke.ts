@@ -1,10 +1,11 @@
 import { commandsForPrompt } from '../src/agent/legal';
-import { expectedCrystals, machineFacing, openingResearch, researchDeployment } from '../src/agent/openingTactics';
+import { burnRisk } from '../src/agent/tactics';
+import { crystalDemand, expectedCrystals, machineFacing, openingResearch, researchDeployment } from '../src/agent/openingTactics';
 import { defenseArcFor } from '../src/lib/technique';
 import { createHeuristicPolicy, researchPosition } from '../src/agent/policy/heuristic';
 import { stableBattleOrder } from '../src/lib/battleOrder';
 import { turningPoints } from '../scripts/battleTurningPoints';
-import { leaderSwing, swampRisk, crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { commandValue, leaderSwing, swampRisk, crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -495,6 +496,20 @@ assert.equal(probe.score, 0, 'Исследование не захватывае
     assert.equal(defenseArcFor(turned, threat, game.hexsonCenters), 'right');
     assert.equal(machineFacing(game, turned).gain, 0);
   }
+  const armored = { ...tank, hp: 6, maxHp: 6, defenseArcs: { front: 5, right: 2, rear: 0, left: 2 } };
+  const exposed = hexsonNeighbors(center)[3]!;
+  const approach = hexsonNeighbors(exposed)[3]!;
+  const gun = { ...attacker, id: 'gun-front', canStep: false, position: hexsonNeighbors(center)[0]!,
+    attackTiles: [{ ...shot, range: 4, damage: 1, pool: { attack: 1, mastery: 0, agility: 0 } }] };
+  const flanker = { ...attacker, id: 'flanker', size: 'big' as const, position: approach, movement: 1,
+    attackTiles: [{ ...shot, range: 1, damage: 2, timeCost: 1, pool: { attack: 4, mastery: 0, agility: 0 } }] };
+  const approachArc = (canStep: boolean) => {
+    const board = { ...game, units: [armored, gun, { ...flanker, canStep }] };
+    const facing = machineFacing(board, armored);
+    return defenseArcFor({ ...armored, orientation: facing.orientation }, { ...flanker, position: exposed }, board.hexsonCenters);
+  };
+  assert.equal(approachArc(false), 'rear', 'Недоступный выстрел не важнее действующего стрелка');
+  assert.equal(approachArc(true), 'front', 'Машина прикрывает тыл от выстрела после шага');
   game.units = [tank, { ...attacker, position: hexsonNeighbors(center)[4]! }];
   const action = { ...prompt, kind: 'actionSelect' as const, payload: {} };
   const commands = commandsForPrompt(game, action);
@@ -557,4 +572,35 @@ assert.equal(probe.score, 0, 'Исследование не захватывае
   assert.equal(swampRisk(marsh, { ...allyGun, technique: true }, [at(7)]), 0);
   assert.ok(swampRisk(marsh, allyGun, [at(7), at(8)]) > 0);
   assert.equal(swampRisk(marsh, { ...allyGun, abilities: [{ name: 'БОЛОТНЫЙ ШАГАТЕЛЬ' }] } as typeof allyGun, [at(7)]), 0);
+}
+
+{
+  const actor = { ...allyGun, player: 'player1' as const };
+  const board = field(actor);
+  board.scenario = 'meetingEngagement';
+  board.godHand = { player1: [], player2: [] };
+  board.crystals = { player1: 0, player2: 0 };
+  board.stats = { ...board.stats, player1: { ...board.stats.player1, crystals: 0 } };
+  const low = crystalDemand(board, actor, 1);
+  board.stats.player1.crystals = 2;
+  assert.equal(crystalDemand(board, actor, 1), low, 'Потраченные кристаллы не приносят ПО');
+  board.crystals.player1 = 2;
+  assert.ok(crystalDemand(board, actor, 1) > low, 'Кристалл приносит ПО');
+  board.crystals.player1 = 0;
+  board.stats.player1.crystals = 0;
+  board.godHand.player1 = [{ faithCost: { torgvar: 1 } } as GameState['godHand']['player1'][number]];
+  board.faithByDomain = { ...board.faithByDomain, player1: { ...board.faithByDomain.player1, torgvar: 0 } };
+  assert.ok(crystalDemand(board, actor, 1) > low, 'Кристалл покрывает недостающую Веру');
+  board.crystals.player1 = 1;
+  assert.equal(crystalDemand(board, actor, 1), low);
+  const commander = { ...actor, isLeader: true };
+  assert.equal(commandValue(board, { ...actor, isLeader: false }), 0);
+  assert.ok(commandValue(board, commander) > commandValue({ ...board, turn: 6 }, commander));
+  assert.ok(burnRisk(actor, 3) > burnRisk(actor, 1));
+  assert.equal(burnRisk(actor, 0), 0);
+  assert.equal(burnRisk({ ...actor, damageImmunities: ['fire'] }, 3), 0);
+  assert.equal(burnRisk({ ...actor, stateMarkers: ['burning'] }, 3), 0);
+  const expensive = { ...undefended, faction: 'keld', points: 95 };
+  const cheap = { ...expensive, points: 10 };
+  assert.ok(exchangeForecast(exposedBoard, expensive, at(6)) <= exchangeForecast(exposedBoard, cheap, at(6)));
 }

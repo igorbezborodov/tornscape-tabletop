@@ -14,7 +14,7 @@ import {
 } from '../lib/footprint';
 import { damageLaw, combineDamage, forecast, miss, pool, type DamageLaw } from './odds';
 import { attackLaw, activationBudget, replyLaw, enemyThreat, expectedDamageOf } from './sequence';
-import { hasDefenseMask, hasMachineImmunity, hasWalkingArmor, officerKeywords, flightLevel, highPlatformLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
+import { hasDustShield, hasDefenseMask, hasMachineImmunity, hasWalkingArmor, officerKeywords, flightLevel, highPlatformLevel, hasAbility, hasKeyword, hasScenarioArtifact } from '../lib/abilities';
 import { scoreForecast } from './scoreForecast';
 import { scoreMatch } from '../lib/scenarios';
 import type { ActionTile, GodCardInput, HexCoord, PlayerId, Unit } from '../types/game';
@@ -839,6 +839,20 @@ const totalDamage = (hits: Map<string, number>) =>
 export const counterRisk = (state: GameState, actor: Unit, tile: ActionTile) =>
   totalDamage(counterDamage(state, actor, tile));
 
+// За один запуск горения бросаются два красных кубика. Хотя бы один
+// критический успех (11/36) оставляет маркер на следующую активацию.
+export function burnRisk(unit: Unit, activations: number) {
+  if (activations <= 0 || !canReceiveStateMarker(unit) || hasDustShield(unit) ||
+      hasAbility(unit, 'ПРИЗРАЧНЫЙ') || unit.damageImmunities?.includes('fire') ||
+      unit.stateMarkers.includes('burning')) return 0;
+  let chance = hasWalkingArmor(unit) ? 0.5 : 1;
+  if (unit.technique || hasAbility(unit, 'ТЕХНИКА')) chance *= 0.5;
+  if (unit.technique) chance *= 0.5;
+  const damage = 4 / 3 * (1 - (11 / 36) ** activations) / (1 - 11 / 36);
+  const lethal = unit.hp === 1 ? 8 / 9 : unit.hp === 2 ? 4 / 9 : 0;
+  return chance * (damage + lethal * (unit.isLeader ? 5 : 2));
+}
+
 const inspiringLeader = (unit: Unit) => unit.isLeader &&
   unit.attackTiles.some(t => t.kind === 'special' && specialActionCategory(t) === 'inspire');
 
@@ -900,7 +914,7 @@ const routeFor = (state: GameState, unit: Unit, move: ActionTile, to: HexCoord, 
   const find = (avoid: (cell: HexCoord) => boolean) => anchorPathBetween(
     unit.position, to, profile.step, profile.isAnchor, profile.canPass, avoid);
   const vortex = (cell: HexCoord) => state.whirlwinds.some(w => hexKey(w.position) === hexKey(cell));
-  const avoidFire = fireManeuver(state, unit) && move.kind !== 'leap' && flightLevel(unit) === 0 &&
+  const avoidFire = move.kind !== 'leap' && flightLevel(unit) === 0 &&
     !(state.activation?.unitId === unit.id && state.activation.hazardsTriggered.includes('flame'));
   const burns = (path: HexCoord[]) => avoidFire &&
     path.slice(1).some(cell => crossesFlame(state, unit, cell));
@@ -916,7 +930,7 @@ const routeFor = (state: GameState, unit: Unit, move: ActionTile, to: HexCoord, 
   const postAmbush = unit.ambushEnteredTurn === state.turn - 1 || unit.ambushEnteredTurn === state.turn;
   const exposure = (route: HexCoord[]) => {
     const free = freeAttackRisk(state, unit, route, move.kind);
-    if (!postAmbush) return free + (burns(route) ? 2 : 0) + 2 * poison(route);
+    if (!postAmbush) return free + (burns(route) ? burnRisk(unit, MAX_TURNS - state.turn) : 0) + 2 * poison(route);
     return free + ambushTerrainRisk(state, unit, route, move.kind);
   };
   const risk = exposure(path);

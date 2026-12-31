@@ -6,7 +6,7 @@ import { flightLevel } from '../lib/abilities';
 import { agilityDiceAllowed, effectiveMovement } from '../lib/stateMarkers';
 import { canSeeInState, crystalCarryLimit, takeItemCandidates, MAX_TURNS, type GameState } from '../store/gameStore';
 import type { HexCoord, PlayerId, Unit } from '../types/game';
-import { swampPoisonChance, initiativeChance, leaderDanger, positionRisk } from './tactics';
+import { burnRisk, crossesFlame, exchangeValue, swampPoisonChance, initiativeChance, leaderDanger, positionRisk } from './tactics';
 import { replyLaw } from './sequence';
 import { forecast } from './odds';
 import { scoreForecast } from './scoreForecast';
@@ -173,8 +173,11 @@ export function exchangeForecast(s: GameState, actor: Unit, hex: HexCoord) {
   const moved = { ...actor, position: hex };
   const board = boardWith(s, moved);
   const ready = board.units.filter(u => live(u) && u.id !== actor.id && !u.activated);
+  const weighted = actor.faction === 'keld' || actor.faction === 'galiath';
   const replies = ready.filter(u => u.player !== actor.player).map(enemy => {
-    const hit = forecast(replyLaw(board, enemy, moved), actor.hp);
+    const law = replyLaw(board, enemy, moved);
+    if (weighted) return { enemy, risk: exchangeValue(actor, law, actor.isLeader ? leaderSwing(s) : 0) };
+    const hit = forecast(law, actor.hp);
     return { enemy, risk: hit.dealt + hit.kill * (actor.isLeader ? 6 : 2) };
   }).filter(x => x.risk > 0).sort((a, b) => b.risk - a.risk).slice(0, 2);
   if (!replies.length) return 0;
@@ -188,12 +191,17 @@ export function exchangeForecast(s: GameState, actor: Unit, hex: HexCoord) {
     let cover = 0;
     for (const ally of ready) {
       if (ally.player !== actor.player) continue;
-      const hit = forecast(replyLaw(board, ally, enemy), enemy.hp);
+      const law = replyLaw(board, ally, enemy);
+      if (weighted) {
+        cover = Math.max(cover, exchangeValue(enemy, law, enemy.isLeader ? leaderSwing(s) : 0));
+        continue;
+      }
+      const hit = forecast(law, enemy.hp);
       cover = Math.max(cover, hit.dealt + hit.kill * (enemy.isLeader ? 5 : 2));
     }
     worst = Math.max(worst, risk - Math.min(risk * 0.6, cover * (direct ? 0.5 : 0.2)));
   }
-  return -Math.min(4, worst * 0.65);
+  return -Math.min(weighted ? 6 : 4, worst * 0.65);
 }
 
 export function batteryValue(s: GameState, actor: Unit, hex: HexCoord, targets: HexCoord[]) {
@@ -235,14 +243,14 @@ export function batteryValue(s: GameState, actor: Unit, hex: HexCoord, targets: 
 }
 
 export function fireExposure(s: GameState, actor: Unit, hex: HexCoord, gain: number) {
-  const touches = (pos: HexCoord) => footprintHazardContacts(s, actor, pos).some(c => c.terrain.type === 'flame');
+  const touches = (pos: HexCoord) => crossesFlame(s, actor, pos);
   if (!touches(hex)) return 0;
   const moved = { ...actor, position: hex };
   const profile = movementProfile(boardWith(s, moved), moved);
   const trapped = actor.canStep === false || !reachableAnchors(hex, effectiveMovement(moved, s.terrain.get(hexKey(hex))),
     profile.step, profile.isAnchor, profile.canPass, profile.canStop).some(h => !touches(h));
   const protectedUnit = actor.abilities?.some(a => /ЗАЩИТА ОТ ОГНЯ/i.test(a.name));
-  return -(1 + (actor.hp <= 2 ? 3 : 0) + (trapped && s.turn < MAX_TURNS ? 2 : 0)) *
+  return -(1 + burnRisk(actor, MAX_TURNS - s.turn) + (actor.hp <= 2 ? 3 : 0) + (trapped && s.turn < MAX_TURNS ? 2 : 0)) *
     (protectedUnit ? 0.6 : 1) * (gain > 0 ? 0.35 : 1);
 }
 
@@ -407,8 +415,19 @@ export const leaderSwing = (s: GameState) => ({
   exodus: 2, embraceOfDeath: 2, etherealMaelstrom: 3, etherWells: 2,
 } as Partial<Record<GameState['scenario'], number>>)[s.scenario] ?? 0;
 
+// Лидер ценен и без прямых ПО, пока может поддержать отряд.
+export function commandValue(s: GameState, actor: Unit) {
+  if (!actor.isLeader) return 0;
+  const allies = s.units.filter(u => u.id !== actor.id && live(u) && u.player === actor.player);
+  const recipients = allies.filter(u => !u.activated && unitDistance(actor, u, s.hexsonCenters) <= 4);
+  const support = actor.attackTiles.some(t => !t.reaction && (t.kind === 'special' || t.kind === 'healWounds'));
+  const remaining = Math.max(0, MAX_TURNS - s.turn);
+  return 0.45 + Math.min(1, actor.points / 90) * Math.min(1, remaining / 2) +
+    (support ? Math.min(0.9, recipients.length * 0.3) : 0) + (allies.length >= 3 && remaining ? 0.35 : 0);
+}
+
 function commandExposure(s: GameState, actor: Unit, hex: HexCoord) {
-  const stakes = actor.isLeader ? leaderSwing(s) : 0;
+  const stakes = actor.isLeader ? leaderSwing(s) + commandValue(s, actor) : 0;
   if (!stakes) return 0;
   const risk = positionRisk(s, actor.player, actor, hex);
   const fraction = Math.min(1, risk.threat / Math.max(1, actor.hp));
@@ -844,9 +863,21 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         if (checked >= 10 || choice.score < top - 21) continue;
         const [q, r] = cmd.type === 'move' ? [cmd.to.q, cmd.to.r] : cmd.optionId.split(',').map(Number);
         if (q === undefined || r === undefined || !Number.isFinite(q) || !Number.isFinite(r)) continue;
-        const guard = options.contest !== false && (actor.faction === 'krigmark' ||
+        const mission = actor.faction === 'castilla' || actor.faction === 'priory_of_hope';
+        const guard = options.contest !== false && (mission || actor.faction === 'krigmark' ||
           ((actor.faction === 'chasm' || actor.faction === 'keld' || actor.faction === 'engeln') && s.scenarioMarkers.length > 0));
         const trade = late || guard || (richard(actor) && options.holdPoints !== false) ? objectiveTrade(s, actor, { q, r }) : 0;
+        if (mission && plan.current.objectiveHexes.length && !carrying(s, actor)) {
+          const goals = plan.current.objectiveHexes;
+          const progress = distance(actor.position, goals) - distance({ q, r }, goals);
+          const risk = positionRisk(s, actor.player, actor, { q, r });
+          const assault = !actor.isLeader && actor.attackTiles.some(a => a.kind === 'meleeAttack');
+          if (trade > 0) choice.score += Math.min(4, trade) * (1 - risk.lethal);
+          else if (trade === 0 && assault && progress > 0 && risk.lethal < 0.35) {
+            const contested = s.units.some(u => live(u) && u.player !== actor.player && distance(u.position, goals) <= 2);
+            choice.score += Math.min(3, progress) * (contested || plan.vpLead < 0 ? 1 : 0.45);
+          }
+        }
         const progress = carrying(s, actor) ? deliveryGain(s, actor, { ...actor, position: { q, r } }) : 0;
         const delivery = abyssDelivery(s, actor, { q, r });
         const gain = Math.max(progress, delivery) > 0 ? Math.max(progress, delivery, trade) : trade;
