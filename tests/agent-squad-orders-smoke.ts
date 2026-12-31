@@ -1,13 +1,13 @@
 import { commandsForPrompt } from '../src/agent/legal';
-import { burnRisk } from '../src/agent/tactics';
+import { fireCost, burnRisk } from '../src/agent/tactics';
 import { crystalDemand, expectedCrystals, machineFacing, openingResearch, researchDeployment } from '../src/agent/openingTactics';
 import { defenseArcFor } from '../src/lib/technique';
 import { createHeuristicPolicy, researchPosition } from '../src/agent/policy/heuristic';
 import { stableBattleOrder } from '../src/lib/battleOrder';
 import { turningPoints } from '../scripts/battleTurningPoints';
-import { commandValue, leaderSwing, swampRisk, crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { prisonerDuties, flankDanger, commandValue, leaderSwing, swampRisk, crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
-import { cardTargetValue } from '../src/agent/cardPlan';
+import { conversionPriority, cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
 import { regionAttackHexesForOrientation, regionAttackOrientations } from '../src/lib/footprint';
 import { hexsonNeighbors, hexsonOf } from '../src/lib/hex';
@@ -603,4 +603,40 @@ assert.equal(probe.score, 0, 'Исследование не захватывае
   const expensive = { ...undefended, faction: 'keld', points: 95 };
   const cheap = { ...expensive, points: 10 };
   assert.ok(exchangeForecast(exposedBoard, expensive, at(6)) <= exchangeForecast(exposedBoard, cheap, at(6)));
+}
+
+{
+  const sword = { ...shot, kind: 'meleeAttack' as const, range: 1 };
+  const guard = { ...soldier, id: 'escort', attackTiles: [sword] };
+  const enemyHolder = { ...enemy, id: 'captive' };
+  const courier = { ...courier18, id: 'runner', canStep: true, activated: false };
+  const allyHolder = { ...soldier, id: 'rescuer' };
+  const intercept = { ...guard, id: 'interceptor', position: at(11) };
+  const scene = field(guard, courier, allyHolder, enemyHolder, intercept);
+  scene.scenario = 'rescue';
+  scene.scenarioMarkers = [allyHolder, enemyHolder, undefined].map((u,i) => ({
+    ...rescuer.scenarioMarkers[0]!, id: 'p'+i, kind: 'prisoner', position: u?.position ?? at(9), carrierUnitId: u?.id
+  }));
+  const roles = prisonerDuties(scene, 'player1');
+  assert.equal(roles.get(courier.id)?.kind, 'capture');
+  assert.equal(roles.get(guard.id)?.kind, 'escort');
+  assert.equal(roles.get(intercept.id)?.kind, 'intercept');
+  assert.equal(prisonerDuties({ ...scene, scenario: 'domination' }, 'player1').size, 0);
+  assert.equal(flankDanger(scene, guard), 0);
+  const wound = { ...guard, hp: 1, equipment: [] };
+  assert.ok(fireCost(scene, wound, at(7)) > fireCost(scene, { ...wound,
+    equipment: [{ slug: 'frost_potion' }] } as typeof guard, at(7)));
+  const card = { slug: 'luck', faithCost: { torgvar: 1 } } as GameState['godHand']['player1'][number];
+  const shield = { ...card, slug: 'shield_of_faith' };
+  scene.godHand = { player1: [card, shield], player2: [] };
+  scene.faithByDomain = { ...scene.faithByDomain, player1: { ...scene.faithByDomain.player1, torgvar: 0 } };
+  scene.crystals = { player1: 1, player2: 0 };
+  const value = () => conversionPriority(scene, 'player1', card, 1, 6);
+  const scarce = value();
+  scene.crystals.player1 = 2;
+  assert.ok(value() > scarce, 'Вера на две карты не расходуется дважды');
+  scene.crystals.player1 = 3;
+  const early = value();
+  scene.turn = 6;
+  assert.ok(value() < early, 'Утрата ПО ограничивает обмен');
 }

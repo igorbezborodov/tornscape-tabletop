@@ -198,6 +198,7 @@ const makeRampageState = (
       if (unit.id === source.id) {
         return {
           ...withMelee(unit),
+          faction: 'broomgar_horde',
           deployed: true,
           reserve: false,
           hp,
@@ -267,6 +268,11 @@ if (
   );
 }
 
+for (const [marker,hp] of [['stunned',8],['poisoned',1],['burning',2]] as const) {
+  makeRampageState([{id:'probe',marker}],hp);
+  const c=choosePrompt().decision.command;
+  if (c.type !== 'promptOption' || !c.optionId.startsWith('cancel:')) throw Error(marker);
+}
 /** 3. «Пир»: опасный маркер отдаётся дешёвому союзнику, а не лидеру. */
 setBattleState({
   units: base.units.map(unit => {

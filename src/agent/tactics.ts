@@ -853,6 +853,31 @@ export function burnRisk(unit: Unit, activations: number) {
   return chance * (damage + lethal * (unit.isLeader ? 5 : 2));
 }
 
+// Снять горение нужно до следующей активации пострадавшего.
+export function fireCost(state: GameState, actor: Unit, hex: HexCoord) {
+  const risk = burnRisk(actor, MAX_TURNS - state.turn);
+  if (!risk || flightLevel(actor) > 0) return 0;
+  if (actor.equipment?.some(e => !e.discarded && ['frost_potion','potion_of_purity'].includes(e.slug))) {
+    return Math.min(risk, 0.9 + risk * 0.25);
+  }
+  const victim = { ...actor, position: hex, stateMarkers: [...actor.stateMarkers, 'burning' as const] };
+  const board = { ...state, units: state.units.map(u => u.id === actor.id ? victim : u) };
+  let best = risk;
+  for (const ally of state.units) {
+    if (ally.player !== actor.player || !alive(ally) || ally.activated || ally.id === actor.id) continue;
+    for (const tile of ally.attackTiles) {
+      if (tile.kind !== 'special' || tile.reaction || specialActionCategory(tile) !== 'heal' || !specialActionAvailable(board, ally, tile) ||
+          !specialActionTargets(board, ally, tile).some(u => u.id === actor.id)) continue;
+      const price = specialActionCost(tile);
+      // Критический успех лечения разрешает снять один маркер.
+      const critical = 1 - (5 / 6) ** (tile.pool?.attack ?? 1);
+      const cost = tile.timeCost * 0.45 + (price?.amount ?? 0) * 0.4;
+      best = Math.min(best, cost + risk * (1 - critical));
+    }
+  }
+  return best;
+}
+
 const inspiringLeader = (unit: Unit) => unit.isLeader &&
   unit.attackTiles.some(t => t.kind === 'special' && specialActionCategory(t) === 'inspire');
 
@@ -930,7 +955,7 @@ const routeFor = (state: GameState, unit: Unit, move: ActionTile, to: HexCoord, 
   const postAmbush = unit.ambushEnteredTurn === state.turn - 1 || unit.ambushEnteredTurn === state.turn;
   const exposure = (route: HexCoord[]) => {
     const free = freeAttackRisk(state, unit, route, move.kind);
-    if (!postAmbush) return free + (burns(route) ? burnRisk(unit, MAX_TURNS - state.turn) : 0) + 2 * poison(route);
+    if (!postAmbush) return free + (burns(route) ? fireCost(state, unit, to) : 0) + 2 * poison(route);
     return free + ambushTerrainRisk(state, unit, route, move.kind);
   };
   const risk = exposure(path);

@@ -1,3 +1,4 @@
+import { SCENARIOS } from '../lib/scenarios';
 import { scoreForecast } from './scoreForecast';
 import { MAX_TURNS, suddenAttackPlan, godCardVictim, godCardAttackContextFor, godCardCost, godCardDomainCost, godCardTargetCandidates, type GameState } from '../store/gameStore';
 import { SIMPLE_GOD_CARD_EFFECTS } from '../lib/godCardEffects';
@@ -40,6 +41,52 @@ function stakes(state: GameState, target: Unit) {
   }).next;
   const swing = base[target.player] - base[foe] - lost[target.player] + lost[foe];
   return (carrier ? 3 : 0) + (target.isLeader ? 3 : 0) + Math.max(0, Math.min(5, swing * 2));
+}
+
+// Считаем общий дефицит по цветам: одна единица Веры не может оплатить
+// две карты. Предполагаем только имеющиеся ресурсы и ближайшие активации.
+export function conversionPriority(state: GameState, player: PlayerId, card: GodCardInput,
+  spend: number, priority: number) {
+  const stock = state.crystals[player];
+  if (spend > stock) return 0;
+  const foe = player === 'player1' ? 'player2' : 'player1';
+  const vp = SCENARIOS[state.scenario].vp;
+  const own = { ...state.stats[player], crystals: stock };
+  const enemy = { ...state.stats[foe], crystals: state.crystals[foe] };
+  const after = { ...own, crystals: stock - spend };
+  const loss = vp(own, enemy) - vp(enemy, own) - vp(after, enemy) + vp(enemy, after);
+  const ready = state.units.filter(u => u.deployed && !u.dead && !u.reserve && !u.isItem && !u.activated);
+  const threats = ready.filter(u => u.player === foe);
+  const targets = state.units.filter(u => u.player === player && u.deployed && !u.dead && !u.isItem);
+  const emergency = card.slug === 'denial' && state.godStack.length > 0 ||
+    protective.has(card.slug) && !!state.activation && state.activation.owner === foe;
+  if (emergency) return priority;
+  const active = ready.filter(u => u.player === player);
+  const cost = godCardDomainCost(card);
+  let reserve = 0, combination = 0;
+  if (ready.length && state.phase !== 'endOfTurn') {
+    for (const next of state.godHand[player]) {
+      if (next === card) continue;
+      const defense = protective.has(next.slug) && threats.length > 0;
+      const heal = ['healing', 'recovery', 'wave_of_life'].includes(next.slug) &&
+        targets.some(u => u.hp < u.maxHp && (u.isLeader || u.hp <= u.maxHp / 2));
+      const offense = active.length > 0 && (strike(next.slug) || ['accuracy','luck','chain_lightning'].includes(next.slug));
+      if (!defense && !heal && !offense) continue;
+      const future = godCardDomainCost(next);
+      let need = 0, shared = 0;
+      for (const d of Object.keys(future) as DomainSlug[]) {
+        const free = state.faithByDomain[player][d] ?? 0;
+        need += Math.max(0, future[d]! - free);
+        shared += Math.max(0, future[d]! - Math.max(0, free - (cost[d] ?? 0)));
+      }
+      if (need > stock) continue;
+      const importance = defense || heal ? 4 : 2;
+      if (shared > stock - spend) reserve = Math.max(reserve, importance);
+      else if (ready.length >= 2) combination = Math.max(combination, importance / 4);
+    }
+  }
+  const penalty = loss * (state.turn === MAX_TURNS ? 5 : state.turn >= MAX_TURNS - 1 ? 3 : 1);
+  return priority + combination - penalty - reserve - (stock === spend && priority < 9 ? 2 : 0);
 }
 
 export function faithReserve(state: GameState, player: PlayerId, card: GodCardInput) {

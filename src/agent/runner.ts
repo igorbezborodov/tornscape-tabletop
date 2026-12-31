@@ -27,7 +27,7 @@ import { recommendedPhaseEquipment } from './phaseEquipment';
 import { hasKeyword } from '../lib/abilities';
 import { hexDistance } from '../lib/hex';
 import { unitDistance } from '../lib/footprint';
-import { faithReserve } from './cardPlan';
+import { conversionPriority, faithReserve } from './cardPlan';
 import { supportCardValue, threatAt } from './tactics';
 import type { AgentPriors } from '../lib/agentPriors';
 
@@ -813,9 +813,8 @@ export class AgentRunner {
                 ? 8
                 : 5;
       if (priority <= 0) continue;
-      const reserve = priority >= 9 ? 0 : 1;
-      if (total > ether - reserve) continue;
-      candidates.push({ card, shortfalls, total, priority });
+      const value = conversionPriority(state, player, card, total, priority);
+      if (value > 0) candidates.push({ card, shortfalls, total, priority: value });
     }
 
     candidates.sort(

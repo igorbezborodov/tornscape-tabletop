@@ -2715,6 +2715,15 @@ const scoreRampageChoice = (
     }
   }
   if (hasMarkerCleanse(unit, entry.marker)) keep += 1.5;
+  if (unit.faction === 'broomgar_horde') {
+    // Разгул даёт защиту, но не стоит потерянной активации или гибели.
+    const risk = positionRisk(state, unit.player, unit, unit.position);
+    if (entry.marker === 'stunned' && !unit.activated) cancelBonus += 2;
+    if ((entry.marker === 'burning' && unit.hp <= 2) ||
+        (entry.marker === 'poisoned' && unit.hp === 1)) cancelBonus += 4;
+    if (risk.attackers >= 2 && unit.hp > 2 && entry.marker !== 'stunned') keep += 1.8;
+    if (entry.marker === 'slowed' && !unit.activated && risk.attackers === 0) cancelBonus += 1;
+  }
 
   return optionId.startsWith('cancel:')
     ? danger + cancelBonus

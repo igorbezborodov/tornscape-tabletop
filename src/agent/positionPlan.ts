@@ -6,7 +6,7 @@ import { flightLevel } from '../lib/abilities';
 import { agilityDiceAllowed, effectiveMovement } from '../lib/stateMarkers';
 import { canSeeInState, crystalCarryLimit, takeItemCandidates, MAX_TURNS, type GameState } from '../store/gameStore';
 import type { HexCoord, PlayerId, Unit } from '../types/game';
-import { burnRisk, crossesFlame, exchangeValue, swampPoisonChance, initiativeChance, leaderDanger, positionRisk } from './tactics';
+import { fireCost, crossesFlame, exchangeValue, swampPoisonChance, initiativeChance, leaderDanger, positionRisk } from './tactics';
 import { replyLaw } from './sequence';
 import { forecast } from './odds';
 import { scoreForecast } from './scoreForecast';
@@ -222,12 +222,19 @@ export function batteryValue(s: GameState, actor: Unit, hex: HexCoord, targets: 
       e.attackTiles.some(a => a.kind === 'meleeAttack'));
     const support = allies.some(u => unitDistance(u, moved, s.hexsonCenters) <= 3 &&
       u.attackTiles.some(a => a.kind === 'meleeAttack'));
+    const costly = actor.faction === 'castilla' && (actor.points >= 35 || guns(actor).some(a => a.range >= 4));
+    let safety = 0;
+    if (costly) {
+      const risk = positionRisk(board, actor.player, moved, hex);
+      safety = (support && shots.length ? 1 : 0) - (support ? 0.6 : 1) *
+        (risk.lethal * 5 + Math.min(3, risk.threat / Math.max(1, actor.hp) * 2));
+    }
     const lane = shots.some(e => e.isLeader || carrying(s, e)) ? 2 : shots.length ? 1 : 0;
     if (actor.faction !== 'priory_of_hope') {
       const exposed = enemies.filter(e => !e.activated && canFire(e, moved)).length;
       const lostShot = !shots.length && enemies.some(e => guns(actor).some(a =>
         a.range >= unitDistance(actor, e, s.hexsonCenters)) && canSeeInState(s, actor, e).visible);
-      return lane + (lane === 2 ? 1 : 0) - (danger && !support ? 3 : 0)
+      return safety + lane + (lane === 2 ? 1 : 0) - (danger && !support ? 3 : 0)
         - Math.min(3, Math.max(0, exposed - 1) * 2) - (lostShot && !pressure && !danger ? 2 : 0)
         + (pressure && (!shots.length || s.turn >= 4) ? 1 : 0);
     }
@@ -237,7 +244,11 @@ export function batteryValue(s: GameState, actor: Unit, hex: HexCoord, targets: 
   for (const gun of allies.filter(u => guns(u).length && unitDistance(u, moved, s.hexsonCenters) <= 3)) {
     if (enemies.some(e => !e.activated && hexDistance(gun.position, e.position) <= 6 &&
         hexDistance(gun.position, hex) + hexDistance(hex, e.position) === hexDistance(gun.position, e.position) &&
-        (gun.activated || !canSeeInState(s, gun, e).visible || canFire(gun, e)))) return 1.5;
+        (gun.activated || !canSeeInState(s, gun, e).visible || canFire(gun, e)))) {
+      if (actor.faction !== 'castilla') return 1.5;
+      const risk = positionRisk(board, actor.player, moved, hex);
+      return (gun.points >= 35 ? 3 : 1.5) * (1 - risk.lethal) - risk.lethal * 2;
+    }
   }
   return pressure && s.turn >= 3 ? 0.7 : 0;
 }
@@ -249,8 +260,10 @@ export function fireExposure(s: GameState, actor: Unit, hex: HexCoord, gain: num
   const profile = movementProfile(boardWith(s, moved), moved);
   const trapped = actor.canStep === false || !reachableAnchors(hex, effectiveMovement(moved, s.terrain.get(hexKey(hex))),
     profile.step, profile.isAnchor, profile.canPass, profile.canStop).some(h => !touches(h));
+  const cost = fireCost(s, actor, hex);
+  const lingering = MAX_TURNS > s.turn && (trapped || actor.stateMarkers.includes('burning'));
   const protectedUnit = actor.abilities?.some(a => /ЗАЩИТА ОТ ОГНЯ/i.test(a.name));
-  return -(1 + burnRisk(actor, MAX_TURNS - s.turn) + (actor.hp <= 2 ? 3 : 0) + (trapped && s.turn < MAX_TURNS ? 2 : 0)) *
+  return -(1 + cost + (actor.hp <= 2 ? 3 : 0) + (lingering ? 2 + cost : 0)) *
     (protectedUnit ? 0.6 : 1) * (gain > 0 ? 0.35 : 1);
 }
 
@@ -819,6 +832,77 @@ export function protectGaliath(s: GameState, actor: Unit, hex: HexCoord) {
   return Math.min(6, (before - after) * 1.4) * (1 - 0.7 * risk.lethal);
 }
 
+type Duty = { kind: 'capture' | 'escort' | 'intercept'; target: HexCoord };
+
+// После передачи или гибели носителя назначения пересчитываются по состоянию поля.
+export function prisonerDuties(s: GameState, player: PlayerId) {
+  const duties = new Map<string, Duty>();
+  if (!prisonerScenario(s)) return duties;
+  const pool = s.units.filter(u => u.player === player && live(u) && !u.isLeader &&
+    !u.activated && !carrying(s, u) && u.canStep !== false);
+  const assign = (kind: Duty['kind'], target: HexCoord) => {
+    const fit = (u: Unit) => {
+      const gap = hexDistance(u.position, target);
+      const gun = u.attackTiles.some(a => a.kind === 'rangedAttack' && !a.reaction && a.range >= 3);
+      return gap / Math.max(1, u.movement) + (gun && kind !== 'intercept' ? 1 : 0) +
+        (u.hp <= 2 ? 0.6 : 0) + u.points / 150;
+    };
+    const best = pool.filter(u => !duties.has(u.id) && u.attackTiles.some(a =>
+      kind === 'capture' ? a.kind === 'takeItem' : a.kind === 'meleeAttack' ||
+        (kind === 'intercept' && a.kind === 'rangedAttack'))).sort((a,b) => fit(a) - fit(b))[0];
+    if (best) duties.set(best.id, { kind, target });
+  };
+  const markers = s.scenarioMarkers.filter(m => m.kind === 'prisoner');
+  for (const m of markers) {
+    const holder = s.units.find(u => u.id === m.carrierUnitId && live(u));
+    if (holder) assign(holder.player === player ? 'escort' : 'intercept', holder.position);
+  }
+  for (const m of markers) if (!m.carrierUnitId) assign('capture', m.position);
+  return duties;
+}
+
+function dutyValue(s: GameState, actor: Unit, hex: HexCoord, duty: Duty) {
+  const d = hexDistance(hex, duty.target);
+  const gain = hexDistance(actor.position, duty.target) - d;
+  if (duty.kind === 'escort') {
+    const blocks = s.units.some(u => live(u) && u.player !== actor.player &&
+      hexDistance(u.position, duty.target) <= 7 && hexDistance(u.position, hex) < hexDistance(u.position, duty.target));
+    return d === 0 ? -4 : d <= 2 && blocks ? 3 : Math.max(-2, Math.min(2, gain));
+  }
+  return Math.max(-3, Math.min(3, gain)) + (d === 1 ? 2 : 0);
+}
+
+export function flankDanger(s: GameState, leader: Unit) {
+  if (!leader.isLeader || leader.faction !== 'engeln') return 0;
+  const board = boardWith(s, leader);
+  const risk = positionRisk(board, leader.player, leader, leader.position);
+  if (!risk.attackers) return 0;
+  const multi = risk.attackers > 1 ? leaderDanger(board, leader)?.kill ?? 0 : 0;
+  const guards = board.units.filter(u => live(u) && u.player === leader.player && u.id !== leader.id &&
+    unitDistance(u, leader, board.hexsonCenters) <= 3 && u.attackTiles.some(a => a.kind === 'meleeAttack'));
+  const open = board.units.filter(e => live(e) && e.player !== leader.player && !e.activated &&
+    unitDistance(e, leader, board.hexsonCenters) <= e.movement + 2 && !guards.some(g =>
+      hexDistance(g.position, e.position) < hexDistance(leader.position, e.position))).length;
+  return Math.max(multi, risk.lethal) * 7 + Math.min(3, open) * Math.min(1, risk.threat / Math.max(1, leader.hp));
+}
+
+function assaultValue(s: GameState, actor: Unit, hex: HexCoord, trade: number) {
+  if (actor.faction !== 'broomgar_horde' || !actor.attackTiles.some(a => a.kind === 'meleeAttack')) return 0;
+  const moved = { ...actor, position: hex };
+  const foes = s.units.filter(e => live(e) && e.player !== actor.player);
+  const gap = (e: Unit) => unitDistance(moved, e, s.hexsonCenters);
+  const target = foes.sort((a,b) => gap(a) - gap(b))[0];
+  if (!target || gap(target) > 4) return 0;
+  const support = s.units.some(u => live(u) && u.player === actor.player && u.id !== actor.id && !u.activated &&
+    u.attackTiles.some(t => !t.reaction && (t.kind === 'meleeAttack' || t.kind === 'rangedAttack') &&
+      unitDistance(u, target, s.hexsonCenters) <= t.range + (t.timeCost <= 1 && u.canStep !== false ? u.movement : 0)));
+  const risk = positionRisk(s, actor.player, actor, hex);
+  const advance = unitDistance(actor, target, s.hexsonCenters) - gap(target);
+  if (advance <= 0) return 0;
+  if (!support && risk.attackers > 1 && trade <= 0) return -Math.min(4, risk.lethal * 5 + 1);
+  return support ? (1 - risk.lethal) * (gap(target) <= 1 && actor.statuses.includes('rampage') ? 3 : 1.4) : 0;
+}
+
 export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: StrategicPlan, choices: Choice[],
   options: PositionOptions = {}) {
   if (choices.length < 2) return;
@@ -829,6 +913,8 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
   if (actor && !deploying) crystalChoice(s, actor, choices);
   const moving = actor && !deploying && (prompt.payload?.purpose === 'moveDestination' ||
     choices.some(c => c.command.type === 'move'));
+  const duty = moving ? prisonerDuties(s, actor.player).get(actor.id) : undefined;
+  const leaderRisk = moving ? flankDanger(s, actor) : 0;
   const exposure = moving ? galiathExposure(s, actor) : 0;
   const close = moving && options.initiative !== false ? closingExposure(s, actor) : null;
   const forecast = moving && options.enemyPlans !== false && (actor.isLeader || carrying(s, actor) ||
@@ -880,6 +966,11 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         }
         const progress = carrying(s, actor) ? deliveryGain(s, actor, { ...actor, position: { q, r } }) : 0;
         const delivery = abyssDelivery(s, actor, { q, r });
+        if (duty) choice.score += dutyValue(s, actor, { q, r }, duty);
+        choice.score += assaultValue(s, actor, { q, r }, trade);
+        if (actor.isLeader && actor.faction === 'engeln') {
+          choice.score += leaderRisk - flankDanger(s, { ...actor, position: { q, r } });
+        }
         const gain = Math.max(progress, delivery) > 0 ? Math.max(progress, delivery, trade) : trade;
         choice.score += delivery + crystalRoles(s, actor, { q, r }) + protectGaliath(s, actor, { q, r });
         if (actor.isLeader && actor.faction === 'galiath') {
