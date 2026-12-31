@@ -105,7 +105,9 @@ export function openingResearch(state: GameState, unit: Unit, time: number, allo
     return Math.max(0, best * (1 - risk.lethal) - risk.threat * (unit.isLeader ? 1 : 0.45));
   };
   const ready = value(unit.position);
-  if (ready > 0 || !step) return ready;
+  // Без подхода остаётся время для второго действия или отхода.
+  if (ready > 0) return ready + (allowStep ? Math.min(1.5, ready) : 0);
+  if (!step) return 0;
   const route = movementProfile(state, unit);
   const free = (h: HexCoord) => safe(h) && route.canPass(h);
   const anchors = reachableAnchors(unit.position, step, route.step, route.isAnchor, free,

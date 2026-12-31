@@ -518,6 +518,7 @@ assert.equal(probe.score, 0, 'Исследование не захватывае
   assert.ok(openingResearch(board, direct, 1, false)>0);
   assert.equal(openingResearch(board, scout, 1, true), 0);
   assert.ok(researchDeployment(board, scout) > 0);
+  assert.ok(researchDeployment(board, direct) > researchDeployment(board, scout));
   assert.equal(researchDeployment(board, {...scout, position:at(5)}),0);
   assert.equal(researchDeployment(board, {...scout, position:at(0)}),0);
   const weaker = { ...scout, attackTiles: [{ ...tile, pool: { ...tile.pool, attack: 2 } }] };
