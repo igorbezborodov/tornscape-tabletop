@@ -6,7 +6,7 @@ import { flightLevel } from '../lib/abilities';
 import { agilityDiceAllowed, effectiveMovement } from '../lib/stateMarkers';
 import { canSeeInState, crystalCarryLimit, takeItemCandidates, MAX_TURNS, type GameState } from '../store/gameStore';
 import type { HexCoord, PlayerId, Unit } from '../types/game';
-import { fireCost, crossesFlame, exchangeValue, swampPoisonChance, initiativeChance, leaderDanger, positionRisk } from './tactics';
+import { agentMovePath, fireCost, crossesFlame, exchangeValue, swampPoisonChance, initiativeChance, leaderDanger, positionRisk } from './tactics';
 import { replyLaw } from './sequence';
 import { forecast } from './odds';
 import { scoreForecast } from './scoreForecast';
@@ -173,7 +173,8 @@ export function exchangeForecast(s: GameState, actor: Unit, hex: HexCoord) {
   const moved = { ...actor, position: hex };
   const board = boardWith(s, moved);
   const ready = board.units.filter(u => live(u) && u.id !== actor.id && !u.activated);
-  const weighted = actor.faction === 'keld' || actor.faction === 'galiath';
+  const weighted = actor.faction === 'keld' || actor.faction === 'galiath' ||
+    (actor.faction === 'castilla' && actor.points >= 35);
   const replies = ready.filter(u => u.player !== actor.player).map(enemy => {
     const law = replyLaw(board, enemy, moved);
     if (weighted) return { enemy, risk: exchangeValue(actor, law, actor.isLeader ? leaderSwing(s) : 0) };
@@ -255,7 +256,8 @@ export function batteryValue(s: GameState, actor: Unit, hex: HexCoord, targets: 
 
 export function fireExposure(s: GameState, actor: Unit, hex: HexCoord, gain: number) {
   const touches = (pos: HexCoord) => crossesFlame(s, actor, pos);
-  if (!touches(hex)) return 0;
+  if (!touches(hex) || flightLevel(actor) > 0 || actor.damageImmunities?.includes('fire') ||
+      (s.activation?.unitId === actor.id && s.activation.hazardsTriggered?.includes('flame'))) return 0;
   const moved = { ...actor, position: hex };
   const profile = movementProfile(boardWith(s, moved), moved);
   const trapped = actor.canStep === false || !reachableAnchors(hex, effectiveMovement(moved, s.terrain.get(hexKey(hex))),
@@ -264,7 +266,13 @@ export function fireExposure(s: GameState, actor: Unit, hex: HexCoord, gain: num
   const lingering = MAX_TURNS > s.turn && (trapped || actor.stateMarkers.includes('burning'));
   const protectedUnit = actor.abilities?.some(a => /ЗАЩИТА ОТ ОГНЯ/i.test(a.name));
   return -(1 + cost + (actor.hp <= 2 ? 3 : 0) + (lingering ? 2 + cost : 0)) *
-    (protectedUnit ? 0.6 : 1) * (gain > 0 ? 0.35 : 1);
+    (protectedUnit ? 0.6 : 1) * fireDiscount(actor, gain);
+}
+
+// Даже на последнем ходу остаётся немедленная атака местности.
+function fireDiscount(actor: Unit, trade: number) {
+  const cap = actor.hp <= 2 || actor.isLeader ? 0.35 : 0.65;
+  return 1 - Math.min(cap, Math.max(0, trade) / 8);
 }
 
 // Сравниваем позиции внутри одного решения. Поддержка должна доставать
@@ -855,7 +863,12 @@ export function prisonerDuties(s: GameState, player: PlayerId) {
   const markers = s.scenarioMarkers.filter(m => m.kind === 'prisoner');
   for (const m of markers) {
     const holder = s.units.find(u => u.id === m.carrierUnitId && live(u));
-    if (holder) assign(holder.player === player ? 'escort' : 'intercept', holder.position);
+    if (!holder) continue;
+    if (holder.player !== player) assign('intercept', holder.position);
+    else if (s.units.some(e => e.player !== player && live(e) && !e.activated &&
+      forecast(replyLaw(s, e, holder), holder.hp).dealt > 0)) {
+      assign('escort', holder.position);
+    }
   }
   for (const m of markers) if (!m.carrierUnitId) assign('capture', m.position);
   return duties;
@@ -872,6 +885,31 @@ function dutyValue(s: GameState, actor: Unit, hex: HexCoord, duty: Duty) {
   return Math.max(-3, Math.min(3, gain)) + (d === 1 ? 2 : 0);
 }
 
+// Прикрывающий занимает одну из кратчайших линий подхода к лидеру.
+function shields(guard: HexCoord, leader: HexCoord, enemy: HexCoord) {
+  const d = hexDistance(guard, leader);
+  return d > 0 && d <= 2 && d + hexDistance(guard, enemy) === hexDistance(leader, enemy);
+}
+
+export function flankScreen(s: GameState, actor: Unit) {
+  if (actor.faction !== 'engeln' || actor.isLeader || carrying(s, actor)) return null;
+  const leader = s.units.find(u => live(u) && u.isLeader && u.player === actor.player);
+  if (!leader) return null;
+  const guards = s.units.filter(u => live(u) && u.player === actor.player && !u.isLeader &&
+    !carrying(s, u) && u.attackTiles.some(a => a.kind === 'meleeAttack' && !a.reaction));
+  const guard = guards.filter(u => !u.activated && u.canStep !== false &&
+    unitDistance(u, leader, s.hexsonCenters) <= u.movement + 2);
+  const cost = (u: Unit) => unitDistance(u, leader, s.hexsonCenters) + u.points / 30 + (u.hp <= 2 ? 3 : 0);
+  if (guard.sort((a,b) => cost(a) - cost(b))[0]?.id !== actor.id) return null;
+  const threats = s.units.filter(e => live(e) && e.player !== actor.player && !e.activated &&
+    e.attackTiles.some(a => a.kind === 'meleeAttack' && !a.reaction) &&
+    !guards.some(g => g.id !== actor.id && shields(g.position, leader.position, e.position)) &&
+    forecast(replyLaw(s, e, leader), leader.hp).dealt > 0);
+  if (!threats.length) return null;
+  return (hex: HexCoord) => threats.some(e => shields(hex, leader.position, e.position))
+    ? 3 * (1 - positionRisk(s, actor.player, actor, hex).lethal) : 0;
+}
+
 export function flankDanger(s: GameState, leader: Unit) {
   if (!leader.isLeader || leader.faction !== 'engeln') return 0;
   const board = boardWith(s, leader);
@@ -882,7 +920,7 @@ export function flankDanger(s: GameState, leader: Unit) {
     unitDistance(u, leader, board.hexsonCenters) <= 3 && u.attackTiles.some(a => a.kind === 'meleeAttack'));
   const open = board.units.filter(e => live(e) && e.player !== leader.player && !e.activated &&
     unitDistance(e, leader, board.hexsonCenters) <= e.movement + 2 && !guards.some(g =>
-      hexDistance(g.position, e.position) < hexDistance(leader.position, e.position))).length;
+      shields(g.position, leader.position, e.position))).length;
   return Math.max(multi, risk.lethal) * 7 + Math.min(3, open) * Math.min(1, risk.threat / Math.max(1, leader.hp));
 }
 
@@ -914,12 +952,20 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
   const moving = actor && !deploying && (prompt.payload?.purpose === 'moveDestination' ||
     choices.some(c => c.command.type === 'move'));
   const duty = moving ? prisonerDuties(s, actor.player).get(actor.id) : undefined;
+  const coverLeader = moving ? flankScreen(s, actor) : null;
   const leaderRisk = moving ? flankDanger(s, actor) : 0;
+  const fireMap = moving && options.fire !== false && !options.legacy &&
+    !s.activation?.hazardsTriggered?.includes('flame') && flightLevel(actor) === 0 &&
+    !actor.damageImmunities?.includes('fire') && [...s.terrain.values()].some(t => t.type === 'flame');
   const exposure = moving ? galiathExposure(s, actor) : 0;
   const close = moving && options.initiative !== false ? closingExposure(s, actor) : null;
   const forecast = moving && options.enemyPlans !== false && (actor.isLeader || carrying(s, actor) ||
     plan.current.objectiveHexes.some(h => hexDistance(h, actor.position) <= 4))
     ? enemyReplies(s, actor, plan.current.objectiveHexes, options.alternatives !== false) : null;
+  // Проверяем размен до отбора трёх лучших маршрутов. Если уже под
+  // ударом, учитываем только дополнительную опасность наступления.
+  const baseline = moving && actor.faction === 'castilla' && actor.points >= 35 &&
+    options.exchange !== false ? exchangeForecast(s, actor, actor.position) : null;
   const sorted = choices.slice().sort((a, b) => b.score - a.score);
   const top = sorted[0]!.score;
   const branches: { choice: Choice; hex: HexCoord; gain: number }[] = [];
@@ -967,9 +1013,11 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         const progress = carrying(s, actor) ? deliveryGain(s, actor, { ...actor, position: { q, r } }) : 0;
         const delivery = abyssDelivery(s, actor, { q, r });
         if (duty) choice.score += dutyValue(s, actor, { q, r }, duty);
+        else if (coverLeader) choice.score += coverLeader({ q, r });
         choice.score += assaultValue(s, actor, { q, r }, trade);
         if (actor.isLeader && actor.faction === 'engeln') {
-          choice.score += leaderRisk - flankDanger(s, { ...actor, position: { q, r } });
+          const relief = leaderRisk - flankDanger(s, { ...actor, position: { q, r } });
+          choice.score += relief * (relief > 0 && leaderRisk >= 3 && trade >= 0 ? 1.6 : 1);
         }
         const gain = Math.max(progress, delivery) > 0 ? Math.max(progress, delivery, trade) : trade;
         choice.score += delivery + crystalRoles(s, actor, { q, r }) + protectGaliath(s, actor, { q, r });
@@ -995,8 +1043,23 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         if (options.formation !== false) choice.score += formationValue(s, actor, { q, r }, gain, options);
         if (!options.legacy) {
           if (options.battery !== false) choice.score += batteryValue(s, actor, { q, r }, plan.current.objectiveHexes);
-          if (options.fire !== false) choice.score += fireExposure(s, actor, { q, r }, gain);
-          if (options.exchange !== false) branches.push({ choice, hex: { q, r }, gain });
+          if (fireMap) {
+            const to = { q, r };
+            const route = cmd.type === 'move' ? cmd.path : agentMovePath(s, to);
+            const landing = crossesFlame(s, actor, to);
+            if (landing || route?.slice(1, -1).some(h => crossesFlame(s, actor, h))) {
+              const payoff = late || guard || (richard(actor) && options.holdPoints !== false)
+                ? trade : objectiveTrade(s, actor, to);
+              // Стоимость горения уже входит в выбор пути. На проходе
+              // добавляем только риск немедленного урона.
+              choice.score += landing ? fireExposure(s, actor, to, payoff)
+                : -(actor.hp <= 2 ? 4 : 1.5) * fireDiscount(actor, payoff);
+            }
+          }
+          if (baseline !== null) {
+            const delta = exchangeForecast(s, actor, { q, r }) - baseline;
+            choice.score += delta * (delta < 0 && gain > 0 ? 0.4 : 1);
+          } else if (options.exchange !== false) branches.push({ choice, hex: { q, r }, gain });
         }
         if (guard && trade < 0 && !actor.isLeader) choice.score += Math.max(-4, trade * 0.6);
         if (close) choice.score += close({ q, r }) * (trade > 0 ? 0.4 : 1);

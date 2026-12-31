@@ -1031,6 +1031,12 @@ const boilerNeedScore = (
       value += 0.8;
     }
     if (incoming > 0) value += 0.8;
+    // Суп заменяет Голод на Разгул. Не отдаём бонус близкой атаки
+    // ради лёгкой раны, но используем защиту при угрозе добивания.
+    if (unit.statuses.includes('hunger') && meleeFocused && missing > 0) {
+      if (incoming >= unit.hp || unit.hp <= 2) value += 2;
+      else if (nearest <= 1 && missing === 1) value -= 2;
+    }
     if (unit.statuses.includes('rampage') && missing === 0) value -= 3;
     // При Голоде обмен на Разгул оправдан только как лечение или защита.
     if (
@@ -2671,7 +2677,7 @@ const rampageKeepValue = (
   const nearest = nearestEnemyDistance(state, player, unit.position);
   const wantsRun =
     (unit.attackTiles ?? []).some(tile => tile.kind === 'run') &&
-    nearest > (unit.runMovement ?? unit.movement * 2);
+    nearest > unit.movement + 1 && nearest <= (unit.runMovement ?? unit.movement * 2) + 1;
   if (wantsRun) keep -= 0.35;
   return keep;
 };
@@ -2709,6 +2715,8 @@ const scoreRampageChoice = (
   // выгодно сохранить Разгул и потратить его на худший вариант.
   if (entries.length > 1) {
     if (danger < worst - 0.01) {
+      // При отмене первого маркера исчезает возможность отменить следующий.
+      if (unit.faction === 'broomgar_horde') return optionId.startsWith('cancel:') ? 0 : 1;
       keep += 0.9 + Math.min(1.5, (worst - danger) * 0.25);
     } else {
       cancelBonus += 0.5;

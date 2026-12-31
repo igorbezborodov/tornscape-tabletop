@@ -240,6 +240,16 @@ if (
   );
 }
 
+makeRampageState([
+  { id: 'poison-first', marker: 'poisoned' },
+  { id: 'burn-later', marker: 'burning' },
+], 2);
+result = choosePrompt();
+if (result.decision.command.type !== 'promptOption' ||
+    !result.decision.command.optionId.startsWith('keep:')) {
+  throw new Error('Разгул должен остаться для более опасного Горения');
+}
+
 makeRampageState([{ id: 'slow-1', marker: 'slowed' }], 10);
 result = choosePrompt();
 if (

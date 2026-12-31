@@ -61,6 +61,9 @@ export function conversionPriority(state: GameState, player: PlayerId, card: God
   const emergency = card.slug === 'denial' && state.godStack.length > 0 ||
     protective.has(card.slug) && !!state.activation && state.activation.owner === foe;
   if (emergency) return priority;
+  // Запас нужен для следующего окна защиты. В конце партии он ценен
+  // только при потере сценарных очков или наличии лучшей карты.
+  if (stock === spend && priority < 9 && state.turn < MAX_TURNS) return 0;
   const active = ready.filter(u => u.player === player);
   const cost = godCardDomainCost(card);
   let reserve = 0, combination = 0;
@@ -86,7 +89,7 @@ export function conversionPriority(state: GameState, player: PlayerId, card: God
     }
   }
   const penalty = loss * (state.turn === MAX_TURNS ? 5 : state.turn >= MAX_TURNS - 1 ? 3 : 1);
-  return priority + combination - penalty - reserve - (stock === spend && priority < 9 ? 2 : 0);
+  return priority + combination - penalty - reserve - Math.max(0, spend - 1) - (stock === spend && priority < 9 ? 2 : 0);
 }
 
 export function faithReserve(state: GameState, player: PlayerId, card: GodCardInput) {

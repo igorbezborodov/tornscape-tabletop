@@ -5,7 +5,7 @@ import { defenseArcFor } from '../src/lib/technique';
 import { createHeuristicPolicy, researchPosition } from '../src/agent/policy/heuristic';
 import { stableBattleOrder } from '../src/lib/battleOrder';
 import { turningPoints } from '../scripts/battleTurningPoints';
-import { prisonerDuties, flankDanger, commandValue, leaderSwing, swampRisk, crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { flankScreen, prisonerDuties, flankDanger, commandValue, leaderSwing, swampRisk, crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { conversionPriority, cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -633,6 +633,25 @@ assert.equal(probe.score, 0, 'Исследование не захватывае
   scene.crystals = { player1: 1, player2: 0 };
   const value = () => conversionPriority(scene, 'player1', card, 1, 6);
   const scarce = value();
+  assert.equal(scarce, 0, 'Обычная карта не расходует последний Эфир до конца партии');
+  assert.ok(conversionPriority({ ...scene, activation: { ...scene.activation!, owner: 'player2' } },
+    'player1', shield, 1, 7) > 0, 'Срочная защита доступна и без резерва');
+  const safe = { ...scene, units: scene.units.map(u => u.player === 'player2' ? { ...u, activated: true } : u) };
+  assert.ok(![...prisonerDuties(safe, 'player1').values()].some(d => d.kind === 'escort'));
+  const leader = { ...chief, faction: 'engeln', id: 'commander' };
+  const helper = { ...guard, faction: 'engeln', hp: 6, position: at(7, 1) };
+  const rival = { ...enemy, attackTiles: [sword], position: at(9), movement: 3, timeMarkers: 3 };
+  const defense = field(helper, leader, rival);
+  const cover = flankScreen(defense, helper);
+  assert.ok(cover && cover(at(8)) > cover(at(6)));
+  assert.equal(flankScreen(field(helper, leader, { ...rival, activated: true }), helper), null);
+  assert.ok(flankDanger(defense, leader) > flankDanger(defense, { ...leader, position: at(1) }));
+  assert.equal(fireExposure(flameBoard, { ...artifactRunner, damageImmunities: ['fire'] }, at(6), 0), 0);
+  assert.equal(fireExposure(flameBoard, artifactRunner, at(6), 0), fireExposure(flameBoard, artifactRunner, at(6), -1));
+  assert.ok(fireExposure(flameBoard, artifactRunner, at(6), 1) < fireExposure(flameBoard, artifactRunner, at(6), 5));
+  const veteran = { ...undefended, faction: 'castilla', points: 90 };
+  assert.ok(exchangeForecast(exposedBoard, veteran, at(6)) <= exchangeForecast(exposedBoard,
+    { ...veteran, points: 35 }, at(6)));
   scene.crystals.player1 = 2;
   assert.ok(value() > scarce, 'Вера на две карты не расходуется дважды');
   scene.crystals.player1 = 3;
