@@ -1,3 +1,6 @@
+import assert from 'node:assert/strict';
+import { foodBenefit, preserveHunger } from '../src/agent/skillUse';
+import { greatFeastValue } from '../src/agent/policy/heuristic';
 /**
  * Бот должен осознанно работать с Разгулом/Голодом и брумгарскими картами,
  * а не выбирать варианты сид-рандомом.
@@ -145,6 +148,31 @@ const choosePrompt = (seed = 7) => {
   if (!decision) throw new Error('Бот не выбрал команду');
   return { state, prompt, commands, decision };
 };
+
+{
+  const hungry: Unit = { ...source, deployed: true, reserve: false, activated: false,
+    statuses: ['hunger'], stateMarkers: [], attackTiles: [meleeTile], position: { q: 7, r: 0 },
+    timeMarkers: 2, hp: 9, maxHp: 10, movement: 3, canStep: true };
+  const foe = { ...enemyA, deployed: true, reserve: false, position: { q: 8, r: 0 } };
+  const scene = { ...base, terrain: new Map(), units: [hungry, foe], activation: null };
+  assert.ok(preserveHunger(scene, hungry));
+  assert.ok(foodBenefit(scene, [hungry]) < 0);
+  assert.ok(foodBenefit(scene, [{ ...hungry, hp: 2 }]) > 0);
+  assert.ok(foodBenefit(scene, [{ ...hungry, activated: true }]) > 0);
+  assert.equal(foodBenefit(scene, [{ ...hungry, statuses: ['rampage'] }]), 0);
+  assert.ok(greatFeastValue(scene, { ...hungry, statuses: ['rampage'], stateMarkers: ['burning'] }) > 0);
+  assert.equal(recommendedConsumable({ ...hungry, equipment: [{ slug: 'food_supplies' }] },
+    { threatened: true, preserveHunger: true }), null);
+  const woundedChief = { ...hungry, isLeader: true, hp: 7 };
+  const attacker = { ...foe, activated: false, attackTiles: [{ ...meleeTile, damage: 4 }] };
+  const siege = { ...scene, units: [woundedChief, attacker] };
+  assert.equal(preserveHunger(siege, woundedChief), false, 'Под ударом лидеру нужно лечение');
+  assert.ok(foodBenefit(siege, [woundedChief]) > 0);
+  const approach = { ...scene, units: [hungry, { ...foe, position: { q: 10, r: 0 } }] };
+  assert.ok(preserveHunger(approach, hungry), 'Шаг и удар');
+  assert.equal(preserveHunger(approach, { ...hungry, canStep: false }), false);
+  assert.equal(preserveHunger(approach, { ...hungry, activated: true }), false);
+}
 
 /** 1. «Запасы Пищи» не тратятся повторно при активном Разгуле. */
 const supplies = {

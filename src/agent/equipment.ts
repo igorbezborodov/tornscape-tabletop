@@ -198,6 +198,7 @@ export type ConsumableTag = NonNullable<EquipmentProfile['consumable']>;
 
 /** Ситуация, в которой бот решает, стоит ли применять расходник. */
 export type ConsumableContext = {
+  preserveHunger?: boolean;
   /** Бот собирается использовать Бег в этой Активации. */
   wantsRun?: boolean;
   /** Миниатюре нужно сократить дистанцию до врага или цели. */
@@ -278,14 +279,14 @@ export const recommendedConsumable = (
       score = 50;
     } else if (tag === 'defensive') {
       if (item.slug === 'food_supplies') {
-        if (unit.statuses?.includes('rampage')) continue;
+        if (context.preserveHunger || unit.statuses?.includes('rampage')) continue;
         // Разгул запрещает Бег: не включаем его в план перед Рывком/Бегом.
         if (context.wantsRun && unit.hp > 2) continue;
         // При Голоде обмен оправдан, если миниатюра рискует погибнуть или
         // не полагается на ближний бой. Иначе +1 атака/движение ценнее.
         if (
           unit.statuses?.includes('hunger') &&
-          !threatened &&
+          unit.hp > 2 && !threatened &&
           (context.meleeFocused || unit.hp > Math.ceil(unit.maxHp / 2))
         ) {
           continue;

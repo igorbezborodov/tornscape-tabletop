@@ -5,7 +5,7 @@ import { factionTactics } from '../factionTactics';
 import { linkedPlan, linkedPosition, linkedPriority } from '../linkedPlan';
 import { rearSupport, supportFogRisk, supportPosition, supportPriority } from '../support';
 import { foodAction } from '../../lib/foodActions';
-import { foodBenefit, foodScore, leapScore, summonScore } from '../skillUse';
+import { foodBenefit, foodScore, preserveHunger, leapScore, summonScore } from '../skillUse';
 import { forestCover, forestObjective, forestFighter, regroup, isAent } from '../forest';
 import { ambushReactionReserve, ambushPlan, ambushFollowUp, forestPositionBonus } from '../ambush';
 import { ambushReaction, thornValue } from '../reactionChoice';
@@ -1021,9 +1021,6 @@ const boilerNeedScore = (
   const enemies = enemiesOf(state, player);
   const nearest = nearestEnemyDistance(state, player, unit.position);
   const incoming = threatAt(state, player, unit, unit.position);
-  const meleeFocused =
-    (unit.attackTiles ?? []).some(tile => tile.kind === 'meleeAttack') &&
-    !(unit.attackTiles ?? []).some(tile => tile.kind === 'rangedAttack');
   if (kind === 'soup') {
     let value = 0;
     if (missing > 0) value += 1.4 + Math.min(2, missing) * 0.8;
@@ -1031,22 +1028,9 @@ const boilerNeedScore = (
       value += 0.8;
     }
     if (incoming > 0) value += 0.8;
-    // Суп заменяет Голод на Разгул. Не отдаём бонус близкой атаки
-    // ради лёгкой раны, но используем защиту при угрозе добивания.
-    if (unit.statuses.includes('hunger') && meleeFocused && missing > 0) {
-      if (incoming >= unit.hp || unit.hp <= 2) value += 2;
-      else if (nearest <= 1 && missing === 1) value -= 2;
-    }
     if (unit.statuses.includes('rampage') && missing === 0) value -= 3;
-    // При Голоде обмен на Разгул оправдан только как лечение или защита.
-    if (
-      unit.statuses.includes('hunger') &&
-      meleeFocused &&
-      missing === 0 &&
-      incoming === 0
-    ) {
-      value -= 1;
-    }
+    // Руна супа дополнительно снимает состояния.
+    if (unit.stateMarkers.length) value += 0.6;
     return value;
   }
   if (kind === 'fish') {
@@ -1259,7 +1243,11 @@ const scoreBoilerAction = (
   ) {
     return null;
   }
-  const need = boilerNeedScore(state, player, unit, kind);
+  // Подобрать котёл можно заранее. Опустошение любого котла даёт
+  // Разгул, поэтому перед доступной атакой откладываем именно применение.
+  if (preserveHunger(state, unit)) return -5;
+  const healing = unit.statuses.includes('rampage') ? 0 : Math.min(2, unit.maxHp - unit.hp);
+  const need = Math.max(boilerNeedScore(state, player, unit, kind), unit.hp <= 2 ? healing * 2 : 0);
   return need > 0 ? 3 + need * 1.5 : -1;
 };
 
@@ -1572,6 +1560,11 @@ const scoreSpecialAction = (
   );
   const inRange = (other: Unit): boolean =>
     unitDistance(unit, other, state.hexsonCenters) <= Math.max(1, tile.range);
+  if (tile.ethermation?.card === 'great_feast') {
+    const values = specialActionTargets(state, unit, tile).map(u => greatFeastValue(state, u))
+      .sort((a, b) => b - a).slice(0, tile.ethermation.targets ?? 1);
+    return values.some(v => v > 0) ? values.reduce((n, v) => n + Math.max(0, v), 0) : -4;
+  }
   if (category === 'airdrop') {
     return unit.airborne ? scoreAirdropAction(state, player, unit) : -4;
   }
@@ -1799,6 +1792,7 @@ const scoreAction = (
     return 1;
   }
   if (tile.kind === 'equipment') {
+    if (tile.id === 'equip:food_supplies' && preserveHunger(state, unit)) return -5;
     return 1 + equipmentActionScore(unit, tile.id);
   }
   return 1;
@@ -2367,6 +2361,11 @@ const scoreSpecialChoice = (
     return 2 + enemyCount * 2 - allyCount * 1.5;
   }
   const unit = unitById(state, String(payload.unitId ?? ''));
+  if (stage === 'etherFeastNext' || (unit && category === 'ethermation' &&
+      tileFor(state, unit, String(payload.actionId))?.ethermation?.card === 'great_feast')) {
+    const target = unitById(state, optionId);
+    return target ? greatFeastValue(state, target) : -5;
+  }
   if (category === 'itemPlacement') {
     const [q, r] = optionId.split(',').map(Number);
     if (!unit || !Number.isFinite(q) || !Number.isFinite(r)) return 1;
@@ -2638,6 +2637,12 @@ const markerDangerFor = (
   return danger;
 };
 
+// Великий Пир снимает первый уже имеющийся маркер даже при активном Разгуле.
+export function greatFeastValue(state: GameState, target: Unit) {
+  const marker = target.stateMarkers[0];
+  return foodBenefit(state, [target]) + (marker ? markerDangerFor(state, target, marker) * 1.5 : 0);
+}
+
 const hasMarkerCleanse = (unit: Unit, marker: StateMarker): boolean => {
   const items = (unit.equipment ?? [])
     .filter(item => !item.discarded)
@@ -2833,21 +2838,18 @@ const brugmarCardPlayScore = (
   const zurbags = allies.filter(hasZurbagKeyword);
   if (slug === 'feast_of_zurbags') {
     if (zurbags.length === 0) return -2;
-    const useful = zurbags.filter(
-      unit => !unit.statuses.includes('rampage') || unit.hp < unit.maxHp,
-    );
-    if (useful.length === 0) return -2;
-    const wounded = useful.filter(unit => unit.hp < unit.maxHp).length;
-    return 2 + useful.length * 0.6 + wounded * 0.5;
+    const benefit = foodBenefit(state, zurbags);
+    return benefit > 0 ? 2 + benefit * 0.4 : -2;
   }
   if (slug === 'feast') {
     const targets = brugmars.filter(
-      unit => !unit.statuses.includes('rampage'),
+      unit => !unit.statuses.includes('rampage') &&
+        (!preserveHunger(state, unit) || unit.stateMarkers.includes('stunned')),
     );
     if (targets.length === 0) return -2;
     const best = Math.max(
       ...targets.map(unit => {
-        const missing = Math.max(1, unit.maxHp - unit.hp);
+        const missing = Math.min(2, unit.maxHp - unit.hp);
         return (
           missing * 0.35 +
           unit.stateMarkers.length * 0.35 +
@@ -3122,8 +3124,8 @@ const scoreGodCardTarget = (
     );
     return (
       2 +
-      missing * 0.4 +
-      markerRisk * 0.35 +
+      Math.min(2, missing) * 0.4 +
+      markerRisk * 0.35 - (preserveHunger(state, target) ? 3 : 0) +
       (target.isLeader ? 0.5 : 0)
     );
   }
@@ -3706,7 +3708,7 @@ const scoreCommandBase = (
         const owner = unitById(state, state.pendingAbilityChoice.unitId);
         if (!owner || !state.pendingAbilityChoice.options.some(o => o.id === command.optionId)) return -100;
         const ids = JSON.parse(command.optionId) as string[];
-        return foodBenefit(state, owner, state.units.filter(u => ids.includes(u.id)));
+        return foodBenefit(state, state.units.filter(u => ids.includes(u.id)));
       }
       if (prompt.kind === 'abilityChoice' && state.pendingAbilityChoice?.id === 'thornTarget') {
         const target = unitById(state, command.optionId);

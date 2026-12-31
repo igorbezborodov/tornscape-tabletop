@@ -27,6 +27,7 @@ import { recommendedPhaseEquipment } from './phaseEquipment';
 import { hasKeyword } from '../lib/abilities';
 import { hexDistance } from '../lib/hex';
 import { unitDistance } from '../lib/footprint';
+import { foodBenefit, preserveHunger } from './skillUse';
 import { conversionPriority, faithReserve } from './cardPlan';
 import { supportCardValue, threatAt } from './tactics';
 import type { AgentPriors } from '../lib/agentPriors';
@@ -195,6 +196,7 @@ export class AgentRunner {
         )
       : Number.POSITIVE_INFINITY;
     const context: ConsumableContext = {
+      preserveHunger: unit.equipment?.some(e => e.slug === 'food_supplies' && !e.discarded) && preserveHunger(state, unit),
       wantsRun:
         canMove && !unit.statuses.includes('rampage') &&
         Math.min(nearestEnemy, nearestObjective) > unit.movement &&
@@ -572,7 +574,7 @@ export class AgentRunner {
     const brugmars = allies.filter(unit => hasKeyword(unit, 'БРУМГАР'));
     const zurbags = allies.filter(unit => hasKeyword(unit, 'ЗУРБАГ'));
     const usefulZurbags = zurbags.filter(
-      unit => !unit.statuses.includes('rampage') || unit.hp < unit.maxHp,
+      unit => !unit.statuses.includes('rampage') && !preserveHunger(state, unit),
     );
     const hungryBrugmars = brugmars.filter(unit =>
       unit.statuses.includes('hunger'),
@@ -614,13 +616,14 @@ export class AgentRunner {
           return hasWoundedAlly;
         }
         if (card.slug === 'feast_of_zurbags') {
-          return usefulZurbags.length >= 2;
+          return usefulZurbags.length >= 2 && foodBenefit(state, zurbags) > 0;
         }
         if (card.slug === 'feast') {
           return brugmars.some(
             unit =>
               !unit.statuses.includes('rampage') &&
-              (unit.hp < unit.maxHp || unit.stateMarkers.length > 0),
+              (unit.hp < unit.maxHp || unit.stateMarkers.length > 0) &&
+              (!preserveHunger(state, unit) || unit.stateMarkers.includes('stunned')),
           );
         }
         if (card.slug === 'belly_emptying') {
@@ -736,6 +739,10 @@ export class AgentRunner {
       ) {
         continue;
       }
+      if (card.slug === 'feast_of_zurbags' &&
+          foodBenefit(state, allies.filter(u => hasKeyword(u, 'ЗУРБАГ'))) <= 0) continue;
+      if (card.slug === 'feast' && !allies.some(u => hasKeyword(u, 'БРУМГАР') &&
+          !u.statuses.includes('rampage') && !preserveHunger(state, u))) continue;
       const status = state.godCardStatus(card.slug);
       if (
         status.allowed ||
