@@ -38,7 +38,6 @@ useAgentConfigStore.getState().resetControllers();
 useAgentConfigStore.getState().setBot('player2', true, 42);
 useAgentConfigStore.getState().setDifficulty('player2', 'hard');
 useAgentConfigStore.getState().setProfile('player2', 'objective');
-useAgentConfigStore.getState().setRosterMode('player2', 'auto');
 
 if (saveGameNow() === null || !memory.has(GAME_SAVE_KEY)) {
   throw new Error('Партия не сохранилась');
@@ -61,8 +60,12 @@ if (restored.kind !== 'bot') {
 if (restored.seed !== 42 || restored.difficulty !== 'hard' || restored.profile !== 'objective') {
   throw new Error(`Настройки бота не восстановились: ${JSON.stringify(restored)}`);
 }
-if (useAgentConfigStore.getState().rosterModes.player2 !== 'auto') {
-  throw new Error('Режим сборки ростера бота не восстановился');
+if ('rosterModes' in raw.agent) throw new Error('Сохранён устаревший режим автосборки');
+raw.agent.rosterModes = { player1: 'fill', player2: 'auto' };
+memory.set(GAME_SAVE_KEY, JSON.stringify(raw));
+const legacy = loadGameSave();
+if (legacy?.agent?.controllers.player2.kind !== 'bot' || 'rosterModes' in legacy.agent) {
+  throw new Error('Старое сохранение должно восстановить только настройки игроков');
 }
 
 // Старое сохранение без блока agent: бот определяется по журналу решений.

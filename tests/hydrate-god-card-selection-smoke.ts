@@ -67,7 +67,6 @@ const snapshot = {
 
 useAgentConfigStore.setState({
   controllers: { player1: { kind: 'human' }, player2: { kind: 'bot' } },
-  rosterModes: { player1: 'manual', player2: 'manual' },
 });
 useGameStore.getState().hydrateGame(snapshot as never);
 let after = useGameStore.getState();

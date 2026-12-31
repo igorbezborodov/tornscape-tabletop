@@ -56,11 +56,8 @@ import {
   type RosterUnitOption,
 } from '../lib/rosterRules';
 import { useGameStore } from '../store/gameStore';
-import {
-  useAgentConfigStore,
-  type RosterMode,
-} from '../agent/configStore';
-import { autoBuildRoster, type AutoRosterCatalog } from '../lib/autoRoster';
+import { useAgentConfigStore } from '../agent/configStore';
+import { autoBuildRoster, type AutoRosterCatalog, type AutoRosterMode } from '../lib/autoRoster';
 import { importOfficialRoster } from '../lib/rosterImport';
 import { SCENARIO_LIST, scenarioById, type ScenarioId } from '../lib/scenarios';
 import type { HazardTerrainChoice } from '../lib/setup';
@@ -233,9 +230,6 @@ const ArmyBuilder = ({
   const setSeed = useAgentConfigStore(state => state.setSeed);
   const setDifficulty = useAgentConfigStore(state => state.setDifficulty);
   const setProfile = useAgentConfigStore(state => state.setProfile);
-  const rosterModes = useAgentConfigStore(state => state.rosterModes);
-  const setRosterMode = useAgentConfigStore(state => state.setRosterMode);
-  const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [autoLoading, setAutoLoading] = useState(false);
   const [autoReport, setAutoReport] = useState<{
@@ -627,9 +621,9 @@ const ArmyBuilder = ({
   }, [availableUnits, availableCompanions]);
 
   const canStart = singlePlayer
-    ? rosterReadyForStart(rosters[singlePlayer], rosterModes[singlePlayer])
-    : rosterReadyForStart(rosters.player1, rosterModes.player1) &&
-      rosterReadyForStart(rosters.player2, rosterModes.player2);
+    ? rosterReadyForStart(rosters[singlePlayer])
+    : rosterReadyForStart(rosters.player1) &&
+      rosterReadyForStart(rosters.player2);
 
   const rosterPoints = selectionPoints(selection);
   const problems = selectionProblems(selection);
@@ -774,17 +768,17 @@ const ArmyBuilder = ({
     if (fieldEntry) setHazardField(fieldEntry.id);
   };
 
-  const rosterPreferences = (player: PlayerId, mode: RosterMode, history = recentAutoHeroes) => {
+  const rosterPreferences = (player: PlayerId, mode: AutoRosterMode) => {
     const controller = controllers[player];
     const preferences = controller.kind === 'bot'
       ? { profile: controller.profile, seed: controller.seed }
       : {};
     return mode === 'auto'
-      ? { ...preferences, seed: preferences.seed ?? 1, recentHeroSlugs: history }
+      ? { ...preferences, seed: preferences.seed ?? 1, recentHeroSlugs: recentAutoHeroes }
       : preferences;
   };
 
-  const runAutoRoster = async (mode: 'fill' | 'auto') => {
+  const runAutoRoster = async (mode: AutoRosterMode) => {
     if (autoLoading) return;
     setAutoLoading(true);
     setAutoError(null);
@@ -854,9 +848,8 @@ const ArmyBuilder = ({
     }
   };
 
-  const startGame = async () => {
-    if (!canStart || autoLoading || starting) return;
-    setStarting(true);
+  const startGame = () => {
+    if (!canStart || autoLoading || importing || networkReady || networkStarting) return;
     setStartError(null);
 
     const godCards = (selection: RosterSelection) =>
@@ -874,80 +867,14 @@ const ArmyBuilder = ({
       );
 
     try {
-      const priors = await fetchAgentPriors().catch(() => undefined);
       if (singlePlayer) {
-        let finalSelection = rosters[singlePlayer];
-        const mode = rosterModes[singlePlayer];
-        if (mode !== 'manual') {
-          const result = await autoBuildRoster({
-            mode,
-            formatPoints: finalSelection.formatPoints,
-            catalog: AUTO_ROSTER_CATALOG,
-            ...rosterPreferences(singlePlayer, mode),
-            opponentFaction: rosters[singlePlayer === 'player1' ? 'player2' : 'player1'].factionSlug,
-            base: mode === 'fill' ? finalSelection : undefined,
-            scenario,
-            hazard: hazardField,
-            priors,
-          });
-          if (result.problems.length > 0) {
-            throw new Error(
-              `Ростер не собран: ${result.problems.join(' ')}`,
-            );
-          }
-          finalSelection = result.selection;
-        }
-        const problems = selectionProblems(finalSelection);
-        if (
-          problems.length > 0 ||
-          !rosterReadyForStart(finalSelection, 'manual')
-        ) {
-          throw new Error(
-            problems.slice(0, 4).join(' ') ||
-              'Выберите лидера и хотя бы одного юнита в пределах бюджета.',
-          );
-        }
-        if (!onNetworkReady) {
-          throw new Error('Сетевое лобби недоступно.');
-        }
-        setRosters(previous => ({
-          ...previous,
-          [singlePlayer]: finalSelection,
-        }));
-        onNetworkReady(finalSelection, scenario, hazardField);
-        if (mode === 'auto') recentAutoHeroes = rememberAutoHero(finalSelection.heroSlug);
+        if (!onNetworkReady) throw new Error('Сетевое лобби недоступно.');
+        onNetworkReady(rosters[singlePlayer], scenario, hazardField);
         return;
       }
-      let history = recentAutoHeroes;
-      const finalRosters: RosterMap = { ...rosters };
-      for (const player of ['player1', 'player2'] as const) {
-        const mode = rosterModes[player];
-        if (mode === 'manual') continue;
-        const base = rosters[player];
-        const result = await autoBuildRoster({
-          mode,
-          formatPoints: base.formatPoints,
-          catalog: AUTO_ROSTER_CATALOG,
-          ...rosterPreferences(player, mode, history),
-          opponentFaction: finalRosters[player === 'player1' ? 'player2' : 'player1'].factionSlug,
-          base: mode === 'fill' ? base : undefined,
-          scenario,
-          hazard: hazardField,
-          priors,
-        });
-        if (result.problems.length > 0) {
-          throw new Error(
-            `Ростер ${PLAYER_META[player].title} не собран: ${result.problems.join(' ')}`,
-          );
-        }
-        finalRosters[player] = result.selection;
-        if (mode === 'auto') history = rememberAutoHero(result.selection.heroSlug, history);
-      }
-
-      setRosters(finalRosters);
       const botBattle = controllers.player1?.kind === 'bot' || controllers.player2?.kind === 'bot';
       const army = (player: PlayerId) => {
-        const units = expandUnitsForBattle(finalRosters[player]);
+        const units = expandUnitsForBattle(rosters[player]);
         return botBattle ? stableBattleOrder(units) : units;
       };
       startGameWithRosters(
@@ -957,19 +884,16 @@ const ArmyBuilder = ({
           scenario,
           hazard: hazardField,
           godCards: {
-            player1: godCards(finalRosters.player1),
-            player2: godCards(finalRosters.player2),
+            player1: godCards(rosters.player1),
+            player2: godCards(rosters.player2),
           },
         },
       );
-      onStart(finalRosters);
-      recentAutoHeroes = history;
+      onStart(rosters);
     } catch (error) {
       setStartError(
         error instanceof Error ? error.message : 'Не удалось начать партию.',
       );
-    } finally {
-      setStarting(false);
     }
   };
 
@@ -1997,19 +1921,6 @@ const ArmyBuilder = ({
                     />
                     Бот
                   </label>
-                  <select
-                    value={rosterModes[player]}
-                    onChange={event =>
-                      setRosterMode(player, event.target.value as RosterMode)
-                    }
-                    aria-label={`Способ сборки ростера, ${PLAYER_META[player].title}`}
-                    title="Способ сборки ростера"
-                    style={{ padding: '2px 3px', marginLeft: isBot ? 0 : 'auto' }}
-                  >
-                    <option value="manual">вручную</option>
-                    <option value="fill">дополнить</option>
-                    <option value="auto">авто</option>
-                  </select>
                   {isBot && (
                     <>
                       <select
@@ -2095,7 +2006,7 @@ const ArmyBuilder = ({
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button
                 type="button"
-                disabled={autoLoading || starting}
+                disabled={autoLoading || importing || networkReady || networkStarting}
                 onClick={() => void runAutoRoster('fill')}
                 style={{ ...smallButtonStyle, opacity: autoLoading ? 0.5 : 1 }}
               >
@@ -2103,7 +2014,7 @@ const ArmyBuilder = ({
               </button>
               <button
                 type="button"
-                disabled={autoLoading || starting}
+                disabled={autoLoading || importing || networkReady || networkStarting}
                 onClick={() => void runAutoRoster('auto')}
                 style={{ ...smallButtonStyle, opacity: autoLoading ? 0.5 : 1 }}
               >
@@ -2112,7 +2023,7 @@ const ArmyBuilder = ({
             </div>
             <div style={{ fontSize: 11, opacity: 0.55 }}>
               «Дополнить» сохраняет ручной выбор и добирает состав в пределах бюджета.
-              «Авто» собирает с нуля и по возможности меняет лидера при повторной сборке.
+              «Авто с нуля» заменяет состав. В бой идёт показанный ростер.
             </div>
             {autoLoading && (
               <div style={{ fontSize: 12, opacity: 0.75 }}>
@@ -2448,21 +2359,19 @@ const ArmyBuilder = ({
 
 
           <button
-            onClick={() => {
-              void startGame();
-            }}
+            onClick={startGame}
             disabled={
               !canStart ||
               autoLoading ||
-              starting ||
+              importing ||
               networkReady ||
               networkStarting
             }
             title={
               !canStart
                 ? singlePlayer
-                  ? 'Выберите лидера и хотя бы один юнит в пределах бюджета'
-                  : 'У каждого игрока должен быть лидер и хотя бы один юнит в пределах бюджета'
+                  ? 'Выберите лидера, бойцов и 10 карт Богов в пределах бюджета'
+                  : 'Подготовьте оба ростера с лидером, бойцами и 10 картами Богов'
                 : networkReady
                   ? 'Ростер уже отправлен на сервер'
                   : singlePlayer
@@ -2477,22 +2386,20 @@ const ArmyBuilder = ({
               border: 'none',
               borderRadius: 8,
               cursor:
-                canStart && !starting && !networkReady && !networkStarting
+                canStart && !autoLoading && !importing && !networkReady && !networkStarting
                   ? 'pointer'
                   : 'not-allowed',
               fontWeight: 'bold',
-              opacity: starting || networkStarting ? 0.65 : 1,
+              opacity: autoLoading || importing || networkStarting ? 0.65 : 1,
             }}
           >
             {networkStarting
               ? 'Начинаем партию…'
               : networkReady
                 ? 'Готовность отправлена'
-                : starting
-                  ? 'Подбираю ростер…'
-                  : singlePlayer
-                    ? 'Готов'
-                    : 'Начать игру'}
+                : singlePlayer
+                  ? 'Готов'
+                  : 'Начать игру'}
           </button>
 
           {startError && (
@@ -2504,8 +2411,8 @@ const ArmyBuilder = ({
           {!canStart && (
             <div style={{ fontSize: 13, opacity: 0.6, textAlign: 'center', marginTop: -6 }}>
               {singlePlayer
-                ? 'Выберите лидера и юнитов в пределах бюджета.'
-                : 'Оба игрока должны выбрать лидера и юнитов в пределах бюджета либо включить автоподбор ростера.'}
+                ? 'Выберите лидера, бойцов и 10 карт Богов в пределах бюджета.'
+                : 'Подготовьте оба ростера вручную или кнопками «Дополнить» и «Авто с нуля».'}
             </div>
           )}
 

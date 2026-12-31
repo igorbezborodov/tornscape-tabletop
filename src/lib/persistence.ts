@@ -9,7 +9,6 @@ import { useGameStore } from '../store/gameStore';
 import {
   useAgentConfigStore,
   type AgentControllers,
-  type RosterMode,
 } from '../agent/configStore';
 import { SCENARIOS, type ScenarioId } from './scenarios';
 import {
@@ -31,7 +30,6 @@ type SerializedState = Record<string, unknown>;
 
 export type SavedAgentConfig = {
   controllers: AgentControllers;
-  rosterModes: Record<PlayerId, RosterMode>;
 };
 
 export type SavedGame = {
@@ -111,7 +109,6 @@ export const saveGameNow = (): number | null => {
       state,
       agent: {
         controllers: agentConfig.controllers,
-        rosterModes: agentConfig.rosterModes,
       },
     };
     localStorage.setItem(GAME_SAVE_KEY, JSON.stringify(snapshot, serializeReplacer));
@@ -155,9 +152,8 @@ export const loadGameSave = (): SavedGame | null => {
       agent:
         parsed.agent &&
         parsed.agent.controllers?.player1 &&
-        parsed.agent.controllers?.player2 &&
-        parsed.agent.rosterModes
-          ? parsed.agent
+        parsed.agent.controllers?.player2
+          ? { controllers: parsed.agent.controllers }
           : undefined,
     };
   } catch (error) {
@@ -196,7 +192,6 @@ export const restoreGameSave = (saved: SavedGame): boolean => {
     if (saved.agent) {
       useAgentConfigStore.setState({
         controllers: saved.agent.controllers,
-        rosterModes: saved.agent.rosterModes,
       });
     } else {
       // Старые сохранения не содержали настройки контроллеров. Если в

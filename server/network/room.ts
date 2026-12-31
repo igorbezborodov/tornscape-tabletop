@@ -33,7 +33,6 @@ import type {
 import type { DomainSlug } from '../../src/types/game.js';
 import {
   expandUnitsForBattle,
-  rosterReadyForStart,
   selectionPoints,
   selectionProblems,
   selectionSpellCount,
@@ -829,15 +828,12 @@ export class NetworkRoom {
     }
     try {
       const problems = selectionProblems(roster);
-      if (
-        problems.length > 0 ||
-        !rosterReadyForStart(roster, 'manual')
-      ) {
+      if (problems.length > 0) {
         this.error(
           socket,
           'bad-action',
           `Ростер не готов: ${
-            problems.slice(0, 4).join(' ') || 'выберите лидера и юнитов.'
+            problems.slice(0, 4).join(' ')
           }`,
         );
         return;
