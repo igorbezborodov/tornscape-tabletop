@@ -6,11 +6,35 @@ import { unitProperties } from '../lib/effects';
 import { actionsFor, checkActionLegality } from '../lib/actions';
 import { movementProfile, footprintHazardContacts, unitInWhirlwind } from '../lib/movementRules';
 import { attackDistance, reachableAnchors, unitFootprint, unitsAdjacent, footprintsOverlap, unitDistance } from '../lib/footprint';
-import { hexKey } from '../lib/hex';
+import { hexKey, hexsonOf } from '../lib/hex';
 import { foodOptions } from '../lib/foodActions';
 import type { ActionTile, Unit } from '../types/game';
 
 const live = (u: Unit) => u.deployed && !u.reserve && !u.dead && u.hp > 0 && !u.isItem;
+
+// Проверяем потерю контроля именно при выбытии этого бойца.
+export function holdValue(state: GameState, unit: Unit) {
+  if (state.scenarioMarkers.some(m => m.carrierUnitId === unit.id)) return 1;
+  if (state.scenario !== 'source' && state.scenario !== 'domination') return 0;
+  for (const m of state.scenarioMarkers) {
+    if (m.kind !== 'common') continue;
+    const center = hexKey(hexsonOf(m.position, state.hexsonCenters));
+    const present = (u: Unit) => unitFootprint(u, state.hexsonCenters).hexsons.some(h => hexKey(h) === center);
+    if (!present(unit)) continue;
+    const others = state.units.filter(u => u.id !== unit.id && live(u) && !u.underground && present(u));
+    const allies = others.filter(u => u.player === unit.player);
+    const foes = others.filter(u => u.player !== unit.player);
+    if (state.scenario === 'domination') {
+      if (!allies.length && (foes.length ? m.owner !== foes[0]!.player : m.owner !== unit.player))
+        return state.turn % 2 === 0 ? 1 : 0.5;
+    } else {
+      const points = (units: Unit[]) => units.reduce((v, u) => v + u.points, 0);
+      const lead = points(allies) - points(foes);
+      if (lead <= 0 && lead + unit.points >= 0) return state.turn >= MAX_TURNS - 1 ? 1 : 0.6;
+    }
+  }
+  return 0;
+}
 
 // Голод сохраняем ради достижимой атаки, пока лечение не стало срочным.
 // Для союзника до активации проверяем стандартный запас времени.
@@ -36,7 +60,8 @@ export function preserveHunger(state: GameState, unit: Unit) {
   const rescue = Math.max(0, before.kill - after.kill);
   const defense = (fed.hp - actor.hp) * (actor.isLeader && before.dealt > 0 ? 0.4 : 0.25) +
     Math.max(0, before.dealt - after.dealt) * 0.3 +
-    rescue * (actor.isLeader ? 9 : 5);
+    rescue * (actor.isLeader ? 9 : 5) +
+    holdValue(state, actor) * (rescue * 6 + Math.max(0, before.dealt - after.dealt));
   const worth = (from: Unit, target: Unit, strike: ActionTile) => {
     const hit = forecast(attackLaw(state, from, target, strike), target.hp);
     return hit.dealt + hit.kill * (target.isLeader ? 6 : 3);
@@ -76,22 +101,37 @@ export function preserveHunger(state: GameState, unit: Unit) {
   return false;
 }
 
+function ration(state: GameState, u: Unit) {
+  if (u.statuses.includes('rampage')) return 0;
+  if (preserveHunger(state, u)) return -2;
+  const enemies = state.units.filter(e => live(e) && !e.underground && e.player !== u.player);
+  const contact = enemies.some(e => unitsAdjacent(u, e, state.hexsonCenters));
+  const ready = state.activation?.unitId === u.id ? !state.activation.usage.attackUsed : !u.activated;
+  const heal = Math.max(0, Math.min(2, u.maxHp - u.hp));
+  const pressure = Math.min(1, enemies.filter(e => !e.activated).reduce((sum, e) => {
+    const h = forecast(replyLaw(state, e, u), u.hp);
+    return sum + h.dealt / u.hp + h.kill;
+  }, 0));
+  const hold = holdValue(state, u);
+  // Разгул запрещает бег. Не замедляем свежего бойца без причины.
+  if (ready && !contact && !heal && !hold && pressure < 0.5) return 0;
+  const urgency = hold * (pressure ? 1 + 2 * pressure : 0) + pressure * (u.isLeader ? 1 : 0.5);
+  return (contact ? 3 : 0.6) + (u.hp <= 3 ? 1 : 0) + urgency +
+    (ready && contact ? 1.5 : 0) + heal * 0.5;
+}
+
+function groupValue(values: number[]) {
+  const pair = values.filter(v => v >= 1.5).length >= 2;
+  return values.reduce((sum, v) => sum + v, 0) + (pair ? 0.5 : 0);
+}
+
 export const foodBenefit = (state: GameState, recipients: Unit[]) =>
-  recipients.reduce((value, u) => {
-    if (u.statuses.includes('rampage')) return value;
-    const contact = state.units.some(t => live(t) && t.player !== u.player &&
-      unitsAdjacent(u, t, state.hexsonCenters));
-    if (preserveHunger(state, u)) return value - 2;
-    const ready = state.activation?.unitId === u.id ? !state.activation.usage.attackUsed : !u.activated;
-    const heal = Math.max(0, Math.min(2, u.maxHp - u.hp));
-    // Не повторяем лечение при действующем Разгуле. После атаки
-    // приоритет у раненых, которым пригодятся обе жизни.
-    return value + (contact ? 3 : 0.6) + (u.hp <= 3 ? 1 : 0) +
-      (ready && contact ? 1.5 : 0) + heal * 0.5;
-  }, 0);
+  groupValue(recipients.map(u => ration(state, u)));
 
 export const foodScore = (state: GameState, actor: Unit, tile: ActionTile) => {
-  const best = Math.max(0, ...foodOptions(state, actor, tile).map(group => foodBenefit(state, group)));
+  const options = foodOptions(state, actor, tile);
+  const values = new Map([...new Set(options.flat())].map(u => [u, ration(state, u)]));
+  const best = Math.max(0, ...options.map(group => groupValue(group.map(u => values.get(u)!))));
   return best > 0 ? 1 + best - (tile.faithCost?.amount ?? 0) * 0.55 : -5;
 };
 

@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cardActionToTile } from '../src/lib/rosterRules';
 import { useGameStore as store, type GameState } from '../src/store/gameStore';
-import { squadOrders } from '../src/agent/squadOrders';
+import { openingScreen, volleyValue, squadOrders } from '../src/agent/squadOrders';
 import type { AgentPrompt } from '../src/agent/types';
 import type { RosterUnitInput } from '../src/types/game';
 
@@ -59,6 +59,19 @@ const move = (s: GameState, q: number) => squadOrders(s, prompt, { type: 'move',
 const activate = (s: GameState) => squadOrders(s, prompt, { type: 'beginActivation', unitId: s.units[0]!.id });
 
 const chief = { ...soldier, faction: 'galiath', isLeader: true, hp: 2 };
+{
+  const leader = { ...chief, faction: 'castilla', name: 'Сальвадор Йерро', position: at(5) };
+  const escort = { ...soldier, id: 'escort', position: at(7) };
+  assert.ok(openingScreen(escort, [leader], at(15)) > openingScreen(escort, [leader], at(0)));
+  assert.ok(openingScreen(leader, [escort], at(15)) > openingScreen(leader, [escort], at(0)));
+  const gun = { ...allyGun, faction: 'castilla', position: at(7) };
+  const follow = { ...gun, id: 'next', position: at(8, -1) };
+  const shot = gun.attackTiles.find(t => t.kind === 'rangedAttack' && !t.reaction)!;
+  const victim = { ...enemy, hp: (shot.damage ?? 1) + 1, position: at(9), defensePool: { defense: 0, agility: 0 } };
+  const volley = (u: typeof follow) => volleyValue(field(gun, u, victim), gun, victim, shot);
+  assert.ok(volley(follow) > volley({ ...follow, activated: true }), 'Повторный выстрел доступен только свежему союзнику');
+  assert.equal(volley({ ...follow, position: at(1), attackTiles: [{ ...shot, range: 1 }] }), volley({ ...follow, activated: true }));
+}
 const danger = field(chief, { ...enemy, faction: 'krigmark', isLeader: true });
 assert.ok(activate(danger) > 0);
 assert.ok(move(danger, 9) < move(danger, 4), 'Не оставлять командира перед стрелком');

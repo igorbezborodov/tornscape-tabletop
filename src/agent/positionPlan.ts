@@ -1,3 +1,4 @@
+import { holdValue } from './skillUse';
 import { hexDistance, hexKey } from '../lib/hex';
 import { attackDistance, unitDistance, reachableAnchors } from '../lib/footprint';
 import { SCENARIO_LAYOUTS } from '../lib/scenarioLayouts';
@@ -1014,6 +1015,12 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         const guard = options.contest !== false && (mission || actor.faction === 'krigmark' ||
           ((actor.faction === 'chasm' || actor.faction === 'keld' || actor.faction === 'engeln') && s.scenarioMarkers.length > 0));
         const trade = late || guard || (richard(actor) && options.holdPoints !== false) ? objectiveTrade(s, actor, { q, r }) : 0;
+        if (actor.faction === 'broomgar_horde' && !carrying(s, actor) &&
+            (s.scenario === 'domination' || s.turn >= MAX_TURNS - 1)) {
+          const delta = holdValue(s, { ...actor, position: { q, r } }) - holdValue(s, actor);
+          if (delta < 0 && trade <= 0) choice.score += delta * (late ? 6 : 3);
+          if (delta > 0) choice.score += delta * 3 * (1 - positionRisk(s, actor.player, actor, { q, r }).lethal);
+        }
         if (mission && plan.current.objectiveHexes.length && !carrying(s, actor)) {
           const goals = plan.current.objectiveHexes;
           const progress = distance(actor.position, goals) - distance({ q, r }, goals);
@@ -1109,7 +1116,11 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         }
         if (actor.faction === 'broomgar_horde' && plan.vpLead <= 0 && !carrying(s, actor)) {
           const kind = actor.attackTiles.find(t => t.id === cmd.actionId)?.kind;
-          if (kind === 'takeItem' || kind === 'investigate') choice.score += 3;
+          if (kind === 'takeItem') choice.score += 3;
+          if (kind === 'investigate') {
+            const risk = positionRisk(s, actor.player, actor, actor.position);
+            choice.score += 3 - holdValue(s, actor) * Math.min(6, risk.lethal * 8 + risk.attackers * 2);
+          }
           if (kind === 'healWounds' && actor.hp > 2 && !actor.isLeader &&
               plan.current.objectiveHexes.some(h => hexDistance(actor.position, h) <= 3)) choice.score -= 2;
         }

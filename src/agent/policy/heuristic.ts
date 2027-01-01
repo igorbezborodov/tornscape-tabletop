@@ -1,6 +1,6 @@
 import { machineFacing, openingResearch, researchDeployment, researchDice } from '../openingTactics';
 import { type PositionOptions, relayGain, relayPriority, refinePositionChoices } from '../positionPlan';
-import { squadOrders } from '../squadOrders';
+import { openingScreen, salvador, squadOrders, volleyValue } from '../squadOrders';
 import { factionTactics } from '../factionTactics';
 import { linkedPlan, linkedPosition, linkedPriority } from '../linkedPlan';
 import { rearSupport, supportFogRisk, supportPosition, supportPriority } from '../support';
@@ -958,7 +958,7 @@ const attackScore = (
       const conduitKill =
         targetDeathConduit > 0 ? chance * 0.5 : 0;
       return (
-        dealt + gear +
+        dealt + gear + volleyValue(state, attacker, target, tile) +
         kill +
         wounded +
         leader +
@@ -2098,7 +2098,8 @@ const scoreDeployment = (
     investigateDiceFor(unit) <= 1 ? researchPosition(state, unit, hex) : 0);
   return (
     (unit.size === 'huge' ? forestObjective(state, { ...placed, position: hex }) : 0) +
-    -enemyDistance * distanceWeight - supportFogRisk(state, { ...placed, position: hex }) +
+    (enemyAnchor && unit.faction === 'castilla' ? openingScreen({ ...placed, position: hex }, allies, enemyAnchor) : 0) +
+    enemyDistance * (salvador(unit) ? 0.65 : -distanceWeight) - supportFogRisk(state, { ...placed, position: hex }) +
     objective +
     terrainScore(state, hex) +
     (onWhirlwind ? -30 : 0) +

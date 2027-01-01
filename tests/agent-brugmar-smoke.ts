@@ -1,6 +1,6 @@
 import { damageLaw, forecast } from '../src/agent/odds';
 import assert from 'node:assert/strict';
-import { foodBenefit, preserveHunger } from '../src/agent/skillUse';
+import { holdValue, foodBenefit, preserveHunger } from '../src/agent/skillUse';
 import { greatFeastValue } from '../src/agent/policy/heuristic';
 /**
  * Бот должен осознанно работать с Разгулом/Голодом и брумгарскими картами,
@@ -178,6 +178,21 @@ const choosePrompt = (seed = 7) => {
   const siege = { ...scene, units: [woundedChief, attacker] };
   assert.equal(preserveHunger(siege, woundedChief), false, 'Под ударом лидеру нужно лечение');
   assert.ok(foodBenefit(siege, [woundedChief]) > 0);
+  const marker = { id: 'node', position: hungry.position, kind: 'common' as const, owner: null };
+  const guard = { ...ordinary, hp: ordinary.maxHp, activated: true };
+  const node = { ...scene, units: [guard, attacker], scenario: 'source' as const,
+    scenarioMarkers: [marker] as typeof base.scenarioMarkers, turn: 6 };
+  const outside = { ...node, scenarioMarkers: [] };
+  assert.ok(holdValue(node, guard) > 0);
+  assert.ok(foodBenefit(node, [guard]) > foodBenefit(outside, [guard]),
+    'Полностью здоровому защитнику важен Разгул на узле под огнём');
+  assert.equal(holdValue({ ...node, units: [guard, { ...guard, id: 'second' }] }, guard), 0);
+  const partner = { ...guard, id: 'other', hp: 2, position: { q: 6, r: 0 } };
+  const group = { ...node, units: [guard, partner, attacker] };
+  assert.ok(foodBenefit(group, [guard, partner]) > foodBenefit(group, [guard]));
+  assert.ok(foodBenefit(group, [guard, partner]) > foodBenefit(group, [partner]));
+  assert.ok(foodBenefit(scene, [ordinary, hungry]) < foodBenefit(scene, [ordinary]));
+  assert.equal(foodBenefit({ ...scene, units: [ordinary] }, [{ ...ordinary, hp: 10 }]), 0);
   const approach = { ...scene, units: [hungry, { ...foe, position: { q: 10, r: 0 } }] };
   assert.ok(preserveHunger(approach, hungry), 'Шаг и удар');
   assert.equal(preserveHunger(approach, { ...hungry, canStep: false }), false);

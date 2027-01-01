@@ -13,6 +13,46 @@ const melee = (u: Unit) => u.attackTiles.some(t => t.kind === 'meleeAttack' && !
 const gap = (s: GameState, a: Unit, b: Unit) => minHexDistanceBetween(
   unitFootprint(a, s.hexsonCenters), unitFootprint(b, s.hexsonCenters));
 
+// Оцениваем только дополнительный шанс добивания, который создаёт
+// данный выстрел. Самостоятельное убийство союзником уже учтено.
+export function volleyValue(s: GameState, actor: Unit, target: Unit, tile: ActionTile) {
+  if (actor.faction !== 'castilla' || tile.kind !== 'rangedAttack' || tile.reaction) return 0;
+  const shot = attackLaw(s, actor, target, tile);
+  const hit = forecast(shot, target.hp);
+  if (!hit.dealt) return 0;
+  let extra = 0;
+  for (const ally of s.units) {
+    if (ally.player !== actor.player || ally.id === actor.id || ally.activated || !active(ally) || !shooter(ally)) continue;
+    const ready = availableAttacks(s, ally);
+    for (const gun of ready.tiles) {
+      if (gun.reaction || gun.kind !== 'rangedAttack') continue;
+      const follow = attackLaw(s, ready.actor, target, gun);
+      const solo = forecast(follow, target.hp);
+      if (!solo.dealt) continue;
+      const both = forecast(combineDamage(shot, follow), target.hp).kill;
+      extra = Math.max(extra, both - hit.kill - (1 - hit.kill) * solo.kill);
+    }
+  }
+  const urgency = target.activated ? 0.6 : 1;
+  return Math.min(5, (hit.kill * 2 + extra * 4) * urgency *
+    (1 + Math.min(1, target.points / 60)) + hit.dealt / target.hp);
+}
+
+export const salvador = (u: Unit) => u.isLeader && /^Сальвадор(?: |$)/i.test(u.name);
+
+export function openingScreen(unit: Unit, allies: Unit[], front: HexCoord) {
+  const distance = (u: Unit) => hexDistance(u.position, front);
+  const screens = (guard: Unit, leader: Unit) => melee(guard) && !guard.isItem &&
+    hexDistance(guard.position, leader.position) <= 3 && distance(guard) + 0.5 < distance(leader);
+  if (salvador(unit)) {
+    if (allies.some(a => screens(a, unit))) return 4;
+    return allies.some(melee) ? -3 : 0;
+  }
+  const leader = allies.find(salvador);
+  if (!leader || !screens(unit, leader)) return 0;
+  return allies.some(a => a !== leader && screens(a, leader)) ? 1 : 4;
+}
+
 // После потери командира или дорогого бойца ищем цель, которую оставшиеся
 // союзники действительно могут добить до её ответа. Не считаем погибших,
 // использованные активации и недоступные выстрелы.
@@ -534,6 +574,19 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const touching = enemies.filter(e => near(e) === 1);
   switch (faction) {
     case 'castilla':
+      if (commander && salvador(commander) && s.turn <= 2) {
+        const leaderAt = actor === commander ? moved : commander;
+        for (const enemy of enemies.filter(e => !e.activated)) {
+          const threat = forecast(replyLaw(s, enemy, leaderAt), leaderAt.hp);
+          if (!threat.dealt) continue;
+          const guards = (a: Unit) => a.id !== commander.id && melee(a) &&
+            gap(s, a, leaderAt) <= 3 && gap(s, a, enemy) < gap(s, leaderAt, enemy);
+          if (others.some(guards)) continue;
+          const value = Math.min(4, threat.dealt + 4 * threat.kill);
+          if (actor === commander) score -= value;
+          else if (guards(moved)) score += value;
+        }
+      }
       if (commander === actor) {
         const danger = positionRisk(s, player, moved, to);
         if (danger.attackers) {
@@ -574,6 +627,19 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
       if (melee(actor) && touching.some(e => others.some(u => gap(s, u, e) === 1))) score += 2;
       break;
     case 'broomgar_horde':
+      if (commander && /^Курош(?: |$)/i.test(commander.name) && !commander.activated &&
+          commander.attackTiles.some(t => /ЗАПАС ЕДЫ/i.test(t.name) && t.range >= 3) &&
+          actor !== commander && melee(actor) && actor.keywords?.some(k => /Брумгар/i.test(k))) {
+        const protectedNow = gap(s, actor, commander) <= 3;
+        const fighting = touching.length > 0;
+        const hungry = actor.statuses.includes('hunger');
+        if (near(commander) <= 3 && !actor.statuses.includes('rampage') &&
+            (fighting || actor.hp < actor.maxHp)) score += fighting && hungry ? 1 : 2;
+        if (protectedNow && near(commander) > 3 && fighting && !hungry &&
+            !others.some(a => melee(a) && near(a) <= 2)) {
+          score -= Math.min(4, positionRisk(s, player, moved, to).lethal * 6);
+        }
+      }
       if (melee(actor) && touching.length) {
         const supported = touching.some(e => others.some(u => melee(u) && (gap(s, u, e) === 1 ||
           (!u.activated && gap(s, u, e) <= u.movement + 1))));
