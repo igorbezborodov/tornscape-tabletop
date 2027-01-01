@@ -1,4 +1,6 @@
-import { positionRisk } from './tactics';
+import { activationBudget, attackLaw, replyLaw } from './sequence';
+import { combineDamage, forecast, miss } from './odds';
+import { gainStatus } from '../lib/stateMarkers';
 import { MAX_TURNS, canSeeInState, summonSlot, type GameState } from '../store/gameStore';
 import { unitProperties } from '../lib/effects';
 import { actionsFor, checkActionLegality } from '../lib/actions';
@@ -16,33 +18,60 @@ export function preserveHunger(state: GameState, unit: Unit) {
   if (!unit.statuses.includes('hunger') || unit.statuses.includes('rampage')) return false;
   const active = state.activation?.unitId === unit.id ? state.activation : null;
   if ((!active && unit.activated) || (unit.hp <= 2 && unit.hp < unit.maxHp)) return false;
-  // Доступная атака не отменяет необходимости спасать раненого.
-  // Особенно важна защита лидера, если он ещё ждёт своей активации.
-  if (unit.hp < unit.maxHp) {
-    const risk = positionRisk(state, unit.player, unit, unit.position);
-    if (risk.attackers && (risk.lethal >= (unit.isLeader ? 0.15 : 0.35) ||
-        risk.threat >= unit.hp || (unit.isLeader && unit.maxHp - unit.hp >= 2))) return false;
-  }
-  const actor = active ? unit : { ...unit, timeMarkers: Math.max(2, unit.timeMarkers) };
+  const actor = active ? unit : { ...unit, timeMarkers: activationBudget(unit) };
   const usage = active?.usage ?? { actionIds: [], attackUsed: false, timeSpent: 0 };
   const tiles = actionsFor(actor, state.terrain.get(hexKey(actor.position)));
   const strikes = tiles.filter(t => t.kind === 'meleeAttack' && !t.reaction);
   const enemies = state.units.filter(e => live(e) && e.player !== actor.player);
   if (!strikes.length || !enemies.length) return false;
-  const inReach = (from: Unit, attack: ActionTile) => enemies.some(e =>
-    attackDistance(from, e, state.hexsonCenters, 'melee') <= attack.range);
-  if (strikes.some(t => checkActionLegality(actor, t, usage).allowed && inReach(actor, t))) return true;
+  // Сопоставляем ожидаемый урон и вероятность добивания с выигрышем
+  // от лечения и защиты против двух ближайших ответных активаций.
+  const fed = gainStatus(actor, 'rampage').unit;
+  const retaliation = (victim: Unit) => {
+    const laws = enemies.filter(e => !e.activated).map(e => replyLaw(state, e, victim))
+      .sort((a,b) => forecast(b, victim.hp).dealt - forecast(a, victim.hp).dealt);
+    return forecast(combineDamage(laws[0] ?? miss, laws[1] ?? miss), victim.hp);
+  };
+  const before = retaliation(actor), after = retaliation(fed);
+  const rescue = Math.max(0, before.kill - after.kill);
+  const defense = (fed.hp - actor.hp) * (actor.isLeader && before.dealt > 0 ? 0.4 : 0.25) +
+    Math.max(0, before.dealt - after.dealt) * 0.3 +
+    rescue * (actor.isLeader ? 9 : 5);
+  const worth = (from: Unit, target: Unit, strike: ActionTile) => {
+    const hit = forecast(attackLaw(state, from, target, strike), target.hp);
+    return hit.dealt + hit.kill * (target.isLeader ? 6 : 3);
+  };
+  const step = actionsFor(fed, state.terrain.get(hexKey(actor.position))).find(t => t.kind === 'step');
+  const ordinaryTargets = new Set<string>();
+  const profitable = (from: Unit, attacks: ActionTile[], needsHunger: boolean) => attacks.some(t =>
+    enemies.some(e => {
+      if (attackDistance(from, e, state.hexsonCenters, 'melee') > t.range) return false;
+      const hit = worth(from, e, t);
+      if (!hit) return false;
+      const key = t.id + ':' + e.id;
+      if (!needsHunger) ordinaryTargets.add(key);
+      const alternative = needsHunger && !ordinaryTargets.has(key) ? 0 : worth({ ...fed, position: from.position }, e, t);
+      return hit - alternative > defense || (defense === 0 && hit >= alternative);
+    }));
+  const direct = strikes.filter(t => checkActionLegality(actor, t, usage).allowed);
+  if (profitable(actor, direct, false)) return true;
   if (actor.canStep === false) return false;
+  const path = movementProfile(state, actor);
   for (const move of tiles) {
     if ((move.kind !== 'step' && move.kind !== 'run') || !checkActionLegality(actor, move, usage).allowed) continue;
-    const after = { ...actor, timeMarkers: actor.timeMarkers - move.timeCost };
+    const moved = { ...actor, timeMarkers: actor.timeMarkers - move.timeCost };
     const used = { ...usage, timeSpent: usage.timeSpent + move.timeCost, actionIds: [...usage.actionIds, move.id] };
-    const attacks = strikes.filter(t => checkActionLegality(after, t, used).allowed);
+    const attacks = strikes.filter(t => checkActionLegality(moved, t, used).allowed);
     if (!attacks.length) continue;
-    const path = movementProfile(state, actor);
-    const range = Math.max(0, move.range - (active?.usage.rotationCost ?? 0));
-    if (reachableAnchors(actor.position, range, path.step, path.isAnchor, path.canPass, path.canStop)
-      .some(position => attacks.some(t => inReach({ ...after, position }, t)))) return true;
+    const rotation = active?.usage.rotationCost ?? 0;
+    const reach = (range: number) => reachableAnchors(actor.position, Math.max(0, range - rotation),
+      path.step, path.isAnchor, path.canPass, path.canStop);
+    const normal = new Set(step ? reach(step.range).map(hexKey) : []);
+    const cells = reach(move.range);
+    for (const extra of [false, true]) {
+      if (cells.some(position => (move.kind === 'run' || !normal.has(hexKey(position))) === extra &&
+        profitable({ ...moved, position }, attacks, extra))) return true;
+    }
   }
   return false;
 }

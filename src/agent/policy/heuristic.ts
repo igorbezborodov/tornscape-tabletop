@@ -907,11 +907,12 @@ const attackScore = (
   state: GameState,
   attacker: Unit,
   target: Unit,
+  candidate?: Unit['attackTiles'][number],
 ): number => {
   const selectedId = state.activation?.unitId === attacker.id
     ? state.activation.selectedActionId
     : undefined;
-  const selected = selectedId ? tileFor(state, attacker, selectedId) : undefined;
+  const selected = candidate ?? (selectedId ? tileFor(state, attacker, selectedId) : undefined);
   // Цель оцениваем по уже объявленному действию, включая его дальность и пробитие.
   const attacks = selected?.kind === 'meleeAttack' || selected?.kind === 'rangedAttack'
     ? [selected]
@@ -1704,7 +1705,9 @@ const scoreAction = (
         canSeeInState(state, unit, enemy).visible,
     );
     if (!canHitEnemy) return -4;
-    const attack = bestEnemyAttackScore(state, player, unit);
+    // Оцениваем именно выбираемую плитку. Другая атака этой фигуры
+    // может иметь иную дальность, урон и пробитие.
+    const attack = Math.max(...enemiesOf(state, player).map(e => attackScore(state, unit, e, tile)));
     if (!Number.isFinite(attack)) return -4;
     const focus = focusTargetFor(state, player, unit);
     const focusInReach =

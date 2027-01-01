@@ -1,3 +1,4 @@
+import { damageLaw, forecast } from '../src/agent/odds';
 import assert from 'node:assert/strict';
 import { foodBenefit, preserveHunger } from '../src/agent/skillUse';
 import { greatFeastValue } from '../src/agent/policy/heuristic';
@@ -155,7 +156,16 @@ const choosePrompt = (seed = 7) => {
     timeMarkers: 2, hp: 9, maxHp: 10, movement: 3, canStep: true };
   const foe = { ...enemyA, deployed: true, reserve: false, position: { q: 8, r: 0 } };
   const scene = { ...base, terrain: new Map(), units: [hungry, foe], activation: null };
+  const expected = (a: Unit, b: Unit, shot = false) => forecast(damageLaw(scene, a, b,
+    { ...meleeTile, kind: shot ? 'rangedAttack' : 'meleeAttack' }), b.hp).dealt;
+  const ordinary: Unit = { ...hungry, statuses: [] };
+  assert.ok(expected(hungry, foe) > expected(ordinary, foe));
+  assert.equal(expected(hungry, foe, true), expected(ordinary, foe, true));
+  assert.ok(expected(hungry, { ...foe, statuses: ['rampage'] }) < expected(hungry, foe));
   assert.ok(preserveHunger(scene, hungry));
+  const spent = { ...scene, activation: { unitId: hungry.id,
+    usage: { actionIds: [meleeTile.id], attackUsed: true, timeSpent: 1 } } as typeof base.activation };
+  assert.equal(preserveHunger(spent, hungry), false, 'После обычной атаки бонус уже не нужен');
   assert.ok(foodBenefit(scene, [hungry]) < 0);
   assert.ok(foodBenefit(scene, [{ ...hungry, hp: 2 }]) > 0);
   assert.ok(foodBenefit(scene, [{ ...hungry, activated: true }]) > 0);

@@ -1,3 +1,4 @@
+import { statusDefenseBonus } from '../lib/stateMarkers';
 import { unitInPoorVisibilityZone } from '../store/gameStore';
 import { effectOperationsFor, poolBonusFromOperations } from '../lib/effectRuntime';
 import { hasAbility, hasOculars, hasWalkingArmor } from '../lib/abilities';
@@ -90,11 +91,16 @@ const poorShot = (state: GameState, actor: Unit, target: Unit, tile: ActionTile)
   tile.kind === 'rangedAttack' && !tile.area && !hasOculars(actor) &&
   (unitInPoorVisibilityZone(state, actor) || unitInPoorVisibilityZone(state, target));
 
+// Как в боевом движке, Голод усиливает только ближний удар.
+const attackBonus = (actor: Unit, tile: ActionTile) => tile.kind === 'rangedAttack'
+  ? (actor.rangedAttackBonus ?? 0) + (actor.rangedAttackBonusUntilActivation ?? 0)
+  : (actor.meleeAttackBonus ?? 0) + (actor.meleeAttackBonusUntilActivation ?? 0) +
+    Number(tile.kind === 'meleeAttack' && actor.statuses.includes('hunger'));
+
 export const effectHitChance = (state: GameState, actor: Unit, target: Unit, tile: ActionTile) => {
   if (target.damageImmunities?.includes(tile.damageType ?? 'physical')) return 0;
   const mods = attackModifiers(actor, target, tile);
-  const count = (tile.pool?.attack ?? 0) + mods.attack + (tile.kind === 'rangedAttack'
-    ? actor.rangedAttackBonus ?? 0 : actor.meleeAttackBonus ?? 0);
+  const count = (tile.pool?.attack ?? 0) + mods.attack + attackBonus(actor, tile);
   const agility = (tile.pool?.agility ?? 0) + mods.agility + (actor.equipmentBonuses?.attackAgility ?? 0);
   return redPool(count, agility, poorShot(state, actor, target, tile))
     .reduce((sum, r) => sum + (r.normal + r.critical ? r.p : 0), 0);
@@ -103,7 +109,7 @@ export const effectHitChance = (state: GameState, actor: Unit, target: Unit, til
 const cache = new Map<string, DamageLaw>();
 /** Базовый бросок без добровольных эффектов и затрат кристаллов. Дальность проверяет вызывающий код. */
 export const damageLaw = (state: GameState, actor: Unit, target: Unit, tile: ActionTile): DamageLaw => {
-  const bonus = tile.kind === 'rangedAttack' ? actor.rangedAttackBonus : actor.meleeAttackBonus;
+  const bonus = attackBonus(actor, tile);
   if (tile.poisonCloud && !tile.damage) {
     if (hasAbility(target, 'ЗАЩИТНАЯ МАСКА')) return miss;
     const chance = effectHitChance(state, actor, target, tile);
@@ -113,13 +119,14 @@ export const damageLaw = (state: GameState, actor: Unit, target: Unit, tile: Act
     return law;
   }
   const mods = actor.effects?.length ? attackModifiers(actor, target, tile) : null;
-  const attack = (tile.pool?.attack ?? 0) + (bonus ?? 0) + (mods?.attack ?? 0);
+  const attack = (tile.pool?.attack ?? 0) + bonus + (mods?.attack ?? 0);
   const damage = tile.damage ?? 0;
   if (attack <= 0 || damage <= 0) return miss;
-  const mastery = (tile.pool?.mastery ?? 0) + (mods?.mastery ?? 0);
+  const mastery = (tile.pool?.mastery ?? 0) + (mods?.mastery ?? 0) +
+    (tile.kind === 'rangedAttack' ? actor.rangedMasteryBonusUntilActivation ?? 0 : actor.meleeMasteryBonusUntilActivation ?? 0);
   const agility = (tile.pool?.agility ?? 0) + (mods?.agility ?? 0) + (actor.equipmentBonuses?.attackAgility ?? 0);
   const shield = defenseDiceForArc(target, defenseArcFor(target, actor, state.hexsonCenters)) +
-    (target.defenseBonus ?? 0) + (target.equipmentBonuses?.defenseVsType?.[tile.damageType ?? 'physical'] ?? 0);
+    (target.defenseBonus ?? 0) + statusDefenseBonus(target) + (target.equipmentBonuses?.defenseVsType?.[tile.damageType ?? 'physical'] ?? 0);
   return rollDamageLaw(target, tile, attack, mastery, agility, shield, poorShot(state, actor, target, tile));
 };
 

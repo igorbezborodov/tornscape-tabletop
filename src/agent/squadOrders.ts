@@ -374,7 +374,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const priory = faction === 'priory_of_hope';
   const counterThorn = enemyFaction === 'blackthorn' && enemies.some(worm);
   const rally = priory && leader?.dead;
-  const protect = priory || faction === 'castilla' || faction === 'galiath' || (faction === 'engeln' && enemyFaction === 'chasm');
+  const protect = priory || faction === 'keld' || faction === 'castilla' || faction === 'galiath' || (faction === 'engeln' && enemyFaction === 'chasm');
   const vsCastilla = faction === 'engeln' && enemyFaction === 'castilla';
   const commander = leader && active(leader) ? leader : undefined;
   if (id) {
@@ -430,6 +430,23 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     if (vsCastilla && actor === commander && enemies.some(e => !e.activated && artillery(e))) {
       return endgame + 8 * keyThreat(s, actor, enemies).risk;
     }
+    if (commander && (faction === 'castilla' || faction === 'keld') && actor !== commander) {
+      // Перехватываем угрозу до её активации, если союзник уже может стрелять.
+      const { attacker, risk } = keyThreat(s, commander, enemies);
+      if (attacker && risk > 0.1) {
+        const ready = availableAttacks(s, actor);
+        const kill = Math.max(0, ...ready.tiles.filter(t => !t.reaction).map(t =>
+          forecast(attackLaw(s, ready.actor, attacker, t), attacker.hp).kill));
+        return endgame + 10 * risk * kill;
+      }
+    }
+    if (faction === 'broomgar_horde' && actor.statuses.includes('hunger')) {
+      const ready = availableAttacks(s, actor);
+      const kills = ready.tiles.filter(t => !t.reaction && t.kind === 'meleeAttack')
+        .flatMap(t => enemies.filter(e => !e.activated).map(e =>
+          forecast(attackLaw(s, ready.actor, e, t), e.hp).kill));
+      return endgame + 4 * Math.max(0, ...kills);
+    }
     if (!protect || actor !== commander) return endgame;
     const danger = keyThreat(s, actor, enemies);
     // Дать заслону время перехватить атакующего. Переставляем лидера
@@ -462,7 +479,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     else if (melee(moved) && enemies.some(e => near(e) === 1 && others.some(a =>
         melee(a) && gap(s, a, e) <= 2))) score += 2;
   }
-  if (faction === 'keld' || faction === 'galiath' || (faction === 'engeln' &&
+  if (faction === 'keld' || faction === 'broomgar_horde' || faction === 'galiath' || (faction === 'engeln' &&
       (s.scenario === 'rescue' || s.scenario === 'whirlwindHunter'))) {
     score += objectiveMove(s, moved, [...others, ...enemies]);
   }
@@ -509,7 +526,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     } else if (actor !== commander && attacker && risk >= 0.15 && melee(actor) && near(attacker) === 1) score += 2 + risk * 4;
   }
   score += breakthroughGain(s, actor, moved, others);
-  if (s.scenario === 'breakthrough' && (faction === 'galiath' || faction === 'keld')) score += escort(s, moved, allies, enemies);
+  if (s.scenario === 'breakthrough' && (faction === 'galiath' || faction === 'keld' || faction === 'broomgar_horde')) score += escort(s, moved, allies, enemies);
   if (faction === 'engeln' && enemyFaction === 'chasm' && shooter(actor)) {
     const swarm = enemies.filter(e => !e.activated && near(e) <= 4).length;
     if (swarm >= 2) score -= Math.min(6, swarm * 1.5);
@@ -567,6 +584,13 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
       else if (melee(actor) && touching.length && others.some(u => near(u) <= 3 && melee(u))) score += 1.5;
       break;
     case 'keld':
+      if (commander && actor !== commander && melee(actor)) {
+        const danger = keyThreat(s, commander, enemies);
+        if (danger.attacker && near(danger.attacker) === 1 &&
+            !others.some(a => a !== commander && gap(s, a, danger.attacker!) === 1)) {
+          score += Math.min(5, 1 + danger.risk * 6);
+        }
+      }
       if (shooter(actor) && !touching.length && enemies.some(e => actor.attackTiles.some(t =>
           t.kind === 'rangedAttack' && !t.reaction && attackDistance(moved, e, s.hexsonCenters, 'ranged') <= t.range &&
           forecast(attackLaw(s, moved, e, t), e.hp).dealt > 0))) {

@@ -10,7 +10,7 @@ import { canReceiveStateMarker } from '../lib/stateMarkers';
 import { DIE_FACES } from '../lib/dice';
 import type { ActionTile, HexCoord, PlayerId, Unit } from '../types/game';
 import { attackModifiers, damageLaw, effectHitChance, forecast } from './odds';
-import { tradeValue } from './tactics';
+import { positionRisk, tradeValue } from './tactics';
 
 const live = (u: Unit) => u.deployed && !u.reserve && !u.isItem && !u.dead && u.hp > 0;
 const inReach = (s: GameState, actor: Unit, target: Unit, tile: ActionTile) => {
@@ -119,6 +119,15 @@ export const rushAt = (state: GameState, unit: Unit, rush: ActionTile, position:
         .reduce((sum, p, d) => sum + p * tradeValue(target, d), 0) : 0;
       best = Math.max(best, direct + (indirect(tile) ? effectValue(board, actor, target, tile) : 0));
     }
+  }
+  if (best > 0 && actor.isLeader && actor.faction === 'keld') {
+    // Келлантра сравнивает урон рывка с риском остаться без поддержки.
+    const risk = positionRisk(board, actor.player, actor, position);
+    const help = board.units.some(u => live(u) && u.player === actor.player && u.id !== actor.id &&
+      !u.activated && enemies.some(e => unitsAdjacent(actor, e, state.hexsonCenters) &&
+        u.attackTiles.some(a => !a.reaction && (a.kind === 'meleeAttack' || a.kind === 'rangedAttack') &&
+          inReach(board, u, e, a))));
+    return Math.max(0, best - (risk.lethal * 6 + Math.min(2, risk.threat / actor.hp)) * (help ? 0.4 : 1));
   }
   return best;
 };

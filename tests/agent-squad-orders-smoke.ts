@@ -5,7 +5,7 @@ import { defenseArcFor } from '../src/lib/technique';
 import { createHeuristicPolicy, researchPosition } from '../src/agent/policy/heuristic';
 import { stableBattleOrder } from '../src/lib/battleOrder';
 import { turningPoints } from '../scripts/battleTurningPoints';
-import { flankScreen, prisonerDuties, flankDanger, commandValue, leaderSwing, swampRisk, crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
+import { exposedCommand, flankScreen, prisonerDuties, flankDanger, commandValue, leaderSwing, swampRisk, crystalRelay, abyssDelivery, galiathExposure, horizontalOpening, frontAxis, preservationValue, exchangeForecast, batteryValue, fireExposure, formationValue, richardExit, closingExposure, enemyReplies, retreatValue, approachForecast, deliveryGain, relayGain, relayPriority, sandCost, openingValue, objectiveTrade, refinePositionChoices } from '../src/agent/positionPlan';
 import { strategicPlanFor } from '../src/agent/strategy';
 import { conversionPriority, cardTargetValue } from '../src/agent/cardPlan';
 import { regionAttackHexes } from '../src/lib/footprint';
@@ -649,6 +649,12 @@ assert.equal(probe.score, 0, 'Исследование не захватывае
   assert.equal(fireExposure(flameBoard, { ...artifactRunner, damageImmunities: ['fire'] }, at(6), 0), 0);
   assert.equal(fireExposure(flameBoard, artifactRunner, at(6), 0), fireExposure(flameBoard, artifactRunner, at(6), -1));
   assert.ok(fireExposure(flameBoard, artifactRunner, at(6), 1) < fireExposure(flameBoard, artifactRunner, at(6), 5));
+  for (const faction of ['keld', 'castilla']) {
+    const exposed = { ...undefended, faction };
+    assert.ok(exposedCommand(exposedBoard, exposed) > 0);
+    assert.equal(exposedCommand(field(exposed), exposed), 0);
+    assert.equal(exposedCommand(exposedBoard, { ...exposed, isLeader: false }), 0);
+  }
   const veteran = { ...undefended, faction: 'castilla', points: 90 };
   assert.ok(exchangeForecast(exposedBoard, veteran, at(6)) <= exchangeForecast(exposedBoard,
     { ...veteran, points: 35 }, at(6)));
@@ -658,4 +664,20 @@ assert.equal(probe.score, 0, 'Исследование не захватывае
   const early = value();
   scene.turn = 6;
   assert.ok(value() < early, 'Утрата ПО ограничивает обмен');
+}
+
+{
+  // Две доступные плитки с одной дальностью не должны наследовать
+  // оценку лучшего оружия этой же миниатюры.
+  const weak = { ...shot, id: 'weak-shot', damage: 1, pool: { attack: 1, mastery: 0, agility: 0 } };
+  const strong = { ...weak, id: 'strong-shot', damage: 2, pool: { ...weak.pool, attack: 4 } };
+  const gun = { ...allyGun, faction: 'castilla', points: 40, attackTiles: [weak, strong] };
+  const game = field(gun, { ...enemy, hp: 8, maxHp: 8, defensePool: { defense: 1, agility: 0 } });
+  const action: AgentPrompt = { ...prompt, kind: 'actionSelect', payload: {} };
+  const decide = (id: string) => createHeuristicPolicy(42)({
+    state: game, observation: {} as never, prompt: action,
+    commands: [{ type: 'selectAction', actionId: id }],
+  })!.score;
+  assert.ok(decide(strong.id) > decide(weak.id) + 1);
+  assert.ok(activate(field({ ...chief, faction: 'keld' }, enemy)) > 0);
 }
