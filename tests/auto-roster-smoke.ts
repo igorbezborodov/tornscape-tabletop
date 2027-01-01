@@ -1,3 +1,4 @@
+import { missionTrials } from '../src/lib/missionTrials';
 import {
   autoBuildRoster,
   faithForecast,
@@ -1039,3 +1040,9 @@ const forecastOf = (hp: number, step: number) => faithForecast([
 const fragile = forecastOf(4, 3);
 if (!(fragile[0]! > fragile[5]! && forecastOf(16, 3)[5]! > fragile[5]! &&
     forecastOf(4, 0)[0]! < fragile[0]!)) throw Error('Прогноз Веры не учитывает доступ и живучесть');
+
+const mission = (moveStep: number) => missionTrials({ ...duo, factionSlug: 'engeln',
+  units: [{ ...template, size: 'infantry', moveStep, quantity: 2, health: 6,
+    actions: [action('blade', 'meleeAttack', 3)] }] }, 'domination');
+if (!Number.isFinite(mission(3)) || mission(3) !== mission(3) || mission(3) <= mission(1))
+  throw Error('При захвате точки важна мобильность отряда');

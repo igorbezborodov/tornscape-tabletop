@@ -102,7 +102,6 @@ import {
   describeStrategicPlan,
   strategicCommandBonus,
   strategicPlanFor,
-  type StrategicPlan,
 } from '../strategy';
 import type {
   DamageType,
@@ -4055,20 +4054,6 @@ const scoreCommandBase = (
   }
 };
 
-/** Базовая оценка команды плюс многотуровый стратегический план. */
-const scoreCommand = (
-  state: GameState,
-  prompt: AgentPrompt,
-  command: AgentCommand,
-  priors: AgentPriors | undefined,
-  profile: AgentProfile,
-  plan: StrategicPlan,
-): number =>
-  scoreCommandBase(state, prompt, command, priors, profile) +
-  strategicCommandBonus(plan, state, prompt, command) +
-  factionTactics(state, prompt, command) +
-  squadOrders(state, prompt, command);
-
 /**
  * Эвристическая политика: оценивает легальные команды по приблизительной
  * выгоде (урон, убийство, ПО, позиция, укрытия и опасный ландшафт).
@@ -4084,17 +4069,31 @@ export const createHeuristicPolicy = (
   return ({ state, prompt, commands }: AgentPolicyInput): AgentDecision | null => {
     if (commands.length === 0) return null;
     const plan = strategicPlanFor(state, prompt.player);
-    const scored = commands.map(command => ({
-      command,
-      score:
-        scoreCommand(state, prompt, command, priors, profile, plan) +
-        lookaheadBonus(state, prompt, command, difficulty, profile) +
-        profileBonus(prompt, command, profile) +
-        random() * 0.001,
-    }));
+    const scored = commands.map(command => {
+      const base = scoreCommandBase(state, prompt, command, priors, profile);
+      const strategy = strategicCommandBonus(plan, state, prompt, command);
+      const squad = factionTactics(state, prompt, command) + squadOrders(state, prompt, command);
+      const future = lookaheadBonus(state, prompt, command, difficulty, profile) +
+        profileBonus(prompt, command, profile);
+      const initial = base + strategy + squad + future + random() * 0.001;
+      return { command, base, strategy, squad, future, initial, score: initial };
+    });
     if (difficulty === 'hard') refinePositionChoices(state, prompt, plan, scored, positions);
     scored.sort((a, b) => b.score - a.score);
     const best = scored[0]!;
+    const explain = (item: typeof best) => {
+      const parts: [string, number][] = [
+        ['базовая оценка', best.base - item.base],
+        ['стратегия', best.strategy - item.strategy],
+        ['командная тактика', best.squad - item.squad],
+        ['прогноз и профиль', best.future - item.future],
+        ['позиция', best.score - best.initial - (item.score - item.initial)],
+      ];
+      const [reason, delta] = parts.sort((a,b) => b[1] - a[1])[0]!;
+      if (best.score - item.score < 0.001 && delta < 0.001) return 'Равноценные варианты, выбор по seed';
+      return 'Отставание ' + (best.score - item.score).toFixed(2) +
+        '. Главная разница — ' + reason + ' (' + delta.toFixed(2) + ')';
+    };
     return {
       promptId: prompt.id,
       command: best.command,
@@ -4103,6 +4102,7 @@ export const createHeuristicPolicy = (
       alternatives: scored.slice(1, 4).map(item => ({
         command: item.command,
         score: item.score,
+        reason: explain(item),
       })),
     };
   };

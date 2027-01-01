@@ -1,3 +1,4 @@
+import { commandMission } from './commandMission';
 import { packMove, packPriority } from './pack';
 import { castilianCover } from './castilianCover';
 import { guardOpening, guardPriority, harvestMove } from './harvest';
@@ -623,6 +624,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     const risk = positionRisk(s, player, moved, to);
     score -= 10 * risk.lethal + Math.min(3, risk.threat);
   }
+  if (commander) score += commandMission(s, actor, moved, commander);
   score += breakthroughGain(s, actor, moved, others);
   if (s.scenario === 'breakthrough' && (faction === 'galiath' || faction === 'keld' || faction === 'broomgar_horde')) score += escort(s, moved, allies, enemies);
   if (faction === 'engeln' && enemyFaction === 'chasm' && shooter(actor)) {

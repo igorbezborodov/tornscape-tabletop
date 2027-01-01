@@ -50,11 +50,7 @@ export function conversionPriority(state: GameState, player: PlayerId, card: God
   const stock = state.crystals[player];
   if (spend > stock) return 0;
   const foe = player === 'player1' ? 'player2' : 'player1';
-  const vp = SCENARIOS[state.scenario].vp;
-  const own = { ...state.stats[player], crystals: stock };
-  const enemy = { ...state.stats[foe], crystals: state.crystals[foe] };
-  const after = { ...own, crystals: stock - spend };
-  const loss = vp(own, enemy) - vp(enemy, own) - vp(after, enemy) + vp(enemy, after);
+  const loss = resourceSwing(state, player, godCardCost(card), spend);
   const ready = state.units.filter(u => u.deployed && !u.dead && !u.reserve && !u.isItem && !u.activated);
   const threats = ready.filter(u => u.player === foe);
   const targets = state.units.filter(u => u.player === player && u.deployed && !u.dead && !u.isItem);
@@ -197,5 +193,27 @@ export const cardPlanScore = (state: GameState, player: PlayerId, slug: string, 
   const foe = player === 'player1' ? 'player2' : 'player1';
   const cost = godCardCost(card);
   if (cost && card.limit !== 1 && state.faithByDomain[foe].noktiis >= cost && state.godHand[foe].length) value *= 0.9;
-  return value - faithReserve(state, player, card);
+  return value - faithReserve(state, player, card) - resourcePenalty(state, player, card);
 };
+
+// Сравниваем разницу ПО до обмена и после оплаты карты. Обмен
+// даёт одну Веру за кристалл, оплата уменьшает общий запас Веры.
+export function resourceSwing(state: GameState, player: PlayerId, cost: number, exchange = 0) {
+  const foe = player === 'player1' ? 'player2' : 'player1';
+  const pool = (p: PlayerId) => ({
+    ...state.stats[p], crystals: state.crystals[p], faithMarkers: state.faithMarkers[p],
+    faithEtherMarkers: state.crystals[p] + state.faithMarkers[p],
+  });
+  const own = pool(player), enemy = pool(foe);
+  const after = { ...own, crystals: own.crystals - exchange,
+    faithMarkers: own.faithMarkers + exchange - cost, faithEtherMarkers: own.faithEtherMarkers - cost,
+    godCardsPlayed: own.godCardsPlayed + 1 };
+  const vp = SCENARIOS[state.scenario].vp;
+  return vp(own, enemy) - vp(enemy, own) - vp(after, enemy) + vp(enemy, after);
+}
+
+export function resourcePenalty(state: GameState, player: PlayerId, card: GodCardInput) {
+  if (state.turn < MAX_TURNS - 2 || state.pendingAttackStage || state.godStack.length) return 0;
+  const swing = resourceSwing(state, player, godCardCost(card));
+  return Math.max(-2, swing * (state.turn === MAX_TURNS ? 4 : state.turn === MAX_TURNS - 1 ? 2 : 1));
+}

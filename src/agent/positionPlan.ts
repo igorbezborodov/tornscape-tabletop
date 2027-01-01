@@ -1,3 +1,4 @@
+import { sectorGoal, twoTurnMargin } from './sectorPlan';
 import { objectiveAssignments, objectiveProgress } from './objectiveAssignments';
 import { holdValue } from './skillUse';
 import { hexDistance, hexKey, hexNeighbors } from '../lib/hex';
@@ -1022,6 +1023,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
     choices.some(c => c.command.type === 'move'));
   const project = moving && s.turn >= 3 && s.turn < MAX_TURNS &&
     ['domination', 'source', 'portals', 'sabotage', 'lostRelic'].includes(s.scenario);
+  const routes: { choice: Choice; hex: HexCoord }[] = [];
   const standing = project ? finalMargin(s, actor.player) : 0;
   const assignment = moving ? objectiveAssignments(s, actor.player).get(actor.id) : undefined;
   const duty = moving ? prisonerDuties(s, actor.player).get(actor.id) : undefined;
@@ -1069,6 +1071,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         if (checked >= 10 || choice.score < top - 21) continue;
         const [q, r] = cmd.type === 'move' ? [cmd.to.q, cmd.to.r] : cmd.optionId.split(',').map(Number);
         if (q === undefined || r === undefined || !Number.isFinite(q) || !Number.isFinite(r)) continue;
+        routes.push({ choice, hex: { q, r } });
         if (project) {
           const moved = { ...actor, position: { q, r } };
           const board = boardWith(s, moved);
@@ -1213,5 +1216,18 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
       .map(m => ({ choice: m.choice, value: exchangeForecast(s, actor, m.hex) * (m.gain > 0 ? 0.4 : 1) }));
     const floor = Math.min(...evaluated.map(m => m.value));
     for (const m of evaluated) m.choice.score += m.value - floor;
+  }
+  if (actor && routes.length > 1) {
+    const goal = sectorGoal(s, actor, assignment?.position);
+    if (goal) {
+      const finalists = routes.sort((a,b) => b.choice.score - a.choice.score).slice(0, 3);
+      const scores = finalists.map(m => twoTurnMargin(s, actor, m.hex, goal));
+      const floor = Math.min(...scores);
+      finalists.forEach((m, i) => {
+        const gain = scores[i]! - floor;
+        if (gain > 0) m.choice.score += Math.min(7, gain * 2) *
+          (1 - positionRisk(s, actor.player, actor, m.hex).lethal);
+      });
+    }
   }
 }

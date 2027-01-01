@@ -1,3 +1,5 @@
+import { resourceSwing } from '../src/agent/cardPlan';
+import { sectorGoal, twoTurnMargin } from '../src/agent/sectorPlan';
 import { guardOpening, guardPriority } from '../src/agent/harvest';
 import { crossfire, facingBattery, zealot } from '../src/agent/castilianCover';
 import { packPriority } from '../src/agent/pack';
@@ -119,4 +121,20 @@ assert.ok(openingScreen(leader, [escort], at(14)) > openingScreen(leader, [escor
   assert.equal(finalMargin({ ...site, scenarioMarkers: [{ ...base, homeOwner: actor.player }, mine] }, actor.player), neutral - 3);
   assert.equal(finalMargin(site, foe.player), -neutral - 3);
   assert.equal(site.stats.player1.enemyMarkersDestroyed, 0);
+}
+
+{
+  const budget = { ...s, scenario: 'godsHearUs' as const,
+    crystals: {player1: 2, player2: 1}, faithMarkers: {player1: 2, player2: 2} };
+  assert.equal(resourceSwing(budget, 'player1', 0, 1), 0);
+  assert.equal(resourceSwing(budget, 'player1', 1), 3);
+  assert.equal(resourceSwing(budget, 'player1', 2, 1), 6);
+  assert.equal(resourceSwing({ ...budget, scenario: 'sabotage' }, 'player1', 1), -1);
+  const target = { ...marker, kind: 'common' as const, homeOwner: null, owner: null, position: at(9) };
+  const branch = { ...s, scenario: 'domination' as const, scenarioMarkers: [target], turn: 4 };
+  const snapshot = JSON.stringify(branch);
+  assert.ok(Number.isFinite(twoTurnMargin(branch, actor, at(8), at(9))));
+  assert.equal(JSON.stringify(branch), snapshot);
+  assert.equal(sectorGoal({ ...branch, scenario: 'portals', scenarioMarkers: [
+    target, { ...marker, kind: 'portable', isCharge: true }] }, actor, at(9)), undefined);
 }

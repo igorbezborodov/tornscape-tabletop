@@ -1,3 +1,4 @@
+import { missionTrials } from './missionTrials';
 import { SCENARIO_LAYOUTS } from './scenarioLayouts';
 import { isHexsonMover } from './footprint';
 import {
@@ -894,7 +895,7 @@ const unitFinalists = (
     .filter(state => state.units.some(unit => !campItem(unit)))
     .map(state => ({ state, missing: missingBearers(state), score: selectionScore(state, options) }))
     .sort((a, b) => a.missing - b.missing || b.score - a.score)
-    .slice(0, 12);
+    .slice(0, selection.factionSlug === 'engeln' ? 20 : 12);
   // Сравниваем соседние бюджеты. Вариант без последнего бойца строится
   // из того же начального состава, поэтому ручные назначения сохраняются.
   const seen = new Set(complete.map(x => signature(x.state)));
@@ -1362,7 +1363,7 @@ const chooseHeroCandidates = async (options: AutoRosterOptions): Promise<HeroCho
   ranked.sort((a, b) => Number(b.playable) - Number(a.playable) || b.score - a.score || a.tie - b.tie);
   if (!ranked.length) throw new Error('В выбранном бюджете нет доступных лидеров.');
 
-  const finalists = ranked.slice(0, 3);
+  const finalists = ranked.slice(0, options.factionSlug === 'engeln' ? 4 : 3);
   if (!domainSlug && !factionSlug) {
     for (const candidate of ranked) {
       if (candidate.playable && !finalists.some(other => other.domain?.slug === candidate.domain?.slug)) {
@@ -1459,7 +1460,8 @@ export function rosterTrials(selection: RosterSelection, opponent?: string | nul
 
 const trialScore = (s: RosterSelection, options: RosterScoreOptions) =>
   (s.factionSlug === 'priory_of_hope' ? prioryReserve(s) * 0.35 : 0) +
-  rosterTrials(s, options.opponentFaction) * 0.85;
+  rosterTrials(s, options.opponentFaction) * 0.85 +
+  missionTrials(s, options.scenario, options.opponentFaction) * (s.factionSlug === 'engeln' ? 1.6 : 0.65);
 
 const chooseRoster = (rosters: RatedRoster[], options: AutoRosterOptions): RatedRoster => {
   const ranked = rosters.sort((a, b) =>
@@ -1660,6 +1662,7 @@ export const autoBuildRoster = async (
     })(),
   ];
   explanation.push(`Проверено вариантов состава с колодой и снаряжением — ${compared}.`);
+  explanation.push('Для оценки составов проведены короткие моделирования трёх раундов с разной инициативой.');
   if (options.mode === 'auto' && options.seed !== undefined && rosters.length > 1) {
     explanation.push(`Сравнили ростеры ${rosters.length} лидеров. При выборе учитываются сила состава и недавние автосборки.`);
   }

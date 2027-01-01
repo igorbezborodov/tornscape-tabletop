@@ -211,5 +211,5 @@ export type AgentDecision = {
   /** Оценка выбранного варианта; больше — лучше. */
   score?: number;
   /** Оценки альтернатив для отладки. */
-  alternatives?: Array<{ command: AgentCommand; score: number }>;
+  alternatives?: Array<{ command: AgentCommand; score: number; reason?: string }>;
 };

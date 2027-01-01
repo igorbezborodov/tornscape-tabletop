@@ -47,7 +47,7 @@ for (const job of jobs) {
 }
 const ctrl = { kind: 'bot', difficulty: 'hard', profile: 'balanced', seed: 42 } as const;
 
-type Pivot = { step: number; turn: number; actor: string; choices: AgentCommand[] };
+type Pivot = { step: number; turn: number; actor: string; choices: AgentCommand[]; rationale?: string; scores?: (number | undefined)[]; rejected?: string[] };
 function fight(job: Job, change?: { pivot: Pivot; rank: number }) {
   const { k, seed, scenario, hazard, novel, west, attacker, first } = job;
   const teams = job.teams.map(file => JSON.parse(gunzipSync(readFileSync(join(root, file))).toString()));
@@ -106,7 +106,10 @@ function fight(job: Job, change?: { pivot: Pivot; rank: number }) {
         }
         if (choices.length >= 3 && (decision.command.type === 'move' ||
             input.prompt.payload?.purpose === 'moveDestination' || decision.command.type === 'selectAction')) {
-          candidate = { step, turn: input.state.turn, actor: input.state.activation?.unitId ?? '', choices: choices.slice(0, 3) };
+          candidate = { step, turn: input.state.turn, actor: input.state.activation?.unitId ?? '', choices: choices.slice(0, 3),
+            rationale: decision.rationale,
+            scores: [decision.score, ...(decision.alternatives ?? []).slice(0, 2).map(a => a.score)],
+            rejected: decision.alternatives?.slice(0, 2).map(a => a.reason ?? '') };
         }
         return decision;
       }
@@ -211,7 +214,10 @@ if (process.argv.includes('--retry-losses')) {
         if (!result.score || !result.applied || result.actualWest !== job.west ||
             result.actualAttacker !== job.attacker || result.opening !== job.attacker ||
             (result.turn >= 2 && result.actualFirst !== job.first)) throw Error('Не подтверждён повтор ' + id);
-        writeFileSync(dest, JSON.stringify({ ...result, changed, rank, earlier: changed.step !== original.pivot.step }), { flag: 'wx' });
+        writeFileSync(dest, JSON.stringify({ ...result, changed, rank, originalScore: original.score,
+          marginChange: (result.score[job.novel] - result.score[other(job.novel)]) -
+            (original.score[job.novel] - original.score[other(job.novel)]),
+          earlier: changed.step !== original.pivot.step }), { flag: 'wx' });
         console.log(id, original.score.winner, result.score.winner);
       } catch (error) {
         console.error(id, error);

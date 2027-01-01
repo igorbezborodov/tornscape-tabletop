@@ -28,7 +28,7 @@ import { hasKeyword } from '../lib/abilities';
 import { hexDistance } from '../lib/hex';
 import { unitDistance } from '../lib/footprint';
 import { foodBenefit, preserveHunger } from './skillUse';
-import { conversionPriority, faithReserve } from './cardPlan';
+import { conversionPriority, faithReserve, resourcePenalty } from './cardPlan';
 import { supportCardValue, threatAt } from './tactics';
 import type { AgentPriors } from '../lib/agentPriors';
 
@@ -654,7 +654,7 @@ export class AgentRunner {
         PROACTIVE_GOD_CARD_VALUE[card.slug] ?? 1 }))
       .map(entry => ({ ...entry, score: entry.score -
         (entry.card.slug === 'healing' && allies.some(u => u.isLeader && u.hp <= 2) ? 0 :
-          2 * faithReserve(state, prompt.player, entry.card)) }))
+          2 * faithReserve(state, prompt.player, entry.card) + resourcePenalty(state, prompt.player, entry.card)) }))
       .filter(entry => entry.score > 0)
       .sort((a, b) => b.score - a.score);
 
@@ -1048,6 +1048,8 @@ export class AgentRunner {
           player: prompt.player,
           commandType: decision.command.type,
           command: decision.command,
+          score: decision.score,
+          alternatives: decision.alternatives,
         });
         this.config.onDecision?.(decision, state);
         return decision;
