@@ -1,3 +1,4 @@
+import { batteryDeployment, facingBattery, zealot } from '../castilianCover';
 import { harvestScore, harvestTargets } from '../harvest';
 import { machineFacing, openingResearch, researchDeployment, researchDice } from '../openingTactics';
 import { type PositionOptions, relayGain, relayPriority, refinePositionChoices } from '../positionPlan';
@@ -2106,7 +2107,9 @@ const scoreDeployment = (
   return (
     (unit.size === 'huge' ? forestObjective(state, { ...placed, position: hex }) : 0) +
     (enemyAnchor && unit.faction === 'castilla' ? openingScreen({ ...placed, position: hex }, allies, enemyAnchor) : 0) +
-    enemyDistance * (salvador(unit) ? 0.65 : torres(unit) ? -0.8 : -distanceWeight) - supportFogRisk(state, { ...placed, position: hex }) +
+    (unit.faction === 'castilla' && unit.isLeader
+      ? batteryDeployment(state, { ...placed, position: hex, deployed: true, reserve: false }) : 0) +
+    enemyDistance * (salvador(unit) || facingBattery(state, unit) ? 0.65 : zealot(unit) ? 0.15 : torres(unit) ? -0.8 : -distanceWeight) - supportFogRisk(state, { ...placed, position: hex }) +
     objective +
     terrainScore(state, hex) +
     (onWhirlwind ? -30 : 0) +

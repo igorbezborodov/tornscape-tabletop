@@ -1,4 +1,6 @@
-import { harvestMove } from './harvest';
+import { packMove, packPriority } from './pack';
+import { castilianCover } from './castilianCover';
+import { guardOpening, guardPriority, harvestMove } from './harvest';
 import { regionAttackHexesForOrientation, regionAttackOrientations, attackDistance, minHexDistanceBetween, unitFootprint } from '../lib/footprint';
 import { hexDistance, hexsonOf, hexsonStepDistance } from '../lib/hex';
 import { godCardVictim, attackZone, investigateReaches, takeItemCandidates, type GameState } from '../store/gameStore';
@@ -455,7 +457,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     if (!foe || !tile) return 0;
     const { kill, dealt } = forecast(attackLaw(s, actor, foe, tile), foe.hp);
     if (!dealt) return 0;
-    let score = regroupTarget(s, player) === foe ? 2 + 3 * kill : 0;
+    let score = guardOpening(s, actor, foe, kill) + (regroupTarget(s, player) === foe ? 2 + 3 * kill : 0);
     // Если залп ещё возможен, добивание наездника спасает и соседей цели.
     if (vsCastilla && !foe.activated && artillery(foe) && commander) {
       const threat = forecast(replyLaw(s, foe, commander), commander.hp);
@@ -490,7 +492,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     return score;
   }
   if (begin) {
-    const endgame = lateControl(s, actor, s.units.filter(u => u !== actor && active(u)), true);
+    const endgame = guardPriority(s, actor) + packPriority(s, actor) + lateControl(s, actor, s.units.filter(u => u !== actor && active(u)), true);
     if (rally) {
       const target = regroupTarget(s, player);
       if (target) {
@@ -606,7 +608,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const touching = enemies.filter(e => near(e) === 1);
   switch (faction) {
     case 'castilla':
-      if (commander) score += secondLine(s, actor, moved, commander);
+      if (commander) score += secondLine(s, actor, moved, commander) + castilianCover(s, actor, moved, commander);
       if (commander && screenedLeader(commander) && !torres(commander) && s.turn <= 2) {
         const leaderAt = actor === commander ? moved : commander;
         for (const enemy of enemies.filter(e => !e.activated)) {
@@ -660,6 +662,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
       if (melee(actor) && touching.some(e => others.some(u => gap(s, u, e) === 1))) score += 2;
       break;
     case 'broomgar_horde':
+      if (commander) score += packMove(s, actor, moved, commander);
       if (commander && /^Курош(?: |$)/i.test(commander.name) && !commander.activated &&
           commander.attackTiles.some(t => /ЗАПАС ЕДЫ/i.test(t.name) && t.range >= 3) &&
           actor !== commander && melee(actor) && actor.keywords?.some(k => /Брумгар/i.test(k))) {

@@ -1,3 +1,8 @@
+import { guardOpening, guardPriority } from '../src/agent/harvest';
+import { crossfire, facingBattery, zealot } from '../src/agent/castilianCover';
+import { packPriority } from '../src/agent/pack';
+import { objectiveAssignments } from '../src/agent/objectiveAssignments';
+import { hexsonOf } from '../src/lib/hex';
 import assert from 'node:assert/strict';
 import { beginSimulation } from '../scripts/simulationState';
 import { harvestTargets, harvestScore, harvestMove } from '../src/agent/harvest';
@@ -54,3 +59,42 @@ assert.ok(torres(leader));
 assert.ok(screenedLeader({ ...leader, name: 'Торкемад', maxHp: 5, attackTiles: [{ ...axe, kind: 'rangedAttack' }] }));
 const escort = { ...actor, id: 'escort', isLeader: false, position: at(8) };
 assert.ok(openingScreen(leader, [escort], at(14)) > openingScreen(leader, [escort], at(1)));
+
+{
+  const follower = { ...actor, id: 'follow', position: at(8), isLeader: false, activated: false };
+  const guard = guarded.units[1]!;
+  const board = { ...guarded, units: [...guarded.units, follower] };
+  assert.ok(guardOpening(board, actor, guard, 0.8) > 0);
+  assert.equal(guardOpening(guarded, actor, guard, 1), 0);
+  const closeGuard = { ...guard, position: at(8), hp: 1 };
+  const chain = { ...s, activation: null, units: [actor, { ...follower, position: at(10) }, closeGuard] };
+  assert.ok(guardPriority(chain, actor) > 0);
+  assert.equal(guardPriority({ ...chain, units: [actor, closeGuard] }, actor), 0);
+  assert.equal(guardOpening({ ...guarded, units: [...guarded.units, { ...follower, activated: true }] }, actor, guard, 1), 0);
+  assert.equal(guardOpening(board, actor, guard, 0), 0);
+  const shot = { ...axe, kind: 'rangedAttack' as const, range: 6 };
+  const gun = { ...foe, faction: 'krigmark', attackTiles: [shot], position: at(11) };
+  const other = { ...gun, isLeader: false, id: 'second', position: at(12) };
+  const lanes = { ...s, units: [leader, gun, other] };
+  assert.ok(zealot({ ...leader, name: 'Торкемад, Ревнитель Чистоты' }));
+  assert.ok(facingBattery(lanes, leader));
+  assert.equal(crossfire(lanes, leader).pair.length, 2);
+  assert.equal(crossfire({ ...lanes, units: [leader, gun, { ...other, activated: true }] }, leader).pair.length, 1);
+  assert.equal(crossfire({ ...lanes, units: [leader, gun, { ...escort, position: at(10) }] }, leader).pair.length, 0);
+  const hero = { ...actor, abilities: [{ id: 'chief', name: 'БОЕВОЙ ВОЖАК', text: '', sortOrder: 0 }] };
+  const ally = { ...follower, keywords: ['ЗУРБАГ'] };
+  const target = { ...foe, position: at(9), hp: 11, maxHp: 11 };
+  const pack = { ...s, units: [hero, ally, target], activation: null };
+  assert.ok(packPriority(pack, hero) > 0);
+  assert.equal(packPriority({ ...pack, units: [hero, { ...ally, activated: true }, target] }, hero), 0);
+
+  const objectives = [at(4), at(14)].map((position, i) => ({ ...marker, kind: 'common' as const,
+    id: 'point' + i, owner: null, position: hexsonOf(position, s.hexsonCenters) }));
+  const one = { ...follower, id: 'a', position: at(7), movement: 4, runMovement: 6 };
+  const two = { ...one, id: 'b', position: at(11) };
+  const field = { ...s, scenario: 'source' as const, units: [one, two], scenarioMarkers: objectives };
+  const orders = objectiveAssignments(field, actor.player);
+  assert.equal(orders.size, 2);
+  assert.notEqual(orders.get(one.id), orders.get(two.id));
+  assert.equal(objectiveAssignments({ ...field, units: [one, { ...two, activated: true }] }, actor.player).size, 1);
+}

@@ -1,3 +1,4 @@
+import { objectiveAssignments, objectiveProgress } from './objectiveAssignments';
 import { holdValue } from './skillUse';
 import { hexDistance, hexKey } from '../lib/hex';
 import { attackDistance, unitDistance, reachableAnchors } from '../lib/footprint';
@@ -992,6 +993,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
   if (actor && !deploying) crystalChoice(s, actor, choices);
   const moving = actor && !deploying && (prompt.payload?.purpose === 'moveDestination' ||
     choices.some(c => c.command.type === 'move'));
+  const assignment = moving ? objectiveAssignments(s, actor.player).get(actor.id) : undefined;
   const duty = moving ? prisonerDuties(s, actor.player).get(actor.id) : undefined;
   const coverLeader = moving ? flankScreen(s, actor) : null;
   const priorDanger = moving ? exposedCommand(s, actor) : 0;
@@ -1037,6 +1039,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         if (checked >= 10 || choice.score < top - 21) continue;
         const [q, r] = cmd.type === 'move' ? [cmd.to.q, cmd.to.r] : cmd.optionId.split(',').map(Number);
         if (q === undefined || r === undefined || !Number.isFinite(q) || !Number.isFinite(r)) continue;
+        if (assignment) choice.score += objectiveProgress(s, actor, { q, r }, assignment);
         if (s.turn >= MAX_TURNS - 1) choice.score += closingMove(s, actor, { q, r });
         const mission = actor.faction === 'castilla' || actor.faction === 'priory_of_hope' ||
           (actor.faction === 'broomgar_horde' && !actor.isLeader && plan.vpLead <= 0);

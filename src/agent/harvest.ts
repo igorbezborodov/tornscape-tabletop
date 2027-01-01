@@ -1,3 +1,6 @@
+import { attackLaw } from './sequence';
+import { forecast } from './odds';
+import { availableAttacks } from './tactics';
 import { hasAbility } from '../lib/abilities';
 import { hexDistance } from '../lib/hex';
 import { unitFootprint, unitsAdjacent } from '../lib/footprint';
@@ -55,4 +58,51 @@ export function harvestMove(s: GameState, actor: Unit, moved: Unit) {
     }
   }
   return guard + best * (actor.isLeader ? 0.4 : 1);
+}
+
+// Ценность снятия последнего охранника зависит от следующей атаки
+// другого бойца. Одна миниатюра не тратит одну атаку дважды.
+export function guardOpening(s: GameState, actor: Unit, target: Unit, kill: number) {
+  if (s.scenario !== 'otraaksHarvest' || !kill || actor.player === target.player) return 0;
+  let best = 0;
+  for (const marker of s.scenarioMarkers) {
+    if (marker.kind !== 'bound' || !marker.hp || marker.homeOwner !== target.player) continue;
+    const guards = prisonerGuards(s, marker);
+    if (!guards.some(u => u.id === target.id)) continue;
+    const board = { ...s, units: s.units.filter(u => u.id !== target.id) };
+    for (const ally of board.units) {
+      if (ally.id === actor.id || ally.player !== actor.player || ally.activated || !ally.deployed ||
+          ally.dead || ally.hp <= 0 || ally.reserve || ally.isItem || ally.underground) continue;
+      const ready = availableAttacks(board, ally);
+      for (const tile of ready.tiles) {
+        if (!harvestTargets(board, ready.actor, tile).includes(marker)) continue;
+        const value = harvestScore(board, ready.actor, tile, marker);
+        const replacement = board.units.some(u => u.player === target.player && !u.activated &&
+          !u.dead && u.deployed && !u.isItem && !u.reserve && hexDistance(u.position, marker.position) <= u.movement + 1);
+        best = Math.max(best, kill * Math.min(12, value) *
+          (guards.length > 1 ? 0.15 : replacement ? 0.55 : 1));
+      }
+    }
+  }
+  return best;
+}
+
+// Сначала активируем бойца, способного открыть путь к пленнику.
+// У второго участника связки должна остаться собственная атака.
+export function guardPriority(s: GameState, actor: Unit) {
+  if (s.scenario !== 'otraaksHarvest' || actor.activated) return 0;
+  const ready = availableAttacks(s, actor);
+  let best = 0;
+  for (const m of s.scenarioMarkers) {
+    if (m.kind !== 'bound' || !m.hp || m.homeOwner === actor.player) continue;
+    const guards = prisonerGuards(s, m);
+    if (guards.length !== 1) continue;
+    const guard = guards[0]!;
+    for (const tile of ready.tiles) {
+      if (tile.reaction) continue;
+      const hit = forecast(attackLaw(s, ready.actor, guard, tile), guard.hp);
+      if (hit.kill > 0) best = Math.max(best, guardOpening(s, actor, guard, hit.kill));
+    }
+  }
+  return best;
 }
