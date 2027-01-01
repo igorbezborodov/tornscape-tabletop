@@ -15,6 +15,7 @@ import path from 'node:path';
 import { AgentRunner } from '../src/agent/runner';
 import { createSeededRandom } from '../src/agent/policy/random';
 import type { AgentDecision, ControllerConfig } from '../src/agent/types';
+import { beginSimulation } from './simulationState';
 import { useGameStore } from '../src/store/gameStore';
 import { promptFor } from '../src/agent/prompts';
 import type { ActionTile, GodCardInput, RosterUnitInput } from '../src/types/game';
@@ -207,12 +208,11 @@ for (let index = 0; index < games; index += 1) {
   const hazard: HazardTerrainChoice =
     (hazardOverride as HazardTerrainChoice) ||
     (vary ? hazardOptions[index % hazardOptions.length]! : 'none');
-  const originalRandom = Math.random;
-  Math.random = createSeededRandom(seed);
-  const decks = decksForGame();
-  const deckText = (player: 'player1' | 'player2') =>
-    decks[player].map(card => card.slug).join(',');
+  const restore = beginSimulation(createSeededRandom(seed));
   try {
+    const decks = decksForGame();
+    const deckText = (player: 'player1' | 'player2') =>
+      decks[player].map(card => card.slug).join(',');
     useGameStore
       .getState()
       .startGameWithRosters(roster('p1'), roster('p2'), {
@@ -372,7 +372,7 @@ for (let index = 0; index < games; index += 1) {
       `партия ${index + 1}: ${error instanceof Error ? error.message : String(error)}`,
     );
   } finally {
-    Math.random = originalRandom;
+    restore();
   }
 }
 

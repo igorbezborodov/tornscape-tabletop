@@ -19,6 +19,7 @@ import type {
   AgentProfile,
   ControllerConfig,
 } from '../src/agent/types';
+import { beginSimulation } from './simulationState';
 import { useGameStore } from '../src/store/gameStore';
 import type { ActionTile, RosterUnitInput } from '../src/types/game';
 import type { HazardTerrainChoice } from '../src/lib/setup';
@@ -277,8 +278,7 @@ const run = async (matchup: Matchup, baseline?: typeof createHeuristicPolicy): P
   };
   for (let index = 0; index < games; index += 1) {
     const seed = baseSeed + (tournament ? Math.floor(index / 2) : index) * 1013;
-    const originalRandom = Math.random;
-    Math.random = createSeededRandom(seed);
+    const restore = beginSimulation(createSeededRandom(seed));
     try {
       const buildRoster = matchup.shooters !== undefined
         ? (tag: string) => tacticalRoster(tag).map((u, i) => i === 0 ? u :
@@ -503,7 +503,7 @@ const run = async (matchup: Matchup, baseline?: typeof createHeuristicPolicy): P
         }`,
       );
     } finally {
-      Math.random = originalRandom;
+      restore();
     }
   }
   return result;

@@ -955,6 +955,33 @@ export function exposedCommand(s: GameState, actor: Unit) {
   return 9 * Math.max(risk.lethal, pair) + Math.min(1, risk.threat / actor.hp) * (isolated ? 4 : 1);
 }
 
+// Оцениваем переход между поражением, ничьей и победой. Потеря
+// миниатюры важна, если она действительно меняет счёт в этом сценарии.
+export function closingMove(s: GameState, actor: Unit, to: HexCoord) {
+  if (s.turn < MAX_TURNS - 1) return 0;
+  const before = margin(s, actor.player);
+  const moved = { ...actor, position: to };
+  const board = boardWith(s, moved);
+  const after = margin(board, actor.player);
+  const other = actor.player === 'player1' ? 'player2' : 'player1';
+  const ifLost = (u: Unit) => margin({ ...s,
+    units: s.units.map(a => a.id === u.id ? { ...a, dead: true, hp: 0 } : a),
+    stats: { ...s.stats,
+      [other]: { ...s.stats[other], lossesPoints: s.stats[other].lossesPoints + u.points },
+      [u.player]: { ...s.stats[u.player], leaderAlive: s.stats[u.player].leaderAlive && !u.isLeader } },
+  }, u.player);
+  const lost = ifLost(actor);
+  const result = (lead: number) => Math.sign(lead) * 5 + Math.max(-2, Math.min(2, lead));
+  const expected = (u: Unit, field: GameState, lead: number) => {
+    const risk = positionRisk(field, u.player, u, u.position);
+    const fatal = u.isLeader && risk.attackers > 1
+      ? Math.max(risk.lethal, leaderDanger(field, u)?.kill ?? 0) : risk.lethal;
+    return result(lead) - fatal * Math.max(0, result(lead) - result(lost));
+  };
+  if (after === before && result(lost) >= result(before)) return 0;
+  return (expected(moved, board, after) - expected(actor, s, before)) * (s.turn === MAX_TURNS ? 1 : 0.5);
+}
+
 export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: StrategicPlan, choices: Choice[],
   options: PositionOptions = {}) {
   if (choices.length < 2) return;
@@ -1010,6 +1037,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         if (checked >= 10 || choice.score < top - 21) continue;
         const [q, r] = cmd.type === 'move' ? [cmd.to.q, cmd.to.r] : cmd.optionId.split(',').map(Number);
         if (q === undefined || r === undefined || !Number.isFinite(q) || !Number.isFinite(r)) continue;
+        if (s.turn >= MAX_TURNS - 1) choice.score += closingMove(s, actor, { q, r });
         const mission = actor.faction === 'castilla' || actor.faction === 'priory_of_hope' ||
           (actor.faction === 'broomgar_horde' && !actor.isLeader && plan.vpLead <= 0);
         const guard = options.contest !== false && (mission || actor.faction === 'krigmark' ||

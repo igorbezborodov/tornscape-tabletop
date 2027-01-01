@@ -1,3 +1,4 @@
+import { harvestTargets } from './harvest';
 import { machineFacing } from './openingTactics';
 import {
   activeActions,
@@ -215,6 +216,7 @@ const actionUseful = (
         enemy.hp > 0 &&
         enemy.deployed,
     );
+    if (harvestTargets(state, unit, tile).length) return true;
     // Дистанционная Атака запрещена, если миниатюра Связана в Ближнем Бою.
     if (
       tile.kind === 'rangedAttack' &&

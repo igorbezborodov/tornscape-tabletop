@@ -10619,7 +10619,7 @@ function prisonerLoss(stats: GameState['stats'], player: PlayerId, owner?: Playe
   return next;
 }
 
-function prisonerGuards(state: GameState, marker: ScenarioMarker) {
+export function prisonerGuards(state: GameState, marker: ScenarioMarker) {
   const owner = marker.homeOwner;
   if (marker.kind !== 'bound' || !owner || state.prisonerGuardPolicy?.[owner] === 'decline') return [];
   return deployedUnits(state.units).filter(unit =>
@@ -10938,7 +10938,7 @@ export const takeItemCandidates = (
  *  - «В Объятия Смерти»: Эфирная Нежить (враждебна обоим игрокам).
  * Остальные Пленники не могут быть изначальной целью атак.
  */
-const isAttackableMarker = (
+export const isAttackableMarker = (
   marker: ScenarioMarker,
   unit: Unit,
   tile: ActionTile,

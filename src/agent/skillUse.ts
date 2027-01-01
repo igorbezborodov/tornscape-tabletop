@@ -1,12 +1,13 @@
+import { harvestScore, harvestTargets } from './harvest';
 import { activationBudget, attackLaw, replyLaw } from './sequence';
 import { combineDamage, forecast, miss } from './odds';
 import { gainStatus } from '../lib/stateMarkers';
-import { MAX_TURNS, canSeeInState, summonSlot, type GameState } from '../store/gameStore';
+import { MAX_TURNS, takeItemCandidates, canSeeInState, summonSlot, type GameState } from '../store/gameStore';
 import { unitProperties } from '../lib/effects';
 import { actionsFor, checkActionLegality } from '../lib/actions';
 import { movementProfile, footprintHazardContacts, unitInWhirlwind } from '../lib/movementRules';
 import { attackDistance, reachableAnchors, unitFootprint, unitsAdjacent, footprintsOverlap, unitDistance } from '../lib/footprint';
-import { hexKey, hexsonOf } from '../lib/hex';
+import { hexKey, hexsonOf, hexDistance } from '../lib/hex';
 import { foodOptions } from '../lib/foodActions';
 import type { ActionTile, Unit } from '../types/game';
 
@@ -128,11 +129,50 @@ function groupValue(values: number[]) {
 export const foodBenefit = (state: GameState, recipients: Unit[]) =>
   groupValue(recipients.map(u => ration(state, u)));
 
+// Сравниваем только действия, которые перестанут помещаться в активацию.
+export function mealCost(state: GameState, actor: Unit, tile: ActionTile) {
+  const turn = state.activation;
+  if (!turn || turn.unitId !== actor.id || !actor.isLeader || !/^Курош(?: |$)/i.test(actor.name)) return 0;
+  const budget = actor.timeMarkers - tile.timeCost;
+  const after = { ...actor, timeMarkers: budget };
+  const usage = { ...turn.usage, timeSpent: turn.usage.timeSpent + tile.timeCost,
+    actionIds: [...turn.usage.actionIds, tile.id] };
+  let cost = 0;
+  const actions = actionsFor(actor, state.terrain.get(hexKey(actor.position)));
+  const remainingRange = Math.max(0, ...actions.filter(a => a.kind === 'step' &&
+    checkActionLegality(after, a, usage).allowed).map(a => a.range));
+  for (const action of actions) {
+    if (action.reaction || !checkActionLegality(actor, action, turn.usage).allowed ||
+        checkActionLegality(after, action, usage).allowed) continue;
+    if (action.kind === 'meleeAttack' || action.kind === 'rangedAttack') {
+      for (const enemy of state.units) {
+        if (!live(enemy) || enemy.player === actor.player) continue;
+        const hit = forecast(attackLaw(state, actor, enemy, action), enemy.hp);
+        cost = Math.max(cost, hit.dealt + hit.kill * (enemy.isLeader ? 6 : 3));
+      }
+      for (const m of harvestTargets(state, actor, action))
+        cost = Math.max(cost, harvestScore(state, actor, action, m));
+    } else if (action.kind === 'takeItem' && takeItemCandidates(state, actor).length) {
+      cost = Math.max(cost, state.turn >= MAX_TURNS - 1 ? 5 : 2);
+    } else if (action.kind === 'step' || action.kind === 'run') {
+      if (holdValue(state, actor)) continue;
+      const goals = state.scenarioMarkers.filter(m =>
+        (m.kind === 'common' && m.owner !== actor.player) ||
+        (m.kind === 'bound' && m.homeOwner !== actor.player && (m.hp ?? 0) > 0));
+      if (goals.some(m => hexDistance(actor.position, m.position) <= action.range + 1 &&
+          hexDistance(actor.position, m.position) > remainingRange + 1)) cost = Math.max(cost, state.turn >= MAX_TURNS - 1 ? 4 : 1);
+    }
+  }
+  return cost;
+}
+
 export const foodScore = (state: GameState, actor: Unit, tile: ActionTile) => {
   const options = foodOptions(state, actor, tile);
   const values = new Map([...new Set(options.flat())].map(u => [u, ration(state, u)]));
   const best = Math.max(0, ...options.map(group => groupValue(group.map(u => values.get(u)!))));
-  return best > 0 ? 1 + best - (tile.faithCost?.amount ?? 0) * 0.55 : -5;
+  if (best <= 0) return -5;
+  const urgent = options.some(group => group.some(u => u.hp <= 2 && (values.get(u) ?? 0) > 0));
+  return 1 + best - (tile.faithCost?.amount ?? 0) * 0.55 - mealCost(state, actor, tile) * (urgent ? 0.35 : 1);
 };
 
 export const summonScore = (state: GameState, actor: Unit, tile: ActionTile) => {

@@ -1,6 +1,7 @@
+import { harvestScore, harvestTargets } from '../harvest';
 import { machineFacing, openingResearch, researchDeployment, researchDice } from '../openingTactics';
 import { type PositionOptions, relayGain, relayPriority, refinePositionChoices } from '../positionPlan';
-import { openingScreen, salvador, squadOrders, volleyValue } from '../squadOrders';
+import { openingScreen, salvador, torres, squadOrders, volleyValue } from '../squadOrders';
 import { factionTactics } from '../factionTactics';
 import { linkedPlan, linkedPosition, linkedPriority } from '../linkedPlan';
 import { rearSupport, supportFogRisk, supportPosition, supportPriority } from '../support';
@@ -1699,12 +1700,13 @@ const scoreAction = (
       }));
       return best > 0 ? 3 + best * (tile.poisonCloud || tile.smokeCharge ? 2.1 : 1.5) : -3;
     }
+    const marker = Math.max(0, ...harvestTargets(state, unit, tile).map(m => harvestScore(state, unit, tile, m)));
     const canHitEnemy = enemiesOf(state, player).some(
       enemy =>
         attackDistance(unit, enemy, state.hexsonCenters, kind) <= tile.range &&
         canSeeInState(state, unit, enemy).visible,
     );
-    if (!canHitEnemy) return -4;
+    if (!canHitEnemy) return marker > 0 ? 3 + marker : -4;
     // Оцениваем именно выбираемую плитку. Другая атака этой фигуры
     // может иметь иную дальность, урон и пробитие.
     const attack = Math.max(...enemiesOf(state, player).map(e => attackScore(state, unit, e, tile)));
@@ -1714,7 +1716,7 @@ const scoreAction = (
       Boolean(focus) &&
       attackDistance(unit, focus!, state.hexsonCenters, kind) <= tile.range &&
       canSeeInState(state, unit, focus!).visible;
-    let value = attack + 3 + (focusInReach ? 1.2 : 0);
+    let value = Math.max(marker, attack + (focusInReach ? 1.2 : 0)) + 3;
     if (tile.fastAttack) {
       value += state.activation?.usage.attackUsed ? 1.5 : 0.2;
     }
@@ -1848,6 +1850,11 @@ const scoreTarget = (
 ): number => {
   const attacker = unitById(state, attackerId);
   const target = unitById(state, targetId);
+  if (!target && attacker && state.scenario === 'otraaksHarvest' && state.activation?.selectedActionId) {
+    const tile = tileFor(state, attacker, state.activation.selectedActionId);
+    const marker = state.scenarioMarkers.find(m => m.id === targetId && m.kind === 'bound');
+    if (marker && tile) return harvestScore(state, attacker, tile, marker);
+  }
   if (!attacker || !target) return 0;
   if (target.player === attacker.player) return -8;
   const actionId = state.activation?.selectedActionId;
@@ -2099,7 +2106,7 @@ const scoreDeployment = (
   return (
     (unit.size === 'huge' ? forestObjective(state, { ...placed, position: hex }) : 0) +
     (enemyAnchor && unit.faction === 'castilla' ? openingScreen({ ...placed, position: hex }, allies, enemyAnchor) : 0) +
-    enemyDistance * (salvador(unit) ? 0.65 : -distanceWeight) - supportFogRisk(state, { ...placed, position: hex }) +
+    enemyDistance * (salvador(unit) ? 0.65 : torres(unit) ? -0.8 : -distanceWeight) - supportFogRisk(state, { ...placed, position: hex }) +
     objective +
     terrainScore(state, hex) +
     (onWhirlwind ? -30 : 0) +

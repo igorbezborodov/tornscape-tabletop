@@ -1,3 +1,4 @@
+import { harvestMove } from './harvest';
 import { regionAttackHexesForOrientation, regionAttackOrientations, attackDistance, minHexDistanceBetween, unitFootprint } from '../lib/footprint';
 import { hexDistance, hexsonOf, hexsonStepDistance } from '../lib/hex';
 import { godCardVictim, attackZone, investigateReaches, takeItemCandidates, type GameState } from '../store/gameStore';
@@ -40,15 +41,46 @@ export function volleyValue(s: GameState, actor: Unit, target: Unit, tile: Actio
 
 export const salvador = (u: Unit) => u.isLeader && /^Сальвадор(?: |$)/i.test(u.name);
 
+export const torres = (u: Unit) => u.isLeader && u.faction === 'castilla' && /(?:^| )Торрес(?:,| |$)/i.test(u.name);
+export const screenedLeader = (u: Unit) => salvador(u) || torres(u) ||
+  (u.isLeader && u.faction === 'castilla' && u.maxHp <= 6 && shooter(u));
+
+export function secondLine(s: GameState, actor: Unit, moved: Unit, commander: Unit) {
+  if (!torres(commander)) return 0;
+  const leader = actor === commander ? moved : commander;
+  const foes = s.units.filter(u => active(u) && u.player !== actor.player);
+  const ahead = (a: Unit, foe: Unit) => melee(a) && gap(s, a, leader) <= 3 &&
+    gap(s, a, foe) < gap(s, leader, foe);
+  const guards = s.units.filter(a => active(a) && a.player === actor.player && a !== commander && a !== actor);
+  const open = foes.filter(e => !e.activated && gap(s, leader, e) <= e.movement + 3 &&
+    !guards.some(a => ahead(a, e)));
+  if (actor !== commander) {
+    return open.some(e => ahead(moved, e)) ? 3 : 0;
+  }
+  const risk = positionRisk(s, leader.player, leader, leader.position);
+  const reach = foes.some(e => gap(s, leader, e) === 2);
+  const supported = foes.some(e => gap(s, leader, e) === 2 && guards.some(a => ahead(a, e)));
+  const distance = (u: Unit) => Math.min(...foes.map(e => gap(s, u, e)));
+  const advance = Math.min(3, distance(actor) - distance(moved));
+  // Секира достаёт из второго ряда. Не подходим вплотную, если можем
+  // ударить из-за союзника. У раненого командира приоритет у отхода.
+  const exposed = open.length > 0 && risk.attackers > 0;
+  const healthy = leader.hp * 2 > leader.maxHp;
+  const approach = healthy && advance > 0 && risk.lethal < 0.35 ? advance * 1.5 : 0;
+  return approach + (reach && risk.lethal < 0.45 ? (supported ? 7 : 4) : 0) -
+    (exposed ? Math.min(4, risk.threat * 0.5 + 3 * risk.lethal) : 0) -
+    (leader.hp * 2 <= leader.maxHp ? 6 * risk.lethal : 0);
+}
+
 export function openingScreen(unit: Unit, allies: Unit[], front: HexCoord) {
   const distance = (u: Unit) => hexDistance(u.position, front);
   const screens = (guard: Unit, leader: Unit) => melee(guard) && !guard.isItem &&
     hexDistance(guard.position, leader.position) <= 3 && distance(guard) + 0.5 < distance(leader);
-  if (salvador(unit)) {
+  if (screenedLeader(unit)) {
     if (allies.some(a => screens(a, unit))) return 4;
     return allies.some(melee) ? -3 : 0;
   }
-  const leader = allies.find(salvador);
+  const leader = allies.find(screenedLeader);
   if (!leader || !screens(unit, leader)) return 0;
   return allies.some(a => a !== leader && screens(a, leader)) ? 1 : 4;
 }
@@ -503,7 +535,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const allies = s.units.filter(u => u.player === player && active(u));
   const others = allies.filter(u => u !== actor);
   const near = (u: Unit) => gap(s, moved, u);
-  let score = exchange(s, moved, others, enemies) + protectCarrier(s, moved, others, enemies) +
+  let score = harvestMove(s, actor, moved) + exchange(s, moved, others, enemies) + protectCarrier(s, moved, others, enemies) +
     lateControl(s, moved, [...others, ...enemies], false);
   if (counterThorn) {
     const predator = enemies.find(e => worm(e) && !e.activated && near(e) <= e.movement + 1);
@@ -574,7 +606,8 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const touching = enemies.filter(e => near(e) === 1);
   switch (faction) {
     case 'castilla':
-      if (commander && salvador(commander) && s.turn <= 2) {
+      if (commander) score += secondLine(s, actor, moved, commander);
+      if (commander && screenedLeader(commander) && !torres(commander) && s.turn <= 2) {
         const leaderAt = actor === commander ? moved : commander;
         for (const enemy of enemies.filter(e => !e.activated)) {
           const threat = forecast(replyLaw(s, enemy, leaderAt), leaderAt.hp);
