@@ -8,7 +8,8 @@ import { beginSimulation } from '../scripts/simulationState';
 import { harvestTargets, harvestScore, harvestMove } from '../src/agent/harvest';
 import { mealCost } from '../src/agent/skillUse';
 import { openingScreen, screenedLeader, torres } from '../src/agent/squadOrders';
-import { closingMove } from '../src/agent/positionPlan';
+import { finalMargin } from '../src/agent/scoreForecast';
+import { closingMove, extractionSlack } from '../src/agent/positionPlan';
 import { useGameStore as store, type GameState } from '../src/store/gameStore';
 import type { ActionTile, Unit } from '../src/types/game';
 
@@ -97,4 +98,25 @@ assert.ok(openingScreen(leader, [escort], at(14)) > openingScreen(leader, [escor
   assert.equal(orders.size, 2);
   assert.notEqual(orders.get(one.id), orders.get(two.id));
   assert.equal(objectiveAssignments({ ...field, units: [one, { ...two, activated: true }] }, actor.player).size, 1);
+}
+
+{
+  const west = { id: 'west' as const, player: actor.player, hexsons: [at(1)] };
+  const path = { ...s, scenario: 'exodus' as const, deploymentZones: [west] };
+  const runner = { ...actor, movement: 3, runMovement: 6, canRun: true };
+  assert.equal(extractionSlack(path, runner, at(7)), 0);
+  assert.ok(extractionSlack({ ...path, turn: 6 }, runner, at(7)) < 0);
+  assert.ok(extractionSlack(path, { ...runner, canRun: false }, at(7)) < 0);
+  assert.equal(extractionSlack({ ...path, scenario: 'rescue' }, runner, at(12)), 0);
+
+  const mine = { ...marker, id: 'mine', kind: 'portable' as const, carrierUnitId: actor.id, isCharge: true };
+  const base = { ...marker, kind: 'common' as const, position: actor.position };
+  const site = { ...s, scenario: 'sabotage' as const, scenarioMarkers: [base, mine] };
+  const neutral = finalMargin({ ...site, scenarioMarkers: [base] }, actor.player);
+  assert.equal(finalMargin(site, actor.player), neutral + 3);
+  assert.equal(finalMargin({ ...site, scenarioMarkers: [base, mine, { ...mine, id: 'extra' }] }, actor.player), neutral + 3);
+  assert.equal(finalMargin({ ...site, units: [{ ...actor, position: at(1) }, foe] }, actor.player), neutral);
+  assert.equal(finalMargin({ ...site, scenarioMarkers: [{ ...base, homeOwner: actor.player }, mine] }, actor.player), neutral - 3);
+  assert.equal(finalMargin(site, foe.player), -neutral - 3);
+  assert.equal(site.stats.player1.enemyMarkersDestroyed, 0);
 }

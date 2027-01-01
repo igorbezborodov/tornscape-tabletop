@@ -1,6 +1,6 @@
 import { objectiveAssignments, objectiveProgress } from './objectiveAssignments';
 import { holdValue } from './skillUse';
-import { hexDistance, hexKey } from '../lib/hex';
+import { hexDistance, hexKey, hexNeighbors } from '../lib/hex';
 import { attackDistance, unitDistance, reachableAnchors } from '../lib/footprint';
 import { SCENARIO_LAYOUTS } from '../lib/scenarioLayouts';
 import { footprintHazardContacts, movementProfile, unitInWhirlwind } from '../lib/movementRules';
@@ -12,7 +12,7 @@ import { availableAttacks, agentMovePath, fireCost, crossesFlame, exchangeValue,
 import { actionsFor } from '../lib/actions';
 import { attackLaw, replyLaw } from './sequence';
 import { forecast } from './odds';
-import { scoreForecast } from './scoreForecast';
+import { finalMargin, scoreForecast } from './scoreForecast';
 import type { AgentCommand, AgentPrompt } from './types';
 import type { StrategicPlan } from './strategy';
 
@@ -787,7 +787,7 @@ export function crystalRoles(s: GameState, actor: Unit, hex: HexCoord) {
     if (takeItemCandidates(board, moved).some(c => c.kind === 'well')) return 6;
     if (s.turn >= MAX_TURNS) return 0;
     const progress = distance(actor.position, wells) - distance(hex, wells);
-    if (actor.faction !== 'chasm' || actor.canStep === false) return Math.max(-2, Math.min(2, progress));
+    if ((actor.faction !== 'chasm' && actor.faction !== 'engeln') || actor.canStep === false) return Math.max(-2, Math.min(2, progress));
     const route = movementProfile(board, moved);
     const reach = effectiveMovement(moved, s.terrain.get(hexKey(hex)));
     const options = reachableAnchors(hex, reach, route.step, route.isAnchor, route.canPass, route.canStop);
@@ -845,6 +845,32 @@ export function protectGaliath(s: GameState, actor: Unit, hex: HexCoord) {
 
 type Duty = { kind: 'capture' | 'escort' | 'intercept'; target: HexCoord };
 
+// Нижняя граница числа активаций. В ход подбора оставляем время на
+// «Взять предмет», поэтому обратный путь считаем со следующего хода.
+export function extractionSlack(s: GameState, actor: Unit, pickup?: HexCoord) {
+  const zone = s.deploymentZones.find(z => z.player === actor.player);
+  if (!zone?.hexsons.length || s.scenario !== 'exodus') return 0;
+  const pace = actor.canRun !== false && !actor.statuses.includes('rampage')
+    ? actor.runMovement ?? actor.movement : actor.canStep === false ? 0 : actor.movement;
+  const home = zone.hexsons.flatMap(c => [c, ...hexNeighbors(c)]);
+  const trips = (d: number) => !d ? 0 : pace > 0 ? Math.ceil(d / pace) : MAX_TURNS + 1;
+  const approach = pickup ? Math.max(1, trips(hexDistance(actor.position, pickup) - 1)) : 0;
+  const back = pickup ? Math.min(...hexNeighbors(pickup).map(h => distance(h, home)))
+    : distance(actor.position, home);
+  return MAX_TURNS - s.turn + 1 - approach - trips(back);
+}
+
+function extractionMove(s: GameState, actor: Unit, to: HexCoord) {
+  if (s.scenario !== 'exodus' || !s.scenarioMarkers.some(m =>
+      m.kind === 'prisoner' && m.carrierUnitId === actor.id)) return 0;
+  const moved = { ...actor, position: to };
+  const slack = extractionSlack(s, moved) - 1;
+  const risk = positionRisk(s, actor.player, actor, to);
+  const gain = deliveryGain(s, actor, moved);
+  const progress = Math.max(-3, Math.min(3, gain)) * (slack <= 0 ? 3 : 1);
+  return progress - (slack < 0 && extractionSlack(s, actor) >= 0 ? 5 : 0) - 5 * risk.lethal;
+}
+
 // После передачи или гибели носителя назначения пересчитываются по состоянию поля.
 export function prisonerDuties(s: GameState, player: PlayerId) {
   const duties = new Map<string, Duty>();
@@ -855,7 +881,8 @@ export function prisonerDuties(s: GameState, player: PlayerId) {
     const fit = (u: Unit) => {
       const gap = hexDistance(u.position, target);
       const gun = u.attackTiles.some(a => a.kind === 'rangedAttack' && !a.reaction && a.range >= 3);
-      return gap / Math.max(1, u.movement) + (gun && kind !== 'intercept' ? 1 : 0) +
+      const late = kind === 'capture' && extractionSlack(s, u, target) < 0;
+      return (late ? 8 : 0) + gap / Math.max(1, u.movement) + (gun && kind !== 'intercept' ? 1 : 0) +
         (u.hp <= 2 ? 0.6 : 0) + u.points / 150;
     };
     const best = pool.filter(u => !duties.has(u.id) && u.attackTiles.some(a =>
@@ -873,7 +900,7 @@ export function prisonerDuties(s: GameState, player: PlayerId) {
       assign('escort', holder.position);
     }
   }
-  for (const m of markers) if (!m.carrierUnitId) assign('capture', m.position);
+  for (const m of markers) if (!m.carrierUnitId && (m.hp ?? 1) > 0) assign('capture', m.position);
   return duties;
 }
 
@@ -993,6 +1020,9 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
   if (actor && !deploying) crystalChoice(s, actor, choices);
   const moving = actor && !deploying && (prompt.payload?.purpose === 'moveDestination' ||
     choices.some(c => c.command.type === 'move'));
+  const project = moving && s.turn >= 3 && s.turn < MAX_TURNS &&
+    ['domination', 'source', 'portals', 'sabotage', 'lostRelic'].includes(s.scenario);
+  const standing = project ? finalMargin(s, actor.player) : 0;
   const assignment = moving ? objectiveAssignments(s, actor.player).get(actor.id) : undefined;
   const duty = moving ? prisonerDuties(s, actor.player).get(actor.id) : undefined;
   const coverLeader = moving ? flankScreen(s, actor) : null;
@@ -1039,6 +1069,17 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         if (checked >= 10 || choice.score < top - 21) continue;
         const [q, r] = cmd.type === 'move' ? [cmd.to.q, cmd.to.r] : cmd.optionId.split(',').map(Number);
         if (q === undefined || r === undefined || !Number.isFinite(q) || !Number.isFinite(r)) continue;
+        if (project) {
+          const moved = { ...actor, position: { q, r } };
+          const board = boardWith(s, moved);
+          const outcome = finalMargin(board, actor.player);
+          if (outcome !== standing) {
+            const swing = Math.sign(outcome) - Math.sign(standing);
+            const gain = Math.max(-6, Math.min(6, outcome - standing + 2 * swing));
+            const survival = gain > 0 ? 1 - positionRisk(board, actor.player, moved, moved.position).lethal : 1;
+            choice.score += gain * survival * (s.turn - 2) / 3;
+          }
+        }
         if (assignment) choice.score += objectiveProgress(s, actor, { q, r }, assignment);
         if (s.turn >= MAX_TURNS - 1) choice.score += closingMove(s, actor, { q, r });
         const mission = actor.faction === 'castilla' || actor.faction === 'priory_of_hope' ||
@@ -1065,6 +1106,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
         }
         const progress = carrying(s, actor) ? deliveryGain(s, actor, { ...actor, position: { q, r } }) : 0;
         const delivery = abyssDelivery(s, actor, { q, r });
+        choice.score += extractionMove(s, actor, { q, r });
         if (duty) choice.score += dutyValue(s, actor, { q, r }, duty);
         else if (coverLeader) choice.score += coverLeader({ q, r });
         choice.score += assaultValue(s, actor, { q, r }, trade);

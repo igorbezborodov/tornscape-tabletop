@@ -385,9 +385,9 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   const step = cmd.type === 'move' ||
     (cmd.type === 'promptOption' && prompt.payload?.purpose === 'moveDestination');
   const begin = cmd.type === 'beginActivation';
-  const investigate = s.scenario === 'whirlwindHunter' && (cmd.type === 'selectAction' ||
+  const investigate = ['whirlwindHunter', 'etherWells', 'lostRelic'].includes(s.scenario) && (cmd.type === 'selectAction' ||
     (cmd.type === 'promptOption' && prompt.payload?.purpose === 'investigateWhirlwind'));
-  const rescue = s.scenario === 'rescue' && cmd.type === 'selectAction';
+  const rescue = (s.scenario === 'rescue' || s.scenario === 'exodus') && cmd.type === 'selectAction';
   const rotation = cmd.type === 'rotateRegionAttack' || cmd.type === 'confirmRegionAttack';
   const aimed = s.scenario === 'rescue' && (rotation || cmd.type === 'confirmAttack');
   if (!step && !id && !begin && !investigate && !rescue && !aimed) return 0;
@@ -407,6 +407,8 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
   }
   if (rescue) {
     const tile = actor.attackTiles.find(t => t.id === cmd.actionId);
+    if (tile?.kind === 'takeItem' && takeItemCandidates(s, actor).some(c =>
+        c.kind === 'marker' && s.scenarioMarkers.some(m => m.id === c.targetId && m.kind === 'prisoner'))) return 12;
     if (tile?.area && tile.damage) {
       const costs = s.units.filter(u => u.player !== player && active(u) &&
         forecast(attackLaw(s, actor, u, tile), u.hp).dealt > 0).map(u => collateral(s, actor, u, tile));
@@ -414,8 +416,6 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     }
     if (faction !== 'engeln') return 0;
     const action = actor.attackTiles.find(t => t.id === cmd.actionId);
-    if (!actor.isLeader && action?.kind === 'takeItem' && takeItemCandidates(s, actor).some(c =>
-        c.kind === 'marker' && s.scenarioMarkers.some(m => m.id === c.targetId && m.kind === 'prisoner'))) return 12;
     if (action?.kind !== 'rangedAttack' || !action.damage) return 0;
     // У промаха есть цена даже при одиночном выстреле. Переброс может
     // попасть в смежного пленника. При безопасной альтернативе выбираем цель позже.
@@ -428,6 +428,7 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     if (cmd.type === 'promptOption') {
       const w = s.whirlwinds.find(x => x.id === cmd.optionId);
       if (!w?.etherCrystals) return -10;
+      if (s.scenario !== 'whirlwindHunter') return Math.min(3, 5 / w.etherCrystals);
       return w.special || w.initial ? 6 / w.etherCrystals : 0;
     }
     const action = actor.attackTiles.find(t => t.id === cmd.actionId);
@@ -435,7 +436,11 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     const reachable = s.whirlwinds.filter(w => w.etherCrystals > 0 &&
       investigateReaches(s, actor, w.position, action.range));
     if (!reachable.length) return -10;
-    if (!reachable.some(w => w.initial || w.special)) return 0;
+    if (s.scenario === 'whirlwindHunter' && !reachable.some(w => w.initial || w.special)) return 0;
+    if (s.scenario === 'etherWells' && actor.carriedCrystals) return 0;
+    if (s.scenario === 'lostRelic' && s.stats[player].crystals >
+        s.stats[player === 'player1' ? 'player2' : 'player1'].crystals) return 0;
+
     // Сначала устраняем непосредственную угрозу. Исследование выгоднее
     // всего, если можно забрать последние кристаллы за одно действие.
     if (s.units.some(e => e.player !== player && active(e) && gap(s, actor, e) === 1)) return 0;
@@ -458,7 +463,22 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
     const { kill, dealt } = forecast(attackLaw(s, actor, foe, tile), foe.hp);
     if (!dealt) return 0;
     let score = guardOpening(s, actor, foe, kill) + (regroupTarget(s, player) === foe ? 2 + 3 * kill : 0);
+    // Сначала освобождаем гекс пленника для ещё не ходившего носителя.
+    if ((s.scenario === 'exodus' || s.scenario === 'rescue') && kill > 0) {
+      for (const m of s.scenarioMarkers) {
+        if (m.kind !== 'prisoner' || !m.hp || (m.carrierUnitId && m.carrierUnitId !== foe.id)) continue;
+        const at = m.carrierUnitId ? foe.position : m.position;
+        if (hexDistance(foe.position, at) > 1) continue;
+        const follow = s.units.some(a => a !== actor && active(a) && a.player === player && !a.activated &&
+          !carrying(s, a) && a.attackTiles.some(t => t.kind === 'takeItem') &&
+          hexDistance(a.position, at) <= (a.canStep === false ? 0 : a.movement) + 1);
+        if (follow) { score += kill * (m.carrierUnitId ? 7 : 4); break; }
+      }
+    }
     // Если залп ещё возможен, добивание наездника спасает и соседей цели.
+    if (faction === 'engeln' && s.scenario === 'wildHunt' && foe.scenarioRole === 'huntTarget') {
+      score += 7 * kill + Math.min(2, dealt);
+    }
     if (vsCastilla && !foe.activated && artillery(foe) && commander) {
       const threat = forecast(replyLaw(s, foe, commander), commander.hp);
       score += kill * Math.min(5, 1 + threat.dealt + 4 * threat.kill);
@@ -598,6 +618,10 @@ export const squadOrders = (s: GameState, prompt: AgentPrompt, cmd: AgentCommand
       if (attacker && near(attacker) <= 5 && !others.some(u => melee(u) && near(u) <= 3 &&
           gap(s, u, attacker) < near(attacker))) score -= risk * 5;
     } else if (actor !== commander && attacker && risk >= 0.15 && melee(actor) && near(attacker) === 1) score += 2 + risk * 4;
+  }
+  if (faction === 'engeln' && s.scenario === 'wildHunt' && actor.scenarioRole === 'huntTarget') {
+    const risk = positionRisk(s, player, moved, to);
+    score -= 10 * risk.lethal + Math.min(3, risk.threat);
   }
   score += breakthroughGain(s, actor, moved, others);
   if (s.scenario === 'breakthrough' && (faction === 'galiath' || faction === 'keld' || faction === 'broomgar_horde')) score += escort(s, moved, allies, enemies);

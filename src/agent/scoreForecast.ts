@@ -1,7 +1,8 @@
 import { MAX_TURNS, tallyBattle, updateDominationMarkers, type GameState } from '../store/gameStore';
 import { deathFogRadiusForTurn, isUnitInDeathFog } from '../lib/deathFog';
 import { scoreMatch } from '../lib/scenarios';
-import type { PlayerId } from '../types/game';
+import { hexKey, hexsonOf } from '../lib/hex';
+import type { HexCoord, PlayerId } from '../types/game';
 
 const cache = new WeakMap<GameState, ReturnType<typeof calculate>>();
 
@@ -47,6 +48,42 @@ function calculate(state: GameState) {
   }
   const current = scores[0] ?? scoreMatch(state.scenario, state.stats);
   return { current, next: scores[1] ?? current };
+}
+
+// Контроль сохраняется до конца партии. Для Доминации считаем
+// только ещё не начисленные чётные ходы, включая текущий.
+export function finalMargin(state: GameState, player: PlayerId) {
+  let board = state;
+  if (state.scenario === 'domination') {
+    const markers = updateDominationMarkers(state.scenarioMarkers, state.units, state.hexsonCenters);
+    const stats = { ...state.stats };
+    const rounds = Math.floor(MAX_TURNS / 2) - Math.floor((state.turn - 1) / 2);
+    for (const p of ['player1', 'player2'] as const) {
+      const owned = markers.filter(m => m.kind === 'common' && m.owner === p).length;
+      stats[p] = { ...stats[p], dominationPoints: stats[p].dominationPoints + rounds * owned };
+    }
+    board = { ...state, scenarioMarkers: markers, stats };
+  }
+  if (state.scenario === 'portals' || state.scenario === 'sabotage') {
+    const stats = { ...state.stats };
+    const field = state.scenario === 'portals' ? 'portalMarkersLost' : 'enemyMarkersDestroyed';
+    const sector = (hex: HexCoord) => hexKey(hexsonOf(hex, state.hexsonCenters));
+    const charges = new Set<string>();
+    for (const marker of state.scenarioMarkers) {
+      if (!marker.isCharge) continue;
+      const carrier = state.units.find(u => u.id === marker.carrierUnitId);
+      charges.add(sector(carrier?.position ?? marker.position));
+    }
+    for (const marker of state.scenarioMarkers) {
+      if (marker.kind !== 'common' || marker.isPortal || !marker.homeOwner ||
+          !charges.delete(sector(marker.position))) continue;
+      const p = marker.homeOwner === 'player1' ? 'player2' : 'player1';
+      stats[p] = { ...stats[p], [field]: stats[p][field] + 1 };
+    }
+    board = { ...state, stats };
+  }
+  const score = tallyBattle(board).finalScore;
+  return score[player] - score[player === 'player1' ? 'player2' : 'player1'];
 }
 
 export const scoreForecast = (state: GameState) => {

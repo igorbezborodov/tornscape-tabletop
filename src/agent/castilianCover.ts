@@ -36,7 +36,8 @@ export function crossfire(s: GameState, leader: Unit) {
 
 export const facingBattery = (s: GameState, actor: Unit) => actor.faction === 'castilla' &&
   actor.isLeader && /Торрес/.test(actor.name) && s.units.some(u => u.isLeader &&
-    u.player !== actor.player && u.faction === 'krigmark');
+    u.player !== actor.player && (u.faction === 'krigmark' ||
+      s.units.filter(e => live(e) && e.player !== actor.player && gunner(e)).length >= 2));
 
 export function batteryDeployment(s: GameState, placed: Unit) {
   if (!facingBattery(s, placed) && !zealot(placed)) return 0;
@@ -61,12 +62,26 @@ export function castilianCover(s: GameState, actor: Unit, moved: Unit, commander
   if (axe) {
     const danger = pair.length > 1 || lethal > 0.25;
     const intercept = pair.some(t => unitsAdjacent(leader, t.enemy, s.hexsonCenters));
-    return -penalty - (danger && !intercept ? 4 : 0);
+    const protectedStrike = !intercept && s.units.some(e => live(e) && e.player !== actor.player &&
+      gunner(e) && unitDistance(leader, e, s.hexsonCenters) === 2 &&
+      s.units.some(a => live(a) && a.player === actor.player && a.id !== actor.id &&
+        unitsAdjacent(a, e, s.hexsonCenters)));
+    return (protectedStrike ? 4 * (1 - lethal) : 0) - penalty - (danger && !intercept ? 4 : 0);
   }
   const foes = s.units.filter(u => live(u) && u.player !== leader.player);
   const ready = availableAttacks(s, leader);
   const shot = ready.tiles.some(t => t.kind === 'rangedAttack' && !t.reaction &&
     foes.some(e => forecast(attackLaw(s, leader, e, t), e.hp).dealt > 0));
   const close = foes.some(e => !e.activated && unitDistance(leader, e, s.hexsonCenters) <= 2);
-  return (shot && !close ? 3 * (1 - lethal) : 0) - (close ? 4 : 0) - penalty;
+  const pure = /Ревнитель Чистоты/i.test(leader.name);
+  const terrain = s.terrain.get(hexKey(moved.position));
+  const cover = terrain && isCoverTerrain(terrain.type) && foes.some(gunner);
+  const supported = foes.some(e => unitDistance(leader, e, s.hexsonCenters) <= 2 &&
+    s.units.some(a => live(a) && a.player === actor.player && a.id !== leader.id &&
+      unitsAdjacent(a, e, s.hexsonCenters)));
+  // Ревнитель сохраняет дистанцию. Другой Торкемад может остаться
+  // у связанного врага, если напарник прикрывает его от ответа.
+  const exposed = close && (pure || !supported || lethal > 0.2);
+  return ((shot && !exposed ? (pure ? 5 : 3) : 0) + (cover && shot ? 2 : 0)) *
+    (1 - lethal) - (exposed ? 4 : 0) - penalty;
 }

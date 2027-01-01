@@ -19,7 +19,9 @@ export function objectiveAssignments(s: GameState, player: PlayerId) {
   const orders = new Map<string, Marker>();
   if (s.turn <= 2 && s.scenario !== 'domination') return orders;
   if (!['domination','source','portals','sabotage'].includes(s.scenario)) return orders;
-  const markers = s.scenarioMarkers.filter(m => m.kind === 'common');
+  const markers = s.scenarioMarkers.filter(m => m.kind === 'common' &&
+    (m.isPortal || !m.homeOwner || m.homeOwner !== player ||
+      (s.scenario !== 'sabotage' && s.scenario !== 'portals')));
   if (markers.length < 2) return orders;
   const candidates = s.units.filter(alive);
   const own = candidates.filter(u => u.player === player);
