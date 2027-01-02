@@ -47,6 +47,20 @@ const marker = { ...state.scenarioMarkers.find(m => m.kind === 'bound')!,
 const s: GameState = { ...state, turn: 5, terrain: new Map(), scenarioMarkers: [marker],
   units: [actor, foe], activation: { unitId: actor.id, usage: { actionIds: [], attackUsed: false,
     timeSpent: 0 } } as GameState['activation'] };
+// Два отдельных удара способны добить бойца, хотя по одному не смертельны.
+{
+  const defender = { ...actor, hp: 3, canStep: false, defensePool: { defense: 0, agility: 0 } };
+  const attack = { ...axe, damage: 2, pool: { attack: 1, mastery: 0, agility: 0 } };
+  const enemy = { ...foe, canStep: false, position: at(8), attackTiles: [attack] };
+  const second = { ...enemy, id: 'enemy-two', isLeader: false, position: at(6) };
+  const riskScore = (a: boolean, b: boolean) => twoTurnMargin({
+    ...s, scenario: 'meetingEngagement', scenarioMarkers: [],
+    units: [defender, { ...enemy, activated: a }, { ...second, activated: b }],
+  }, defender, at(7), at(7));
+  assert.ok(riskScore(false, false) < riskScore(false, true));
+  assert.ok(riskScore(false, true) < riskScore(true, true));
+  assert.equal(riskScore(false, true), riskScore(true, false));
+}
 assert.deepEqual(harvestTargets(s, actor, axe), [marker]);
 assert.deepEqual(harvestTargets(s, actor, { ...axe, range: 1 }), []);
 assert.deepEqual(harvestTargets({ ...s, scenarioMarkers: [{ ...marker, homeOwner: actor.player }] }, actor, axe), []);

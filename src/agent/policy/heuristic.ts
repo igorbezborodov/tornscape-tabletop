@@ -14,6 +14,7 @@ import { forestCover, forestObjective, forestFighter, regroup, isAent } from '..
 import { ambushReactionReserve, ambushPlan, ambushFollowUp, forestPositionBonus } from '../ambush';
 import { ambushReaction, thornValue } from '../reactionChoice';
 import { effectValue, indirect, rushAt, rushScore, smokeValue } from '../indirect';
+import { availableAttacks } from '../tactics';
 import { attackLaw } from '../sequence';
 import { cardPlanScore, cardTargetValue } from '../cardPlan';
 import { chainLightningScore } from '../chainLightning';
@@ -3258,7 +3259,31 @@ const successes = (type: DieResult['type'], normal: number, critical: number): D
     type, id: 'preview-' + type + i, face: i < normal ? 'success' : 'critical',
   }));
 
-const crystalForecasts = new WeakMap<GameState, Map<string, number>>();
+// Для поддержки учитываем одну доступную атаку союзника с текущей позиции.
+// Выбираем его до броска, чтобы не суммировать взаимоисключающие продолжения.
+const supportShots = new WeakMap<GameState, readonly number[]>();
+function supportShot(state: GameState, target: Unit) {
+  const cached = supportShots.get(state);
+  if (cached) return cached;
+  const stage = state.pendingAttackStage!;
+  const attacker = unitById(state, stage.attackerId);
+  let best = miss, value = 0;
+  for (const ally of state.units) {
+    if (ally.player !== attacker?.player || ally.player === target.player || ally.id === attacker.id ||
+        ally.id === state.activation?.unitId || ally.activated || !ally.deployed || ally.dead ||
+        ally.hp <= 0 || ally.reserve || ally.underground || ally.isItem || ally.stateMarkers.includes('stunned')) continue;
+    for (const tile of availableAttacks(state, ally).tiles) {
+      if (tile.reaction) continue;
+      const law = attackLaw(state, ally, target, tile);
+      const hit = forecast(law, target.hp);
+      if (hit.dealt > value) { best = law; value = hit.dealt; }
+    }
+  }
+  supportShots.set(state, best);
+  return best;
+}
+
+const crystalForecasts = new WeakMap<GameState, Map<string, { kill: number; combined: number }>>();
 const killAfterReroll = (state: GameState, target: Unit, ids: string[]) => {
   const stage = state.pendingAttackStage!;
   const ctx = stage.staged.ctx;
@@ -3275,7 +3300,8 @@ const killAfterReroll = (state: GameState, target: Unit, ids: string[]) => {
     ? shield.evasion ? pool('agility', shield.agility) : pool('defense', shield.defense, shield.agility)
     : pool(shield.evasion ? 'agility' : 'defense', chosen.length);
   const kept = attacking ? [] : (stage.defenseDice ?? []).filter(d => !ids.includes(d.id));
-  let chance = 0;
+  let chance = 0, combined = 0;
+  const support = attacking ? supportShot(state, target) : miss;
   for (const red of pool('attack', count('attack'))) {
     const crits = red.critical + stage.attackDice.filter(d => d.type === 'attack' && d.face === 'critical').length;
     for (const extra of pool('attack', attacking && ctx.cleave ? crits : 0)) {
@@ -3286,15 +3312,18 @@ const killAfterReroll = (state: GameState, target: Unit, ids: string[]) => {
         for (const block of blocks) {
           const defense = [...kept, ...successes(shield.evasion ? 'agility' : 'defense', block.normal, block.critical)];
           const result = resolveStagedWithDice(state, attack, defense);
-          if (result && result.damageToDefender >= target.hp) {
-            chance += red.p * extra.p * black.p * block.p;
-          }
+          if (!result) continue;
+          const weight = red.p * extra.p * black.p * block.p;
+          const hp = target.hp - result.damageToDefender;
+          if (hp <= 0) chance += weight;
+          combined += weight * (hp <= 0 ? 1 : forecast(support, hp).kill);
         }
       }
     }
   }
-  cache.set(key, chance);
-  return chance;
+  const prediction = { kill: chance, combined };
+  cache.set(key, prediction);
+  return prediction;
 };
 
 const scoreCombatReroll = (state: GameState, player: PlayerId, ids: string[]) => {
@@ -3310,12 +3339,18 @@ const scoreCombatReroll = (state: GameState, player: PlayerId, ids: string[]) =>
       d.type !== (evade ? 'agility' : 'defense')))) return -Infinity;
   const before = killAfterReroll(state, target, []);
   const after = killAfterReroll(state, target, ids);
-  const gain = (attacking ? after - before : before - after);
-  if (gain < 1e-8) return -1;
-  // Продолжение без расхода имеет оценку 2. Второй кристалл должен окупиться сам.
-  return 2 + gain * (combatUnitValue(state, target) + 4 +
-    (state.turn >= MAX_TURNS - 1 ? casualtySwing(state, target) : 0)) -
-    crystalSpendCost(state, player, ids.length);
+  const gain = attacking ? after.kill - before.kill : before.kill - after.kill;
+  // Засчитываем только дополнительный шанс добивания, с дисконтом за ответ врага.
+  const assist = attacking ? Math.max(0, after.combined - before.combined - gain) : 0;
+  if (gain < 1e-8 && assist < 1e-8) return -1;
+  const value = combatUnitValue(state, target) + 4 +
+    (state.turn >= MAX_TURNS - 1 ? casualtySwing(state, target) : 0);
+  const cost = crystalSpendCost(state, player, ids.length);
+  // При реальной угрозе добивания не резервируем последний кристалл дважды.
+  // Потеря ПО и оплата карт по-прежнему входят в стоимость.
+  const discount = attacking && state.crystals[player] === 1 && gain >= 0.15 &&
+    (target.isLeader || !target.activated || state.turn === MAX_TURNS) ? 0.55 : 0;
+  return 2 + (gain + assist * (target.activated ? 0.65 : 0.45)) * value - cost + discount;
 };
 
 const actionDieSuccessChance = (type: DieResult['type']): number =>

@@ -315,4 +315,36 @@ for (const mode of ['ether', 'agility', 'empty', 'blocked', 'used', 'noDefense']
   useGameStore.setState({ pendingAreaTargets: [] });
 }
 
+// Один удар не добивает цель с тремя жизнями. Второй наносит союзник.
+// Меняем только возможность его активации и дистанцию.
+for (const mode of ['ready', 'spent', 'far']) {
+  const state = setupAttack('attackerReroll', [die('assist', 'attack', 'blank')], [],
+    { attackerCrystals: 2, defenderHp: 3 });
+  const actor = state.units.find(u => u.player === 'player1')!;
+  const ally = { ...actor, id: 'follow-up', activated: mode === 'spent',
+    position: mode === 'far' ? { q: -3, r: 0 } : { q: 1, r: -1 } };
+  const board = { ...state, units: [...state.units.map(u => u.player === 'player2'
+    ? { ...u, activated: true } : u), ally] };
+  const { command } = choose(board, 'player1').decision;
+  const expected = mode === 'ready' ? 'spendCrystal:assist' : 'continue';
+  if (command.type !== 'promptOption' || command.optionId !== expected)
+    throw Error('Ошибка прогноза добивания ' + mode + ' ' + JSON.stringify(command));
+}
+
+// На последнем ходу «Эфирного Смерча» последний кристалл даёт два ПО.
+// Против дешёвой цели без перспективы изменить счёт по потерям его сохраняем.
+{
+  const state = setupAttack('attackerReroll', [die('last', 'attack', 'blank')], [],
+    { attackerCrystals: 1, defenderHp: 1 });
+  const board = { ...state, turn: 6, scenario: 'etherealMaelstrom' as const,
+    stats: { ...state.stats, player2: { ...state.stats.player2, lossesPoints: 150 } },
+    units: state.units.map(u => u.player === 'player2' ? { ...u, points: 10, isLeader: false } : u) };
+  const { command } = choose(board, 'player1').decision;
+  if (command.type !== 'promptOption' || command.optionId !== 'continue')
+    throw Error('Потеря преимущества по кристаллам ради дешёвой цели');
+  const free = choose({ ...board, crystals: { player1: 1, player2: 3 } }, 'player1').decision.command;
+  if (free.type !== 'promptOption' || free.optionId !== 'spendCrystal:last')
+    throw Error('Излишняя экономия последнего кристалла без потери ПО');
+}
+
 console.log('agent-crystal-smoke: ok');
