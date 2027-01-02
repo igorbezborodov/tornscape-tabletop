@@ -654,7 +654,7 @@ export class AgentRunner {
         PROACTIVE_GOD_CARD_VALUE[card.slug] ?? 1 }))
       .map(entry => ({ ...entry, score: entry.score -
         (entry.card.slug === 'healing' && allies.some(u => u.isLeader && u.hp <= 2) ? 0 :
-          2 * faithReserve(state, prompt.player, entry.card) + resourcePenalty(state, prompt.player, entry.card)) }))
+          2 * faithReserve(state, prompt.player, entry.card) + resourcePenalty(state, prompt.player, entry.card, entry.score)) }))
       .filter(entry => entry.score > 0)
       .sort((a, b) => b.score - a.score);
 

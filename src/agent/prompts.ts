@@ -1,3 +1,4 @@
+import { areaRollOptions } from './areaRoll';
 import {
   nextAmbusher,
   flankEntryHexes,
@@ -553,7 +554,7 @@ export const promptFor = (state: GameState): AgentPrompt | null => {
       player: target?.player ?? state.currentPlayer,
       title: `${areaTarget.areaLabel}: защита «${areaTarget.targetName}»`,
       required: true,
-      options: [{ id: 'continue', label: 'Применить урон' }],
+      options: areaRollOptions(state),
       payload: {
         attackerId: areaTarget.attackerId,
         targetId: areaTarget.targetId,

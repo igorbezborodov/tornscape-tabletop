@@ -9,8 +9,8 @@ import { forecast } from './odds';
 import { attackLaw } from './sequence';
 
 export function commandMission(s: GameState, actor: Unit, moved: Unit, leader: Unit) {
-  if (s.turn < MAX_TURNS - 2 || !leader.isLeader ||
-      !(hasAbility(leader, 'БОЕВОЙ ВОЖАК') || (leader.faction === 'castilla' && /Торрес/.test(leader.name)))) return 0;
+  const commander = /Торрес|Абгорр/i.test(leader.name);
+  if (!leader.isLeader || !(commander || (s.turn >= MAX_TURNS - 2 && hasAbility(leader, 'БОЕВОЙ ВОЖАК')))) return 0;
   const carrier = s.scenarioMarkers.find(m => m.carrierUnitId &&
     (m.kind === 'prisoner' || m.kind === 'portable') &&
     s.units.some(u => u.id === m.carrierUnitId && u.player === actor.player));
@@ -26,6 +26,13 @@ export function commandMission(s: GameState, actor: Unit, moved: Unit, leader: U
     return 4 * (1 - risk.lethal);
   }
   if (actor !== leader) return 0;
+  if (commander && foes.some(e => !e.activated && gap(moved, e) <= e.movement + 2)) {
+    const guard = board.units.some(u => u.id !== actor.id && u.player === actor.player && u.deployed &&
+      !u.dead && !u.reserve && !u.underground && !u.isItem && u.hp > 0 && gap(moved, u) <= 2);
+    if (!guard && risk.lethal > 0.15 && finalMargin(board, actor.player) <= finalMargin(s, actor.player))
+      return -Math.min(9, risk.lethal * 10);
+  }
+  if (s.turn < MAX_TURNS - 2) return 0;
   const before = finalMargin(s, actor.player);
   const after = finalMargin(board, actor.player);
   const swing = after - before;

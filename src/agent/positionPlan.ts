@@ -1,3 +1,4 @@
+import { endgameChoices } from './endgame';
 import { sectorGoal, twoTurnMargin } from './sectorPlan';
 import { objectiveAssignments, objectiveProgress } from './objectiveAssignments';
 import { holdValue } from './skillUse';
@@ -1018,7 +1019,10 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
   const late = s.turn >= MAX_TURNS - 2;
   const actor = s.units.find(u => u.id === s.activation?.unitId);
   if (!deploying && !actor) return;
-  if (actor && !deploying) crystalChoice(s, actor, choices);
+  if (actor && !deploying) {
+    crystalChoice(s, actor, choices);
+    endgameChoices(s, actor, choices);
+  }
   const moving = actor && !deploying && (prompt.payload?.purpose === 'moveDestination' ||
     choices.some(c => c.command.type === 'move'));
   const project = moving && s.turn >= 3 && s.turn < MAX_TURNS &&
@@ -1225,7 +1229,7 @@ export function refinePositionChoices(s: GameState, prompt: AgentPrompt, plan: S
       const floor = Math.min(...scores);
       finalists.forEach((m, i) => {
         const gain = scores[i]! - floor;
-        if (gain > 0) m.choice.score += Math.min(7, gain * 2) *
+        if (gain > 0) m.choice.score += Math.min(5, gain * 1.6) *
           (1 - positionRisk(s, actor.player, actor, m.hex).lethal);
       });
     }

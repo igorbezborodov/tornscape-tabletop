@@ -48,7 +48,7 @@ for (const job of jobs) {
 const ctrl = { kind: 'bot', difficulty: 'hard', profile: 'balanced', seed: 42 } as const;
 
 type Pivot = { step: number; turn: number; actor: string; choices: AgentCommand[]; rationale?: string; scores?: (number | undefined)[]; rejected?: string[] };
-function fight(job: Job, change?: { pivot: Pivot; rank: number }) {
+function fight(job: Job, change?: { pivot: Pivot; rank: number; branchSeed?: number }) {
   const { k, seed, scenario, hazard, novel, west, attacker, first } = job;
   const teams = job.teams.map(file => JSON.parse(gunzipSync(readFileSync(join(root, file))).toString()));
   const terrain = JSON.parse(readFileSync(join(root, 'm' + k + '.json'), 'utf8'));
@@ -100,6 +100,8 @@ function fight(job: Job, change?: { pivot: Pivot; rank: number }) {
               change.pivot.turn !== input.state.turn ||
               JSON.stringify(choices.slice(0, 3)) !== JSON.stringify(change.pivot.choices))
             throw Error('Несовпадение решения ' + job.id);
+          // Броски до развилки идентичны исходной игре.
+          if (change.branchSeed !== undefined) rng = change.branchSeed;
           previous = last;
           pending = command;
           return { ...decision, command };
@@ -120,10 +122,11 @@ function fight(job: Job, change?: { pivot: Pivot; rank: number }) {
   let initial: PlayerId | null = null;
   let actualFirst: PlayerId | null = null;
   let opening: PlayerId | null = null;
+  const rerolls: { player: PlayerId; unit: string; turn: number; option: string; spent: number }[] = [];
   const runner = new AgentRunner({
     policies: { player1: player('player1'), player2: player('player2') },
     controllers: { player1: ctrl, player2: ctrl }, reactions: true,
-    onDecision: decision => {
+    onDecision: (decision, before) => {
       if (candidate && candidate.choices[0] === decision.command) last = candidate;
       candidate = undefined;
       if (pending) {
@@ -131,6 +134,17 @@ function fight(job: Job, change?: { pivot: Pivot; rank: number }) {
         pending = undefined;
       }
       const e = store.getState();
+      if (before && decision.command.type === 'promptOption' &&
+          /^(spendCrystal|actionReroll|areaRoll):/.test(decision.command.optionId)) {
+        const option = decision.command.optionId;
+        const stage = before.pendingAttackStage;
+        const id = option.startsWith('areaRoll:') ? before.pendingAreaTargets[0]?.targetId :
+          option.startsWith('actionReroll:') ? before.pendingActionRoll?.unitId :
+          stage?.phase === 'attackerReroll' ? stage.attackerId : stage?.targetId;
+        const unit = before.units.find(u => u.id === id);
+        if (unit) rerolls.push({ player: unit.player, unit: unit.name, turn: before.turn,
+          option, spent: before.crystals[unit.player] - e.crystals[unit.player] });
+      }
       // По правилам первый ход открывает атакующий. Первая инициатива на втором ходу.
       if (e.turn === 1 && e.phase === 'activation' && !opening) opening = e.currentPlayer;
       if (e.turn === 2 && e.phase === 'initiative' && e.initiativeWinner && !initial) {
@@ -146,7 +160,7 @@ function fight(job: Job, change?: { pivot: Pivot; rank: number }) {
   })();
   const end = store.getState();
   const critical = observe(true);
-  return { ...job, critical, pivot, previous, applied, cards: recordCards ? audit.events : undefined, initial, opening, actualFirst, actualAttacker: end.attacker,
+  return { ...job, rerolls, critical, pivot, previous, applied, cards: recordCards ? audit.events : undefined, initial, opening, actualFirst, actualAttacker: end.attacker,
     actualWest: end.deploymentZones.find(z => z.id === 'west')?.player,
     teams: teams.map(t => t.summary), men, reason: result.reason, steps: result.steps, turn: end.turn,
     score: result.finished ? end.score : null };
@@ -188,15 +202,20 @@ if (isolate && jobs.every(j => existsSync(join(root, j.id + '.json')))) {
 
 // Запуск после базовой серии. Каждый повтор начинается с того же сида.
 // При расхождении префикса или отказе движка результат не засчитывается.
+// --retry-losses --samples=4 сравнивает все три команды при одинаковых
+// продолжениях. Для каждого повтора сохраняется также исходная команда.
+const samples = Number(process.argv.find(arg => arg.startsWith('--samples='))?.split('=')[1] ?? 1);
+if (!Number.isInteger(samples) || samples < 1) throw Error('Неверное количество повторов');
 if (process.argv.includes('--retry-losses')) {
   for (const job of base) {
     const file = join(root, job.id + '.json');
     if (!existsSync(file)) throw Error('Сначала завершите базовую серию');
     const original: ReturnType<typeof fight> = JSON.parse(readFileSync(file, 'utf8'));
     if (original.score?.winner !== other(job.novel) || !original.pivot) continue;
-    for (const rank of [2, 3]) {
+    for (let sample = 0; sample < samples; sample++) for (const rank of samples === 1 ? [2, 3] : [1, 2, 3]) {
+      const branchSeed = sample === 0 ? undefined : (job.seed ^ Math.imul(sample, 0x9e3779b9)) >>> 0;
       if (!original.pivot.choices[rank - 1]) continue;
-      const id = job.id + '-rank' + rank;
+      const id = job.id + (samples > 1 ? '-sample' + sample : '') + '-rank' + rank;
       const dest = join(root, id + '.json');
       if (existsSync(dest)) continue;
       try { writeFileSync(dest + '.run', String(process.pid), { flag: 'wx' }); }
@@ -206,15 +225,15 @@ if (process.argv.includes('--retry-losses')) {
         // Движок может отвергнуть предложенное перемещение. В этом случае
         // проверяем предыдущую подтверждённую развилку, помечая замену.
         let changed = original.pivot;
-        let result = fight({ ...job, id }, { pivot: changed, rank });
-        if (!result.applied && result.previous && result.previous.turn >= changed.turn - 1) {
+        let result = fight({ ...job, id }, { pivot: changed, rank, branchSeed });
+        if (samples === 1 && !result.applied && result.previous && result.previous.turn >= changed.turn - 1) {
           changed = result.previous;
-          result = fight({ ...job, id }, { pivot: changed, rank });
+          result = fight({ ...job, id }, { pivot: changed, rank, branchSeed });
         }
         if (!result.score || !result.applied || result.actualWest !== job.west ||
             result.actualAttacker !== job.attacker || result.opening !== job.attacker ||
             (result.turn >= 2 && result.actualFirst !== job.first)) throw Error('Не подтверждён повтор ' + id);
-        writeFileSync(dest, JSON.stringify({ ...result, changed, rank, originalScore: original.score,
+        writeFileSync(dest, JSON.stringify({ ...result, changed, rank, sample, branchSeed, originalScore: original.score,
           marginChange: (result.score[job.novel] - result.score[other(job.novel)]) -
             (original.score[job.novel] - original.score[other(job.novel)]),
           earlier: changed.step !== original.pivot.step }), { flag: 'wx' });
@@ -223,6 +242,30 @@ if (process.argv.includes('--retry-losses')) {
         console.error(id, error);
         process.exitCode = 2;
       } finally { Math.random = random; }
+    }
+    if (samples > 1) {
+      // Не смешиваем неполные серии разных работников.
+      const ranks = original.pivot.choices.slice(0, 3).map((_, i) => i + 1);
+      const paths = ranks.map(rank => Array.from({ length: samples }, (_, sample) =>
+        join(root, job.id + '-sample' + sample + '-rank' + rank + '.json')));
+      if (!paths.flat().every(file => existsSync(file))) continue;
+      const margins = paths.map((row, i) => row.map((file, sample) => {
+        const run = JSON.parse(readFileSync(file, 'utf8'));
+        const expected = sample === 0 ? undefined : (job.seed ^ Math.imul(sample, 0x9e3779b9)) >>> 0;
+        if (!run.applied || run.sample !== sample || run.rank !== i + 1 || run.branchSeed !== expected ||
+            run.changed.step !== original.pivot!.step || run.novel !== job.novel ||
+            JSON.stringify(run.changed.choices) !== JSON.stringify(original.pivot!.choices))
+          throw Error('Несопоставимые повторы ' + file);
+        return run.score[job.novel] - run.score[other(job.novel)];
+      }));
+      const mean = (v: number[]) => v.reduce((sum, n) => sum + n, 0) / v.length;
+      const report = margins.map((row, i) => ({
+        rank: i + 1, command: original.pivot!.choices[i], samples,
+        meanMargin: mean(row), pairedGain: mean(row) - mean(margins[0]!),
+        better: row.filter((v, j) => v > margins[0]![j]!).length,
+        worse: row.filter((v, j) => v < margins[0]![j]!).length,
+      }));
+      writeFileSync(join(root, job.id + '-means-' + samples + '.json'), JSON.stringify(report));
     }
   }
 }

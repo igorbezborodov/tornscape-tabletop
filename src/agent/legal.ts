@@ -1,3 +1,4 @@
+import { areaRollOptions } from './areaRoll';
 import { harvestTargets } from './harvest';
 import { machineFacing } from './openingTactics';
 import {
@@ -523,7 +524,7 @@ export const commandsForPrompt = (
         optionId: option.id,
       }));
     case 'areaTarget':
-      return [{ type: 'promptOption', optionId: 'continue' }];
+      return areaRollOptions(state).map(o => ({ type: 'promptOption', optionId: o.id }));
     case 'actionRoll':
       return commandsForActionRoll(state);
     case 'whirlwindMovement':
@@ -1201,6 +1202,13 @@ const applyPromptOption = (optionId: string): boolean => {
       }
       return false;
     case 'areaTarget':
+      if (optionId.startsWith('areaRoll:')) {
+        if (!areaRollOptions(state).some(o => o.id === optionId)) return false;
+        const source = optionId.startsWith('areaRoll:ether:') ? 'ether' : 'agility';
+        state.rerollAreaDefense(source, optionId.slice(optionId.indexOf(':', 9) + 1).split(','));
+        return true;
+      }
+      if (optionId !== 'continue') return false;
       state.confirmAreaTarget();
       return true;
     case 'actionRoll': {

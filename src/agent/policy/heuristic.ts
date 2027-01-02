@@ -1,3 +1,5 @@
+import { areaRollGain } from '../areaRoll';
+import { SCENARIOS } from '../../lib/scenarios';
 import { batteryDeployment, facingBattery, zealot } from '../castilianCover';
 import { harvestScore, harvestTargets } from '../harvest';
 import { machineFacing, openingResearch, researchDeployment, researchDice } from '../openingTactics';
@@ -3213,7 +3215,21 @@ const crystalSpendCost = (
   const available = state.crystals[player] ?? 0;
   const reserve = available <= count ? 0.8 : 0;
   const late = state.turn >= MAX_TURNS ? 0.55 : state.turn === MAX_TURNS - 1 ? 0.85 : 1;
-  return (0.45 + count * 1.05 + reserve) * late;
+  const foe = player === 'player1' ? 'player2' : 'player1';
+  const stock = (p: PlayerId, spent: number) => ({ ...state.stats[p],
+    crystals: state.crystals[p] - spent, faithMarkers: state.faithMarkers[p],
+    faithEtherMarkers: state.faithMarkers[p] + state.crystals[p] - spent });
+  const vp = SCENARIOS[state.scenario].vp;
+  const enemy = stock(foe, 0);
+  const margin = (own: typeof enemy) => vp(own, enemy) - vp(enemy, own);
+  const lost = Math.max(0, margin(stock(player, 0)) - margin(stock(player, count)));
+  const hand = state.godHand[player].some(card => {
+    const need = Object.entries(godCardDomainCost(card)).reduce((n, [domain, cost]) =>
+      n + Math.max(0, cost - (state.faithByDomain[player][domain as DomainSlug] ?? 0)), 0);
+    return need > available - count && need <= available;
+  });
+  return (0.45 + count * 1.05 + reserve + (hand ? 0.6 : 0)) * late +
+    lost * (state.turn === MAX_TURNS ? 3 : state.turn === MAX_TURNS - 1 ? 1 : 0.2);
 };
 
 const resolveStagedWithDice = (
@@ -3255,7 +3271,7 @@ const killAfterReroll = (state: GameState, target: Unit, ids: string[]) => {
   if (cached !== undefined) return cached;
   const count = (type: DieResult['type']) => chosen.filter(d => d.type === type).length;
   const shield = previewDefensePool(ctx);
-  const blocks = attacking
+  const blocks = ctx.noDefense ? pool('defense', 0) : attacking
     ? shield.evasion ? pool('agility', shield.agility) : pool('defense', shield.defense, shield.agility)
     : pool(shield.evasion ? 'agility' : 'defense', chosen.length);
   const kept = attacking ? [] : (stage.defenseDice ?? []).filter(d => !ids.includes(d.id));
@@ -3285,7 +3301,7 @@ const scoreCombatReroll = (state: GameState, player: PlayerId, ids: string[]) =>
   const stage = state.pendingAttackStage!;
   const attacking = stage.phase === 'attackerReroll';
   const target = unitById(state, stage.targetId);
-  if (!target || stage.staged.ctx.noDefense) return -Infinity;
+  if (!target || (!attacking && stage.staged.ctx.noDefense)) return -Infinity;
   const dice = attacking ? stage.attackDice : stage.defenseDice ?? [];
   const selected = dice.filter(d => ids.includes(d.id));
   const evade = !attacking && previewDefensePool(stage.staged.ctx).evasion;
@@ -3733,7 +3749,12 @@ const scoreCommandBase = (
         return command.optionId === 'advance' ? 5 : 1;
       }
       if (prompt.kind === 'areaTarget') {
-        return command.optionId === 'continue' ? 2 : 1;
+        if (command.optionId === 'continue') return 2;
+        const roll = areaRollGain(state, player, command.optionId);
+        if (!roll || roll.saved <= 0) return -1;
+        const value = combatUnitValue(state, roll.target);
+        return 2 + roll.saved * (roll.target.isLeader ? 2 : 1.2) + roll.survival * (value + 4)
+          - (roll.cost ? crystalSpendCost(state, player, roll.cost) : 0);
       }
       if (prompt.kind === 'actionRoll') {
         if (command.optionId === 'continue') return 2;

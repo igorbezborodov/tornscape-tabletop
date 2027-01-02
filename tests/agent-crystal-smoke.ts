@@ -3,7 +3,7 @@
  * позволяет добить цель или спасти миниатюру от смертельного урона. Иначе
  * эфир сохраняется. Перебрасываются выбранные кубики, включая чёрные.
  */
-import { legalCommandsFor } from '../src/agent/legal';
+import { applyAgentCommand, legalCommandsFor } from '../src/agent/legal';
 import { observationFor } from '../src/agent/observation';
 import { createHeuristicPolicy } from '../src/agent/policy/heuristic';
 import { promptFor } from '../src/agent/prompts';
@@ -277,4 +277,42 @@ const choose = (state: ReturnType<typeof useGameStore.getState>, player: PlayerI
     throw new Error('Бот не использовал совместный переброс для добивания');
   }
 }
+
+// Бесплатный переброс идёт первым. При повторной неудаче остаётся Эфир.
+for (const mode of ['ether', 'agility', 'empty', 'blocked', 'used', 'noDefense']) {
+  const state = setupAttack('defenderDefenseReroll', [die('red', 'attack', 'success')],
+    [die('block', 'defense', mode === 'blocked' ? 'success' : 'blank')],
+    { defenderCrystals: mode === 'empty' ? 0 : 2, defenderHp: 1 });
+  const stage = state.pendingAttackStage!;
+  const defenseDice = [...stage.defenseDice ?? []];
+  if (mode === 'agility') defenseDice.push(die('green', 'agility', 'success'));
+  useGameStore.setState({ pendingAttackStage: null, pendingAreaTargets: [{
+    attackerId: stage.attackerId, attackerName: 'atk', targetId: stage.targetId, targetName: 'def',
+    areaLabel: 'Взрыв', attackKind: 'melee', tileName: sword.name,
+    ctx: { ...stage.staged.ctx, noDefense: mode === 'noDefense' }, attackDice: stage.attackDice,
+    defenseDice, crystalUsed: mode === 'used',
+  }] });
+  const { command } = choose(useGameStore.getState(), 'player2').decision;
+  const expected = mode === 'ether' || mode === 'agility' ? 'areaRoll:' + mode + ':block' : 'continue';
+  if (command.type !== 'promptOption' || command.optionId !== expected)
+    throw Error(mode + ' ' + JSON.stringify(command));
+  if (expected !== 'continue') {
+    if (!applyAgentCommand(command)) throw Error('Переброс не применён');
+    const after = useGameStore.getState();
+    if (after.crystals.player2 !== (mode === 'ether' ? 1 : 2) ||
+        !(mode === 'ether' ? after.pendingAreaTargets[0]?.crystalUsed : after.pendingAreaTargets[0]?.agilityUsed))
+      throw Error('Ошибка оплаты ' + mode);
+    if (applyAgentCommand(command)) throw Error('Повторная оплата тем же способом');
+    if (mode === 'agility') {
+      // Фиксируем промах независимо от реального результата случайного броска.
+      useGameStore.setState({ pendingAreaTargets: [{ ...after.pendingAreaTargets[0]!, defenseDice }] });
+      const next = choose(useGameStore.getState(), 'player2').decision.command;
+      if (next.type !== 'promptOption' || next.optionId !== 'areaRoll:ether:block' ||
+          !applyAgentCommand(next) || useGameStore.getState().crystals.player2 !== 1)
+        throw Error('Не использован эфир после неудачи Ловкости');
+    }
+  }
+  useGameStore.setState({ pendingAreaTargets: [] });
+}
+
 console.log('agent-crystal-smoke: ok');

@@ -50,7 +50,7 @@ export function conversionPriority(state: GameState, player: PlayerId, card: God
   const stock = state.crystals[player];
   if (spend > stock) return 0;
   const foe = player === 'player1' ? 'player2' : 'player1';
-  const loss = resourceSwing(state, player, godCardCost(card), spend);
+  const loss = Math.max(0, resourceSwing(state, player, godCardCost(card), spend));
   const ready = state.units.filter(u => u.deployed && !u.dead && !u.reserve && !u.isItem && !u.activated);
   const threats = ready.filter(u => u.player === foe);
   const targets = state.units.filter(u => u.player === player && u.deployed && !u.dead && !u.isItem);
@@ -84,7 +84,7 @@ export function conversionPriority(state: GameState, player: PlayerId, card: God
       else if (ready.length >= 2) combination = Math.max(combination, importance / 4);
     }
   }
-  const penalty = loss * (state.turn === MAX_TURNS ? 5 : state.turn >= MAX_TURNS - 1 ? 3 : 1);
+  const penalty = paymentRisk(state, player, loss, priority);
   return priority + combination - penalty - reserve - Math.max(0, spend - 1) - (stock === spend && priority < 9 ? 2 : 0);
 }
 
@@ -193,7 +193,7 @@ export const cardPlanScore = (state: GameState, player: PlayerId, slug: string, 
   const foe = player === 'player1' ? 'player2' : 'player1';
   const cost = godCardCost(card);
   if (cost && card.limit !== 1 && state.faithByDomain[foe].noktiis >= cost && state.godHand[foe].length) value *= 0.9;
-  return value - faithReserve(state, player, card) - resourcePenalty(state, player, card);
+  return value - faithReserve(state, player, card) - resourcePenalty(state, player, card, value);
 };
 
 // Сравниваем разницу ПО до обмена и после оплаты карты. Обмен
@@ -212,8 +212,18 @@ export function resourceSwing(state: GameState, player: PlayerId, cost: number, 
   return vp(own, enemy) - vp(enemy, own) - vp(after, enemy) + vp(enemy, after);
 }
 
-export function resourcePenalty(state: GameState, player: PlayerId, card: GodCardInput) {
-  if (state.turn < MAX_TURNS - 2 || state.pendingAttackStage || state.godStack.length) return 0;
-  const swing = resourceSwing(state, player, godCardCost(card));
-  return Math.max(-2, swing * (state.turn === MAX_TURNS ? 4 : state.turn === MAX_TURNS - 1 ? 2 : 1));
+// Прогноз потери ПО важнее в конце игры. Не обесцениваем помощь
+// союзнику, если оплата не меняет исход при удержании позиций.
+export function paymentRisk(state: GameState, player: PlayerId, loss: number, benefit: number) {
+  if (loss <= 0 || state.turn < MAX_TURNS - 1) return 0;
+  const score = scoreForecast(state).next;
+  const lead = score[player] - score[player === 'player1' ? 'player2' : 'player1'];
+  if (lead < 0 || lead > loss) return 0;
+  const weight = state.turn === MAX_TURNS ? 3 : 1.25;
+  return Math.max(0, weight * loss - Math.max(0, benefit - 3) * 0.6);
+}
+
+export function resourcePenalty(state: GameState, player: PlayerId, card: GodCardInput, benefit: number) {
+  if (state.pendingAttackStage || state.godStack.length || state.turn < MAX_TURNS - 1) return 0;
+  return paymentRisk(state, player, resourceSwing(state, player, godCardCost(card)), benefit);
 }

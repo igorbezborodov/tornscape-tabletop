@@ -4,6 +4,8 @@ import { reachableAnchors, unitFootprint } from '../lib/footprint';
 import { effectiveMovement } from '../lib/stateMarkers';
 import { movementProfile, footprintHazardContacts } from '../lib/movementRules';
 import type { HexCoord, Unit } from '../types/game';
+import { replyLaw } from './sequence';
+import { forecast } from './odds';
 import { finalMargin } from './scoreForecast';
 
 const move = (s: GameState, actor: Unit, position: HexCoord): GameState =>
@@ -40,6 +42,23 @@ function settle(s: GameState) {
 
 export function twoTurnMargin(s: GameState, actor: Unit, to: HexCoord, goal: HexCoord) {
   let board = move(s, actor, to);
+  const moved = board.units.find(u => u.id === actor.id)!;
+  // Один ответ до следующей активации. Закон удара уже включает сближение.
+  const risk = Math.max(0, ...board.units.filter(u => u.player !== actor.player &&
+    u.deployed && !u.activated && !u.dead && u.hp > 0 && !u.isItem && !u.reserve && !u.underground)
+    .map(u => {
+      const hit = forecast(replyLaw(board, u, moved), moved.hp);
+      return hit.kill * (actor.isLeader ? 4 : 2) + hit.dealt / Math.max(1, moved.hp);
+    }));
+  let trapped = false;
+  if (risk > 0 && s.turn < MAX_TURNS) {
+    const profile = movementProfile(board, moved);
+    const reach = effectiveMovement(moved, board.terrain.get(hexKey(to)));
+    trapped = moved.canStep === false || moved.stateMarkers.includes('stunned') ||
+      !reachableAnchors(to, reach, profile.step, profile.isAnchor, profile.canPass, profile.canStop)
+        .some(h => hexDistance(h, goal) > hexDistance(to, goal) && !footprintHazardContacts(board, moved, h).length);
+  }
+  const immediate = finalMargin(board, actor.player);
   const end = Math.min(MAX_TURNS, s.turn + 2);
   for (let turn = s.turn; turn <= end; turn++) {
     if (turn > s.turn) {
@@ -54,7 +73,7 @@ export function twoTurnMargin(s: GameState, actor: Unit, to: HexCoord, goal: Hex
     if (foe) board = approach(board, foe, goal);
     if (turn < end) board = settle(board);
   }
-  return finalMargin(board, actor.player);
+  return finalMargin(board, actor.player) - risk * (trapped ? 1.4 : 1) + Math.min(0, immediate - finalMargin(s, actor.player));
 }
 
 export function sectorGoal(s: GameState, actor: Unit, assigned?: HexCoord) {
