@@ -15,7 +15,7 @@ import { ambushReactionReserve, ambushPlan, ambushFollowUp, forestPositionBonus 
 import { ambushReaction, thornValue } from '../reactionChoice';
 import { effectValue, indirect, rushAt, rushScore, smokeValue } from '../indirect';
 import { availableAttacks } from '../tactics';
-import { attackLaw } from '../sequence';
+import { attackLaw, replyLaw } from '../sequence';
 import { cardPlanScore, cardTargetValue } from '../cardPlan';
 import { chainLightningScore } from '../chainLightning';
 import {
@@ -3208,13 +3208,52 @@ const scoreBellyEmptying = (
   );
 };
 
+// Сохраняем один кристалл под наиболее вероятное следующее решающее
+// столкновение. Несколько альтернатив одного бойца не складываются.
+const futureNeeds = new WeakMap<GameState, Partial<Record<PlayerId, number>>>();
+function futureNeed(state: GameState, player: PlayerId) {
+  let memo = futureNeeds.get(state);
+  if (!memo) futureNeeds.set(state, memo = {});
+  if (memo[player] !== undefined) return memo[player]!;
+  const live = state.units.filter(u => u.deployed && !u.reserve && !u.underground &&
+    !u.dead && u.hp > 0 && !u.isItem && !u.stateMarkers.includes('stunned'));
+  const protectedUnits = live.filter(u => u.player === player && (u.isLeader ||
+    state.scenarioMarkers.some(m => m.carrierUnitId === u.id)));
+  const enemies = live.filter(u => u.player !== player);
+  let need = 0;
+  for (const unit of live) {
+    if (unit.activated || unit.id === state.activation?.unitId ||
+        unit.id === state.pendingAttackStage?.attackerId) continue;
+    if (unit.player !== player) {
+      for (const ally of protectedUnits) {
+        const { kill } = forecast(replyLaw(state, unit, ally), ally.hp);
+        if (kill > 0) need = Math.max(need, Math.min(1.6, kill * 3));
+      }
+    } else {
+      for (const tile of availableAttacks(state, unit).tiles) {
+        if (tile.reaction) continue;
+        for (const foe of enemies) {
+          if (foe.id === state.pendingAttackStage?.targetId) continue;
+          const { kill } = forecast(attackLaw(state, unit, foe, tile), foe.hp);
+          need = Math.max(need, kill * (1 - kill) * (foe.isLeader ? 5 : 3));
+        }
+      }
+    }
+  }
+  memo[player] = need;
+  return need;
+}
+
 const crystalSpendCost = (
   state: GameState,
   player: PlayerId,
   count: number,
 ): number => {
   const available = state.crystals[player] ?? 0;
-  const reserve = available <= count ? 0.8 : 0;
+  const decisiveDefense = state.pendingAttackStage?.phase === 'defenderDefenseReroll' ||
+    !!state.pendingAreaTargets?.length;
+  const reserve = available > count ? 0 : decisiveDefense ? 0.8 :
+    Math.max(state.turn === MAX_TURNS ? 0 : 0.6, futureNeed(state, player));
   const late = state.turn >= MAX_TURNS ? 0.55 : state.turn === MAX_TURNS - 1 ? 0.85 : 1;
   const foe = player === 'player1' ? 'player2' : 'player1';
   const stock = (p: PlayerId, spent: number) => ({ ...state.stats[p],
@@ -3349,6 +3388,7 @@ const scoreCombatReroll = (state: GameState, player: PlayerId, ids: string[]) =>
   // При реальной угрозе добивания не резервируем последний кристалл дважды.
   // Потеря ПО и оплата карт по-прежнему входят в стоимость.
   const discount = attacking && state.crystals[player] === 1 && gain >= 0.15 &&
+    futureNeed(state, player) < 0.8 &&
     (target.isLeader || !target.activated || state.turn === MAX_TURNS) ? 0.55 : 0;
   return 2 + (gain + assist * (target.activated ? 0.65 : 0.45)) * value - cost + discount;
 };

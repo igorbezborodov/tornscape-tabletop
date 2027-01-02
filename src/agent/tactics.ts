@@ -1613,21 +1613,33 @@ export const officerPlan = (state: GameState, officer: Unit): OfficerPlan => {
   let best = empty;
   const evaluate = (members: typeof plans) => {
     const group = [main, ...members];
-    let lethal = 0;
-    for (const target of foes) {
-      const shots: Strike[] = [];
-      for (const item of group) {
-        const hit = item.hits.find(h => h.target.id === target.id);
-        if (hit && shots.every(s => compatible(state, s, hit))) shots.push(hit);
+    // Сравниваем согласованные наборы атак. Каждый участник занимает
+    // одно место и наносит удар лишь по одной цели. Урон сверх HP не ценится.
+    type Branch = { shots: Strike[]; value: number };
+    let lines: Branch[] = [{ shots: [], value: 0 }];
+    for (const item of group) {
+      const next = [...lines];
+      for (const line of lines) for (const hit of item.hits) {
+        if (!hit.law || line.shots.some(prev => !compatible(state, prev, hit))) continue;
+        const target = hit.target;
+        const prior = line.shots.filter(prev => prev.target.id === target.id)
+          .reduce((law, prev) => combineDamage(law, prev.law!), miss);
+        const after = combineDamage(prior, hit.law);
+        const first = forecast(prior, target.hp);
+        const last = forecast(after, target.hp);
+        const gain = (last.kill - first.kill) *
+          (finishValue(state, target) + (target.activated ? 2 : 5)) +
+          (last.dealt - first.dealt) * 0.8 - (hit.risk ?? 0);
+        if (gain > 0) next.push({ shots: [...line.shots, hit], value: line.value + gain });
       }
-      if (shots.length < 2) continue;
-      const law = shots.reduce((sum, h) => combineDamage(sum, h.law!), miss);
-      const single = Math.max(...shots.map(h => forecast(h.law!, target.hp).kill));
-      lethal = Math.max(lethal, (forecast(law, target.hp).kill - single) *
-        (6 + finishValue(state, target) + (target.activated ? 0 : 3)));
+      lines = next.sort((a, b) => b.value - a.value).slice(0, 12);
     }
-    const value = members.reduce((total, m) => total + Math.max(0.35,
-      ...m.hits.map(hit => Math.min(4, shotValue(hit.target, hit.law!) - (hit.risk ?? 0)))), lethal);
+    const solo = Math.max(0, ...main.hits.map(hit => {
+      const result = forecast(hit.law!, hit.target.hp);
+      return result.kill * (finishValue(state, hit.target) + (hit.target.activated ? 2 : 5)) +
+        result.dealt * 0.8 - (hit.risk ?? 0);
+    }));
+    const value = Math.max(0, lines[0]!.value - solo) + 0.35 * members.length;
     if (value > best.value) best = { ids: members.map(m => m.unit.id), value };
   };
   if (!selectable) evaluate(plans.slice(1));

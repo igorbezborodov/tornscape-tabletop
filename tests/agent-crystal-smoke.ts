@@ -347,4 +347,19 @@ for (const mode of ['ready', 'spent', 'far']) {
     throw Error('Излишняя экономия последнего кристалла без потери ПО');
 }
 
+// При одинаковом броске оставляем Эфир на защиту раненого лидера,
+// если у соседнего противника ещё осталась активация.
+for (const activated of [false, true]) {
+  const state = setupAttack('attackerReroll',
+    [die('strike', 'attack', 'success'), die('extra', 'mastery', 'blank')], [],
+    { attackerCrystals: 1, defenderHp: 4 });
+  const board = { ...state, turn: 2, units: state.units.map(u => u.player === 'player1'
+    ? { ...u, hp: 1, isLeader: true }
+    : { ...u, points: 15, isLeader: false, activated }) };
+  const { command } = choose(board, 'player1').decision;
+  if (command.type !== 'promptOption' ||
+      command.optionId !== (activated ? 'spendCrystal:extra' : 'continue'))
+    throw Error('Неверный резерв защиты ' + activated + ' ' + JSON.stringify(command));
+}
+
 console.log('agent-crystal-smoke: ok');

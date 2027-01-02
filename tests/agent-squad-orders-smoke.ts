@@ -1,5 +1,5 @@
 import { commandsForPrompt } from '../src/agent/legal';
-import { fireCost, burnRisk } from '../src/agent/tactics';
+import { officerPlan, fireCost, burnRisk } from '../src/agent/tactics';
 import { crystalDemand, expectedCrystals, machineFacing, openingResearch, researchDeployment } from '../src/agent/openingTactics';
 import { defenseArcFor } from '../src/lib/technique';
 import { createHeuristicPolicy, researchPosition } from '../src/agent/policy/heuristic';
@@ -57,6 +57,27 @@ const allyGun = { ...enemy, id: 'gun', player: 'player1' as const, position: at(
 const field = (...units: GameState['units']) => ({ ...state(units), terrain: new Map() });
 const move = (s: GameState, q: number) => squadOrders(s, prompt, { type: 'move', to: at(q) });
 const activate = (s: GameState) => squadOrders(s, prompt, { type: 'beginActivation', unitId: s.units[0]!.id });
+
+// Два стрелка могут разделить огонь. Не засчитываем дважды убийство
+// единственной цели и не включаем уже активированного участника.
+{
+  const leader = { ...soldier, id: 'officer', timeMarkers: 3, attackTiles: [],
+    abilities: [{ name: 'ОФИЦЕР', text: 'Выберите бойцов с ключевыми словами Стрелок.' }] };
+  const makeGun = (id: string, r: number) => ({ ...allyGun, id, keywords: ['Стрелок'],
+    position: at(7, r), activated: false, canRun: false, canStep: false,
+    attackTiles: [{ id: 'shot', name: 'Выстрел', kind: 'rangedAttack' as const,
+      damage: 2, timeCost: 1, range: 6, pool: { attack: 4, agility: 0, mastery: 0 } }] });
+  const a = makeGun('first', 1), b = makeGun('second', -1);
+  const target = { ...enemy, hp: 1, defensePool: { defense: 0, agility: 0 } };
+  const other = { ...target, id: 'other', position: at(10, -1) };
+  const plan = (spent: boolean, split: boolean) => officerPlan({
+    ...field(leader, a, { ...b, activated: spent }, target, ...split ? [other] : []),
+    activation: null,
+  }, leader);
+  assert.deepEqual(plan(true, true).ids, ['first']);
+  assert.equal(plan(false, true).ids.length, 2);
+  assert.ok(plan(false, true).value > plan(false, false).value);
+}
 
 const chief = { ...soldier, faction: 'galiath', isLeader: true, hp: 2 };
 {
